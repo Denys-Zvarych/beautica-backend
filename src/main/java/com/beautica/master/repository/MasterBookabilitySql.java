@@ -110,7 +110,20 @@ public final class MasterBookabilitySql {
             + "                           AND se.date - " + HORIZON_DAYS + " <= " + KYIV_TODAY + "\n"
             + "                           AND se.kind = 'CUSTOM_HOURS'\n"
             + "                           AND (EXISTS (SELECT 1 FROM schedule_exception_intervals sei WHERE sei.exception_id = se.id)\n"
-            + "                                OR EXISTS (SELECT 1 FROM schedule_exception_times sxt WHERE sxt.exception_id = se.id))))\n";
+            + "                                OR EXISTS (SELECT 1 FROM schedule_exception_times sxt WHERE sxt.exception_id = se.id)))\n"
+            // B562 Scope 8: the third arm — a future extra-hours row inside the horizon with at least one window
+            // or time. No DAY_OFF anti-join: a DAY_OFF override write deletes the date's extras (B561 D7).
+            + "             OR EXISTS (SELECT 1 FROM schedule_extra_hours seh\n"
+            + "                         WHERE seh.master_id = ";
+    private static final String SCHEDULE_EXTRAS_TAIL = ".id\n"
+            + "                           AND seh.date >= " + KYIV_TODAY + "\n"
+            // Horizon on the COLUMN side, like every other arm: `seh.date <= :today + 180` does not type-check
+            // (the bare bind is untyped, Postgres reads `$1 + 180` as integer: "date <= integer"), and the
+            // CAST(:p AS date) fix is forbidden in these fragments (SearchServiceTest). The predicate stays
+            // index-assisted on the leading master_id of uq_schedule_extra_hours_master_date.
+            + "                           AND seh.date - " + HORIZON_DAYS + " <= " + KYIV_TODAY + "\n"
+            + "                           AND (EXISTS (SELECT 1 FROM schedule_extra_hours_intervals sehi WHERE sehi.extra_id = seh.id)\n"
+            + "                                OR EXISTS (SELECT 1 FROM schedule_extra_hours_times seht WHERE seht.extra_id = seh.id))))\n";
 
     private static final String OFFERS_HEAD = " EXISTS (SELECT 1 FROM master_services bms\n"
             + "                     JOIN service_definitions bsd ON bsd.id = bms.service_def_id AND bsd.is_active = true\n"
@@ -132,25 +145,25 @@ public final class MasterBookabilitySql {
             + "                       AND "
             + OFFERS_HEAD + "bkm" + OFFERS_OWNER_SALON + "bkm" + OFFERS_OWNER_SALON_TAIL + "bkm"
             + OFFERS_OWNER_INDEPENDENT + "bkm" + OFFERS_OWNER_INDEPENDENT_TAIL + "bkm" + OFFERS_TAIL
-            + "  AND " + SCHEDULE_HEAD + "bkm" + SCHEDULE_MID + "bkm" + SCHEDULE_TAIL
+            + "  AND " + SCHEDULE_HEAD + "bkm" + SCHEDULE_MID + "bkm" + SCHEDULE_TAIL + "bkm" + SCHEDULE_EXTRAS_TAIL
             + "            )\n";
 
     // ── compile-time constant forms (for @Query bodies) ─────────────────────────────────────
 
     /** Schedule predicate for the search price lateral's master alias {@code mad}. */
-    public static final String HAS_SCHEDULE_MAD = SCHEDULE_HEAD + "mad" + SCHEDULE_MID + "mad" + SCHEDULE_TAIL;
+    public static final String HAS_SCHEDULE_MAD = SCHEDULE_HEAD + "mad" + SCHEDULE_MID + "mad" + SCHEDULE_TAIL + "mad" + SCHEDULE_EXTRAS_TAIL;
 
     /** Schedule predicate for the salon-search bookable-service gate's master alias {@code mmq}. */
-    public static final String HAS_SCHEDULE_MMQ = SCHEDULE_HEAD + "mmq" + SCHEDULE_MID + "mmq" + SCHEDULE_TAIL;
+    public static final String HAS_SCHEDULE_MMQ = SCHEDULE_HEAD + "mmq" + SCHEDULE_MID + "mmq" + SCHEDULE_TAIL + "mmq" + SCHEDULE_EXTRAS_TAIL;
 
     /** Schedule predicate for the salon-search name-preview lateral's master alias {@code mm2}. */
-    public static final String HAS_SCHEDULE_MM2 = SCHEDULE_HEAD + "mm2" + SCHEDULE_MID + "mm2" + SCHEDULE_TAIL;
+    public static final String HAS_SCHEDULE_MM2 = SCHEDULE_HEAD + "mm2" + SCHEDULE_MID + "mm2" + SCHEDULE_TAIL + "mm2" + SCHEDULE_EXTRAS_TAIL;
 
     /** Bookable-master predicate (offers + schedule) for a master aliased {@code m}. */
     public static final String BOOKABLE_MASTER_M =
             OFFERS_HEAD + "m" + OFFERS_OWNER_SALON + "m" + OFFERS_OWNER_SALON_TAIL + "m"
                     + OFFERS_OWNER_INDEPENDENT + "m" + OFFERS_OWNER_INDEPENDENT_TAIL + "m" + OFFERS_TAIL
-                    + "  AND " + SCHEDULE_HEAD + "m" + SCHEDULE_MID + "m" + SCHEDULE_TAIL;
+                    + "  AND " + SCHEDULE_HEAD + "m" + SCHEDULE_MID + "m" + SCHEDULE_TAIL + "m" + SCHEDULE_EXTRAS_TAIL;
 
     /** Bookable-salon predicate (at least one active bookable master) for a salon aliased {@code s}. */
     public static final String BOOKABLE_SALON_S = SALON_HEAD + "s" + SALON_TAIL;
@@ -163,7 +176,7 @@ public final class MasterBookabilitySql {
      */
     public static String hasSchedule(String masterAlias) {
         requireAlias(masterAlias);
-        return SCHEDULE_HEAD + masterAlias + SCHEDULE_MID + masterAlias + SCHEDULE_TAIL;
+        return SCHEDULE_HEAD + masterAlias + SCHEDULE_MID + masterAlias + SCHEDULE_TAIL + masterAlias + SCHEDULE_EXTRAS_TAIL;
     }
 
     /**

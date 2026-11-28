@@ -134,4 +134,26 @@ class MasterBookabilitySqlTest {
             assertThat(open).as(sql).isEqualTo(close);
         }
     }
+
+    @Test
+    @DisplayName("B562 Scope 8: every alias form carries the extra-hours arm, correlated to its own alias, no DAY_OFF join")
+    void should_carryExtraHoursArm_when_anyScheduleFormRendered() {
+        String[][] forms = {
+                {MasterBookabilitySql.HAS_SCHEDULE_MAD, "mad"}, {MasterBookabilitySql.HAS_SCHEDULE_MMQ, "mmq"},
+                {MasterBookabilitySql.HAS_SCHEDULE_MM2, "mm2"}, {MasterBookabilitySql.hasSchedule("zz"), "zz"},
+                {MasterBookabilitySql.BOOKABLE_MASTER_M, "m"}, {MasterBookabilitySql.BOOKABLE_SALON_S, "bkm"}};
+        for (String[] form : forms) {
+            String sql = form[0].replaceAll("\\s+", " ");
+
+            assertThat(sql).as(form[1])
+                    .contains("FROM schedule_extra_hours seh WHERE seh.master_id = " + form[1] + ".id")
+                    .contains("seh.date >= :" + MasterBookabilitySql.TODAY_PARAM)
+                    .contains("seh.date - " + MasterBookabilitySql.HORIZON_DAYS + " <= :" + MasterBookabilitySql.TODAY_PARAM)
+                    .contains("schedule_extra_hours_intervals sehi WHERE sehi.extra_id = seh.id")
+                    .contains("schedule_extra_hours_times seht WHERE seht.extra_id = seh.id")
+                    .doesNotContain("DAY_OFF");
+            assertThat(sql.indexOf("schedule_extra_hours seh")).as("third OR arm, after the override arm")
+                    .isGreaterThan(sql.indexOf("schedule_exceptions se"));
+        }
+    }
 }

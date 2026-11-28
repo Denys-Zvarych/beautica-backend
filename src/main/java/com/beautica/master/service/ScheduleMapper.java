@@ -2,6 +2,8 @@ package com.beautica.master.service;
 
 import com.beautica.master.dto.EffectiveDayResponse;
 import com.beautica.master.dto.EffectiveDaySource;
+import com.beautica.master.dto.ExtraHoursDto;
+import com.beautica.master.dto.ExtraHoursResponse;
 import com.beautica.master.dto.ScheduleOverrideResponse;
 import com.beautica.master.dto.WeeklyScheduleDayResponse;
 import com.beautica.master.dto.WeeklyScheduleResponse;
@@ -11,6 +13,9 @@ import com.beautica.master.entity.OverrideDiscreteTime;
 import com.beautica.master.entity.ScheduleException;
 import com.beautica.master.entity.ScheduleExceptionInterval;
 import com.beautica.master.entity.ScheduleExceptionKind;
+import com.beautica.master.entity.ScheduleExtraHours;
+import com.beautica.master.entity.ScheduleExtraInterval;
+import com.beautica.master.entity.ScheduleExtraTime;
 import com.beautica.master.entity.WeekdayMode;
 import com.beautica.master.entity.WeeklySchedule;
 import com.beautica.master.entity.WeeklyScheduleDayWindow;
@@ -235,6 +240,26 @@ public class ScheduleMapper {
         LocalTime min = sortedTimes.get(0);
         LocalTime max = sortedTimes.get(sortedTimes.size() - 1);
         return List.of(new WorkIntervalDto(min, max));
+    }
+
+    /**
+     * Phase 561/562: the stored extras of one date, canonical ({@code intervals} sorted by start, {@code times}
+     * sorted and de-duplicated); the list of the row's other mode is empty, never {@code null}. The entity must
+     * have been loaded by a graph finder of {@code ScheduleExtraHoursRepository}.
+     */
+    public ExtraHoursDto toExtraHoursDto(ScheduleExtraHours extra) {
+        if (extra.getMode() == WeekdayMode.EXPLICIT_TIMES) {
+            return new ExtraHoursDto(WeekdayMode.EXPLICIT_TIMES, List.of(), extra.getTimes().stream()
+                    .map(ScheduleExtraTime::getSlotTime).sorted().distinct().collect(Collectors.toList()));
+        }
+        return new ExtraHoursDto(WeekdayMode.INTERVAL, extra.getIntervals().stream()
+                .map(i -> new WorkIntervalDto(i.getStartTime(), i.getEndTime())).sorted(BY_START).collect(Collectors.toList()), List.of());
+    }
+
+    /** Phase 561: the stored extras of one date with its date, for the list/replace responses. */
+    public ExtraHoursResponse toExtraHoursResponse(ScheduleExtraHours extra) {
+        ExtraHoursDto dto = toExtraHoursDto(extra);
+        return new ExtraHoursResponse(extra.getDate(), dto.mode(), dto.intervals(), dto.times());
     }
 
     /** True when the override closes the date (no availability). */

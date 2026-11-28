@@ -8,6 +8,7 @@ import com.beautica.common.exception.NotFoundException;
 import com.beautica.common.security.AuthorizationService;
 import com.beautica.master.dto.EffectiveDayResponse;
 import com.beautica.master.dto.EffectiveDaySource;
+import com.beautica.master.dto.ExtraHoursDto;
 import com.beautica.master.dto.MasterWorkingDayResponse;
 import com.beautica.master.dto.ScheduleOverrideRequest;
 import com.beautica.master.dto.ScheduleOverrideResponse;
@@ -21,12 +22,14 @@ import com.beautica.master.entity.OverrideDiscreteTime;
 import com.beautica.master.entity.ScheduleException;
 import com.beautica.master.entity.ScheduleExceptionInterval;
 import com.beautica.master.entity.ScheduleExceptionKind;
+import com.beautica.master.entity.ScheduleExtraHours;
 import com.beautica.master.entity.WeekdayMode;
 import com.beautica.master.entity.WeeklySchedule;
 import com.beautica.master.entity.WeeklyScheduleDayWindow;
 import com.beautica.master.entity.WorkingInterval;
 import com.beautica.master.repository.MasterRepository;
 import com.beautica.master.repository.ScheduleExceptionRepository;
+import com.beautica.master.repository.ScheduleExtraHoursRepository;
 import com.beautica.master.repository.WeeklyScheduleRepository;
 import com.beautica.service.service.SalonCatalogCacheEvictor;
 import lombok.RequiredArgsConstructor;
@@ -126,6 +129,9 @@ public class MasterScheduleService {
     private final com.beautica.common.cache.MasterProfileCacheEvictor masterProfileCacheEvictor;
     private final SalonCatalogCacheEvictor salonCatalogCacheEvictor;
     private final MasterSearchVisibilityGuard searchVisibilityGuard;
+    // Phase 562: «додаткові години» — merged into every resolved day (SCH-46); read-only here, written by
+    // ScheduleExtraHoursService.
+    private final ScheduleExtraHoursRepository extraHoursRepository;
 
     // ---- Step 2: weekly-template upsert -------------------------------------------------
 
@@ -184,6 +190,19 @@ public class MasterScheduleService {
     @Transactional
     public ScheduleOverrideResponse upsertOverride(
             UUID actorId, UUID masterId, ScheduleOverrideRequest request) {
+        return upsertOverride(actorId, masterId, request, () -> { });
+    }
+
+    /**
+     * {@link #upsertOverride(UUID, UUID, ScheduleOverrideRequest)} plus a hook run right after the override is
+     * saved and BEFORE the single search-visibility recheck and slot-cache eviction — the one place a caller
+     * can fold a second mutation of the same date into this write's one capture/flip pair and one eviction
+     * (B561 D7: a DAY_OFF write also removes the date's extra hours). The hook must not authorize, capture or
+     * evict on its own.
+     */
+    @Transactional
+    public ScheduleOverrideResponse upsertOverride(
+            UUID actorId, UUID masterId, ScheduleOverrideRequest request, Runnable afterOverrideSaved) {
 
         Master master = loadActiveMaster(masterId);
         authz.enforceCanManageMasterSchedule(actorId, master);
@@ -222,6 +241,7 @@ public class MasterScheduleService {
         replaceOverrideDiscreteTimes(override, explicitTimes ? request.times() : List.of());
 
         ScheduleException saved = scheduleExceptionRepository.save(override);
+        afterOverrideSaved.run();
         searchVisibilityGuard.clearSearchCachesIfFlipped(searchBefore);
         evictSlotsAfterCommit(master);
         return scheduleMapper.toOverrideResponse(saved);
@@ -327,6 +347,19 @@ public class MasterScheduleService {
      */
     @Transactional(readOnly = true)
     public EffectiveDayResponse resolveEffectiveDay(UUID masterId, LocalDate date) {
+        EffectiveDayResponse base = resolveBaseDay(masterId, date);
+        // Phase 562: base ∪ extras — the base fields stay the base, the merged view rides beside them.
+        ExtraHoursDto extra = extraHoursRepository.findByMasterIdAndDate(masterId, date)
+                .map(scheduleMapper::toExtraHoursDto).orElse(null);
+        return ExtraHoursMerger.apply(base, extra);
+    }
+
+    /**
+     * The date's BASE alone (override, else template, else none) — no extra-hours lookup. For a caller that
+     * already holds the date's extras row (ScheduleExtraHoursService) and would otherwise pay for it twice.
+     */
+    @Transactional(readOnly = true)
+    public EffectiveDayResponse resolveBaseDay(UUID masterId, LocalDate date) {
         var override = scheduleExceptionRepository.findByMasterIdAndDateWithIntervals(masterId, date);
         if (override.isPresent()) {
             return resolveFromOverride(date, override.get());
@@ -394,7 +427,8 @@ public class MasterScheduleService {
         BatchLoadedRows rows = loadRowsForMasters(List.of(masterId), from, to, false);
         return foldDates(dates,
                 rows.overridesByMaster().getOrDefault(masterId, Map.of()),
-                rows.windowsByMaster().getOrDefault(masterId, List.of()));
+                rows.windowsByMaster().getOrDefault(masterId, List.of()),
+                rows.extrasByMaster().getOrDefault(masterId, Map.of()));
     }
 
     /**
@@ -517,7 +551,8 @@ public class MasterScheduleService {
         for (UUID masterId : masterIds) {
             LazyFoldedDays view = lazyFoldedDays(dates,
                     rows.overridesByMaster().getOrDefault(masterId, Map.of()),
-                    rows.windowsByMaster().getOrDefault(masterId, List.of()));
+                    rows.windowsByMaster().getOrDefault(masterId, List.of()),
+                    rows.extrasByMaster().getOrDefault(masterId, Map.of()));
             T reduced = reducer.apply(masterId, view);
             // AFTER apply, never during: resolveEffectiveRangeBatch's List.copyOf(days) forces the
             // whole view from INSIDE the reducer and must keep working.
@@ -542,8 +577,9 @@ public class MasterScheduleService {
      * by {@code SalonCatalogueBatchLoadIT}'s case 15c.
      */
     private LazyFoldedDays lazyFoldedDays(List<LocalDate> dates,
-            Map<LocalDate, ScheduleException> overridesByDate, List<ScheduleTemplate> windows) {
-        return new LazyFoldedDays(dates, overridesByDate, windows);
+            Map<LocalDate, ScheduleException> overridesByDate, List<ScheduleTemplate> windows,
+            Map<LocalDate, ExtraHoursDto> extrasByDate) {
+        return new LazyFoldedDays(dates, overridesByDate, windows, extrasByDate);
     }
 
     /**
@@ -557,15 +593,18 @@ public class MasterScheduleService {
         private final List<LocalDate> dates;
         private final Map<LocalDate, ScheduleException> overridesByDate;
         private final List<ScheduleTemplate> windows;
+        private final Map<LocalDate, ExtraHoursDto> extrasByDate;
         private final EffectiveDayResponse[] memo;
         private Duration longestPossibleSpan;
         private boolean spent;
 
         private LazyFoldedDays(List<LocalDate> dates,
-                Map<LocalDate, ScheduleException> overridesByDate, List<ScheduleTemplate> windows) {
+                Map<LocalDate, ScheduleException> overridesByDate, List<ScheduleTemplate> windows,
+                Map<LocalDate, ExtraHoursDto> extrasByDate) {
             this.dates = dates;
             this.overridesByDate = overridesByDate;
             this.windows = windows;
+            this.extrasByDate = extrasByDate;
             this.memo = new EffectiveDayResponse[dates.size()];
         }
 
@@ -588,7 +627,7 @@ public class MasterScheduleService {
             }
             EffectiveDayResponse folded = memo[index];
             if (folded == null) {
-                folded = foldDate(dates.get(index), overridesByDate, windows).day();
+                folded = foldDate(dates.get(index), overridesByDate, windows, extrasByDate).day();
                 memo[index] = folded;
             }
             return folded;
@@ -604,8 +643,8 @@ public class MasterScheduleService {
                 throw new IllegalStateException("reduceEffectiveRangeBatch's day view is SPENT");
             }
             if (longestPossibleSpan == null) {
-                longestPossibleSpan =
-                        ScheduleSpanBound.longestPossibleSpan(windows, overridesByDate.values());
+                longestPossibleSpan = ScheduleSpanBound.longestPossibleSpan(
+                        windows, overridesByDate.values(), extrasByDate.values());
             }
             return longestPossibleSpan;
         }
@@ -641,7 +680,15 @@ public class MasterScheduleService {
         Map<UUID, List<ScheduleTemplate>> windowsByMaster = projectedTemplates
                 ? loadProjectedTemplates(masterIds, from, to)
                 : loadEntityTemplates(masterIds, from, to);
-        return new BatchLoadedRows(overridesByMaster, windowsByMaster);
+        // Phase 562: one more statement for ALL masters' extras of the window (never one per master).
+        Map<UUID, Map<LocalDate, ExtraHoursDto>> extrasByMaster = extraHoursRepository
+                .findByMasterIdsAndDateBetween(masterIds, from, to).stream()
+                .collect(Collectors.groupingBy(
+                        e -> e.getMaster().getId(),
+                        LinkedHashMap::new,
+                        Collectors.toMap(ScheduleExtraHours::getDate, scheduleMapper::toExtraHoursDto,
+                                (a, b) -> a, LinkedHashMap::new)));
+        return new BatchLoadedRows(overridesByMaster, windowsByMaster, extrasByMaster);
     }
 
     /**
@@ -676,10 +723,11 @@ public class MasterScheduleService {
         return new EntityScheduleTemplate(schedule, scheduleMapper);
     }
 
-    /** Two batched, master-grouped result sets — see {@link #loadRowsForMasters}. */
+    /** Three batched, master-grouped result sets — see {@link #loadRowsForMasters}. */
     private record BatchLoadedRows(
             Map<UUID, Map<LocalDate, ScheduleException>> overridesByMaster,
-            Map<UUID, List<ScheduleTemplate>> windowsByMaster) {
+            Map<UUID, List<ScheduleTemplate>> windowsByMaster,
+            Map<UUID, Map<LocalDate, ExtraHoursDto>> extrasByMaster) {
     }
 
     /**
@@ -689,10 +737,11 @@ public class MasterScheduleService {
      * called once (the single-master case) or once per master in a batch — one fold, never a second.
      */
     private List<ResolvedDay> foldDates(List<LocalDate> dates,
-            Map<LocalDate, ScheduleException> overridesByDate, List<ScheduleTemplate> windows) {
+            Map<LocalDate, ScheduleException> overridesByDate, List<ScheduleTemplate> windows,
+            Map<LocalDate, ExtraHoursDto> extrasByDate) {
         List<ResolvedDay> result = new ArrayList<>(dates.size());
         for (LocalDate date : dates) {
-            result.add(foldDate(date, overridesByDate, windows));
+            result.add(foldDate(date, overridesByDate, windows, extrasByDate));
         }
         return result;
     }
@@ -704,13 +753,17 @@ public class MasterScheduleService {
      * different number of times, which is why their verdicts cannot diverge.
      */
     private ResolvedDay foldDate(LocalDate date,
-            Map<LocalDate, ScheduleException> overridesByDate, List<ScheduleTemplate> windows) {
+            Map<LocalDate, ScheduleException> overridesByDate, List<ScheduleTemplate> windows,
+            Map<LocalDate, ExtraHoursDto> extrasByDate) {
+        // Phase 562: precedence is unchanged (override beats template beats gap) — the extras are merged on
+        // top of whichever base it picks, by the one ExtraHoursMerger, never by a second precedence rule.
+        ExtraHoursDto extra = extrasByDate.get(date);
         ScheduleException override = overridesByDate.get(date);
         if (override != null) {
-            return new ResolvedDay(resolveFromOverride(date, override), override, null);
+            return ResolvedDay.of(resolveFromOverride(date, override), extra, override, null);
         }
         ScheduleTemplate covering = firstCovering(windows, date);
-        return new ResolvedDay(resolveFromTemplate(date, covering), null, covering);
+        return ResolvedDay.of(resolveFromTemplate(date, covering), extra, null, covering);
     }
 
     /**
@@ -719,7 +772,14 @@ public class MasterScheduleService {
      * {@code override}/{@code covering} is non-null (and both are null for a {@code NO_SCHEDULE} date).
      */
     private record ResolvedDay(
-            EffectiveDayResponse day, ScheduleException override, ScheduleTemplate covering) {
+            EffectiveDayResponse day, EffectiveDayResponse base, ExtraHoursDto extra,
+            ScheduleException override, ScheduleTemplate covering) {
+
+        /** {@code day} is the merged view; {@code base} the pre-merge day {@link #withWindow} decorates. */
+        static ResolvedDay of(EffectiveDayResponse base, ExtraHoursDto extra,
+                              ScheduleException override, ScheduleTemplate covering) {
+            return new ResolvedDay(ExtraHoursMerger.apply(base, extra), base, extra, override, covering);
+        }
     }
 
     /**
@@ -734,23 +794,27 @@ public class MasterScheduleService {
      * on this path.
      */
     private EffectiveDayResponse withWindow(ResolvedDay resolved) {
-        EffectiveDayResponse day = resolved.day();
-        boolean explicitTimes = day.times() != null && !day.times().isEmpty();
-        if (day.intervals().isEmpty() || explicitTimes) {
-            return day;
+        // The window belongs to the BASE (SCH-46: extras never carry one), so it is decorated onto the base
+        // day and the extras are merged on top afterwards — the merged view is unaffected by the window.
+        EffectiveDayResponse base = resolved.base();
+        boolean explicitTimes = base.times() != null && !base.times().isEmpty();
+        if (base.intervals().isEmpty() || explicitTimes) {
+            return resolved.day();
         }
+        EffectiveDayResponse windowed;
         if (resolved.override() != null) {
-            return scheduleMapper.toEffectiveDayWithWindow(day.date(), day.source(), day.intervals(),
+            windowed = scheduleMapper.toEffectiveDayWithWindow(base.date(), base.source(), base.intervals(),
                     resolved.override().getWindowStart(), resolved.override().getWindowEnd());
+        } else if (resolved.covering() instanceof EntityScheduleTemplate covering) {
+            // Only the entity path (foldRange) reaches here; a projected template carries no day windows.
+            var window = scheduleMapper.findDayWindow(covering.schedule(), dateMath.isoDow(base.date()));
+            windowed = scheduleMapper.toEffectiveDayWithWindow(base.date(), base.source(), base.intervals(),
+                    window.map(WeeklyScheduleDayWindow::getWindowStart).orElse(null),
+                    window.map(WeeklyScheduleDayWindow::getWindowEnd).orElse(null));
+        } else {
+            return resolved.day();
         }
-        // Only the entity path (foldRange) reaches here; a projected template carries no day windows.
-        if (!(resolved.covering() instanceof EntityScheduleTemplate covering)) {
-            return day;
-        }
-        var window = scheduleMapper.findDayWindow(covering.schedule(), dateMath.isoDow(day.date()));
-        return scheduleMapper.toEffectiveDayWithWindow(day.date(), day.source(), day.intervals(),
-                window.map(WeeklyScheduleDayWindow::getWindowStart).orElse(null),
-                window.map(WeeklyScheduleDayWindow::getWindowEnd).orElse(null));
+        return ExtraHoursMerger.apply(windowed, resolved.extra());
     }
 
     // ---- Step 7 (Phase 15.11): CLIENT-safe boolean working-day resolver -----------------
@@ -826,14 +890,17 @@ public class MasterScheduleService {
 
         for (LocalDate date : dates) {
             ScheduleException override = overridesByDate.get(date);
-            EffectiveDayResponse day = override != null
+            EffectiveDayResponse base = override != null
                     ? resolveFromOverride(date, override)
                     : resolveFromTemplate(date, firstCovering(windows, date));
-            if (day.isWorkingDay()) {
+            if (base.isWorkingDay()) {
                 return true;
             }
         }
-        return false;
+        // Phase 562: a date that carries only extra hours is a usable day too — looked up only when no base day
+        // works. An extras row always has content, and any base-working date already returned above, so one
+        // row in the window is enough.
+        return !extraHoursRepository.findByMasterIdAndDateBetween(masterId, from, to).isEmpty();
     }
 
     // ---- resolver helpers ---------------------------------------------------------------
@@ -1104,7 +1171,7 @@ public class MasterScheduleService {
      * (see {@link #normalizeDayTimes}); here we reject the empty/oversized cases that {@code @AssertTrue}
      * does not (a malformed payload that reached the service is defended in depth).
      */
-    private void validateDayTimes(List<LocalTime> times) {
+    void validateDayTimes(List<LocalTime> times) {
         if (times == null || times.isEmpty()) {
             throw new BusinessException("An EXPLICIT_TIMES day must have at least one time");
         }
@@ -1115,7 +1182,7 @@ public class MasterScheduleService {
     }
 
     /** Seconds-zeroed, de-duplicated, ascending discrete times for one day. */
-    private List<LocalTime> normalizeDayTimes(List<LocalTime> times) {
+    List<LocalTime> normalizeDayTimes(List<LocalTime> times) {
         if (times == null) {
             return List.of();
         }
@@ -1160,7 +1227,7 @@ public class MasterScheduleService {
         }
     }
 
-    private void assertIntervalsNonOverlapping(List<WorkIntervalDto> intervals) {
+    void assertIntervalsNonOverlapping(List<WorkIntervalDto> intervals) {
         if (intervals == null || intervals.isEmpty()) {
             return;
         }
@@ -1215,7 +1282,7 @@ public class MasterScheduleService {
         }
     }
 
-    private LocalTime zeroSeconds(LocalTime time) {
+    LocalTime zeroSeconds(LocalTime time) {
         return time.withSecond(0).withNano(0);
     }
 
@@ -1246,7 +1313,7 @@ public class MasterScheduleService {
      * was; the write paths bracket their mutation with {@link MasterSearchVisibilityGuard} instead,
      * which clears search only when the master's verdict actually flips (audit 2026-10-05, finding 1).
      */
-    private void evictSlotsAfterCommit(Master master) {
+    void evictSlotsAfterCommit(Master master) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             return;
         }

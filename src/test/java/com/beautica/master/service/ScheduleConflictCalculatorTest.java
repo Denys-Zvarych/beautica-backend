@@ -170,4 +170,40 @@ class ScheduleConflictCalculatorTest {
 
         assertThat(conflicts).isFalse();
     }
+
+    // ---- B562: the merged-day overload ---------------------------------------------------
+
+    @Test
+    void should_notConflict_when_bookingFitsAWindowOfTheMergedDay() {
+        ExtraHoursMerger.AvailableDay merged = new ExtraHoursMerger.AvailableDay(
+                List.of(new WorkIntervalDto(LocalTime.of(18, 0), LocalTime.of(20, 0))), List.of());
+
+        assertThat(ScheduleConflictCalculator.conflicts(
+                merged, DATE, kyiv(LocalTime.of(19, 0)), kyiv(LocalTime.of(19, 30)))).isFalse();
+    }
+
+    @Test
+    void should_notConflict_when_bookingStartsAtADeclaredTimeOfTheMergedDay() {
+        ExtraHoursMerger.AvailableDay merged = new ExtraHoursMerger.AvailableDay(
+                List.of(), List.of(LocalTime.of(19, 0)));
+
+        assertThat(ScheduleConflictCalculator.conflicts(
+                merged, DATE, kyiv(LocalTime.of(19, 0)), kyiv(LocalTime.of(20, 0)))).isFalse();
+    }
+
+    @Test
+    void should_conflict_when_bookingFitsNeitherPartOfAMixedDay() {
+        ExtraHoursMerger.AvailableDay merged = new ExtraHoursMerger.AvailableDay(
+                List.of(new WorkIntervalDto(LocalTime.of(9, 0), LocalTime.of(11, 0))), List.of(LocalTime.of(19, 0)));
+
+        assertThat(ScheduleConflictCalculator.conflicts(
+                merged, DATE, kyiv(LocalTime.of(14, 0)), kyiv(LocalTime.of(15, 0)))).isTrue();
+    }
+
+    @Test
+    void should_conflict_when_theMergedDayIsEmpty() {
+        assertThat(ScheduleConflictCalculator.conflicts(
+                new ExtraHoursMerger.AvailableDay(List.of(), List.of()), DATE,
+                kyiv(LocalTime.of(10, 0)), kyiv(LocalTime.of(11, 0)))).isTrue();
+    }
 }

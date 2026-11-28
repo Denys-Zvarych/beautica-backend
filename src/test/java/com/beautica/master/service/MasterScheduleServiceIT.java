@@ -90,6 +90,17 @@ class MasterScheduleServiceIT extends AbstractIntegrationTest {
     // Safe-margin future dates: well clear of "today" so no-past-edit never trips by accident.
     private static final LocalDate FUTURE_FROM = LocalDate.now().plusDays(30);
 
+    /** B562: {@code count} extra-hours rows on consecutive dates from {@code first}, each with one window. */
+    private void seedExtraHoursRows(UUID masterId, LocalDate first, int count) {
+        for (int i = 0; i < count; i++) {
+            UUID extraId = UUID.randomUUID();
+            jdbcTemplate.update("INSERT INTO schedule_extra_hours (id, master_id, date, mode) "
+                    + "VALUES (?, ?, ?, 'INTERVAL')", extraId, masterId, first.plusDays(i));
+            jdbcTemplate.update("INSERT INTO schedule_extra_hours_intervals (id, extra_id, start_time, end_time) "
+                    + "VALUES (?, ?, TIME '18:00', TIME '19:00')", UUID.randomUUID(), extraId);
+        }
+    }
+
     /**
      * Upper bound on statements issued by one AVAILABILITY-path fold — {@code resolveEffectiveRange} and
      * {@code getClientWorkingDays} — SHARED by the 28-day and the 90-day guard so the two can never drift
@@ -116,13 +127,17 @@ class MasterScheduleServiceIT extends AbstractIntegrationTest {
      * Detecting that is {@code P1d}'s job (the differential guard); see it before assuming this number
      * protects anything it does not.
      *
+     * <p><b>5 since B562 (extra hours).</b> Every fold now loads the master's extras for the window in ONE more
+     * statement ({@code ScheduleExtraHoursRepository}) — span-independent, never per date — so the ceiling rose
+     * from 4 to 5. The same one-statement-of-slack argument applies.
+     *
      * <p><b>Back to 4 in Phase 15.12 (resolver split).</b> It was briefly 5 while the window projection ran
      * inside the shared resolver. The split moved that projection to a decoration step on
      * {@code resolveEffectiveRangeForDisplay} alone, so no availability caller loads {@code dayWindows} —
      * see {@link #MAX_DISPLAY_RESOLVER_QUERIES}. Keeping this tight is the point: it is what would catch a
      * future change quietly re-attaching the window to the availability path.
      */
-    private static final long MAX_RESOLVER_QUERIES = 4L;
+    private static final long MAX_RESOLVER_QUERIES = 5L;
 
     /**
      * Upper bound for the DISPLAY fold ({@code resolveEffectiveRangeForDisplay}), which additionally
@@ -567,6 +582,8 @@ class MasterScheduleServiceIT extends AbstractIntegrationTest {
             scheduleService.upsertOverride(m.actorId(), m.masterId(),
                     new ScheduleOverrideRequest(monday.plusDays(20), ScheduleExceptionKind.CUSTOM_HOURS,
                             List.of(iv(8, 9))));
+            // B562: extras present on 5 dates — the bound must hold exactly as without them.
+            seedExtraHoursRows(m.masterId(), monday.plusDays(1), 5);
 
             // A 28-day span across four weeks.
             Measured<List<EffectiveDayResponse>> measured = measure(() ->
@@ -1207,11 +1224,14 @@ class MasterScheduleServiceIT extends AbstractIntegrationTest {
             // the leak class this guard exists for is unaffected. A DAY_OFF like the one asserted above
             // projects them as null.
             assertThat(EffectiveDayResponse.class.getRecordComponents())
-                    .as("EffectiveDayResponse exposes exactly date/source/intervals/times/window bounds "
-                            + "(V83 removed reason/note; 15.8 added times; 15.12 added the window; NOT mode)")
+                    .as("EffectiveDayResponse exposes exactly date/source/intervals/times/window bounds + the B562 extra-hours fields "
+                            + "(V83 removed reason/note; 15.8 added times; 15.12 added the window; B562 added extra/available*; NOT mode)")
                     .extracting(java.lang.reflect.RecordComponent::getName)
                     .containsExactlyInAnyOrder(
-                            "date", "source", "intervals", "times", "windowStart", "windowEnd");
+                            "date", "source", "intervals", "times", "windowStart", "windowEnd",
+                            // B562 (additive): the date's extra hours alone + the merged availability view;
+                            // availableWindows is the internal, @JsonIgnore'd real-window part (never serialized).
+                            "extra", "availableIntervals", "availableTimes", "availableWindows");
             assertThat(pub.windowStart())
                     .as("a DAY_OFF has no working window to describe").isNull();
             assertThat(pub.windowEnd()).isNull();
@@ -1244,6 +1264,7 @@ class MasterScheduleServiceIT extends AbstractIntegrationTest {
             scheduleService.upsertOverride(m.actorId(), m.masterId(),
                     new ScheduleOverrideRequest(monday.plusDays(60), ScheduleExceptionKind.CUSTOM_HOURS,
                             List.of(iv(8, 9))));
+            seedExtraHoursRows(m.masterId(), monday.plusDays(1), 12);
 
             // 90 inclusive days (monday .. monday+89).
             Measured<List<EffectiveDayResponse>> measured = measure(() ->

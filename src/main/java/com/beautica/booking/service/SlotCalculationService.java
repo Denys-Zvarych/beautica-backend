@@ -31,6 +31,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -42,6 +43,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -568,12 +570,14 @@ public class SlotCalculationService {
         // day-offs. NO_SCHEDULE (gap) or OVERRIDE_DAY_OFF resolve to empty intervals — no slots.
         //
         // Phase 15.8/15.9 EXPLICIT_TIMES days are answered from their DECLARED times, never from the
-        // derived [min..max] window the resolver also projects — see #isExplicitTimes / the
+        // derived [min..max] window the resolver also projects — see #declaredTimesOf / the
         // TimeSlotCalculator#calculateDeclaredSlots Javadoc for the bug that motivated this.
+        //
+        // Phase 562: the day read here is the MERGED one (base ∪ extra hours, SCH-46) — a date with only extra
+        // hours yields slots, and a mixed day (windows + declared times) offers both parts' starts.
         EffectiveDayResponse effective = masterScheduleService.resolveEffectiveDay(masterId, date);
-        List<WorkIntervalDto> intervals = effective.intervals();
-        boolean explicitTimes = isExplicitTimes(effective);
-        if (!explicitTimes && (intervals == null || intervals.isEmpty())) {
+        List<WorkIntervalDto> intervals = windowsOf(effective);
+        if (!hasAvailability(effective)) {
             return Optional.empty();
         }
 
@@ -597,7 +601,7 @@ public class SlotCalculationService {
         // midnight — see TimeSlotCalculator#calculateDeclaredSlots), so the tight single-day window is
         // always sufficient for them.
         OffsetDateTime dayStart = date.atStartOfDay(TimeZones.KYIV).toOffsetDateTime();
-        boolean crossesMidnight = !explicitTimes && intervals.stream()
+        boolean crossesMidnight = intervals.stream()
                 .anyMatch(iv -> !iv.endTime().isAfter(iv.startTime()));
         LocalDate windowEndDate = crossesMidnight ? date.plusDays(2) : date.plusDays(1);
         OffsetDateTime dayEnd = windowEndDate.atStartOfDay(TimeZones.KYIV).toOffsetDateTime();
@@ -1266,22 +1270,30 @@ public class SlotCalculationService {
     }
 
     /**
-     * <b>THE per-day slot-shape switch.</b> True iff {@code day}'s effective schedule is an
-     * {@code EXPLICIT_TIMES} one (a weekly-template weekday or a per-date {@code CUSTOM_HOURS} override
-     * carrying discrete start times — Phase 15.8 / 15.9), in which case its bookable starts are exactly
-     * those declared times and its {@code intervals} carry only the DERIVED display window
-     * {@code [min..max]} ({@code ScheduleMapper#toDerivedWindow}).
+     * <b>THE per-day slot-shape accessors</b> (Phase 562 replaces the former either/or {@code isExplicitTimes}
+     * switch). A resolved day's MERGED availability (base ∪ extra hours, SCH-46) has up to two independent
+     * parts: real INTERVAL windows ({@link EffectiveDayResponse#availableWindows()} — the 30-minute grid is
+     * generated from these, never from the derived {@code [min..max]} display window) and DECLARED start times
+     * ({@link EffectiveDayResponse#availableTimes()} — offered exactly as declared, see
+     * {@link TimeSlotCalculator#calculateDeclaredSlots}). A pure INTERVAL or pure EXPLICIT_TIMES day has just
+     * one part and is answered byte-for-byte as before; a mixed day (only after a later base change under
+     * existing extras) runs each part's own calculator and unions the starts — no mode is converted.
      *
-     * <p>Read by BOTH the materialised slot list ({@link #computeDayFreeRanges}) and the day-gate
-     * predicate ({@link #isDayBookable}), so {@code working-days} and {@code /slots} branch on the same
-     * one-line rule and cannot diverge on the shape of a day (pinned by
+     * <p>Read by the materialised slot list ({@link #computeDayFreeRanges}), the membership check
+     * ({@link #dayFreeRangesContainStart}) and the day-gate predicate ({@link #isDayBookable}), so
+     * {@code working-days} and {@code /slots} cannot diverge on the shape of a day (pinned by
      * {@code BookingAvailabilityAgreementIT}).
-     *
-     * <p>{@code times} is {@code null} on every non-EXPLICIT_TIMES day (see
-     * {@link EffectiveDayResponse}), hence the explicit null check rather than an emptiness test alone.
      */
-    private boolean isExplicitTimes(EffectiveDayResponse day) {
-        return day.times() != null && !day.times().isEmpty();
+    private static List<WorkIntervalDto> windowsOf(EffectiveDayResponse day) {
+        return day.availableWindows() == null ? List.of() : day.availableWindows();
+    }
+
+    private static List<LocalTime> declaredTimesOf(EffectiveDayResponse day) {
+        return day.availableTimes() == null ? List.of() : day.availableTimes();
+    }
+
+    private static boolean hasAvailability(EffectiveDayResponse day) {
+        return !windowsOf(day).isEmpty() || !declaredTimesOf(day).isEmpty();
     }
 
     /**
@@ -1303,25 +1315,40 @@ public class SlotCalculationService {
     private List<TimeRange> computeDayFreeRanges(
             LocalDate date, EffectiveDayResponse day, Duration totalDuration,
             List<TimeRange> occupied, Instant cutoff) {
-        if (isExplicitTimes(day)) {
-            return timeSlotCalculator.calculateDeclaredSlots(
-                    date, day.times(), totalDuration, occupied, cutoff);
+        List<WorkIntervalDto> windows = windowsOf(day);
+        List<LocalTime> declared = declaredTimesOf(day);
+        if (windows.isEmpty() && !declared.isEmpty()) {
+            return timeSlotCalculator.calculateDeclaredSlots(date, declared, totalDuration, occupied, cutoff);
         }
         List<TimeRange> result = new ArrayList<>();
-        for (WorkIntervalDto interval : day.intervals()) {
+        for (WorkIntervalDto interval : windows) {
             result.addAll(timeSlotCalculator.calculateAvailableSlots(
                     date, interval.startTime(), interval.endTime(), totalDuration, SLOT_STEP, occupied,
                     cutoff));
         }
-        return result;
+        if (declared.isEmpty()) {
+            return result;
+        }
+        // Mixed day (SCH-46): the sorted, de-duplicated union of the window grid starts and the declared times.
+        result.addAll(timeSlotCalculator.calculateDeclaredSlots(date, declared, totalDuration, occupied, cutoff));
+        return uniqueByStart(result);
+    }
+
+    /** Ranges sorted by start, one per start instant (a declared time on a grid start is offered once). */
+    private static List<TimeRange> uniqueByStart(List<TimeRange> ranges) {
+        Map<Instant, TimeRange> byStart = new TreeMap<>();
+        for (TimeRange range : ranges) {
+            byStart.putIfAbsent(range.start(), range);
+        }
+        return new ArrayList<>(byStart.values());
     }
 
     /**
      * <b>Membership counterpart of {@link #computeDayFreeRanges}</b> (perf LOW, 2026-08-18): true iff
      * one of the free ranges that method would return starts at exactly {@code startsAt}.
      *
-     * <p>Deliberately a mirror of that method line for line — the same {@link #isExplicitTimes} shape
-     * switch, the same {@link TimeSlotCalculator} calls with the same arguments, the same per-interval
+     * <p>Deliberately a mirror of that method line for line — the same {@link #windowsOf}/{@link #declaredTimesOf} shape
+     * accessors, the same {@link TimeSlotCalculator} calls with the same arguments, the same per-interval
      * iteration order — differing only in that the test is applied per interval and returns at the
      * first matching INTERVAL, instead of accumulating every range for the caller to scan. It is
      * {@link #isDayBookable}'s loop shape with an equality predicate in place of "any" — and, like
@@ -1342,11 +1369,12 @@ public class SlotCalculationService {
     private boolean dayFreeRangesContainStart(
             LocalDate date, EffectiveDayResponse day, Duration totalDuration,
             List<TimeRange> occupied, Instant cutoff, Instant startsAt) {
-        if (isExplicitTimes(day)) {
-            return startsOneOf(timeSlotCalculator.calculateDeclaredSlots(
-                    date, day.times(), totalDuration, occupied, cutoff), startsAt);
+        List<LocalTime> declared = declaredTimesOf(day);
+        if (!declared.isEmpty() && startsOneOf(timeSlotCalculator.calculateDeclaredSlots(
+                date, declared, totalDuration, occupied, cutoff), startsAt)) {
+            return true;
         }
-        for (WorkIntervalDto interval : day.intervals()) {
+        for (WorkIntervalDto interval : windowsOf(day)) {
             if (startsOneOf(timeSlotCalculator.calculateAvailableSlots(
                     date, interval.startTime(), interval.endTime(), totalDuration, SLOT_STEP, occupied,
                     cutoff), startsAt)) {
@@ -1417,20 +1445,17 @@ public class SlotCalculationService {
             EffectiveDayResponse day, Duration totalDuration,
             Map<LocalDate, List<TimeRange>> occupiedByDay, Instant cutoff) {
         List<TimeRange> occupied = occupiedByDay.getOrDefault(day.date(), List.of());
-        // EXPLICIT_TIMES: same shape switch (#isExplicitTimes) and same declared-times predicate the
-        // slot list uses, only short-circuiting — so a day whose declared times ALL fail the filters
-        // (past the cutoff, occupied, or unable to finish inside the Kyiv day) reports working = false,
-        // exactly matching the empty slot list. The derived [min..max] window is deliberately NOT
-        // consulted here either.
-        if (isExplicitTimes(day)) {
-            return timeSlotCalculator.hasDeclaredSlot(
-                    day.date(), day.times(), totalDuration, occupied, cutoff);
+        // Declared times: same shape accessors (#declaredTimesOf) and same declared-times predicate the slot
+        // list uses, only short-circuiting — so a day whose declared times ALL fail the filters (past the
+        // cutoff, occupied, or unable to finish inside the Kyiv day) reports working = false, exactly
+        // matching the empty slot list. The derived [min..max] display window is deliberately NOT consulted
+        // here either (Phase 562: it is not even part of availableWindows).
+        List<LocalTime> declared = declaredTimesOf(day);
+        if (!declared.isEmpty() && timeSlotCalculator.hasDeclaredSlot(
+                day.date(), declared, totalDuration, occupied, cutoff)) {
+            return true;
         }
-        List<WorkIntervalDto> intervals = day.intervals();
-        if (intervals == null || intervals.isEmpty()) {
-            return false;
-        }
-        for (WorkIntervalDto interval : intervals) {
+        for (WorkIntervalDto interval : windowsOf(day)) {
             if (timeSlotCalculator.hasAvailableSlot(
                     day.date(), interval.startTime(), interval.endTime(), totalDuration, SLOT_STEP,
                     occupied, cutoff)) {

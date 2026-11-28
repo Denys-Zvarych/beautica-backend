@@ -1,5 +1,6 @@
 package com.beautica.master.service;
 
+import com.beautica.master.dto.ExtraHoursDto;
 import com.beautica.master.dto.WorkIntervalDto;
 import com.beautica.master.entity.ScheduleException;
 import com.beautica.master.entity.ScheduleExceptionKind;
@@ -29,7 +30,19 @@ final class ScheduleSpanBound {
 
     static Duration longestPossibleSpan(
             Collection<ScheduleTemplate> templates, Collection<ScheduleException> overrides) {
-        Duration longest = Duration.ZERO;
+        return longestPossibleSpan(templates, overrides, List.of());
+    }
+
+    /**
+     * Phase 562: a date with extra hours counts as a WHOLE day — the merged day (base ∪ extras) can be longer
+     * than any base or extra window alone (a touching extra window extends the base window), so measuring the
+     * parts could under-estimate and skip a bookable master. A full day never under-estimates; the cost is only
+     * that a master with extras in range is walked, not skipped.
+     */
+    static Duration longestPossibleSpan(
+            Collection<ScheduleTemplate> templates, Collection<ScheduleException> overrides,
+            Collection<ExtraHoursDto> extras) {
+        Duration longest = extras.isEmpty() ? Duration.ZERO : FULL_DAY;
         for (ScheduleTemplate template : templates) {
             for (int dow = FIRST_ISO_DOW; dow <= LAST_ISO_DOW; dow++) {
                 longest = max(longest, longestOfIntervals(template.intervalsForDay(dow)));

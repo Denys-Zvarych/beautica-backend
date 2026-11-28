@@ -141,6 +141,22 @@ public final class BookableMasterSeeder {
     }
 
     /**
+     * B562: {@code count} extra-hours rows for the master — one evening window (18:00–19:00) on each of the
+     * next {@code count} days starting the day after tomorrow. Lets statement-count gates prove the extras load
+     * stays one batched statement however many rows exist.
+     */
+    public static void seedExtraHours(JdbcTemplate jdbc, UUID masterId, int count) {
+        LocalDate today = LocalDate.now(KYIV);
+        for (int i = 0; i < count; i++) {
+            UUID extraId = UUID.randomUUID();
+            jdbc.update("INSERT INTO schedule_extra_hours (id, master_id, date, mode) VALUES (?, ?, ?, 'INTERVAL')",
+                    extraId, masterId, today.plusDays(2L + i));
+            jdbc.update("INSERT INTO schedule_extra_hours_intervals (id, extra_id, start_time, end_time) "
+                    + "VALUES (?, ?, TIME '18:00', TIME '19:00')", UUID.randomUUID(), extraId);
+        }
+    }
+
+    /**
      * Gives {@code masterId} an open-ended weekly template with a 09:00–17:00 interval on EVERY ISO
      * weekday, so the master always has free future slots. Every weekday is seeded rather than just
      * today's so the fixture cannot go stale when the suite runs after 17:00 local.

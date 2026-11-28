@@ -10,6 +10,12 @@ import com.beautica.common.TimeZones;
 import com.beautica.common.cache.MasterCachePrefixEvictor;
 import com.beautica.common.exception.BusinessException;
 import com.beautica.common.exception.ScheduleOverrideDeclineBudgetExceededException;
+import com.beautica.master.dto.AddExtraHoursRequest;
+import com.beautica.master.dto.EffectiveDayResponse;
+import com.beautica.master.dto.ExtraHoursConflictQueryRequest;
+import com.beautica.master.dto.ExtraHoursDto;
+import com.beautica.master.dto.ExtraHoursRequest;
+import com.beautica.master.dto.ExtraHoursResponse;
 import com.beautica.master.dto.OverrideConflictPreviewResponse;
 import com.beautica.master.dto.OverrideConflictResponse;
 import com.beautica.master.dto.ScheduleOverrideRequest;
@@ -17,9 +23,15 @@ import com.beautica.master.dto.ScheduleOverrideResponse;
 import com.beautica.master.dto.WorkIntervalDto;
 import com.beautica.master.entity.ScheduleExceptionKind;
 import com.beautica.master.entity.WeekdayMode;
+import com.beautica.master.service.ExtraHoursMerger;
+import com.beautica.master.service.ExtraHoursMerger.AvailableDay;
 import com.beautica.master.service.MasterScheduleService;
 import com.beautica.master.service.ScheduleConflictCalculator;
 import com.beautica.master.service.ScheduleDateMath;
+import com.beautica.master.service.ScheduleExtraHoursService;
+import com.beautica.master.service.ScheduleExtraHoursService.ExtraHoursChange;
+import com.beautica.master.service.ScheduleExtraHoursService.ReplacePlan;
+import com.beautica.master.entity.Master;
 import com.beautica.notification.inapp.entity.InAppNotificationType;
 import com.beautica.notification.inapp.service.InAppNotificationService;
 import com.beautica.notification.inapp.service.InAppNotificationService.BookingEventTarget;
@@ -44,6 +56,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
@@ -176,6 +192,14 @@ public class ScheduleOverrideConflictService {
     private final LoadingCache<String, Bucket> scheduleOverrideDeclineBudgetBuckets;
 
     /**
+     * Phase 561/562: the extra hours of a date. The conflict scan judges stranding against the MERGED day
+     * (intended override ∪ extras) and the extras' own PUT/DELETE reuse this class's whole guarded write
+     * (one lock, one cap, one budget) instead of a parallel service. A service, never the repository: a
+     * cross-feature reach goes through the owning feature's service.
+     */
+    private final ScheduleExtraHoursService extraHoursService;
+
+    /**
      * Read-only preview backing {@code POST /overrides/conflicts}: every {@code CONFIRMED} booking in
      * {@code [from, to]} that the intended override (constant across the whole range, mirroring how
      * the mobile client saves a multi-day span in one shape) would leave without availability.
@@ -217,12 +241,42 @@ public class ScheduleOverrideConflictService {
         masterScheduleService.requireScheduleManagementAuthority(actorId, masterId);
         dateMath.assertExpandable(from, to);
         WeekdayMode effectiveMode = mode != null ? mode : WeekdayMode.INTERVAL;
+        AvailableDay overrideDay = ScheduleConflictCalculator.intendedOf(kind, effectiveMode, intervals, times);
+        // SCH-47: a CUSTOM_HOURS write never removes extras, so each date is judged against override ∪ extras;
+        // a DAY_OFF write removes them, so it is judged against the empty day (no extras lookup needed).
+        Map<LocalDate, ExtraHoursDto> extrasByDate = kind == ScheduleExceptionKind.CUSTOM_HOURS
+                ? extraHoursService.findExtrasInRange(masterId, from, to) : Map.of();
 
-        CandidateScan scan = loadCandidates(masterId, from, to);
+        return buildPreview(loadCandidates(masterId, from, to), candidate -> {
+            LocalDate date = kyivDate(candidate.startsAt());
+            return ScheduleConflictCalculator.conflicts(
+                    ExtraHoursMerger.merge(overrideDay, extrasByDate.get(date)),
+                    date, candidate.startsAt(), candidate.endsAt());
+        });
+    }
+
+    /**
+     * Read-only preview backing {@code POST /extra-hours/conflicts} (SCH-44): every {@code CONFIRMED} booking of
+     * the date that replacing the date's extras with the INTENDED set (empty = remove) would leave without
+     * availability — i.e. covered by the date's current merged day but not by {@code base ∪ intended}. Same
+     * shape, caps and in-transaction authority re-check as {@link #previewConflicts}; writes nothing.
+     */
+    @Transactional(readOnly = true)
+    public OverrideConflictPreviewResponse previewExtraHoursConflicts(
+            UUID actorId, UUID masterId, ExtraHoursConflictQueryRequest request) {
+        masterScheduleService.requireScheduleManagementAuthority(actorId, masterId);
+        dateMath.assertExpandable(request.date(), request.date());
+        ExtraHoursChange change = extraHoursService.planChange(masterId, request.date(), intendedExtras(
+                request.effectiveMode(), request.intervals(), request.times()));
+        return buildPreview(loadCandidates(masterId, request.date(), request.date()),
+                strandedBy(change, request.date()));
+    }
+
+    /** The preview result for {@code scan}: the conflicting candidates, capped, with both truncation signals. */
+    private OverrideConflictPreviewResponse buildPreview(
+            CandidateScan scan, Predicate<OverrideConflictCandidate> conflicting) {
         List<OverrideConflictResponse> all = scan.candidates().stream()
-                .filter(candidate -> ScheduleConflictCalculator.conflicts(
-                        kind, effectiveMode, intervals, times,
-                        kyivDate(candidate.startsAt()), candidate.startsAt(), candidate.endsAt()))
+                .filter(conflicting)
                 .map(this::toResponse)
                 .toList();
 
@@ -241,6 +295,93 @@ public class ScheduleOverrideConflictService {
     @Transactional
     public ScheduleOverrideResponse applyOverrideWithConflictHandling(
             UUID actorId, UUID masterId, ScheduleOverrideRequest request) {
+        return guardedWrite(actorId, masterId, request.date(), request.cancelOverlapping(),
+                () -> findConflictsForDate(
+                        masterId, request.date(), request.kind(), request.effectiveMode(),
+                        request.intervals(), request.times()),
+                master -> {
+                    // D7 (SCH-47): a DAY_OFF write removes the date's extras in this same transaction, under
+                    // the same advisory lock, after the gate above counted bookings inside them as stranded.
+                    // The removal rides INSIDE upsertOverride's single search-visibility capture/flip and its
+                    // single cache eviction (the hook), so the write pays for each exactly once. A CUSTOM_HOURS
+                    // write, a template write and a range apply never touch extras.
+                    if (request.kind() == ScheduleExceptionKind.DAY_OFF
+                            && extraHoursService.findExtras(masterId, request.date()).isPresent()) {
+                        return masterScheduleService.upsertOverride(actorId, masterId, request,
+                                () -> extraHoursService.deleteExtraHoursWithinOverrideWrite(
+                                        masterId, request.date()));
+                    }
+                    return masterScheduleService.upsertOverride(actorId, masterId, request);
+                });
+    }
+
+    /**
+     * Write orchestration backing {@code PUT /extra-hours/{date}} (SCH-44): the same guarded write as the
+     * override — authority, advisory lock, conflict scan, 100-cap, consent 409, decline budget, decline +
+     * notify, one eviction — with the date's extras replaced instead of its override. Stranded = covered by the
+     * current merged day but not by {@code base ∪ new extras}, so a replace that only adds never conflicts.
+     */
+    @Transactional
+    public ExtraHoursResponse applyExtraHoursReplaceWithConflictHandling(
+            UUID actorId, UUID masterId, LocalDate date, ExtraHoursRequest request) {
+        // planReplace validates and resolves the day + the stored row ONCE; the write reuses that plan.
+        AtomicReference<ReplacePlan> plan = new AtomicReference<>();
+        return guardedWrite(actorId, masterId, date, request.cancelOverlapping(),
+                () -> {
+                    plan.set(extraHoursService.planReplace(
+                            masterId, date, request.mode(), request.intervals(), request.times()));
+                    return loadStranded(masterId, date, plan.get().change());
+                },
+                master -> extraHoursService.replaceExtraHours(master, actorId, date, plan.get()));
+    }
+
+    /**
+     * Write orchestration backing {@code DELETE /extra-hours/{date}?cancelOverlapping=} (SCH-44): the same
+     * guarded write with the date's extras removed; stranded = covered by the current merged day but not by the
+     * base alone. Deleting a date with no extras strands nothing, so it is an idempotent no-op.
+     */
+    @Transactional
+    public void applyExtraHoursDeleteWithConflictHandling(
+            UUID actorId, UUID masterId, LocalDate date, boolean cancelOverlapping) {
+        // A past date is a plain 400 BEFORE the guarded write: no lock, no scan, no decline budget spent.
+        if (!dateMath.isEditable(date)) {
+            throw new BusinessException("Cannot edit extra hours for a past date");
+        }
+        guardedWrite(actorId, masterId, date, cancelOverlapping,
+                () -> loadStranded(masterId, date, extraHoursService.planChange(masterId, date, null)),
+                master -> extraHoursService.deleteExtraHours(actorId, masterId, date));
+    }
+
+    /**
+     * Write orchestration backing {@code POST /extra-hours/{date}/add}: adding never strands a booking, so there
+     * is no scan, consent or budget — but {@code add} is a read-merge-write of the date's single row, so it takes
+     * the same per-master advisory lock as every other extras write (authority first, lock second): two
+     * concurrent adds on one date serialize instead of losing an update or colliding on the first insert.
+     */
+    @Transactional
+    public EffectiveDayResponse addExtraHoursUnderLock(
+            UUID actorId, UUID masterId, LocalDate date, AddExtraHoursRequest request) {
+        masterScheduleService.requireScheduleManagementAuthority(actorId, masterId);
+        acquireMasterLock(masterId);
+        return extraHoursService.addExtraHours(actorId, masterId, date, request);
+    }
+
+    private void acquireMasterLock(UUID masterId) {
+        if (bookingRepository.acquireAdvisoryLockWithTimeout(masterId) == null) {
+            throw new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR, "Advisory lock acquisition failed");
+        }
+    }
+
+    /**
+     * The one guarded-write skeleton shared by the override write and the extras write — extracted verbatim
+     * from the former {@code applyOverrideWithConflictHandling} body, so there is exactly one lock, one cap, one
+     * consent rule, one budget and one decline path (REUSE-FIRST). {@code conflictFinder} runs AFTER the
+     * authority check and the lock; {@code write} runs after consent and the budget, immediately before the
+     * declines.
+     */
+    private <T> T guardedWrite(
+            UUID actorId, UUID masterId, LocalDate date, boolean cancelOverlapping,
+            Supplier<List<OverrideConflictCandidate>> conflictFinder, Function<Master, T> write) {
         // Defense in depth (mirrors upsertOverride's own internal re-check): confirm write authority
         // BEFORE the booking-conflict query below ever runs, even though the controller's SpEL gate
         // already covers this endpoint — that query returns client/guest identities.
@@ -263,7 +404,7 @@ public class ScheduleOverrideConflictService {
         // more queries (conflict scan, override upsert, N decline writes) in the same transaction —
         // not a measurable hot-path cost relative to everything else this transaction already does.
         // Kept as-is.
-        masterScheduleService.requireScheduleManagementAuthority(actorId, masterId);
+        Master authorizedMaster = masterScheduleService.requireScheduleManagementAuthority(actorId, masterId);
 
         // Perf/consistency fix (backend-perf audit finding 2): this transaction can UPDATE many
         // `bookings` rows for masterId (every declined conflict) without ever taking the per-master
@@ -278,13 +419,9 @@ public class ScheduleOverrideConflictService {
         // serialize against each other. Reuses the exact fused lock+lock_timeout helper
         // GuestBookingService uses (no preceding client lock on this path) — never a hand-rolled
         // pg_advisory_xact_lock call.
-        if (bookingRepository.acquireAdvisoryLockWithTimeout(masterId) == null) {
-            throw new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR, "Advisory lock acquisition failed");
-        }
+        acquireMasterLock(masterId);
 
-        List<OverrideConflictCandidate> conflicts = findConflictsForDate(
-                masterId, request.date(), request.kind(), request.effectiveMode(),
-                request.intervals(), request.times());
+        List<OverrideConflictCandidate> conflicts = conflictFinder.get();
 
         // Abuse backstop (backend-security audit finding 5b) — see MAX_CONFLICTS_PER_WRITE's javadoc.
         // Rejected unconditionally, even with cancelOverlapping=true: this is single-date/single-master
@@ -295,7 +432,7 @@ public class ScheduleOverrideConflictService {
                             + "abuse-prevention limit")
                                     .formatted(conflicts.size(), MAX_CONFLICTS_PER_WRITE));
         }
-        if (!conflicts.isEmpty() && !request.cancelOverlapping()) {
+        if (!conflicts.isEmpty() && !cancelOverlapping) {
             throw new BusinessException(HttpStatus.CONFLICT,
                     ("This override would leave %d confirmed booking(s) without availability; "
                             + "resubmit with cancelOverlapping=true to confirm cancellation")
@@ -318,7 +455,7 @@ public class ScheduleOverrideConflictService {
             consumeDeclineBudget(actorId, conflicts.size());
         }
 
-        ScheduleOverrideResponse response = masterScheduleService.upsertOverride(actorId, masterId, request);
+        T response = write.apply(authorizedMaster);
         declineConflicts(actorId, conflicts);
         // The ONLY eviction this class still owns for the write — see the class javadoc's perf note.
         if (!conflicts.isEmpty()) {
@@ -329,7 +466,7 @@ public class ScheduleOverrideConflictService {
             // visible in production by default; the "Schedule override mass-decline:" prefix makes it
             // greppable for alerting, mirroring MasterService#rotateMasterSalon's audit-log convention.
             log.info("Schedule override mass-decline: actor={} master={} date={} declinedCount={}",
-                    actorId, masterId, request.date(), conflicts.size());
+                    actorId, masterId, date, conflicts.size());
         }
         return response;
     }
@@ -350,13 +487,43 @@ public class ScheduleOverrideConflictService {
     private List<OverrideConflictCandidate> findConflictsForDate(
             UUID masterId, LocalDate date, ScheduleExceptionKind kind, WeekdayMode mode,
             List<WorkIntervalDto> intervals, List<LocalTime> times) {
+        // SCH-47: judged against the intended override UNITED with the date's extras for CUSTOM_HOURS (bookings
+        // inside extras are not stranded); a DAY_OFF write removes the extras, so it is the empty day.
+        ExtraHoursDto extras = kind == ScheduleExceptionKind.CUSTOM_HOURS
+                ? extraHoursService.findExtras(masterId, date).orElse(null) : null;
+        AvailableDay intended = ExtraHoursMerger.merge(
+                ScheduleConflictCalculator.intendedOf(kind, mode, intervals, times), extras);
         // scanTruncated() is intentionally ignored here — see MAX_CANDIDATES_SCANNED's javadoc: a
         // single calendar day cannot physically contain enough non-overlapping bookings for one
         // master to ever reach that cap, so this write path's candidate set is always complete.
         return loadCandidates(masterId, date, date).candidates().stream()
                 .filter(candidate -> ScheduleConflictCalculator.conflicts(
-                        kind, mode, intervals, times, date, candidate.startsAt(), candidate.endsAt()))
+                        intended, date, candidate.startsAt(), candidate.endsAt()))
                 .toList();
+    }
+
+    /** The date's CONFIRMED bookings that {@code change} strands (covered now, not covered afterwards). */
+    private List<OverrideConflictCandidate> loadStranded(UUID masterId, LocalDate date, ExtraHoursChange change) {
+        return loadCandidates(masterId, date, date).candidates().stream()
+                .filter(strandedBy(change, date))
+                .toList();
+    }
+
+    /**
+     * A booking is stranded by an extras change iff the CURRENT merged day covers it and the intended one does
+     * not — a booking already outside today's availability (e.g. left behind by an unguarded template shrink,
+     * SCH-E05) is not this write's doing and never blocks it.
+     */
+    private static Predicate<OverrideConflictCandidate> strandedBy(ExtraHoursChange change, LocalDate date) {
+        return candidate -> !ScheduleConflictCalculator.conflicts(
+                        change.current(), date, candidate.startsAt(), candidate.endsAt())
+                && ScheduleConflictCalculator.conflicts(
+                        change.intended(), date, candidate.startsAt(), candidate.endsAt());
+    }
+
+    private static ExtraHoursDto intendedExtras(
+            WeekdayMode mode, List<WorkIntervalDto> intervals, List<LocalTime> times) {
+        return new ExtraHoursDto(mode, intervals == null ? List.of() : intervals, times == null ? List.of() : times);
     }
 
     /**

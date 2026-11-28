@@ -1358,6 +1358,23 @@ class GlobalExceptionHandlerTest {
                         + "\"message\":\"Reschedule limit reached for this booking\"}");
     }
 
+    // ── extra hours mode mismatch (B561, SCH-43) ────────────────────────────────
+
+    @Test
+    @DisplayName("handleExtraModeMismatch — 400 with the exact coded body the mobile editor branches on")
+    void should_return400WithExactExtraModeMismatchBody_when_extraModeMismatch() throws Exception {
+        var ex = new ExtraModeMismatchException();
+
+        ResponseEntity<ApiResponse<com.beautica.master.dto.ExtraModeMismatchResponse>> response =
+                handler.handleExtraModeMismatch(ex);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(response.getBody()))
+                .as("wire body; data.code is the mobile contract, the message is the generic 400 copy")
+                .isEqualTo("{\"success\":false,\"data\":{\"code\":\"EXTRA_MODE_MISMATCH\"},"
+                        + "\"message\":\"Invalid request\"}");
+    }
+
     @Test
     @DisplayName("handlePortfolioBusy — 503 + Retry-After, allow-listed message, no data")
     void should_return503WithRetryAfter_when_portfolioBusy() {
