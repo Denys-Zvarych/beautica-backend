@@ -66,11 +66,37 @@ public final class ScheduleConflictCalculator {
             LocalDate date,
             OffsetDateTime bookingStartsAt,
             OffsetDateTime bookingEndsAt) {
+        return conflicts(intendedOf(kind, mode, intervals, times), date, bookingStartsAt, bookingEndsAt);
+    }
+
+    /**
+     * Phase 562: the shared predicate every caller funnels through — a booking conflicts iff NO window of
+     * {@code intended} fully contains {@code [startsAt, endsAt)} AND NO declared time equals its local start.
+     * {@code intended} is the whole merged day (override ∪ extras, or base ∪ extras), so a booking that sits
+     * inside an extra window is not stranded (SCH-47). An empty day conflicts with every booking.
+     */
+    public static boolean conflicts(
+            ExtraHoursMerger.AvailableDay intended,
+            LocalDate date,
+            OffsetDateTime bookingStartsAt,
+            OffsetDateTime bookingEndsAt) {
+        return noIntervalFullyCovers(intended.intervals(), date, bookingStartsAt, bookingEndsAt)
+                && noTimeMatchesStart(intended.times(), date, bookingStartsAt);
+    }
+
+    /**
+     * The availability an intended override leaves, before extras are merged in: a day off is empty, a
+     * {@code CUSTOM_HOURS} INTERVAL override is its windows, an EXPLICIT_TIMES one its declared times.
+     */
+    public static ExtraHoursMerger.AvailableDay intendedOf(
+            ScheduleExceptionKind kind, WeekdayMode mode, List<WorkIntervalDto> intervals, List<LocalTime> times) {
         return switch (kind) {
-            case DAY_OFF -> true;
+            case DAY_OFF -> new ExtraHoursMerger.AvailableDay(List.of(), List.of());
             case CUSTOM_HOURS -> switch (mode) {
-                case INTERVAL -> noIntervalFullyCovers(intervals, date, bookingStartsAt, bookingEndsAt);
-                case EXPLICIT_TIMES -> noTimeMatchesStart(times, date, bookingStartsAt);
+                case INTERVAL -> new ExtraHoursMerger.AvailableDay(
+                        intervals == null ? List.of() : intervals, List.of());
+                case EXPLICIT_TIMES -> new ExtraHoursMerger.AvailableDay(
+                        List.of(), times == null ? List.of() : times);
             };
         };
     }

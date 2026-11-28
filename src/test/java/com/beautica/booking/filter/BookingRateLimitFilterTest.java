@@ -976,6 +976,64 @@ class BookingRateLimitFilterTest {
     }
 
     @Test
+    @DisplayName("should_throttleOnTheOverrideBucket_when_extraHoursPutOrDeleteExceedCapacity")
+    void should_throttleOnTheOverrideBucket_when_extraHoursPutOrDeleteExceedCapacity() throws Exception {
+        // B561: PUT/DELETE /masters/{id}/extra-hours/{date} run the same guarded bulk-decline write as the
+        // override, so they share its bucket (one slot: the PUT consumes it, the DELETE is then throttled).
+        BookingRateLimitFilter filter = filterWithOverrideBuckets(singleSlotBuckets());
+        authenticateAs(UUID.randomUUID());
+        UUID masterId = UUID.randomUUID();
+        String path = "/api/v1/masters/" + masterId + "/extra-hours/" + LocalDate.now().plusDays(1);
+
+        filter.doFilterInternal(new MockHttpServletRequest("PUT", path), new MockHttpServletResponse(),
+                new MockFilterChain());
+
+        MockHttpServletResponse deleteResponse = new MockHttpServletResponse();
+        MockFilterChain deleteChain = new MockFilterChain();
+        filter.doFilterInternal(new MockHttpServletRequest("DELETE", path), deleteResponse, deleteChain);
+
+        assertThat(deleteResponse.getStatus()).isEqualTo(429);
+        assertThat(deleteChain.getRequest()).isNull();
+    }
+
+    @Test
+    @DisplayName("should_return429_when_extraHoursAddExceedsTheOverrideBucket")
+    void should_return429_when_extraHoursAddExceedsTheOverrideBucket() throws Exception {
+        // Every extras write takes the per-master advisory lock, so /add shares the override write bucket.
+        BookingRateLimitFilter filter = filterWithOverrideBuckets(singleSlotBuckets());
+        authenticateAs(UUID.randomUUID());
+        String path = "/api/v1/masters/" + UUID.randomUUID() + "/extra-hours/" + LocalDate.now().plusDays(1) + "/add";
+
+        filter.doFilterInternal(new MockHttpServletRequest("POST", path), new MockHttpServletResponse(),
+                new MockFilterChain());
+        MockHttpServletResponse second = new MockHttpServletResponse();
+        MockFilterChain secondChain = new MockFilterChain();
+        filter.doFilterInternal(new MockHttpServletRequest("POST", path), second, secondChain);
+
+        assertThat(second.getStatus()).isEqualTo(429);
+        assertThat(secondChain.getRequest()).isNull();
+    }
+
+    @Test
+    @DisplayName("should_passThrough_when_extraHoursPreviewCalled_itTakesNoLockAndDeclinesNothing")
+    void should_passThrough_when_extraHoursPreviewCalled_itTakesNoLockAndDeclinesNothing() throws Exception {
+        BookingRateLimitFilter filter = filterWithOverrideBuckets(singleSlotBuckets());
+        authenticateAs(UUID.randomUUID());
+        String base = "/api/v1/masters/" + UUID.randomUUID() + "/extra-hours/";
+
+        for (String path : List.of(base + "conflicts")) {
+            for (int call = 0; call < 3; call++) {
+                MockHttpServletResponse response = new MockHttpServletResponse();
+                MockFilterChain chain = new MockFilterChain();
+                filter.doFilterInternal(new MockHttpServletRequest("POST", path), response, chain);
+
+                assertThat(response.getStatus()).as("POST %s #%d", path, call + 1).isNotEqualTo(429);
+                assertThat(chain.getRequest()).isNotNull();
+            }
+        }
+    }
+
+    @Test
     @DisplayName("should_passThrough_when_overridePreviewCalled_readOnlyRouteNotCovered")
     void should_passThrough_when_overridePreviewCalled_readOnlyRouteNotCovered() throws Exception {
         // The read-only POST .../overrides/conflicts preview never declines anything and must not

@@ -82,10 +82,13 @@ class MasterScheduleServiceTest {
     @Mock
     private com.beautica.master.service.MasterSearchVisibilityGuard searchVisibilityGuard;
 
+    @Mock
+    private com.beautica.master.repository.ScheduleExtraHoursRepository extraHoursRepository;
+
     private MasterScheduleService spyService() {
         return spy(new MasterScheduleService(weeklyScheduleRepository, scheduleExceptionRepository,
                 masterRepository, dateMath, authz, scheduleMapper, cacheEvictor, masterProfileCacheEvictor, salonCatalogCacheEvictor,
-                searchVisibilityGuard));
+                searchVisibilityGuard, extraHoursRepository));
     }
 
     @Test

@@ -72,9 +72,10 @@ class PublicSalonBookingInfoIT extends AbstractIntegrationTest {
      * app catalogue's own builder, which since the phase 391 audit (perf MEDIUM-1) also yields serviceCoverage from
      * the SAME candidate load + batch, so the gate never runs twice (it was 15 = 5 + 6 + a second 4-statement
      * coverage batch). Cached under salon-catalog-snapshot, so the warm figure is
-     * {@link #WARM_CATALOGUE_STATEMENT_BUDGET}.
+     * {@link #WARM_CATALOGUE_STATEMENT_BUDGET}. B562 adds one more on the miss path:
+     * {@code ScheduleExtraHoursRepository#findByMasterIdsAndDateBetween} (11 -> 12).
      */
-    private static final int MISS_STATEMENT_BUDGET = 11;
+    private static final int MISS_STATEMENT_BUDGET = 12;
     private static final int WARM_CATALOGUE_STATEMENT_BUDGET = 5;
     private static final String SLUG_CHECK = "^[a-z0-9][a-z0-9\\-]*[a-z0-9]$";
 

@@ -556,6 +556,11 @@ class SalonCatalogueBatchLoadIT extends AbstractIntegrationTest {
      * booking bulk load). Named so a rise in the FIXED base is caught even if invariance alone would
      * pass (e.g. every count doubling).
      *
+     * <p><b>B562 re-baseline (5 -> 6):</b> the batched fold now also loads every master's extra hours of the
+     * window in ONE statement ({@code ScheduleExtraHoursRepository#findByMasterIdsAndDateBetween}) — one
+     * more fixed statement, still independent of the master count and the row count (cases 9, 12 and 14
+     * pin that invariance unchanged).
+     *
      * <p><b>B523 re-baseline:</b> the discrete-times load is now ONE projection statement per batch
      * ({@code WeeklyScheduleRepository#findTemplateTimeRowsByScheduleIds}), so this constant holds at
      * every master count — cases 12 and 14 pin it across the former 50 boundary. History below.
@@ -570,7 +575,7 @@ class SalonCatalogueBatchLoadIT extends AbstractIntegrationTest {
      * {@code ceil(rows / 50) + 4}; a salon past 50 masters is untested by case 9 and must not be
      * assumed to hold this same fixed constant.
      */
-    private static final long ONE_MASTER_STATEMENT_COUNT = 5L;
+    private static final long ONE_MASTER_STATEMENT_COUNT = 6L;
 
     @Test
     @NotATimedTest(reason = "Sweeps 1, 3, 5, 10 and 20 masters — 39 masters across 5 salons, each "
@@ -599,6 +604,8 @@ class SalonCatalogueBatchLoadIT extends AbstractIntegrationTest {
             for (int i = 0; i < count; i++) {
                 UUID masterId = fixtures.createSalonMaster(salonId);
                 fixtures.seedUsableSchedule(masterId);
+                // B562: N masters x 3 extra-hours rows — the constant below must hold with them present.
+                com.beautica.support.BookableMasterSeeder.seedExtraHours(jdbcTemplate, masterId, 3);
                 bulkCreateFixed(ownerToken, salonId, masterId, typeId);
             }
             // Warm process-wide caches (category order lookup) before measuring.
@@ -765,10 +772,10 @@ class SalonCatalogueBatchLoadIT extends AbstractIntegrationTest {
         // buckets any more, so neither master count nor row count can add a statement.
         assertThat(manyMastersStatements)
                 .as("51 masters x 1 EXPLICIT_TIMES row: all 51 rows' times load in ONE statement "
-                        + "-> the base 5 (candidates, overrides, templates, discrete times, bookings)")
+                        + "-> the base 6 (candidates, overrides, templates, discrete times, extra hours, bookings)")
                 .isEqualTo(ONE_MASTER_STATEMENT_COUNT);
         assertThat(oneMasterStatements)
-                .as("1 master x 51 EXPLICIT_TIMES rows: the same ONE discrete-times statement -> 5. "
+                .as("1 master x 51 EXPLICIT_TIMES rows: the same ONE discrete-times statement -> 6. "
                         + "Piling rows onto one master costs exactly what spreading them does — "
                         + "neither a per-master nor a per-row N+1")
                 .isEqualTo(ONE_MASTER_STATEMENT_COUNT);
@@ -821,6 +828,7 @@ class SalonCatalogueBatchLoadIT extends AbstractIntegrationTest {
         for (int i = 0; i < count; i++) {
             UUID masterId = fixtures.createSalonMaster(salonId);
             fixtures.seedUsableSchedule(masterId);
+            com.beautica.support.BookableMasterSeeder.seedExtraHours(jdbcTemplate, masterId, 3);
             bulkCreateFixed(ownerToken, salonId, masterId, typeId);
         }
         // Warm process-wide caches (category order lookup) before measuring — mirrors case 9.
