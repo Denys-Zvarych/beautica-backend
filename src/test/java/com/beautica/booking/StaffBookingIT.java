@@ -706,6 +706,8 @@ class StaffBookingIT extends AbstractIntegrationTest {
          *       ({@code findByMasterIdAndIdInWithGraph}) — one statement for the whole DISTINCT id
          *       set, whatever N is. This is the statement that used to be per-item;</li>
          *   <li>the whole-chain schedule-fit query;</li>
+         *   <li>the schedule-fit gate's extra-hours row read
+         *       ({@code ScheduleExtraHoursRepository#findByMasterIdAndDate}, B562);</li>
          *   <li>the per-MASTER advisory lock + the overlap check;</li>
          *   <li>the header insert and the batched booking insert(s) — one JDBC round trip regardless
          *       of N, {@code hibernate.jdbc.batch_size: 50};</li>
@@ -781,7 +783,10 @@ class StaffBookingIT extends AbstractIntegrationTest {
         // owns the guest phone ({@code UserRepository#findAttachableClientByVerifiedPhone}) so it can attach the visit
         // (ONE fixed SELECT, never per item). The per-phone lock that makes it race-safe is the one the SMS budget check
         // already takes (not a second round trip). The N=10 sibling moves with it, so the anti-N+1 property is unchanged.
-        private static final long CREATE_FIXED_STATEMENTS = 15L;
+        //
+        // Re-baselined (B562, schedule extra hours), 15 -> 16: the schedule-fit gate reads the master's extra-hours row
+        // ({@code ScheduleExtraHoursRepository#findByMasterIdAndDate}) -- one fixed SELECT per visit, never per item.
+        private static final long CREATE_FIXED_STATEMENTS = 16L;
 
         /**
          * Per-CHAINED-ITEM cost: <b>ZERO</b>. Adding a service to the visit must not add a single
@@ -847,7 +852,8 @@ class StaffBookingIT extends AbstractIntegrationTest {
 
             assertThat(statements)
                     .as("adding nine services must add ZERO statements. A per-id planner lookup "
-                            + "returning puts this at 22; the pre-Finding-1 shape at 40. This test "
+                            + "returning puts this at " + (CREATE_FIXED_STATEMENTS + 9) + "; the pre-Finding-1 shape at "
+                            + (CREATE_FIXED_STATEMENTS + 27) + ". This test "
                             + "and its N=1 sibling asserting the SAME number is what makes the "
                             + "ledger distinguish 0-per-item from 1-per-item at all")
                     .isEqualTo(CREATE_FIXED_STATEMENTS + 10 * CREATE_PER_ITEM_STATEMENTS);
@@ -859,10 +865,10 @@ class StaffBookingIT extends AbstractIntegrationTest {
          * no-email sibling below must cost exactly one statement less, which is what pins the receipt at one row per
          * visit (never per item, never two).
          *
-         * <p>Measured 2026-11-21: 18 = {@link #CREATE_FIXED_STATEMENTS} (15) + 2 (the attached account's own in-app
+         * <p>Measured 2026-11-21, re-baselined B562: 19 = {@link #CREATE_FIXED_STATEMENTS} (16) + 2 (the attached account's own in-app
          * path, measured as the no-email sibling's 17) + 1 (the receipt row).
          */
-        private static final long CREATE_ATTACHED_WITH_RECEIPT_STATEMENTS = 18L;
+        private static final long CREATE_ATTACHED_WITH_RECEIPT_STATEMENTS = 19L;
 
         @Test
         @DisplayName("attached walk-in, confirmed email: the pinned cost, one statement more than without an email")

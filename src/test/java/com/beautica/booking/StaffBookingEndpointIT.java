@@ -345,8 +345,11 @@ class StaffBookingEndpointIT extends AbstractStaffBookingIT {
          *
          * <p>Re-baselined (B527) 20 -&gt; 21 together with {@code StaffBookingIT.StatementCount.CREATE_FIXED_STATEMENTS}
          * (14 -&gt; 15): the create resolves the CLIENT account that owns the guest phone with one fixed SELECT.
+         *
+         * <p>Re-baselined (B562) 21 -&gt; 22 together with {@code CREATE_FIXED_STATEMENTS} (15 -&gt; 16): the schedule-fit gate
+         * reads the extra-hours row ({@code ScheduleExtraHoursRepository#findByMasterIdAndDate}), one fixed SELECT.
          */
-        private static final long WALK_IN_CREATE_DIFFERENT_ACTOR_STATEMENTS = 21L;
+        private static final long WALK_IN_CREATE_DIFFERENT_ACTOR_STATEMENTS = 22L;
 
         @Test
         @DisplayName("STATEMENT-COUNT GATE: admin creates a walk-in for a DIFFERENT performing master "
