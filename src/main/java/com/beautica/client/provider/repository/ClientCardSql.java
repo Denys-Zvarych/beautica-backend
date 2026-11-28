@@ -4,6 +4,8 @@ import static com.beautica.client.provider.repository.ClientListSql.MASTER_WHERE
 import static com.beautica.client.provider.repository.ClientListSql.SALON_MASTER_WHERE;
 import static com.beautica.client.provider.repository.ClientListSql.SALON_WHERE;
 
+import com.beautica.review.repository.GuestRatingSql;
+
 /**
  * B508 — the native statements behind the provider client card and visit history (CLI-42..45). The scope variants
  * reuse B507's {@link ClientListSql} WHERE blocks verbatim (no nullable-UUID OR bind); the identity variants are:
@@ -64,8 +66,13 @@ final class ClientCardSql {
     // The anchor = the newest scope row; the guest name + surname come from ONE row, the newest that carries a name
     // (never a mixed «Марія Петренко»). Two top-1 reads of the (single-client, multiply-referenced hence materialised)
     // `scoped` CTE instead of three per-aggregate array builds.
+    // B530 (CLI-89): nextVisitKey = the visit of the earliest CONFIRMED row starting after :now (tie: lowest booking
+    // id, the nextVisitAt order); a scalar top-1 over the same `scoped` CTE, so ?masterId= narrowing holds.
     private static final String CARD_AGG = """
-            SELECT agg.*, lt.id AS anchorBookingId, nm.guest_name AS guestName, nm.guest_surname AS guestSurname
+            SELECT agg.*, lt.id AS anchorBookingId, nm.guest_name AS guestName, nm.guest_surname AS guestSurname,
+                   (SELECT s2.visit_key FROM scoped s2
+                     WHERE s2.status = 'CONFIRMED' AND s2.starts_at > :now
+                     ORDER BY s2.starts_at, s2.id LIMIT 1) AS nextVisitKey
               FROM (SELECT COUNT(DISTINCT visit_key) AS totalVisits,
                            COUNT(DISTINCT visit_key) FILTER (WHERE status = 'COMPLETED') AS completedVisits,
                            COUNT(DISTINCT visit_key) FILTER (WHERE status = 'CONFIRMED' AND starts_at > :now)
@@ -112,9 +119,14 @@ final class ClientCardSql {
             + """
             CAST(NULL AS text) AS verifiedPhone, CAST(NULL AS text) AS firstName,
                    CAST(NULL AS text) AS lastName, CAST(NULL AS text) AS avatarUrl,
-                   CAST(NULL AS numeric) AS avgRating, CAST(NULL AS integer) AS reviewCount,
+                   gr.avg_rating AS avgRating, gr.review_count AS reviewCount,
                    """;
-    private static final String CARD_GUEST_FROM = "\n  FROM (" + CARD_AGG + ") a\n";
+    // B546 (CLI-43, REV-36) — the guest's cross-provider rating rides the card statement: the shared
+    // GuestRatingSql aggregate keyed on the anchor's phone (always one row; NULL / 0 when unrated or the anchor is
+    // invalid, which the service turns into the uniform 404 anyway).
+    private static final String CARD_GUEST_FROM = "\n  FROM (" + CARD_AGG + ") a\n"
+            + "  CROSS JOIN LATERAL (" + GuestRatingSql.AGGREGATE
+            + "   AND cr.subject_guest_phone = (SELECT guest_phone FROM anchor)) gr\n";
 
     // B518 (GST-80): the registered phone rides the existing users join (no extra statement) and is NULL unless the
     // number is SMS-verified (V244 phone_verified_at) - the unverified number never leaves the database.

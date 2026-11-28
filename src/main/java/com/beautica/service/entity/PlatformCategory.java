@@ -1,5 +1,6 @@
 package com.beautica.service.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -12,6 +13,8 @@ import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.DynamicInsert;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.OffsetDateTime;
 import java.util.UUID;
@@ -30,8 +33,8 @@ import java.util.UUID;
  * <ul>
  *   <li>Flyway seeds (7 enum values) — {@code APPROVED}.</li>
  *   <li>Internal ops CRUD ({@code X-Internal-Key}) — {@code APPROVED}.</li>
- *   <li>Self-service request — {@code PENDING}, {@code active = false}, carrying a
- *       hashed single-use token, until a platform admin approves it via email.</li>
+ *   <li>Self-service request — {@code PENDING}, {@code active = false}, until the platform operator decides it in
+ *       the catalog portal (B545: the operator email only announces it).</li>
  * </ul>
  *
  * <p>No FK from {@code service_definitions.category} to this table is declared
@@ -47,7 +50,6 @@ import java.util.UUID;
 @Table(
         name = "platform_categories",
         indexes = {
-                @Index(name = "idx_platform_categories_token_hash", columnList = "token_hash"),
                 @Index(name = "idx_platform_categories_approved_active", columnList = "name"),
                 // V159 (phase 295 audit MEDIUM-6). requested_by_user_id is REFERENCES users(id)
                 // ON DELETE SET NULL, whose RI trigger fires once per DELETEd user — unindexed,
@@ -114,19 +116,37 @@ public class PlatformCategory {
     @Column(name = "decided_at")
     private OffsetDateTime decidedAt;
 
-    /** SHA-256 hex of the raw approval token; never the raw token. Single-use. */
-    @Column(name = "token_hash", length = 64)
-    private String tokenHash;
-
-    @Column(name = "token_expires_at")
-    private OffsetDateTime tokenExpiresAt;
-
     /** Optional admin reason typed on the reject form (V196, max 300). Never logged. */
     @Column(name = "decision_reason", length = 300)
     private String decisionReason;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
+
+    /**
+     * B539 (SVC-58) — R2 object key of the category icon ({@code catalog/category-icons/{name}/{sha16}.svg}), never the
+     * URL: {@code iconUrl} is built at read time (track D8). {@code null} until an icon is set; the three icon columns
+     * are set together (V267 {@code chk_platform_categories_icon_all_or_none}).
+     *
+     * <p>External-storage contract: the object is purged after commit when the icon is replaced
+     * ({@code CategoryIconService}) and when the unused category is deleted (B505 delete path,
+     * {@code CatalogEntryAdminService#deleteCategory}). There is no FK CASCADE onto this table. Every purge of a key
+     * under {@code catalog/category-icons/} re-checks, at purge time, that no row still references it
+     * ({@code CategoryIconReferenceGuard}), because the content-addressed key can be re-used by a later write.
+     *
+     * <p>{@code @JsonIgnore}: a storage key is internal; clients only ever get the built {@code iconUrl}.
+     */
+    @JsonIgnore
+    @Column(name = "icon_key", length = 200)
+    private String iconKey;
+
+    /** B539 — lowercase hex sha256 of the canonical (stored) SVG bytes; the same-icon no-op compares this. */
+    @JdbcTypeCode(SqlTypes.CHAR)
+    @Column(name = "icon_sha256", length = 64)
+    private String iconSha256;
+
+    @Column(name = "icon_updated_at")
+    private OffsetDateTime iconUpdatedAt;
 
     private PlatformCategory(String name, String displayName, PlatformCategoryStatus status, boolean active) {
         this.name = name;
@@ -144,10 +164,8 @@ public class PlatformCategory {
     }
 
     /**
-     * Creates a PENDING self-service request: not selectable until approved, with a
-     * hashed single-use token and a 7-day expiry.
+     * Creates a PENDING self-service request: not selectable until approved.
      *
-     * @param tokenHash          SHA-256 hex of the raw token (raw token is emailed, never stored)
      * @param initialServiceName OPTIONAL initial service-type name (trimmed-to-null by the
      *                           caller); turned into a PENDING suggestion on approval
      */
@@ -155,34 +173,27 @@ public class PlatformCategory {
             String name,
             String displayName,
             UUID requestedByUserId,
-            String tokenHash,
             OffsetDateTime requestedAt,
-            OffsetDateTime tokenExpiresAt,
             String initialServiceName) {
         PlatformCategory category =
                 new PlatformCategory(name, displayName, PlatformCategoryStatus.PENDING, false);
         category.requestedByUserId = requestedByUserId;
         category.requestedAt = requestedAt;
-        category.tokenHash = tokenHash;
-        category.tokenExpiresAt = tokenExpiresAt;
         category.initialServiceName = initialServiceName;
         return category;
     }
 
     /**
-     * Approves a PENDING request: becomes selectable and the token is cleared
-     * (single-use). Caller guarantees the current status is PENDING.
+     * Approves a PENDING request: becomes selectable. Caller guarantees the current status is PENDING.
      */
     public void approve(OffsetDateTime decidedAt) {
         this.status = PlatformCategoryStatus.APPROVED;
         this.active = true;
         this.decidedAt = decidedAt;
-        clearToken();
     }
 
     /**
-     * Rejects a PENDING request: stays non-selectable and the token is cleared
-     * (single-use). Caller guarantees the current status is PENDING.
+     * Rejects a PENDING request: stays non-selectable. Caller guarantees the current status is PENDING.
      */
     public void reject(OffsetDateTime decidedAt) {
         reject(decidedAt, null);
@@ -194,15 +205,71 @@ public class PlatformCategory {
         this.active = false;
         this.decidedAt = decidedAt;
         this.decisionReason = reason;
-        clearToken();
     }
 
     public boolean isPending() {
         return this.status == PlatformCategoryStatus.PENDING;
     }
 
-    private void clearToken() {
-        this.tokenHash = null;
-        this.tokenExpiresAt = null;
+    /**
+     * B502 (SVC-55) — corrects the requested display name (and, optionally, the carried initial service name) of a
+     * PENDING request. The wire {@code name} never changes (track D4). Caller has
+     * already validated and canonicalised both values.
+     *
+     * @param initialServiceName the new value, {@code null} to clear it
+     * @throws IllegalStateException when the request is no longer PENDING (the service checks first)
+     */
+    public void editPendingRequest(String displayName, String initialServiceName) {
+        if (!isPending()) {
+            throw new IllegalStateException("Only a PENDING category request can be edited");
+        }
+        this.displayName = displayName;
+        this.initialServiceName = initialServiceName;
+    }
+
+    public boolean isApproved() {
+        return this.status == PlatformCategoryStatus.APPROVED;
+    }
+
+    /**
+     * B504 (SVC-56) — the platform operator renames a live category. Only the display name changes; the wire
+     * {@code name} is immutable (track D4). Caller has validated and canonicalised the value.
+     *
+     * @throws IllegalStateException when the category is not APPROVED (the service checks first)
+     */
+    public void renameDisplayName(String displayName) {
+        requireApproved();
+        this.displayName = displayName;
+    }
+
+    /**
+     * B504 (SVC-56) — hides ({@code false}) or unhides ({@code true}) a live category: a hidden one is not offered for
+     * new services; services already using it keep working (track D4).
+     *
+     * @throws IllegalStateException when the category is not APPROVED (the service checks first)
+     */
+    public void changeActive(boolean active) {
+        requireApproved();
+        this.active = active;
+    }
+
+    public boolean isRejected() {
+        return this.status == PlatformCategoryStatus.REJECTED;
+    }
+
+    /**
+     * B539 (SVC-58) — sets or replaces the icon. Caller has sanitised the SVG, uploaded it under {@code iconKey} and
+     * checked the category is not REJECTED.
+     */
+    public void changeIcon(String iconKey, String iconSha256, OffsetDateTime updatedAt) {
+        this.iconKey = iconKey;
+        this.iconSha256 = iconSha256;
+        this.iconUpdatedAt = updatedAt;
+    }
+
+    private void requireApproved() {
+        if (!isApproved()) {
+            throw new IllegalStateException("Only an APPROVED category can be renamed, hidden or unhidden");
+        }
     }
 }

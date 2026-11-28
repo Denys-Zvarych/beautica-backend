@@ -68,10 +68,15 @@ import java.util.UUID;
                 // The master-scope sibling above is NOT redundant — there is no
                 // (master_id, status, starts_at) partial index for it to fall back to.
                 // partial indexes (V191, keyed (col) INCLUDE (id)): pending-actions toRateClient
-                // leg, WHERE status='COMPLETED' AND client_id IS NOT NULL. JPA cannot encode the
-                // predicate nor INCLUDE (§E-6, same convention as V123 note above) — mirrored by key only.
+                // leg with the guest rating flag OFF, WHERE status='COMPLETED' AND client_id IS NOT NULL.
+                // V271 (same keys): WHERE status='COMPLETED' AND (client_id IS NOT NULL OR guest_phone
+                // IS NOT NULL) — implied by BOTH forms ClientRatingEligibility#rateable() emits, so it
+                // serves the flag-ON count V191 cannot. V191 kept: smaller, exact for flag OFF. JPA cannot
+                // encode the predicate nor INCLUDE (§E-6, same convention as V123 note above) — key only.
                 @Index(name = "idx_bookings_master_completed_client", columnList = "master_id"),
                 @Index(name = "idx_bookings_salon_completed_client", columnList = "salon_id"),
+                @Index(name = "idx_bookings_master_completed_rateable", columnList = "master_id"),
+                @Index(name = "idx_bookings_salon_completed_rateable", columnList = "salon_id"),
                 // partial UNIQUE index (V206): cancel-token-HASH lookup for the public guest-cancel page.
                 // JPA cannot encode WHERE cancel_token_hash IS NOT NULL nor the partial-uniqueness —
                 // the predicate + UNIQUE live in V206 only. The V90 idx_bookings_cancel_token on the
@@ -517,12 +522,14 @@ public class Booking extends AuditableEntity {
     }
 
     /**
-     * REV-D04 — a provider may rate only a booking whose client is a registered account AND that was not a STAFF
-     * walk-in: a walk-in is keyed by a phone the staff typed, so rating it (even once attached to the account that owns
-     * that phone) would let a fake walk-in on a victim's number plant a rating. LINK / APP bookings are rateable.
+     * REV-D04 (B546, reverses B527's STAFF exclusion) — a booking has a client identity a provider rating can anchor
+     * to: a registered account, or else the E.164 guest phone (LINK guest or STAFF walk-in alike). A walk-in with no
+     * phone, and an anonymised guest row (GST-51 nulls the phone), have none. The single structural predicate behind
+     * both the {@code POST /client-reviews} write and the {@code providerCanReviewClient} flag, via
+     * {@code ClientRatingEligibility}, which adds the guest feature flag on top.
      */
     public boolean isRateableByProvider() {
-        return client != null && bookingSource != BookingSource.STAFF;
+        return client != null || guestPhone != null;
     }
 
     /** {@code true} when this booking was attached to a client account by phone (even if later detached). */

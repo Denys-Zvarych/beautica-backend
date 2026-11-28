@@ -1,5 +1,6 @@
 package com.beautica.client.provider;
 
+import com.beautica.common.RatingBucket;
 import com.beautica.booking.enums.BookingStatus;
 import com.beautica.client.provider.dto.ClientCardResponse;
 import com.beautica.client.provider.dto.ClientKind;
@@ -8,6 +9,8 @@ import com.beautica.client.provider.repository.ClientCardRowProjection;
 import com.beautica.client.provider.repository.ClientVisitItemProjection;
 import com.beautica.client.provider.repository.ClientVisitPageRowProjection;
 import com.beautica.client.provider.repository.ProviderClientRepository;
+import com.beautica.client.provider.service.ClientListRemovalService;
+import com.beautica.client.provider.service.ClientListRemovalService.ListIdentity;
 import com.beautica.client.provider.service.ClientPhonePolicy;
 import com.beautica.client.provider.service.ClientRef;
 import com.beautica.client.provider.service.ClientScope.MasterScope;
@@ -24,6 +27,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
@@ -61,6 +66,8 @@ import static org.mockito.Mockito.when;
 @DisplayName("ProviderClientService — B508 card + visits")
 class ProviderClientServiceTest {
 
+    private static final String GUEST_PHONE = "+380671112233";
+
     private static final Instant NOW = Instant.parse("2026-11-20T10:00:00Z");
     private static final String PHONE = "+380501112233";
 
@@ -69,6 +76,7 @@ class ProviderClientServiceTest {
     @Mock private PhoneHasher phoneHasher;
     @Mock private AuthorizationService authz;
     @Mock private com.beautica.review.service.ClientRatingSummaryService ratingSummaryService;
+    @Mock private ClientListRemovalService listRemovalService;
 
     private ProviderClientService service;
 
@@ -80,7 +88,50 @@ class ProviderClientServiceTest {
     @BeforeEach
     void setUp() {
         service = new ProviderClientService(repository, clientBlockService, phoneHasher,
-                new ClientPhonePolicy(authz), ratingSummaryService, Clock.fixed(NOW, ZoneOffset.UTC), new ObjectMapper());
+                new ClientPhonePolicy(authz), ratingSummaryService, Clock.fixed(NOW, ZoneOffset.UTC), new ObjectMapper(),
+                listRemovalService);
+    }
+
+    @Test
+    @DisplayName("B546 (CLI-43, REV-36) — a guest card takes avg/count from the card row and loads the distribution")
+    void should_carryGuestPhoneRating_when_guestCardIsRead() {
+        List<RatingBucket> buckets = List.of(new RatingBucket(5, 1L), new RatingBucket(4, 1L),
+                new RatingBucket(3, 0L), new RatingBucket(2, 0L), new RatingBucket(1, 0L));
+        when(ratingSummaryService.guestDistributionFor(GUEST_PHONE)).thenReturn(buckets);
+        var row = guestCardRow(2, new BigDecimal("4.50"));
+        when(repository.cardGuestBySalon(eq(salonId), eq(bookingId), any())).thenReturn(row);
+        lenient().when(clientBlockService.blockedAmong(any(), anyCollection(), anyCollection()))
+                .thenReturn(new BlockedAmong(Set.of(), Set.of()));
+
+        var card = service.getCard(new SalonScope(salonId, null), new ClientRef.GuestAnchor(bookingId));
+
+        assertThat(card.ratingAvg()).isEqualByComparingTo("4.50");
+        assertThat(card.ratingCount()).isEqualTo(2);
+        assertThat(card.ratingDistribution()).isEqualTo(buckets);
+    }
+
+    @Test
+    @DisplayName("B546 (CLI-47) — an unrated guest card shows no number, count 0 and pays no distribution statement")
+    void should_skipGuestDistribution_when_guestCardIsUnrated() {
+        var row = guestCardRow(0, null);
+        when(repository.cardGuestBySalon(eq(salonId), eq(bookingId), any())).thenReturn(row);
+        lenient().when(clientBlockService.blockedAmong(any(), anyCollection(), anyCollection()))
+                .thenReturn(new BlockedAmong(Set.of(), Set.of()));
+
+        var card = service.getCard(new SalonScope(salonId, null), new ClientRef.GuestAnchor(bookingId));
+
+        assertThat(card.ratingAvg()).isNull();
+        assertThat(card.ratingCount()).isZero();
+        assertThat(card.ratingDistribution()).extracting(RatingBucket::count).containsOnly(0L);
+        verifyNoInteractions(ratingSummaryService);
+    }
+
+    private ClientCardRowProjection guestCardRow(Integer reviewCount, BigDecimal avg) {
+        ClientCardRowProjection row = cardRow(1, 0, 0);
+        lenient().when(row.getGuestPhone()).thenReturn(GUEST_PHONE);
+        lenient().when(row.getReviewCount()).thenReturn(reviewCount);
+        lenient().when(row.getAvgRating()).thenReturn(avg);
+        return row;
     }
 
     // ── fixtures ─────────────────────────────────────────────────────────────
@@ -386,6 +437,103 @@ class ProviderClientServiceTest {
         assertThat(guest.getMessage()).isEqualTo(user.getMessage());
     }
 
+    // ── B530: next visit on the card (CLI-89) ────────────────────────────────
+
+    @Test
+    @DisplayName("B530 case 6: a next-visit key loads that visit's items once, in the card's scope, as a visit row")
+    void should_loadNextVisitItemsOnce_when_nextVisitKeyPresent() {
+        // Arrange
+        UUID visitKey = UUID.randomUUID();
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        when(repository.cardUserBySalon(salonId, userId, utc(NOW))).thenAnswer(i -> {
+            ClientCardRowProjection row = registeredRow(0, null);
+            lenient().when(row.getNextVisitKey()).thenReturn(visitKey);
+            return row;
+        });
+        when(clientBlockService.blockedAmong(any(), anyCollection(), anyCollection()))
+                .thenReturn(new BlockedAmong(Set.of(), Set.of()));
+        when(repository.visitItemsBySalon(salonId, List.of(visitKey))).thenAnswer(i -> List.of(
+                item(visitKey, first, "COMPLETED", salonId), item(visitKey, second, "CONFIRMED", salonId)));
+
+        // Act
+        ClientCardResponse card = service.getCard(new SalonScope(salonId, null), new ClientRef.Registered(userId));
+
+        // Assert
+        verify(repository).visitItemsBySalon(salonId, List.of(visitKey));
+        verify(repository, never()).visitItemsBySalonAndMaster(any(), any(), anyCollection());
+        verify(repository, never()).visitItemsByMaster(any(), anyCollection());
+        ClientVisitResponse next = card.nextVisit();
+        assertThat(next.visitKey()).isEqualTo(visitKey);
+        assertThat(next.startsAt()).as("earliest item start").isEqualTo(utc(NOW));
+        assertThat(next.salonId()).isEqualTo(salonId);
+        assertThat(next.items()).extracting(ClientVisitResponse.Item::bookingId).containsExactly(first, second);
+        assertThat(next.items()).extracting(ClientVisitResponse.Item::status)
+                .containsExactly(BookingStatus.COMPLETED, BookingStatus.CONFIRMED);
+    }
+
+    @Test
+    @DisplayName("B530 case 6: no next-visit key -> no items statement and a null nextVisit")
+    void should_notLoadItems_when_noNextVisitKey() {
+        // Arrange
+        when(repository.cardGuestByMaster(masterId, bookingId, utc(NOW))).thenAnswer(i -> guestRow());
+
+        // Act
+        ClientCardResponse card = service.getCard(new MasterScope(masterId, salonId), new ClientRef.GuestAnchor(bookingId));
+
+        // Assert
+        assertThat(card.nextVisit()).isNull();
+        verify(repository, never()).visitItemsBySalon(any(), anyCollection());
+        verify(repository, never()).visitItemsBySalonAndMaster(any(), any(), anyCollection());
+        verify(repository, never()).visitItemsByMaster(any(), anyCollection());
+    }
+
+    @Test
+    @DisplayName("B530: the next visit's items follow the ?masterId= scope (salon narrowed to the master)")
+    void should_loadNarrowedItems_when_cardFilteredByMaster() {
+        // Arrange
+        UUID visitKey = UUID.randomUUID();
+        when(repository.cardGuestBySalonAndMaster(salonId, masterId, bookingId, utc(NOW))).thenAnswer(i -> {
+            ClientCardRowProjection row = guestRow();
+            lenient().when(row.getNextVisitKey()).thenReturn(visitKey);
+            return row;
+        });
+        when(repository.visitItemsBySalonAndMaster(salonId, masterId, List.of(visitKey)))
+                .thenAnswer(i -> List.of(item(visitKey, UUID.randomUUID(), "CONFIRMED", salonId)));
+
+        // Act
+        ClientCardResponse card = service.getCard(new SalonScope(salonId, masterId),
+                new ClientRef.GuestAnchor(bookingId));
+
+        // Assert
+        verify(repository).visitItemsBySalonAndMaster(salonId, masterId, List.of(visitKey));
+        verify(repository, never()).visitItemsBySalon(any(), anyCollection());
+        assertThat(card.nextVisit().visitKey()).isEqualTo(visitKey);
+        assertThat(card.nextVisit().items()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("B530: a next-visit key whose rows are gone from scope yields a null nextVisit, never an empty row")
+    void should_returnNullNextVisit_when_itemsEmpty() {
+        // Arrange
+        UUID visitKey = UUID.randomUUID();
+        when(repository.cardUserByMaster(masterId, userId, utc(NOW))).thenAnswer(i -> {
+            ClientCardRowProjection row = registeredRow(0, null);
+            lenient().when(row.getNextVisitKey()).thenReturn(visitKey);
+            return row;
+        });
+        when(clientBlockService.blockedAmong(any(), anyCollection(), anyCollection()))
+                .thenReturn(new BlockedAmong(Set.of(), Set.of()));
+        when(repository.visitItemsByMaster(masterId, List.of(visitKey))).thenReturn(List.of());
+
+        // Act
+        ClientCardResponse card = service.getCard(new MasterScope(masterId, null), new ClientRef.Registered(userId));
+
+        // Assert
+        assertThat(card.nextVisit()).isNull();
+        verify(repository).visitItemsByMaster(masterId, List.of(visitKey));
+    }
+
     // ── visits ───────────────────────────────────────────────────────────────
 
     @Test
@@ -533,45 +681,49 @@ class ProviderClientServiceTest {
     }
 
     @Test
-    @DisplayName("guest in salon scope gets an empty page without a page query")
-    void should_returnEmptyPageWithoutPageQuery_when_guestAnchorInSalonScope() {
-        when(repository.existsGuestBySalon(salonId, bookingId)).thenReturn(true);
+    @DisplayName("B546 — guest in salon scope: the anchor's phone keys the page + count (REV-38)")
+    void should_pageGuestRatingsByAnchorPhone_when_guestAnchorInSalonScope() {
+        when(repository.findGuestAnchorPhoneBySalon(salonId, bookingId)).thenReturn(Optional.of(GUEST_PHONE));
+        when(repository.guestRatingsBySalon(salonId, GUEST_PHONE, 20, 0L)).thenReturn(List.of());
+        when(repository.countGuestRatingsBySalon(salonId, GUEST_PHONE)).thenReturn(3L);
 
         Page<com.beautica.client.provider.dto.ClientOwnRatingResponse> page = service.getOwnRatings(
                 new SalonScope(salonId, null), new ClientRef.GuestAnchor(bookingId), PageRequest.of(0, 20));
 
-        assertThat(page.getContent()).isEmpty();
-        assertThat(page.getTotalElements()).isZero();
-        verify(repository, never()).existsUserBySalon(any(), any());
-        verifyNoMoreInteractions(repository);
+        assertThat(page.getTotalElements()).isEqualTo(3);
+        verify(repository, never()).ratingsBySalon(any(), any(), anyInt(), anyLong());
+        verify(repository, never()).existsGuestBySalon(any(), any());
     }
 
     @Test
-    @DisplayName("guest in salon-and-master scope gets an empty page without a page query")
-    void should_returnEmptyPageWithoutPageQuery_when_guestAnchorInSalonMasterScope() {
-        when(repository.existsGuestBySalonAndMaster(salonId, masterId, bookingId)).thenReturn(true);
+    @DisplayName("B546 — guest in salon-and-master scope: the master-narrowed anchor read, page narrowed to the master")
+    void should_pageGuestRatingsByAnchorPhone_when_guestAnchorInSalonMasterScope() {
+        when(repository.findGuestAnchorPhoneBySalonAndMaster(salonId, masterId, bookingId))
+                .thenReturn(Optional.of(GUEST_PHONE));
+        when(repository.guestRatingsBySalonAndMaster(salonId, masterId, GUEST_PHONE, 20, 0L)).thenReturn(List.of());
+        when(repository.countGuestRatingsBySalonAndMaster(salonId, masterId, GUEST_PHONE)).thenReturn(1L);
 
         Page<com.beautica.client.provider.dto.ClientOwnRatingResponse> page = service.getOwnRatings(
                 new SalonScope(salonId, masterId), new ClientRef.GuestAnchor(bookingId), PageRequest.of(0, 20));
 
-        assertThat(page.getContent()).isEmpty();
-        assertThat(page.getTotalElements()).isZero();
-        verify(repository, never()).existsGuestBySalon(any(), any());
-        verifyNoMoreInteractions(repository);
+        assertThat(page.getTotalElements()).isEqualTo(1);
+        verify(repository, never()).guestRatingsBySalon(any(), any(), anyInt(), anyLong());
+        verify(repository, never()).existsGuestBySalonAndMaster(any(), any(), any());
+        verify(repository, never()).findGuestAnchorPhoneBySalon(any(), any());
     }
 
     @Test
-    @DisplayName("guest in master scope gets an empty page without a page query")
-    void should_returnEmptyPageWithoutPageQuery_when_guestAnchorInMasterScope() {
-        when(repository.existsGuestByMaster(masterId, bookingId)).thenReturn(true);
+    @DisplayName("B546 — guest in master scope: the anchor's phone keys the page + count")
+    void should_pageGuestRatingsByAnchorPhone_when_guestAnchorInMasterScope() {
+        when(repository.findGuestAnchorPhoneByMaster(masterId, bookingId)).thenReturn(Optional.of(GUEST_PHONE));
+        when(repository.guestRatingsByMaster(masterId, GUEST_PHONE, 20, 0L)).thenReturn(List.of());
+        when(repository.countGuestRatingsByMaster(masterId, GUEST_PHONE)).thenReturn(2L);
 
         Page<com.beautica.client.provider.dto.ClientOwnRatingResponse> page = service.getOwnRatings(
                 new MasterScope(masterId, salonId), new ClientRef.GuestAnchor(bookingId), PageRequest.of(0, 20));
 
-        assertThat(page.getContent()).isEmpty();
-        assertThat(page.getTotalElements()).isZero();
-        verify(repository, never()).existsGuestBySalon(any(), any());
-        verifyNoMoreInteractions(repository);
+        assertThat(page.getTotalElements()).isEqualTo(2);
+        verify(repository, never()).existsGuestByMaster(any(), any());
     }
 
     @Test
@@ -609,11 +761,12 @@ class ProviderClientServiceTest {
     }
 
     @Test
-    @DisplayName("guest anchor outside every scope is not found")
+    @DisplayName("guest anchor outside every scope (empty anchor phone) is not found, no ratings read")
     void should_throwClientNotFound_when_guestAnchorNotInScope() {
-        when(repository.existsGuestBySalon(salonId, bookingId)).thenReturn(false);
-        when(repository.existsGuestBySalonAndMaster(salonId, masterId, bookingId)).thenReturn(false);
-        when(repository.existsGuestByMaster(masterId, bookingId)).thenReturn(false);
+        when(repository.findGuestAnchorPhoneBySalon(salonId, bookingId)).thenReturn(Optional.empty());
+        when(repository.findGuestAnchorPhoneBySalonAndMaster(salonId, masterId, bookingId))
+                .thenReturn(Optional.empty());
+        when(repository.findGuestAnchorPhoneByMaster(masterId, bookingId)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.getOwnRatings(new SalonScope(salonId, null),
                 new ClientRef.GuestAnchor(bookingId), PageRequest.of(0, 20))).isInstanceOf(NotFoundException.class);
@@ -658,7 +811,7 @@ class ProviderClientServiceTest {
         when(row.getTotal()).thenReturn(41L);
         when(row.getAnchorBookingId()).thenReturn(bookingId);
         when(row.getClientId()).thenReturn(userId);
-        when(repository.pageBySalon(eq(salonId), any(), eq(null), eq(20), eq(0L))).thenReturn(List.of(row));
+        when(repository.pageBySalon(eq(salonId), any(), eq(null), eq(null), eq(20), eq(0L))).thenReturn(List.of(row));
         when(clientBlockService.blockedAmong(any(), anyCollection(), anyCollection()))
                 .thenReturn(new BlockedAmong(Set.of(), Set.of()));
 
@@ -668,7 +821,7 @@ class ProviderClientServiceTest {
         assertThat(page.getTotalElements()).isEqualTo(41);
         assertThat(page.getContent()).hasSize(1);
         assertThat(page.getContent().get(0).userId()).isEqualTo(userId);
-        verify(repository).pageBySalon(eq(salonId), any(), eq(null), eq(20), eq(0L));
+        verify(repository).pageBySalon(eq(salonId), any(), eq(null), eq(null), eq(20), eq(0L));
         verifyNoMoreInteractions(repository);
     }
 
@@ -679,7 +832,7 @@ class ProviderClientServiceTest {
                 mock(com.beautica.client.provider.repository.ClientListRowProjection.class);
         when(placeholder.getTotal()).thenReturn(7L);
         when(placeholder.getAnchorBookingId()).thenReturn(null);
-        when(repository.pageByMaster(eq(masterId), any(), eq(null), eq(5), eq(25L))).thenReturn(List.of(placeholder));
+        when(repository.pageByMaster(eq(masterId), any(), eq(null), eq(null), eq(5), eq(25L))).thenReturn(List.of(placeholder));
         when(clientBlockService.blockedAmong(any(), anyCollection(), anyCollection()))
                 .thenReturn(new BlockedAmong(Set.of(), Set.of()));
 
@@ -708,7 +861,7 @@ class ProviderClientServiceTest {
 
     private List<com.beautica.client.provider.dto.ClientListItemResponse> list(
             com.beautica.client.provider.repository.ClientListRowProjection... rows) {
-        when(repository.pageBySalon(eq(salonId), any(), eq(null), eq(20), eq(0L))).thenReturn(List.of(rows));
+        when(repository.pageBySalon(eq(salonId), any(), eq(null), eq(null), eq(20), eq(0L))).thenReturn(List.of(rows));
         return service.listClients(new SalonScope(salonId, null), null, PageRequest.of(0, 20)).getContent();
     }
 
@@ -803,5 +956,273 @@ class ProviderClientServiceTest {
         assertThat(rows.get(0).ratingCount()).isZero();
         assertThat(rows.get(1).ratingAvg()).isEqualByComparingTo("3.50");
         assertThat(rows.get(1).ratingCount()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("B546 (CLI-47, REV-36) — a guest list row takes avg/count from the page row, no extra statement")
+    void should_mapGuestRatingFromRow_when_guestRowIsListed() {
+        var ratedGuest = listRow(null, PHONE, null);
+        when(ratedGuest.getReviewCount()).thenReturn(3);
+        when(ratedGuest.getAvgRating()).thenReturn(new BigDecimal("4.33"));
+        var unratedGuest = listRow(null, GUEST_PHONE, null);
+        when(unratedGuest.getReviewCount()).thenReturn(0);
+        when(clientBlockService.blockedAmong(any(), anyCollection(), anyCollection()))
+                .thenReturn(new BlockedAmong(Set.of(), Set.of()));
+
+        var rows = list(ratedGuest, unratedGuest);
+
+        assertThat(rows.get(0).ratingAvg()).isEqualByComparingTo("4.33");
+        assertThat(rows.get(0).ratingCount()).isEqualTo(3);
+        assertThat(rows.get(1).ratingAvg()).isNull();
+        assertThat(rows.get(1).ratingCount()).isZero();
+        verifyNoInteractions(ratingSummaryService);
+    }
+
+    // ── B550: phone mode for q + name parts on the card ──────────────────────
+
+    private void stubEmptyMasterPage() {
+        com.beautica.client.provider.repository.ClientListRowProjection placeholder =
+                mock(com.beautica.client.provider.repository.ClientListRowProjection.class);
+        lenient().when(placeholder.getTotal()).thenReturn(0L);
+        when(repository.pageByMaster(eq(masterId), any(), any(), any(), eq(20), eq(0L)))
+                .thenReturn(List.of(placeholder));
+        when(clientBlockService.blockedAmong(any(), anyCollection(), anyCollection()))
+                .thenReturn(new BlockedAmong(Set.of(), Set.of()));
+    }
+
+    @ParameterizedTest(name = "q=''{0}'' -> digits {1}")
+    @CsvSource(value = {
+            "067|067",
+            "+380 67|38067",
+            "(067) 123-45.67|0671234567",
+            "06|NULL",
+            "abc|NULL",
+            "Оля 067|NULL",
+            "+ 0 6|NULL"
+    }, delimiter = '|', nullValues = "NULL")
+    @DisplayName("normaliseQuery phone mode: only a phone-shaped q with >= 3 digits sends digits; the name text is kept")
+    void should_classifyPhoneMode_when_phoneAudienceSearches(String q, String expectedDigits) {
+        // lenient: a name-shaped q never asks the policy (pinned by should_notAskPhonePolicy_when_qIsNotPhoneShaped)
+        lenient().when(authz.isGuestPhoneAudience()).thenReturn(true);
+        stubEmptyMasterPage();
+
+        service.listClients(new MasterScope(masterId, null), q, PageRequest.of(0, 20));
+
+        verify(repository).pageByMaster(eq(masterId), any(), eq(q.strip()), eq(expectedDigits), eq(20), eq(0L));
+    }
+
+    @Test
+    @DisplayName("phone mode is ignored for a non-phone audience (SALON_MASTER): digits never reach the SQL")
+    void should_sendNoDigits_when_audienceMayNotSeePhones() {
+        when(authz.isGuestPhoneAudience()).thenReturn(false);
+        stubEmptyMasterPage();
+
+        service.listClients(new MasterScope(masterId, salonId), "0671234", PageRequest.of(0, 20));
+
+        verify(repository).pageByMaster(eq(masterId), any(), eq("0671234"), eq(null), eq(20), eq(0L));
+    }
+
+    @Test
+    @DisplayName("a name-shaped q never asks the phone policy")
+    void should_notAskPhonePolicy_when_qIsNotPhoneShaped() {
+        stubEmptyMasterPage();
+
+        service.listClients(new MasterScope(masterId, null), "Оля", PageRequest.of(0, 20));
+
+        verify(authz, never()).isGuestPhoneAudience();
+        verify(repository).pageByMaster(eq(masterId), any(), eq("Оля"), eq(null), eq(20), eq(0L));
+    }
+
+    @Test
+    @DisplayName("registered card returns the account first and last name separately")
+    void should_returnFirstAndLastName_when_registeredCardRead() {
+        when(repository.cardUserByMaster(masterId, userId, utc(NOW))).thenAnswer(i -> registeredRow(0, BigDecimal.ZERO));
+        when(clientBlockService.blockedAmong(any(), anyCollection(), anyCollection()))
+                .thenReturn(new BlockedAmong(Set.of(), Set.of()));
+
+        ClientCardResponse card = service.getCard(new MasterScope(masterId, salonId), new ClientRef.Registered(userId));
+
+        assertThat(card.firstName()).isEqualTo("Анна");
+        assertThat(card.lastName()).isEqualTo("Коваль");
+        assertThat(card.displayName()).isEqualTo("Анна Коваль");
+    }
+
+    @Test
+    @DisplayName("guest card returns the named booking's name pair; a blank surname is null")
+    void should_returnGuestNameParts_when_guestCardRead() {
+        when(repository.cardGuestByMaster(masterId, bookingId, utc(NOW))).thenAnswer(i -> guestRow());
+        when(phoneHasher.tryHash(PHONE)).thenReturn(Optional.empty());
+
+        ClientCardResponse card = service.getCard(new MasterScope(masterId, salonId),
+                new ClientRef.GuestAnchor(bookingId));
+
+        assertThat(card.firstName()).isEqualTo("Іванна");
+        assertThat(card.lastName()).isNull();
+    }
+
+    // ── B564: remove from the list / restore (CLI-82..85) ─────────────────────
+
+    @Test
+    @DisplayName("B564: removing an in-scope registered client writes the salon-scope removal with the actor")
+    void should_removeRegisteredFromSalonList_when_clientInScope() {
+        UUID actorId = UUID.randomUUID();
+        SalonScope scope = new SalonScope(salonId, null);
+        when(repository.existsUserBySalon(salonId, userId)).thenReturn(true);
+
+        service.removeFromList(scope, new ClientRef.Registered(userId), actorId);
+
+        verify(listRemovalService).remove(scope, new ListIdentity.User(userId), actorId);
+    }
+
+    @Test
+    @DisplayName("B564: a guest anchor in the master's scope is removed by the anchor's phone")
+    void should_removeGuestByAnchorPhone_when_anchorInMasterScope() {
+        UUID actorId = UUID.randomUUID();
+        MasterScope scope = new MasterScope(masterId, salonId);
+        when(repository.findGuestAnchorPhoneByMaster(masterId, bookingId)).thenReturn(Optional.of(PHONE));
+
+        service.removeFromList(scope, new ClientRef.GuestAnchor(bookingId), actorId);
+
+        verify(listRemovalService).remove(scope, new ListIdentity.Guest(PHONE), actorId);
+        verify(repository, never()).existsGuestByMaster(any(), any());
+    }
+
+    @Test
+    @DisplayName("B564: a salon guest anchor is read salon-wide in one statement")
+    void should_removeGuestByAnchorPhone_when_anchorInSalonScope() {
+        UUID actorId = UUID.randomUUID();
+        SalonScope scope = new SalonScope(salonId, null);
+        when(repository.findGuestAnchorPhoneBySalon(salonId, bookingId)).thenReturn(Optional.of(PHONE));
+
+        service.removeFromList(scope, new ClientRef.GuestAnchor(bookingId), actorId);
+
+        verify(listRemovalService).remove(scope, new ListIdentity.Guest(PHONE), actorId);
+    }
+
+    @Test
+    @DisplayName("B564 D6: a client with no booking in scope is the card's 404 and nothing is written")
+    void should_throwNotFound_when_removingClientOutOfScope() {
+        SalonScope scope = new SalonScope(salonId, null);
+        when(repository.existsUserBySalon(salonId, userId)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.removeFromList(scope, new ClientRef.Registered(userId), UUID.randomUUID()))
+                .isInstanceOf(NotFoundException.class).hasMessage("CLIENT_NOT_FOUND");
+
+        verifyNoInteractions(listRemovalService);
+    }
+
+    @Test
+    @DisplayName("B564 D6: an out-of-scope / anonymised / registered guest anchor is the card's 404")
+    void should_throwNotFound_when_guestAnchorNotInScope() {
+        MasterScope scope = new MasterScope(masterId, null);
+        when(repository.findGuestAnchorPhoneByMaster(masterId, bookingId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.restoreToList(scope, new ClientRef.GuestAnchor(bookingId)))
+                .isInstanceOf(NotFoundException.class).hasMessage("CLIENT_NOT_FOUND");
+
+        verifyNoInteractions(listRemovalService);
+    }
+
+    @Test
+    @DisplayName("B564 D5: restoring an in-scope client deletes the scope's removal")
+    void should_restoreRegistered_when_clientInScope() {
+        MasterScope scope = new MasterScope(masterId, salonId);
+        when(repository.existsUserByMaster(masterId, userId)).thenReturn(true);
+
+        service.restoreToList(scope, new ClientRef.Registered(userId));
+
+        verify(listRemovalService).restore(scope, new ListIdentity.User(userId));
+    }
+
+    // ── B565: anonymous comments about a client (REV-44) ─────────────────────
+
+    private static com.beautica.client.provider.repository.ClientReviewCommentProjection commentRow(
+            UUID reviewId, String month, int stars, String text, Boolean own) {
+        var row = mock(com.beautica.client.provider.repository.ClientReviewCommentProjection.class);
+        when(row.getReviewId()).thenReturn(reviewId);
+        when(row.getVisitMonth()).thenReturn(month);
+        when(row.getStars()).thenReturn(stars);
+        when(row.getComment()).thenReturn(text);
+        when(row.getOwn()).thenReturn(own);
+        return row;
+    }
+
+    @Test
+    @DisplayName("B565 — registered: card gate, salon own-variant page, shared count on a full page; 5-key DTO")
+    void should_pageCommentsWithSalonOwnVariant_when_registeredClientInSalonScope() {
+        UUID reviewId = UUID.randomUUID();
+        var row = commentRow(reviewId, "2026-10", 4, "Пунктуальна", true);
+        when(repository.existsUserBySalon(salonId, userId)).thenReturn(true);
+        when(repository.commentsOfUserForSalon(userId, salonId, 1, 0L)).thenReturn(List.of(row));
+        when(repository.countCommentsOfUser(userId)).thenReturn(3L);
+
+        var page = service.getComments(new SalonScope(salonId, null), new ClientRef.Registered(userId),
+                PageRequest.of(0, 1));
+
+        assertThat(page.getContent()).containsExactly(
+                new com.beautica.client.provider.dto.ClientReviewCommentResponse(reviewId, "2026-10", 4,
+                        "Пунктуальна", true));
+        assertThat(page.getTotalElements()).isEqualTo(3L);
+    }
+
+    @Test
+    @DisplayName("B565 — ?masterId= narrowed salon view: the narrowed gate, but the page stays the salon own-variant")
+    void should_useNarrowedGateAndSalonOwn_when_salonScopeHasMasterId() {
+        when(repository.existsUserBySalonAndMaster(salonId, masterId, userId)).thenReturn(true);
+        when(repository.commentsOfUserForSalon(userId, salonId, 20, 0L)).thenReturn(List.of());
+
+        var page = service.getComments(new SalonScope(salonId, masterId), new ClientRef.Registered(userId),
+                PageRequest.of(0, 20));
+
+        assertThat(page.getContent()).isEmpty();
+        verify(repository, never()).existsUserBySalon(any(), any());
+    }
+
+    @Test
+    @DisplayName("B565 — independent master vs salon master pick their own-variant query; a null own maps to false")
+    void should_pickOwnVariantPerMasterKind_when_masterScope() {
+        UUID memberSalon = UUID.randomUUID();
+        var row = commentRow(UUID.randomUUID(), "2026-09", 2, "Спізнилась", null);
+        when(repository.existsUserByMaster(masterId, userId)).thenReturn(true);
+        when(repository.commentsOfUserForIndependentMaster(userId, masterId, 20, 0L)).thenReturn(List.of(row));
+        when(repository.commentsOfUserForSalonMaster(userId, masterId, 20, 0L)).thenReturn(List.of());
+
+        var independent = service.getComments(new MasterScope(masterId, null), new ClientRef.Registered(userId),
+                PageRequest.of(0, 20));
+        var salonMaster = service.getComments(new MasterScope(masterId, memberSalon),
+                new ClientRef.Registered(userId), PageRequest.of(0, 20));
+
+        assertThat(independent.getContent()).singleElement().satisfies(c -> assertThat(c.own()).isFalse());
+        assertThat(salonMaster.getContent()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("B565 — guest: the anchor phone keys the page; a short first page skips the count; no anchor = 404")
+    void should_keyCommentsByAnchorPhone_when_guestAnchor() {
+        UUID unknown = UUID.randomUUID();
+        when(repository.findGuestAnchorPhoneBySalon(salonId, bookingId)).thenReturn(Optional.of(GUEST_PHONE));
+        when(repository.findGuestAnchorPhoneBySalon(salonId, unknown)).thenReturn(Optional.empty());
+        when(repository.commentsOfGuestForSalon(GUEST_PHONE, salonId, 20, 0L)).thenReturn(List.of());
+
+        var page = service.getComments(new SalonScope(salonId, null), new ClientRef.GuestAnchor(bookingId),
+                PageRequest.of(0, 20));
+
+        assertThat(page.getTotalElements()).isZero();
+        assertThatThrownBy(() -> service.getComments(new SalonScope(salonId, null), new ClientRef.GuestAnchor(unknown),
+                PageRequest.of(0, 20))).isInstanceOf(NotFoundException.class).hasMessage("CLIENT_NOT_FOUND");
+        verify(repository).commentsOfGuestForSalon(GUEST_PHONE, salonId, 20, 0L);
+        verify(repository, never()).countCommentsOfGuest(any());
+    }
+
+    @Test
+    @DisplayName("B565 — registered client out of scope: the card's 404, no comments statement")
+    void should_throwNotFoundWithoutReadingComments_when_registeredClientOutOfScope() {
+        when(repository.existsUserByMaster(masterId, userId)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.getComments(new MasterScope(masterId, null),
+                new ClientRef.Registered(userId), PageRequest.of(0, 20)))
+                .isInstanceOf(NotFoundException.class).hasMessage("CLIENT_NOT_FOUND");
+        verify(repository, never()).countCommentsOfUser(any());
+        verify(repository, never()).commentsOfUserForIndependentMaster(any(), any(), anyInt(), anyLong());
     }
 }

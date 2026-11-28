@@ -8,6 +8,7 @@ import org.springframework.data.repository.query.Param;
 import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -22,17 +23,18 @@ public interface ProviderClientRepository extends Repository<Booking, UUID> {
     @Query(value = ClientListSql.PAGE_SALON, nativeQuery = true)
     List<ClientListRowProjection> pageBySalon(
             @Param("salonId") UUID salonId, @Param("now") OffsetDateTime now, @Param("q") String q,
-            @Param("limit") int limit, @Param("offset") long offset);
+            @Param("digits") String digits, @Param("limit") int limit, @Param("offset") long offset);
 
     @Query(value = ClientListSql.PAGE_SALON_MASTER, nativeQuery = true)
     List<ClientListRowProjection> pageBySalonAndMaster(
             @Param("salonId") UUID salonId, @Param("masterId") UUID masterId, @Param("now") OffsetDateTime now,
-            @Param("q") String q, @Param("limit") int limit, @Param("offset") long offset);
+            @Param("q") String q, @Param("digits") String digits, @Param("limit") int limit,
+            @Param("offset") long offset);
 
     @Query(value = ClientListSql.PAGE_MASTER, nativeQuery = true)
     List<ClientListRowProjection> pageByMaster(
             @Param("masterId") UUID masterId, @Param("now") OffsetDateTime now, @Param("q") String q,
-            @Param("limit") int limit, @Param("offset") long offset);
+            @Param("digits") String digits, @Param("limit") int limit, @Param("offset") long offset);
 
     // ── B508: client card (one aggregate row, always returned; totalVisits 0 = unknown / out of scope) ──
 
@@ -136,6 +138,33 @@ public interface ProviderClientRepository extends Repository<Booking, UUID> {
     @Query(value = ClientRatingSql.COUNT_MASTER, nativeQuery = true)
     long countRatingsByMaster(@Param("masterId") UUID masterId, @Param("userId") UUID userId);
 
+    // ── B546: the guest arm of the own-ratings page, keyed to the anchor's phone (REV-38) ──
+
+    @Query(value = ClientRatingSql.PAGE_GUEST_SALON, nativeQuery = true)
+    List<ClientOwnRatingProjection> guestRatingsBySalon(
+            @Param("salonId") UUID salonId, @Param("phone") String phone, @Param("limit") int limit,
+            @Param("offset") long offset);
+
+    @Query(value = ClientRatingSql.PAGE_GUEST_SALON_MASTER, nativeQuery = true)
+    List<ClientOwnRatingProjection> guestRatingsBySalonAndMaster(
+            @Param("salonId") UUID salonId, @Param("masterId") UUID masterId, @Param("phone") String phone,
+            @Param("limit") int limit, @Param("offset") long offset);
+
+    @Query(value = ClientRatingSql.PAGE_GUEST_MASTER, nativeQuery = true)
+    List<ClientOwnRatingProjection> guestRatingsByMaster(
+            @Param("masterId") UUID masterId, @Param("phone") String phone, @Param("limit") int limit,
+            @Param("offset") long offset);
+
+    @Query(value = ClientRatingSql.COUNT_GUEST_SALON, nativeQuery = true)
+    long countGuestRatingsBySalon(@Param("salonId") UUID salonId, @Param("phone") String phone);
+
+    @Query(value = ClientRatingSql.COUNT_GUEST_SALON_MASTER, nativeQuery = true)
+    long countGuestRatingsBySalonAndMaster(
+            @Param("salonId") UUID salonId, @Param("masterId") UUID masterId, @Param("phone") String phone);
+
+    @Query(value = ClientRatingSql.COUNT_GUEST_MASTER, nativeQuery = true)
+    long countGuestRatingsByMaster(@Param("masterId") UUID masterId, @Param("phone") String phone);
+
     // B526 existence checks (the uniform 404 gate) — registered by client_id, guest by a valid anchor booking
 
     @Query(value = ClientRatingSql.EXISTS_USER_SALON, nativeQuery = true)
@@ -157,4 +186,55 @@ public interface ProviderClientRepository extends Repository<Booking, UUID> {
 
     @Query(value = ClientRatingSql.EXISTS_GUEST_MASTER, nativeQuery = true)
     boolean existsGuestByMaster(@Param("masterId") UUID masterId, @Param("bookingId") UUID bookingId);
+
+    // B564 — a guest anchor's E.164 phone in scope, one read for gate + identity (empty = uniform 404)
+
+    @Query(value = ClientRatingSql.ANCHOR_PHONE_SALON, nativeQuery = true)
+    Optional<String> findGuestAnchorPhoneBySalon(@Param("salonId") UUID salonId, @Param("bookingId") UUID bookingId);
+
+    @Query(value = ClientRatingSql.ANCHOR_PHONE_SALON_MASTER, nativeQuery = true)
+    Optional<String> findGuestAnchorPhoneBySalonAndMaster(
+            @Param("salonId") UUID salonId, @Param("masterId") UUID masterId, @Param("bookingId") UUID bookingId);
+
+    @Query(value = ClientRatingSql.ANCHOR_PHONE_MASTER, nativeQuery = true)
+    Optional<String> findGuestAnchorPhoneByMaster(
+            @Param("masterId") UUID masterId, @Param("bookingId") UUID bookingId);
+
+    // ── B565: the anonymous cross-provider comments page (REV-44); own = per viewer kind, count shared ──
+
+    @Query(value = ClientRatingSql.COMMENTS_USER_SALON, nativeQuery = true)
+    List<ClientReviewCommentProjection> commentsOfUserForSalon(
+            @Param("userId") UUID userId, @Param("salonId") UUID salonId, @Param("limit") int limit,
+            @Param("offset") long offset);
+
+    @Query(value = ClientRatingSql.COMMENTS_USER_INDEPENDENT, nativeQuery = true)
+    List<ClientReviewCommentProjection> commentsOfUserForIndependentMaster(
+            @Param("userId") UUID userId, @Param("masterId") UUID masterId, @Param("limit") int limit,
+            @Param("offset") long offset);
+
+    @Query(value = ClientRatingSql.COMMENTS_USER_SALON_MASTER, nativeQuery = true)
+    List<ClientReviewCommentProjection> commentsOfUserForSalonMaster(
+            @Param("userId") UUID userId, @Param("masterId") UUID masterId, @Param("limit") int limit,
+            @Param("offset") long offset);
+
+    @Query(value = ClientRatingSql.COMMENTS_GUEST_SALON, nativeQuery = true)
+    List<ClientReviewCommentProjection> commentsOfGuestForSalon(
+            @Param("phone") String phone, @Param("salonId") UUID salonId, @Param("limit") int limit,
+            @Param("offset") long offset);
+
+    @Query(value = ClientRatingSql.COMMENTS_GUEST_INDEPENDENT, nativeQuery = true)
+    List<ClientReviewCommentProjection> commentsOfGuestForIndependentMaster(
+            @Param("phone") String phone, @Param("masterId") UUID masterId, @Param("limit") int limit,
+            @Param("offset") long offset);
+
+    @Query(value = ClientRatingSql.COMMENTS_GUEST_SALON_MASTER, nativeQuery = true)
+    List<ClientReviewCommentProjection> commentsOfGuestForSalonMaster(
+            @Param("phone") String phone, @Param("masterId") UUID masterId, @Param("limit") int limit,
+            @Param("offset") long offset);
+
+    @Query(value = ClientRatingSql.COUNT_COMMENTS_USER, nativeQuery = true)
+    long countCommentsOfUser(@Param("userId") UUID userId);
+
+    @Query(value = ClientRatingSql.COUNT_COMMENTS_GUEST, nativeQuery = true)
+    long countCommentsOfGuest(@Param("phone") String phone);
 }

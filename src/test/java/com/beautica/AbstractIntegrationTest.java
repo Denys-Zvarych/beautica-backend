@@ -4,6 +4,7 @@ import com.beautica.config.TestAsyncConfig;
 import com.beautica.config.TestPoolSessionResetConfig;
 import com.beautica.notification.EmailService;
 import com.beautica.notification.service.EmailNotificationService;
+import com.beautica.service.service.PlatformCategoryLabelResolver;
 import com.beautica.support.LocalityTestLookup;
 import com.beautica.support.SlowTestExtension;
 import com.beautica.support.TestHttpClients;
@@ -57,6 +58,20 @@ public abstract class AbstractIntegrationTest {
     @Autowired
     private TestRestTemplate baseRestTemplate;
 
+    @Autowired
+    private PlatformCategoryLabelResolver categoryLabelResolver;
+
+    /**
+     * B504 (track D18) — fills the {@code platform-category-labels} cache that {@link #cleanDb()} cleared, the way it is
+     * warm in production (60-min TTL, evicted only by catalog-admin writes). Booking reads resolve
+     * {@code categoryDisplayName} through it once per request; a statement-count test that measures a cold first read
+     * would charge that one-per-hour lookup to the request under test. Call from a subclass {@code @BeforeEach}, never
+     * between the two reads being compared.
+     */
+    protected final void warmCategoryLabelCache() {
+        categoryLabelResolver.displayNamesIncludingHidden();
+    }
+
     @AfterEach
     protected void cleanDb() {
         // Phase 332 (V181): in_app_notification FKs users/bookings/appointments/salons (booking_id
@@ -71,6 +86,9 @@ public abstract class AbstractIntegrationTest {
         // Phase 397 (V210): client_blocks FKs masters/salons/users (CASCADE) and users (SET NULL); no FK points at
         // it. Deleted explicitly before every parent so cleanup does not rely on the FK actions (§O-7).
         jdbcTemplate.execute("DELETE FROM client_blocks");
+        // B564 (V268): client_list_removals FKs salons/masters/users (CASCADE) and users (SET NULL); no FK points at
+        // it. Deleted explicitly before every parent so cleanup does not rely on the FK actions (§O-7).
+        jdbcTemplate.execute("DELETE FROM client_list_removals");
         // Phase 399 (V213): review_invites.appointment_id FK -> appointments(id) ON DELETE CASCADE; no FK points at
         // it. V215 (phase 400 D7) adds review_invites.booking_id FK -> bookings(id) ON DELETE CASCADE, so this row also
         // stays ahead of DELETE FROM bookings. Deleted explicitly before appointments so cleanup does not rely on
@@ -145,6 +163,10 @@ public abstract class AbstractIntegrationTest {
         jdbcTemplate.execute("DELETE FROM users");
         // Phase 368 (V195): singleton environment stamp; no FK. Only staging/prod boots write it.
         jdbcTemplate.execute("DELETE FROM deployment_environment");
+        // B501 (V264): catalog_admin_audit has no FK either way (polymorphic target). Its append-only row trigger
+        // rejects DELETE, and row triggers do not fire on TRUNCATE, so it is TRUNCATEd here so audit rows never leak
+        // between tests (§O-7).
+        jdbcTemplate.execute("TRUNCATE catalog_admin_audit");
 
         cacheManager.getCacheNames().forEach(name -> {
             var cache = cacheManager.getCache(name);

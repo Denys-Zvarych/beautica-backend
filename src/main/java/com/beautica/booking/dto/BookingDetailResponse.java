@@ -483,14 +483,15 @@ public record BookingDetailResponse(
                 description = "The booking client's aggregate rating from providers' reviews of "
                         + "them, 1.00-5.00, read off the denormalized users.avg_rating column. NULL "
                         + "when clientReviewCount is 0 (the unreviewed state is not a rating — "
-                        + "render 'no reviews yet', never 0) and NULL for a guest/no-client "
-                        + "booking. Number only: review comments are never exposed here. Intended "
+                        + "render 'no reviews yet', never 0). A guest booking with a phone carries the "
+                        + "phone-keyed rating (the client card's computation, REV-D10); NULL only for a "
+                        + "guest whose PII was anonymised or who has no phone. Number only: review comments are never exposed here. Intended "
                         + "for provider viewers; a client viewer only ever receives their own.")
         BigDecimal clientAvgRating,
         @Schema(types = {"integer", "null"}, nullable = true,
                 description = "How many provider reviews clientAvgRating is computed from. 0 for "
-                        + "an unreviewed registered client; NULL for a guest/no-client booking "
-                        + "(no account, so 'unknown' rather than 'zero').")
+                        + "an unreviewed client (registered, or a guest with a phone); NULL only for a "
+                        + "guest whose PII was anonymised or who has no phone ('unknown', not 'zero').")
         Integer clientReviewCount,
         // Phase 386 field, retired by GST-80 / CLI-D08 (2026-11-21): always null, kept for old app builds.
         @Schema(types = {"string", "null"}, nullable = true, format = "phone",
@@ -514,8 +515,76 @@ public record BookingDetailResponse(
         @Schema(types = {"string", "null"}, nullable = true, format = "phone",
                 description = "Retired (GST-80, CLI-D08): ALWAYS null. Booking detail carries no phone for any "
                         + "role; the client's phone is on the provider client card only. Kept for old app builds.")
-        String clientPhone
+        String clientPhone,
+        // B504 (track D18) — appended last; set only through withCategoryDisplayName (the old-arity constructor
+        // below leaves it null), so no construction site passes it positionally.
+        @Schema(types = {"string", "null"}, nullable = true,
+                description = "Display name of the service's platform category (platform_categories.display_name), "
+                        + "including a category the operator has since HIDDEN (SVC-56): an existing booking keeps "
+                        + "showing its label. Null when the category is unknown / rejected or the service has none; "
+                        + "fall back to categoryKey then. Resolved once per request, never per row.")
+        String categoryDisplayName
 ) {
+
+    /**
+     * B504 (track D18) — the pre-{@code categoryDisplayName} arity, so every existing construction site compiles
+     * unchanged; {@code categoryDisplayName} starts {@code null} and is set by {@link #withCategoryDisplayName}.
+     */
+    public BookingDetailResponse(
+            UUID id,
+            UUID clientId,
+            UUID masterId,
+            UUID masterServiceId,
+            String serviceName,
+            BookingStatus status,
+            ZonedDateTime startsAt,
+            ZonedDateTime endsAt,
+            BigDecimal priceAtBooking,
+            BigDecimal priceMaxAtBooking,
+            int durationMinutesAtBooking,
+            OffsetDateTime createdAt,
+            String clientFirstName,
+            String clientLastName,
+            String masterFirstName,
+            String masterLastName,
+            String masterProfessionalTitle,
+            String clientComment,
+            String providerComment,
+            String clientCancellationNote,
+            String masterAvatarUrl,
+            Role masterType,
+            String salonName,
+            String cityLabel,
+            String districtLabel,
+            String street,
+            String buildingNo,
+            String locationNote,
+            String categoryName,
+            boolean canReview,
+            boolean providerCanReviewClient,
+            UUID appointmentId,
+            String clientAvatarUrl,
+            boolean awaitingClosure,
+            BigDecimal masterAvgRating,
+            Integer masterReviewCount,
+            UUID salonId,
+            String categoryKey,
+            ClientAuthoredReviewResponse reviewByClient,
+            BigDecimal clientAvgRating,
+            Integer clientReviewCount,
+            String guestPhone,
+            boolean clientBlocked,
+            UUID clientBlockId,
+            boolean clientBlockable,
+            String clientPhone
+    ) {
+        this(id, clientId, masterId, masterServiceId, serviceName, status, startsAt, endsAt, priceAtBooking, priceMaxAtBooking, durationMinutesAtBooking, createdAt, clientFirstName, clientLastName, masterFirstName, masterLastName, masterProfessionalTitle, clientComment, providerComment, clientCancellationNote, masterAvatarUrl, masterType, salonName, cityLabel, districtLabel, street, buildingNo, locationNote, categoryName, canReview, providerCanReviewClient, appointmentId, clientAvatarUrl, awaitingClosure, masterAvgRating, masterReviewCount, salonId, categoryKey, reviewByClient, clientAvgRating, clientReviewCount, guestPhone, clientBlocked, clientBlockId, clientBlockable, clientPhone, null);
+    }
+
+    /** B504 (track D18) — a copy with {@code categoryDisplayName} set (the read path resolves the label map once). */
+    public BookingDetailResponse withCategoryDisplayName(String displayName) {
+        return new BookingDetailResponse(id, clientId, masterId, masterServiceId, serviceName, status, startsAt, endsAt, priceAtBooking, priceMaxAtBooking, durationMinutesAtBooking, createdAt, clientFirstName, clientLastName, masterFirstName, masterLastName, masterProfessionalTitle, clientComment, providerComment, clientCancellationNote, masterAvatarUrl, masterType, salonName, cityLabel, districtLabel, street, buildingNo, locationNote, categoryName, canReview, providerCanReviewClient, appointmentId, clientAvatarUrl, awaitingClosure, masterAvgRating, masterReviewCount, salonId, categoryKey, reviewByClient, clientAvgRating, clientReviewCount, guestPhone, clientBlocked, clientBlockId, clientBlockable, clientPhone, displayName);
+    }
 
     /**
      * Phase 397 — the ONLY place the three block components are populated (detail read, blocker-role viewer).
@@ -532,7 +601,27 @@ public record BookingDetailResponse(
                 districtLabel, street, buildingNo, locationNote, categoryName, canReview, providerCanReviewClient,
                 appointmentId, clientAvatarUrl, awaitingClosure, masterAvgRating, masterReviewCount, salonId,
                 categoryKey, reviewByClient, clientAvgRating, clientReviewCount, guestPhone,
-                blockId != null, blockId, blockable, clientPhone);
+                blockId != null, blockId, blockable, clientPhone, categoryDisplayName);
+    }
+
+    /**
+     * B546 (BOOK-78, REV-D10, REV-36) — a guest booking's client rating, the phone-keyed computation the provider
+     * client card shows ({@code GuestRatingSql}). Populated only by {@code BookingService#getBooking} for a guest
+     * booking that still carries its phone; same zero-review normalisation as the registered arm.
+     *
+     * @param reviewCount visible ratings keyed to the guest's phone
+     * @param avgRating   their average, ignored when {@code reviewCount} is 0
+     */
+    public BookingDetailResponse withGuestClientRating(int reviewCount, BigDecimal avgRating) {
+        return new BookingDetailResponse(
+                id, clientId, masterId, masterServiceId, serviceName, status, startsAt, endsAt, priceAtBooking,
+                priceMaxAtBooking, durationMinutesAtBooking, createdAt, clientFirstName, clientLastName,
+                masterFirstName, masterLastName, masterProfessionalTitle, clientComment, providerComment,
+                clientCancellationNote, masterAvatarUrl, masterType, salonName, cityLabel,
+                districtLabel, street, buildingNo, locationNote, categoryName, canReview, providerCanReviewClient,
+                appointmentId, clientAvatarUrl, awaitingClosure, masterAvgRating, masterReviewCount, salonId,
+                categoryKey, reviewByClient, masterAvgRatingOrNull(reviewCount, avgRating), reviewCount, guestPhone,
+                clientBlocked, clientBlockId, clientBlockable, clientPhone, categoryDisplayName);
     }
 
     /**

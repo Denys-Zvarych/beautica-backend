@@ -21,6 +21,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
 
@@ -43,6 +45,10 @@ final class ProviderClientFixtures {
     static final String PASSWORD = "Str0ngP@ss1!";
 
     private static String encodedPassword;
+
+    /** 7-digit subscriber numbers, JVM-wide, so two {@link #freshPhone} calls never return the same number. */
+    private static final AtomicInteger PHONE_SEQ =
+            new AtomicInteger(1_000_000 + ThreadLocalRandom.current().nextInt(8_000_000));
 
     record Salon(UUID salonId, UUID ownerId, String ownerEmail, UUID masterId, UUID masterUserId,
                  String masterEmail) {}
@@ -71,6 +77,14 @@ final class ProviderClientFixtures {
     }
 
     // ── seeding ──────────────────────────────────────────────────────────────
+
+    /**
+     * A fresh {@code +380<operator>xxxxxxx} per call so verified phones never collide with
+     * {@code ux_users_verified_phone}. {@code operator} is the 2-digit code (e.g. {@code "63"}, {@code "67"}).
+     */
+    static String freshPhone(String operator) {
+        return "+380" + operator + PHONE_SEQ.getAndIncrement();
+    }
 
     String email(String prefix) {
         return "pc-" + prefix + "-" + UUID.randomUUID() + "@beautica.test";
@@ -246,6 +260,22 @@ final class ProviderClientFixtures {
                         + "comment, moderation_status, created_at, updated_at) "
                         + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())",
                 UUID.randomUUID(), bookingId, clientId, authorMasterId, salonId, rating, comment, moderation);
+    }
+
+    /**
+     * B565 — one review row keyed to an account ({@code clientId}) OR a guest phone (exactly one non-null), with an
+     * explicit {@code created_at} (the comments page orders by it). Aggregates are not touched. Returns the review id.
+     */
+    UUID clientReviewAt(UUID bookingId, UUID clientId, String guestPhone, UUID authorMasterId, UUID salonId,
+                        int rating, String comment, String moderation, Instant createdAt) {
+        UUID id = UUID.randomUUID();
+        jdbcTemplate.update(
+                "INSERT INTO client_reviews (id, booking_id, subject_client_id, subject_guest_phone, author_master_id, "
+                        + "salon_id, rating, comment, moderation_status, created_at, updated_at) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                id, bookingId, clientId, guestPhone, authorMasterId, salonId, rating, comment, moderation,
+                Timestamp.from(createdAt), Timestamp.from(createdAt));
+        return id;
     }
 
     /** The service name a booking was made for (booking -> master_service -> service_definition). */

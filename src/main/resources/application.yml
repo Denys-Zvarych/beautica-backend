@@ -139,13 +139,12 @@ server:
     #     handler plus GlobalExceptionHandler (a @RestControllerAdvice returning ApiResponse,
     #     i.e. application/json — NOT problem+json). No ProblemDetail exists anywhere, so the
     #     problem+json alias was dead forward-cover and is dropped (YAGNI).
-    #   - text/html is produced by exactly two endpoints, the Thymeleaf review pages
-    #     (CategoryRequestReviewController, ServiceTypeSuggestionReviewController). Their FORM
-    #     pages embed a 32-byte review token TWICE next to attacker-chosen displayName /
-    #     suggestedName — the ONE place in the app where a secret and attacker-influenced text
-    #     share one compressible body (a textbook BREACH oracle). Dropping text/html costs
-    #     nothing (result pages are ~807 B, and the threshold below is inert anyway) and closes
-    #     that co-location. text/plain had no producer at all.
+    #   - text/html is produced only by small server-rendered Thymeleaf pages (the moderation
+    #     action pages and, since B545, the retired catalog-request link page). The former
+    #     catalog review FORM pages (removed by B545) embedded a review token next to
+    #     attacker-chosen text — a textbook BREACH oracle — which is why text/html stays
+    #     excluded: a page pairing a secret with attacker-influenced text must never be
+    #     compressed. text/plain had no producer at all.
     #
     # BREACH on the remaining application/json auth responses is ACCEPTED, not mitigated.
     # POST /auth/{login,refresh,register} return an AuthResponse carrying two raw JWTs plus a
@@ -370,6 +369,10 @@ app:
       min-version-code: ${APP_ANDROID_MIN_VERSION_CODE:0}
       latest-version-code: ${APP_ANDROID_LATEST_VERSION_CODE:0}
       store-url: ${APP_ANDROID_STORE_URL:https://play.google.com/store/apps/details?id=com.beautica.app}
+  # B546 (REV-41) — providers rate guest / walk-in clients by phone. Default OFF; staging true; prod true only once the
+  # privacy bump (website W051) is live (SUP-33). Bound by ClientRatingProperties.
+  client-rating:
+    guest-enabled: ${APP_GUEST_CLIENT_RATING_ENABLED:false}
   firebase:
     service-account: ${FIREBASE_SERVICE_ACCOUNT:}
     connect-timeout: 5s
@@ -775,6 +778,15 @@ app:
     # Phase 435 audit-fix — DECRYPT-ONLY previous key during a rotation (values are sealed v2:<kid>:…, so open picks
     # the key by kid). Empty outside a rotation. Rotation steps: docs/backend-phases/phase-435-guest-sms-copy.md.
     key-previous: ${GUEST_CANCEL_TOKEN_KEY_PREVIOUS:}
+  # B501 — optional catalog-only internal key (opens /api/v1/internal/catalog/** only; SVC-54). Blank = disabled, so
+  # this base default is safe on every profile; prod and staging (profiles prod,staging) both read INTERNAL_CATALOG_KEY,
+  # and EnvironmentFingerprintGuard requires >= 32 chars and != INTERNAL_API_KEY whenever it is set there.
+  internal-catalog-key: ${INTERNAL_CATALOG_KEY:}
+  catalog:
+    # B541 (SVC-60) — category icon gate: approve / unhide / internal create without an icon → 409
+    # CATEGORY_ICON_REQUIRED. OFF by default on every profile; switch on per env only after the B540 backfill reported
+    # missing = [] there (runbook: docs/backend-phases/phase-541-category-icon-mandatory-gate.md).
+    icon-required: ${APP_CATALOG_ICON_REQUIRED:false}
   # app.internal-api-key is deliberately NOT defined in the base profile: a base default would
   # reach prod. It is mapped from INTERNAL_API_KEY in application-prod.yml (staging inherits it;
   # EnvironmentFingerprintGuard enforces non-blank, non-default, >= 32 chars) and given a dev-only
