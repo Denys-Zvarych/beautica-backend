@@ -286,6 +286,25 @@ public class ScheduleOverrideConflictService {
                 strandedBy(change, request.date()));
     }
 
+    /**
+     * Read-only preview backing {@code POST /overrides/conflicts} with {@code kind = CLEAR} (phase 580, SCH-51):
+     * every {@code CONFIRMED} booking in {@code [from, to]} that resetting the dates' overrides to the weekly
+     * template would leave without availability (judged against template day ∪ extras). Dates without an
+     * override change nothing and never conflict. Same shape, caps and authority re-check as the other previews;
+     * writes nothing.
+     */
+    @Transactional(readOnly = true)
+    public OverrideConflictPreviewResponse previewClearConflicts(
+            UUID actorId, UUID masterId, LocalDate from, LocalDate to) {
+        masterScheduleService.requireScheduleManagementAuthority(actorId, masterId);
+        dateMath.assertExpandable(from, to);
+        CandidateScan scan = loadCandidates(masterId, from, to);
+        // An empty scan has nothing to judge: skip the template/override/extras statements entirely.
+        Predicate<OverrideConflictCandidate> conflicting = scan.candidates().isEmpty()
+                ? candidate -> false : clearConflictPredicate(masterId, from, to);
+        return buildPreview(scan, conflicting);
+    }
+
     /** The preview result for {@code scan}: the conflicting candidates, capped, with both truncation signals. */
     private OverrideConflictPreviewResponse buildPreview(
             CandidateScan scan, Predicate<OverrideConflictCandidate> conflicting) {
@@ -330,6 +349,34 @@ public class ScheduleOverrideConflictService {
                                 () -> extraHoursService.deleteExtraHoursWithinOverrideWrite(stored.get()));
                     }
                     return masterScheduleService.upsertOverride(actorId, masterId, request);
+                });
+    }
+
+    /**
+     * Write orchestration backing {@code DELETE /overrides/{date}?cancelOverlapping=} (phase 580, SCH-51): the
+     * same guarded write as the override PUT — authority, advisory lock, conflict scan, 100-cap, consent 409,
+     * decline budget, decline + notify, one eviction — with the date's override removed. The intended
+     * availability is the template day ∪ the date's extras (a clear never touches extras, SCH-47). A date with
+     * no override strands nothing, so it stays the idempotent no-op it always was.
+     */
+    @Transactional
+    public void applyOverrideClearWithConflictHandling(
+            UUID actorId, UUID masterId, LocalDate date, boolean cancelOverlapping) {
+        // A past date is a plain 400 BEFORE the guarded write: no lock, no scan, no decline budget spent.
+        if (!dateMath.isEditable(date)) {
+            throw new BusinessException("Cannot edit a schedule for a past date");
+        }
+        // Authority first (a foreign actor still gets 403, never the no-op 204), then a lock-free existence
+        // check: a date with no override strands nothing, so it stays a cheap idempotent no-op.
+        masterScheduleService.requireScheduleManagementAuthority(actorId, masterId);
+        if (!masterScheduleService.hasOverride(masterId, date)) {
+            return;
+        }
+        guardedWrite(actorId, masterId, date, cancelOverlapping,
+                () -> loadClearConflicts(masterId, date),
+                master -> {
+                    masterScheduleService.clearOverride(actorId, masterId, date);
+                    return null;
                 });
     }
 
@@ -519,6 +566,34 @@ public class ScheduleOverrideConflictService {
                 .filter(candidate -> ScheduleConflictCalculator.conflicts(
                         intended, date, candidate.startsAt(), candidate.endsAt()))
                 .toList();
+    }
+
+    /**
+     * A booking conflicts with a CLEAR iff its date carries an override and the template day ∪ extras of that
+     * date (what the date reverts to, SCH-47) does not cover it. Both lookups are one statement per range, and
+     * the extras lookup is skipped when no date in range has an override.
+     */
+    private Predicate<OverrideConflictCandidate> clearConflictPredicate(UUID masterId, LocalDate from, LocalDate to) {
+        Map<LocalDate, EffectiveDayResponse> templateDays =
+                masterScheduleService.resolveTemplateDaysUnderOverrides(masterId, from, to);
+        Map<LocalDate, ExtraHoursDto> extrasByDate = templateDays.isEmpty()
+                ? Map.of() : extraHoursService.findExtrasInRange(masterId, from, to);
+        return candidate -> {
+            LocalDate date = kyivDate(candidate.startsAt());
+            EffectiveDayResponse templateDay = templateDays.get(date);
+            return templateDay != null && ScheduleConflictCalculator.conflicts(
+                    ExtraHoursMerger.merge(ExtraHoursMerger.baseOf(templateDay), extrasByDate.get(date)),
+                    date, candidate.startsAt(), candidate.endsAt());
+        };
+    }
+
+    /** The date's CONFIRMED bookings a CLEAR strands; the predicate is only built when there is something to judge. */
+    private List<OverrideConflictCandidate> loadClearConflicts(UUID masterId, LocalDate date) {
+        List<OverrideConflictCandidate> candidates = loadCandidates(masterId, date, date).candidates();
+        if (candidates.isEmpty()) {
+            return List.of();
+        }
+        return candidates.stream().filter(clearConflictPredicate(masterId, date, date)).toList();
     }
 
     /** The date's CONFIRMED bookings that {@code change} strands (covered now, not covered afterwards). */

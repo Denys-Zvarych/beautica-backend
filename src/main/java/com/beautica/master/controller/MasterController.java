@@ -18,6 +18,7 @@ import com.beautica.master.dto.MasterPublicProfileResponse;
 import com.beautica.master.dto.MasterSummaryResponse;
 import com.beautica.master.dto.EffectiveDayResponse;
 import com.beautica.master.dto.MasterWorkingDayResponse;
+import com.beautica.master.dto.OverrideConflictKind;
 import com.beautica.master.dto.OverrideConflictPreviewResponse;
 import com.beautica.master.dto.OverrideConflictQueryRequest;
 import com.beautica.master.dto.RotateMasterRequest;
@@ -290,9 +291,13 @@ public class MasterController {
             Authentication authentication
     ) {
         UUID actorId = AuthenticationUtils.userId(authentication);
+        if (request.kind() == OverrideConflictKind.CLEAR) {
+            return ApiResponse.ok(scheduleOverrideConflictService.previewClearConflicts(
+                    actorId, masterId, request.from(), request.to()));
+        }
         return ApiResponse.ok(scheduleOverrideConflictService.previewConflicts(
-                actorId, masterId, request.from(), request.to(), request.kind(), request.mode(),
-                request.intervals(), request.times(), request.replaceExtraHours()));
+                actorId, masterId, request.from(), request.to(), request.kind().toScheduleExceptionKind(),
+                request.mode(), request.intervals(), request.times(), request.replaceExtraHours()));
     }
 
     @DeleteMapping("/{masterId}/overrides/{date}")
@@ -300,10 +305,12 @@ public class MasterController {
     public ResponseEntity<ApiResponse<Void>> clearOverride(
             @PathVariable UUID masterId,
             @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(defaultValue = "false") boolean cancelOverlapping,
             Authentication authentication
     ) {
         UUID actorId = AuthenticationUtils.userId(authentication);
-        masterScheduleService.clearOverride(actorId, masterId, date);
+        scheduleOverrideConflictService.applyOverrideClearWithConflictHandling(
+                actorId, masterId, date, cancelOverlapping);
         return ResponseEntity.noContent().build();
     }
 

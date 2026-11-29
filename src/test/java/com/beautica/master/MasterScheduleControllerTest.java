@@ -495,7 +495,8 @@ class MasterScheduleControllerTest {
         var masterId = UUID.randomUUID();
         var date = LocalDate.now().plusDays(1);
         when(authz.canManageMasterSchedule(any(), any())).thenReturn(true);
-        doNothing().when(masterScheduleService).clearOverride(any(), any(), any());
+        doNothing().when(scheduleOverrideConflictService)
+                .applyOverrideClearWithConflictHandling(any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean());
         mockMvc.perform(delete(BASE + "/" + masterId + "/overrides/" + date)
                         .with(as(UUID.randomUUID(), Role.INDEPENDENT_MASTER))
                         .with(csrf()))

@@ -15,6 +15,8 @@ public interface ScheduleExceptionRepository extends JpaRepository<ScheduleExcep
 
     Optional<ScheduleException> findByMasterIdAndDate(UUID masterId, LocalDate date);
 
+    boolean existsByMasterIdAndDate(UUID masterId, LocalDate date);
+
     List<ScheduleException> findByMasterIdAndDateBetween(UUID masterId, LocalDate from, LocalDate to);
 
     /**

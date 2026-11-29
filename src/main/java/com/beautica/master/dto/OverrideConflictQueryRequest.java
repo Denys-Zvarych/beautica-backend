@@ -35,7 +35,7 @@ public record OverrideConflictQueryRequest(
         LocalDate to,
 
         @NotNull(message = "Kind is required")
-        ScheduleExceptionKind kind,
+        OverrideConflictKind kind,
 
         // null = INTERVAL (default), mirroring ScheduleOverrideRequest#mode.
         WeekdayMode mode,
@@ -61,7 +61,14 @@ public record OverrideConflictQueryRequest(
     public OverrideConflictQueryRequest(
             LocalDate from, LocalDate to, ScheduleExceptionKind kind, WeekdayMode mode,
             List<WorkIntervalDto> intervals, List<LocalTime> times) {
-        this(from, to, kind, mode, intervals, times, false);
+        this(from, to, OverrideConflictKind.of(kind), mode, intervals, times, false);
+    }
+
+    /** Pre-580 shape (override kinds only, with {@code replaceExtraHours}); keeps every existing caller unchanged. */
+    public OverrideConflictQueryRequest(
+            LocalDate from, LocalDate to, ScheduleExceptionKind kind, WeekdayMode mode,
+            List<WorkIntervalDto> intervals, List<LocalTime> times, boolean replaceExtraHours) {
+        this(from, to, OverrideConflictKind.of(kind), mode, intervals, times, replaceExtraHours);
     }
 
     @JsonIgnore
@@ -77,9 +84,20 @@ public record OverrideConflictQueryRequest(
     }
 
     @AssertTrue(message =
-            "DAY_OFF carries no intervals or times; CUSTOM_HOURS carries either intervals (INTERVAL) "
+            "DAY_OFF and CLEAR carry no intervals or times; CUSTOM_HOURS carries either intervals (INTERVAL) "
                     + "or a non-empty times list (EXPLICIT_TIMES), never both")
     public boolean isKindConsistent() {
-        return ScheduleOverrideRequest.isKindConsistent(kind, mode, intervals, times);
+        if (kind == OverrideConflictKind.CLEAR) {
+            return (intervals == null || intervals.isEmpty()) && (times == null || times.isEmpty());
+        }
+        return ScheduleOverrideRequest.isKindConsistent(
+                kind == null ? null : kind.toScheduleExceptionKind(), mode, intervals, times);
+    }
+
+    @JsonIgnore
+    @Schema(hidden = true)
+    @AssertTrue(message = "replaceExtraHours does not apply to CLEAR")
+    public boolean isReplaceExtraHoursNotClear() {
+        return !replaceExtraHours || kind != OverrideConflictKind.CLEAR;
     }
 }
