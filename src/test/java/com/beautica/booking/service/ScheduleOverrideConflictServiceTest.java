@@ -19,6 +19,7 @@ import com.beautica.master.entity.WeekdayMode;
 import com.beautica.common.exception.ScheduleOverrideDeclineBudgetExceededException;
 import com.beautica.config.RateLimitConfig;
 import com.beautica.master.service.MasterScheduleService;
+import com.beautica.master.service.ScheduleExtraHoursService;
 import com.beautica.master.service.ScheduleDateMath;
 import com.beautica.notification.inapp.entity.InAppNotificationType;
 import com.beautica.notification.inapp.service.InAppNotificationService;
@@ -72,6 +73,7 @@ class ScheduleOverrideConflictServiceTest {
     private AppointmentTransitionService appointmentTransitionService;
     private MasterScheduleService masterScheduleService;
     private InAppNotificationService inAppNotificationService;
+    private ScheduleExtraHoursService extraHoursService;
     private MasterCachePrefixEvictor cachePrefixEvictor;
     private ScheduleDateMath dateMath;
     @SuppressWarnings("unchecked")
@@ -86,6 +88,7 @@ class ScheduleOverrideConflictServiceTest {
         appointmentTransitionService = mock(AppointmentTransitionService.class);
         masterScheduleService = mock(MasterScheduleService.class);
         inAppNotificationService = mock(InAppNotificationService.class);
+        extraHoursService = mock(ScheduleExtraHoursService.class);
         // A real decline never returns null; tests that care about the declined entity stub their own.
         when(bookingService.declineBookingForBatch(any(), any(), any())).thenReturn(mock(Booking.class));
         cachePrefixEvictor = mock(MasterCachePrefixEvictor.class);
@@ -101,7 +104,8 @@ class ScheduleOverrideConflictServiceTest {
         Clock clock = Clock.fixed(Instant.parse("2026-08-01T00:00:00Z"), ZoneOffset.UTC);
         service = new ScheduleOverrideConflictService(
                 bookingRepository, bookingService, appointmentTransitionService, masterScheduleService,
-                inAppNotificationService, cachePrefixEvictor, dateMath, clock, scheduleOverrideDeclineBudgetBuckets);
+                inAppNotificationService, cachePrefixEvictor, dateMath, clock, scheduleOverrideDeclineBudgetBuckets,
+                extraHoursService);
         // Every write-path test needs the advisory lock to succeed (finding 2) — a non-null return
         // means "acquired". Not relevant to the authorization-failure test below (the lock is never
         // even attempted once authz throws), so a lenient default here is safe.

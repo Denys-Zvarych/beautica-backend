@@ -45,6 +45,15 @@ import java.util.List;
  * window can neither widen nor narrow a computed slot (pinned by
  * {@code SlotCalculationScheduleIT#should_produceIdenticalSlots_when_effectiveDayCarriesWorkingWindow}).
  *
+ * <p><b>Phase 562 (additive) — extra hours.</b> {@code intervals}/{@code times}/{@code source}/the window
+ * keep meaning the BASE (override, else template, else none), so the per-date override editor never bakes
+ * extras into an override. {@code extra} is the date's stored extra hours alone ({@code null} when none);
+ * {@code availableIntervals}/{@code availableTimes} are the MERGED view (base ∪ extras, SCH-46) — the server
+ * truth for shading, the header range and slots; without extras they equal the base. For an EXPLICIT_TIMES
+ * part {@code availableIntervals} carries the derived {@code [min..max]} display window, exactly like
+ * {@code intervals}. {@code availableWindows} is the internal, never serialized REAL INTERVAL part of the
+ * merged day — what the slot grid is generated from, never a window derived from times.
+ *
  * <p><b>Wire format:</b> {@code date} is a {@link LocalDate}, serialized ISO-8601 as {@code yyyy-MM-dd};
  * each {@code times} entry, and both window bounds, are {@link LocalTime}, serialized ISO-8601 as
  * {@code HH:mm:ss}.
@@ -55,8 +64,26 @@ public record EffectiveDayResponse(
         List<WorkIntervalDto> intervals,
         List<LocalTime> times,
         LocalTime windowStart,
-        LocalTime windowEnd
+        LocalTime windowEnd,
+        ExtraHoursDto extra,
+        List<WorkIntervalDto> availableIntervals,
+        List<LocalTime> availableTimes,
+        @JsonIgnore List<WorkIntervalDto> availableWindows
 ) {
+
+    /**
+     * Pre-562 constructor: a day with no extra hours. The merged view equals the base (parity — a date without
+     * extras serializes its base fields exactly as before, with {@code extra} {@code null} and
+     * {@code available*} equal to {@code intervals}/{@code times}). {@code availableWindows} is the REAL
+     * INTERVAL part of the day: the base {@code intervals} for an INTERVAL day, empty for an EXPLICIT_TIMES
+     * day, whose {@code intervals} are only the derived display window.
+     */
+    public EffectiveDayResponse(
+            LocalDate date, EffectiveDaySource source, List<WorkIntervalDto> intervals, List<LocalTime> times,
+            LocalTime windowStart, LocalTime windowEnd) {
+        this(date, source, intervals, times, windowStart, windowEnd, null, intervals, times,
+                times != null && !times.isEmpty() ? List.of() : intervals);
+    }
 
     /**
      * Pre-15.8 convenience constructor: a day with no discrete times ({@code times == null}) and no
@@ -99,6 +126,10 @@ public record EffectiveDayResponse(
      */
     @JsonIgnore
     public boolean isWorkingDay() {
+        if (extra != null) {
+            // Phase 562: the merged view decides — a date with only extras is a working day (SCH-46).
+            return !availableIntervals.isEmpty() || (availableTimes != null && !availableTimes.isEmpty());
+        }
         boolean hasContent = !intervals.isEmpty() || (times != null && !times.isEmpty());
         return (source == EffectiveDaySource.TEMPLATE || source == EffectiveDaySource.OVERRIDE_CUSTOM)
                 && hasContent;

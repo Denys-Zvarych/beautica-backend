@@ -7,6 +7,7 @@ import com.beautica.booking.dto.BookingElapsedResponse;
 import com.beautica.booking.dto.ClientBookingConflictResponse;
 import com.beautica.common.ApiResponse;
 import com.beautica.booking.dto.RescheduleLimitReachedResponse;
+import com.beautica.master.dto.ExtraModeMismatchResponse;
 import com.beautica.media.dto.PortfolioLimitReachedResponse;
 import com.beautica.salon.dto.SalonDeletionBlockedResponse;
 import com.beautica.service.dto.DuplicateServiceResponse;
@@ -430,6 +431,22 @@ public class GlobalExceptionHandler {
                 .body(new ApiResponse<>(false,
                         new CategoryIconInvalidResponse(CategoryIconInvalidException.ERROR_CODE, ex.getReason().name()),
                         "Invalid category icon"));
+    }
+
+    /**
+     * B561 (SCH-43) — extra hours in the wrong mode for the day: 400 with
+     * {@code data = {"code":"EXTRA_MODE_MISMATCH"}}, which {@link #handleBusiness}'s genericised BAD_REQUEST
+     * branch would drop. Fixed message, no request values.
+     */
+    @ExceptionHandler(ExtraModeMismatchException.class)
+    public ResponseEntity<ApiResponse<ExtraModeMismatchResponse>> handleExtraModeMismatch(
+            ExtraModeMismatchException ex) {
+        logBusiness(ex);
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body(new ApiResponse<>(false,
+                        new ExtraModeMismatchResponse(ExtraModeMismatchException.ERROR_CODE),
+                        "Invalid request"));
     }
 
     /**

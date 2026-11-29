@@ -2,6 +2,8 @@ package com.beautica.master.dto;
 
 import com.beautica.master.entity.ScheduleExceptionKind;
 import com.beautica.master.entity.WeekdayMode;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotNull;
@@ -49,8 +51,25 @@ public record OverrideConflictQueryRequest(
         List<@NotNull(message = "An interval must not be null") WorkIntervalDto> intervals,
 
         @Size(max = 24, message = "An override may have at most 24 discrete times")
-        List<@NotNull(message = "A discrete time must not be null") LocalTime> times
+        List<@NotNull(message = "A discrete time must not be null") LocalTime> times,
+
+        // Phase 587 (SCH-22): judge against the edited hours alone (extras excluded). Single date only.
+        boolean replaceExtraHours
 ) {
+
+    /** Pre-587 shape (no {@code replaceExtraHours}); keeps every existing caller unchanged. */
+    public OverrideConflictQueryRequest(
+            LocalDate from, LocalDate to, ScheduleExceptionKind kind, WeekdayMode mode,
+            List<WorkIntervalDto> intervals, List<LocalTime> times) {
+        this(from, to, kind, mode, intervals, times, false);
+    }
+
+    @JsonIgnore
+    @Schema(hidden = true)
+    @AssertTrue(message = "replaceExtraHours requires a single date (from must equal to)")
+    public boolean isReplaceExtraHoursSingleDate() {
+        return !replaceExtraHours || from == null || to == null || from.equals(to);
+    }
 
     /** The effective mode: an absent {@code mode} defaults to {@link WeekdayMode#INTERVAL}. */
     public WeekdayMode effectiveMode() {

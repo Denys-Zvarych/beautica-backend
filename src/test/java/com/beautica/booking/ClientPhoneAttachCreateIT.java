@@ -198,10 +198,11 @@ class ClientPhoneAttachCreateIT extends AbstractIntegrationTest {
     /**
      * The link create's whole-request statement count (single-service, one master). The walk-in side is pinned in
      * StaffBookingIT#StatementCount. {@code ATTACHED} is {@code PLAIN} + the attach's own cost; a rise in either means
-     * a query joined the create path, a fall means one was removed.
+     * a query joined the create path, a fall means one was removed. Re-baselined (B562) 15 -> 16 / 16 -> 17: the
+     * schedule-fit gate's extra-hours read ({@code ScheduleExtraHoursRepository#findByMasterIdAndDate}), one fixed SELECT.
      */
-    private static final long LINK_CREATE_PLAIN_STATEMENTS = 15L;
-    private static final long LINK_CREATE_ATTACHED_STATEMENTS = 16L;
+    private static final long LINK_CREATE_PLAIN_STATEMENTS = 16L;
+    private static final long LINK_CREATE_ATTACHED_STATEMENTS = 17L;
 
     private long linkCreateStatements(IndependentMaster master, String phone) throws Exception {
         created(linkBook(master, phone, slot(3, 10)));

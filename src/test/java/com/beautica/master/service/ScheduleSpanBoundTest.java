@@ -67,6 +67,27 @@ class ScheduleSpanBoundTest {
     }
 
     @Test
+    @DisplayName("a date with extra hours counts as a whole day — the merged window can exceed every part (B562)")
+    void should_countAWholeDay_when_aDateHasExtraHours() {
+        ScheduleTemplate template = intervalTemplate(Map.of(MONDAY, List.of(interval(9, 11))));
+        com.beautica.master.dto.ExtraHoursDto extra = new com.beautica.master.dto.ExtraHoursDto(
+                com.beautica.master.entity.WeekdayMode.INTERVAL, List.of(interval(11, 12)), List.of());
+
+        Duration bound = ScheduleSpanBound.longestPossibleSpan(List.of(template), List.of(), List.of(extra));
+
+        assertThat(bound).isEqualTo(Duration.ofHours(24).plus(SLACK));
+    }
+
+    @Test
+    @DisplayName("no extra hours leaves the bound exactly as before (B562 parity)")
+    void should_matchTheTwoArgumentBound_when_noExtraHours() {
+        ScheduleTemplate template = intervalTemplate(Map.of(MONDAY, List.of(interval(9, 11))));
+
+        assertThat(ScheduleSpanBound.longestPossibleSpan(List.of(template), List.of(), List.of()))
+                .isEqualTo(ScheduleSpanBound.longestPossibleSpan(List.of(template), List.of()));
+    }
+
+    @Test
     @DisplayName("a custom-hours override counts as a whole day, even when its intervals are short")
     void should_countAWholeDay_when_customHoursOverrideHasIntervals() {
         ScheduleTemplate template = intervalTemplate(Map.of(MONDAY, List.of(interval(9, 11))));

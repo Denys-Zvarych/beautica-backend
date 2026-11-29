@@ -135,6 +135,11 @@ public abstract class AbstractIntegrationTest {
         jdbcTemplate.execute("DELETE FROM weekly_schedule_day_windows");
         jdbcTemplate.execute("DELETE FROM schedule_exception_intervals");
         jdbcTemplate.execute("DELETE FROM schedule_exception_times");
+        // B561 (V272): extra hours — children before parent; the parent FKs masters (ON DELETE CASCADE) but is
+        // deleted explicitly here, in FK order, so cleanup does not rely on CASCADE.
+        jdbcTemplate.execute("DELETE FROM schedule_extra_hours_intervals");
+        jdbcTemplate.execute("DELETE FROM schedule_extra_hours_times");
+        jdbcTemplate.execute("DELETE FROM schedule_extra_hours");
         jdbcTemplate.execute("DELETE FROM weekly_schedules");
         jdbcTemplate.execute("DELETE FROM schedule_exceptions");
         // Phase 378 — tombstones reference masters / salons / users (ON DELETE SET NULL): delete first.

@@ -174,6 +174,9 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
      */
     private static final String MASTERS_PATH_PREFIX = "/api/v1/masters/";
     private static final String OVERRIDES_SEGMENT = "/overrides/";
+    /** B561: {@code /masters/{masterId}/extra-hours/{date}} — the extras PUT/DELETE share the override write budget. */
+    private static final String EXTRA_HOURS_SEGMENT = "/extra-hours/";
+    private static final String EXTRA_HOURS_ADD_SUFFIX = "/add";
     /**
      * Suffix of {@code POST /api/v1/masters/&#123;masterId&#125;/bookings} — Phase 22.4's staff
      * walk-in create, throttled on the create/reschedule budget. Matched as
@@ -568,6 +571,15 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
         // sharing the SMS-driven decline budget.
         if (HttpMethod.PUT.matches(method) && path.startsWith(MASTERS_PATH_PREFIX)
                 && path.contains(OVERRIDES_SEGMENT)) {
+            return new BucketRoute(scheduleOverrideWriteBuckets, SCHEDULE_OVERRIDE_RETRY_AFTER_SECONDS);
+        }
+        // PUT/DELETE /masters/{masterId}/extra-hours/{date} and POST .../{date}/add (B561): the PUT/DELETE run the
+        // same guarded bulk-decline write as the override, and every extras write takes the per-master advisory
+        // lock, so all of them share the override write bucket. POST .../conflicts is a read-only preview that
+        // takes no lock and declines nothing, so it stays unmatched.
+        if (path.startsWith(MASTERS_PATH_PREFIX) && path.contains(EXTRA_HOURS_SEGMENT)
+                && (HttpMethod.PUT.matches(method) || HttpMethod.DELETE.matches(method)
+                || (HttpMethod.POST.matches(method) && path.endsWith(EXTRA_HOURS_ADD_SUFFIX)))) {
             return new BucketRoute(scheduleOverrideWriteBuckets, SCHEDULE_OVERRIDE_RETRY_AFTER_SECONDS);
         }
         if (!HttpMethod.PATCH.matches(method)) {
