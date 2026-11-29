@@ -8,7 +8,7 @@ import com.beautica.notification.inapp.push.InAppPushDispatcher.PushPlan;
 import com.beautica.notification.inapp.service.InAppNotificationService;
 import com.beautica.notification.service.NotificationOutboxDrainWorker;
 import com.beautica.support.BookableMasterSeeder;
-import com.fasterxml.jackson.databind.JsonNode;
+import com.beautica.support.SlotResponses;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -22,7 +22,6 @@ import org.springframework.test.util.AopTestUtils;
 
 import java.time.OffsetDateTime;
 import java.time.ZonedDateTime;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -259,11 +258,7 @@ class BlockCascadeEdgeCasesIT extends AbstractBookingBlockIT {
         ResponseEntity<String> resp = exchange(HttpMethod.GET, "/api/v1/masters/" + masterId + "/slots?date="
                 + day.toLocalDate() + "&serviceId=" + serviceId, token);
         assertThat(resp.getStatusCode()).as(resp.getBody()).isEqualTo(HttpStatus.OK);
-        List<java.time.Instant> starts = new ArrayList<>();
-        for (JsonNode slot : data(resp).path("slots")) {
-            starts.add(ZonedDateTime.parse(slot.path("startsAt").asText()).toInstant());
-        }
-        return starts;
+        return SlotResponses.startsAt(data(resp)).stream().map(ZonedDateTime::toInstant).toList();
     }
 
     private UUID createdId(ResponseEntity<String> resp) {

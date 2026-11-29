@@ -89,6 +89,16 @@ public class ScheduleExtraHoursService {
         return extraHoursRepository.findByMasterIdAndDate(masterId, date).map(scheduleMapper::toExtraHoursDto);
     }
 
+    /**
+     * The stored extras ENTITY of one date (managed in the caller's transaction), for the override-write hook:
+     * the caller loads it once and hands it to {@link #deleteExtraHoursWithinOverrideWrite(ScheduleExtraHours)},
+     * so the write pays one select + one delete instead of a second re-select.
+     */
+    @Transactional(readOnly = true)
+    public Optional<ScheduleExtraHours> findStoredExtras(UUID masterId, LocalDate date) {
+        return extraHoursRepository.findByMasterIdAndDate(masterId, date);
+    }
+
     /** The stored extras of every date within {@code [from, to]} in ONE statement, keyed by date. */
     @Transactional(readOnly = true)
     public Map<LocalDate, ExtraHoursDto> findExtrasInRange(UUID masterId, LocalDate from, LocalDate to) {
@@ -219,8 +229,8 @@ public class ScheduleExtraHoursService {
      * so it neither authorizes, captures, flips nor evicts on its own. Only that hook may call it.
      */
     @Transactional
-    public void deleteExtraHoursWithinOverrideWrite(UUID masterId, LocalDate date) {
-        extraHoursRepository.findByMasterIdAndDate(masterId, date).ifPresent(extraHoursRepository::delete);
+    public void deleteExtraHoursWithinOverrideWrite(ScheduleExtraHours stored) {
+        extraHoursRepository.delete(stored);
     }
 
     // ---- validation ---------------------------------------------------------------------

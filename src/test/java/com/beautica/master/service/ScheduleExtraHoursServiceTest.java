@@ -480,7 +480,7 @@ class ScheduleExtraHoursServiceTest {
     void should_notCaptureOrEvict_when_removingExtrasInsideADayOffOverrideWrite() {
         ScheduleExtraHours row = storedRow(WeekdayMode.INTERVAL, List.of(w(10, 0, 11, 0)), List.of());
 
-        service.deleteExtraHoursWithinOverrideWrite(MASTER_ID, DATE);
+        service.deleteExtraHoursWithinOverrideWrite(row);
 
         verify(repository).delete(row);
         verify(searchGuard, never()).capture(any());

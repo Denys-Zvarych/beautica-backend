@@ -14,7 +14,10 @@ import com.beautica.master.dto.WeeklyScheduleRequest;
 import com.beautica.master.dto.WorkIntervalDto;
 import com.beautica.master.entity.ScheduleExceptionKind;
 import com.beautica.master.entity.WeekdayMode;
+import com.beautica.support.SlotResponses;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.github.benmanes.caffeine.cache.LoadingCache;
+import io.github.bucket4j.Bucket;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -67,6 +70,9 @@ class MasterExtraHoursIT extends AbstractIntegrationTest {
 
     @MockitoSpyBean
     private MasterCachePrefixEvictor cachePrefixEvictor;
+
+    @Autowired
+    private LoadingCache<String, Bucket> scheduleOverrideDeclineBudgetBuckets;
 
     // ══════════════════════════════════════════════════════════════════════════════════
     // Fixtures
@@ -775,6 +781,392 @@ class MasterExtraHoursIT extends AbstractIntegrationTest {
             assertThat(jdbcTemplate.queryForObject(
                     "SELECT id || '/' || mode || '/' || updated_at FROM schedule_extra_hours WHERE master_id = ?",
                     String.class, id)).isEqualTo(rowBefore);
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════════════════════════════
+    // B587 — replaceExtraHours
+    // ══════════════════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("override replaceExtraHours (B587)")
+    class ReplaceExtraHours {
+
+        private Map<String, Object> editBody(boolean cancel, Boolean replace, int fromH, int toH) {
+            Map<String, Object> body = new java.util.HashMap<>();
+            body.put("date", FUTURE_DATE.toString());
+            body.put("kind", "CUSTOM_HOURS");
+            body.put("intervals", List.of(Map.of("startTime", LocalTime.of(fromH, 0).toString(),
+                    "endTime", LocalTime.of(toH, 0).toString())));
+            body.put("cancelOverlapping", cancel);
+            if (replace != null) {
+                body.put("replaceExtraHours", replace);
+            }
+            return body;
+        }
+
+        private ResponseEntity<String> putEdit(SeededMaster m, Map<String, Object> body) throws Exception {
+            return exchange(HttpMethod.PUT, "/" + m.masterId() + "/overrides/" + FUTURE_DATE, m.user(), body);
+        }
+
+        private ResponseEntity<String> previewEdit(SeededMaster m, LocalDate to, Boolean replace) throws Exception {
+            Map<String, Object> body = new java.util.HashMap<>();
+            body.put("from", FUTURE_DATE.toString());
+            body.put("to", to.toString());
+            body.put("kind", "CUSTOM_HOURS");
+            body.put("intervals", List.of(Map.of("startTime", "12:00:00", "endTime", "20:00:00")));
+            if (replace != null) {
+                body.put("replaceExtraHours", replace);
+            }
+            return exchange(HttpMethod.POST, "/" + m.masterId() + "/overrides/conflicts", m.user(), body);
+        }
+
+        /** Base 10-14, extras 18-20, bookings 11:00 (base) and 19:00 (extras). */
+        private SeededMaster seed(UUID[] bookings) throws Exception {
+            SeededMaster master = seedIndependentMaster();
+            postTemplate(master.masterId(), master.user(), iv(10, 0, 14, 0));
+            addWindows(master.masterId(), master.user(), iv(18, 0, 20, 0));
+            Actor client = seedUser(Role.CLIENT);
+            UUID service = createMasterService(master, "Manicure");
+            bookings[0] = insertConfirmedBooking(client.userId(), master.masterId(), service,
+                    kyiv(LocalTime.of(11, 0)), kyiv(LocalTime.of(12, 0)));
+            bookings[1] = insertConfirmedBooking(client.userId(), master.masterId(), service,
+                    kyiv(LocalTime.of(19, 0)), kyiv(LocalTime.of(19, 30)));
+            return master;
+        }
+
+        @Test
+        @DisplayName("preview with flag lists only the booking outside the edited hours; without flag lists none")
+        void should_judgeAgainstEditedHoursAlone_when_previewingWithFlag() throws Exception {
+            UUID[] b = new UUID[2];
+            SeededMaster m = seed(b);
+
+            JsonNode withFlag = data(previewEdit(m, FUTURE_DATE, true));
+            JsonNode withoutFlag = data(previewEdit(m, FUTURE_DATE, null));
+
+            assertThat(withFlag.path("totalCount").asInt()).isEqualTo(1);
+            assertThat(withFlag.path("conflicts").get(0).path("bookingId").asText()).isEqualTo(b[0].toString());
+            assertThat(withoutFlag.path("totalCount").asInt()).as("flag absent: 11:00 in base is stranded, "
+                    + "19:00 stays covered by extras").isEqualTo(1);
+            assertThat(extrasRows(m.masterId())).as("preview writes nothing").isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("preview with flag lists a booking in removed base and one in removed extras, once each")
+        void should_listBothRemovedTimes_onceEach_when_previewingWithFlag() throws Exception {
+            UUID[] b = new UUID[2];
+            SeededMaster m = seed(b);
+            Map<String, Object> body = new java.util.HashMap<>();
+            body.put("from", FUTURE_DATE.toString());
+            body.put("to", FUTURE_DATE.toString());
+            body.put("kind", "CUSTOM_HOURS");
+            body.put("intervals", List.of(Map.of("startTime", "13:00:00", "endTime", "14:00:00")));
+            body.put("replaceExtraHours", true);
+
+            JsonNode result = data(exchange(HttpMethod.POST, "/" + m.masterId() + "/overrides/conflicts",
+                    m.user(), body));
+
+            assertThat(result.path("totalCount").asInt()).isEqualTo(2);
+        }
+
+        @Test
+        @DisplayName("preview with flag over a range answers 400")
+        void should_answer400_when_previewingRangeWithFlag() throws Exception {
+            SeededMaster m = seedIndependentMaster();
+
+            assertThat(previewEdit(m, FUTURE_DATE.plusDays(1), true).getStatusCode())
+                    .isEqualTo(HttpStatus.BAD_REQUEST);
+        }
+
+        @Test
+        @DisplayName("PUT with flag: 409 without consent leaves rows; with consent declines 11:00, keeps 19:00, deletes extras")
+        void should_replaceDayAtomically_when_flagTrue() throws Exception {
+            UUID[] b = new UUID[2];
+            SeededMaster m = seed(b);
+
+            ResponseEntity<String> rejected = putEdit(m, editBody(false, true, 12, 20));
+
+            assertThat(rejected.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+            assertThat(extrasRows(m.masterId())).isEqualTo(1);
+            assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM schedule_exceptions WHERE master_id = ?",
+                    Long.class, m.masterId())).isZero();
+
+            ResponseEntity<String> ok = putEdit(m, editBody(true, true, 12, 20));
+
+            assertThat(ok.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(bookingStatus(b[0])).isEqualTo("DECLINED");
+            assertThat(jdbcTemplate.queryForObject("SELECT cancellation_reason FROM bookings WHERE id = ?",
+                    String.class, b[0])).isEqualTo("PROVIDER_UNAVAILABLE");
+            assertThat(bookingStatus(b[1])).isEqualTo("CONFIRMED");
+            assertThat(extrasRows(m.masterId())).isZero();
+            assertThat(effectiveDay(m.masterId(), m.user()).path("extra").isNull()).isTrue();
+        }
+
+        @Test
+        @DisplayName("PUT without flag keeps the extras (byte-identical to before)")
+        void should_keepExtras_when_flagAbsent() throws Exception {
+            UUID[] b = new UUID[2];
+            SeededMaster m = seed(b);
+
+            ResponseEntity<String> response = putEdit(m, editBody(true, null, 10, 14));
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(storedWindows(m.masterId())).containsExactly("18:00:00-20:00:00");
+            assertThat(bookingStatus(b[1])).isEqualTo("CONFIRMED");
+        }
+
+        @Test
+        @DisplayName("re-preview: a booking created in removed extra time after a clean preview -> PUT 409 lists it")
+        void should_answer409_when_bookingAppearsInRemovedExtrasAfterPreview() throws Exception {
+            SeededMaster m = seedIndependentMaster();
+            postTemplate(m.masterId(), m.user(), iv(10, 0, 14, 0));
+            addWindows(m.masterId(), m.user(), iv(18, 0, 20, 0));
+            assertThat(data(previewEdit(m, FUTURE_DATE, true)).path("totalCount").asInt()).isZero();
+            Actor client = seedUser(Role.CLIENT);
+            insertConfirmedBooking(client.userId(), m.masterId(), createMasterService(m, "Manicure"),
+                    kyiv(LocalTime.of(19, 0)), kyiv(LocalTime.of(19, 30)));
+
+            ResponseEntity<String> response = putEdit(m, editBody(false, true, 12, 16));
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+            assertThat(extrasRows(m.masterId())).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("DAY_OFF with flag is a plain DAY_OFF: extras removed")
+        void should_behaveAsPlainDayOff_when_flagOnDayOff() throws Exception {
+            SeededMaster m = seedIndependentMaster();
+            addWindows(m.masterId(), m.user(), iv(18, 0, 20, 0));
+            Map<String, Object> body = new java.util.HashMap<>();
+            body.put("date", FUTURE_DATE.toString());
+            body.put("kind", "DAY_OFF");
+            body.put("replaceExtraHours", true);
+
+            ResponseEntity<String> response = putEdit(m, body);
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(extrasRows(m.masterId())).isZero();
+        }
+
+        @Test
+        @DisplayName("flag with no extras behaves as without the flag")
+        void should_writeNormally_when_flagTrueAndNoExtras() throws Exception {
+            SeededMaster m = seedIndependentMaster();
+
+            ResponseEntity<String> response = putEdit(m, editBody(false, true, 10, 14));
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(extrasRows(m.masterId())).isZero();
+        }
+
+        @Test
+        @DisplayName("weekly-schedules POST with replaceExtraHours in the body ignores it: extras untouched")
+        void should_ignoreFlag_when_templateWritten() throws Exception {
+            SeededMaster m = seedIndependentMaster();
+            addWindows(m.masterId(), m.user(), iv(18, 0, 20, 0));
+            Map<String, Object> body = objectMapper.convertValue(new WeeklyScheduleRequest(FUTURE_DATE, null,
+                    List.of(new WeeklyScheduleDayRequest(FUTURE_DATE.getDayOfWeek().getValue(),
+                            List.of(iv(9, 0, 18, 0))))), new com.fasterxml.jackson.core.type.TypeReference<>() {});
+            body.put("replaceExtraHours", true);
+
+            ResponseEntity<String> response = exchange(HttpMethod.POST, "/" + m.masterId() + "/weekly-schedules",
+                    m.user(), body);
+
+            assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
+            assertThat(storedWindows(m.masterId())).containsExactly("18:00:00-20:00:00");
+        }
+
+        @Test
+        @DisplayName("replace PUT concurrent with /add on the same date ends in a serial state, no 500")
+        void should_endSerial_when_replaceRacesAdd() throws Exception {
+            SeededMaster m = seedIndependentMaster();
+            addWindows(m.masterId(), m.user(), iv(18, 0, 20, 0));
+            java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+            try {
+                var replace = pool.submit(() -> {
+                    start.await();
+                    return putEdit(m, editBody(true, true, 12, 16)).getStatusCode().value();
+                });
+                var add = pool.submit(() -> {
+                    start.await();
+                    return addWindows(m.masterId(), m.user(), iv(21, 0, 22, 0)).getStatusCode().value();
+                });
+                start.countDown();
+
+                assertThat(replace.get(30, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(200);
+                assertThat(add.get(30, java.util.concurrent.TimeUnit.SECONDS)).isLessThan(500);
+            } finally {
+                pool.shutdownNow();
+            }
+
+            assertThat(storedWindows(m.masterId())).isIn(List.<String>of(), List.of("21:00:00-22:00:00"));
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════════════════════════════
+    // B587 QA — flag-specific regression guards (authz, caps, budget, slots, outbox, template PUT)
+    // ══════════════════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("override replaceExtraHours (B587) — guards")
+    class ReplaceExtraHoursGuards {
+
+        private Map<String, Object> editBody(boolean cancel, int fromH, int toH) {
+            Map<String, Object> body = new java.util.HashMap<>();
+            body.put("date", FUTURE_DATE.toString());
+            body.put("kind", "CUSTOM_HOURS");
+            body.put("intervals", List.of(Map.of("startTime", LocalTime.of(fromH, 0).toString(),
+                    "endTime", LocalTime.of(toH, 0).toString())));
+            body.put("cancelOverlapping", cancel);
+            body.put("replaceExtraHours", true);
+            return body;
+        }
+
+        private ResponseEntity<String> putEdit(UUID masterId, Actor actor, Map<String, Object> body)
+                throws Exception {
+            return exchange(HttpMethod.PUT, "/" + masterId + "/overrides/" + FUTURE_DATE, actor, body);
+        }
+
+        private long overrideRows(UUID masterId) {
+            return jdbcTemplate.queryForObject("SELECT count(*) FROM schedule_exceptions WHERE master_id = ?",
+                    Long.class, masterId);
+        }
+
+        private List<Integer> slotHours(SeededMaster m, UUID masterServiceId) throws Exception {
+            ResponseEntity<String> response = exchange(HttpMethod.GET, "/" + m.masterId() + "/slots?date="
+                    + FUTURE_DATE + "&serviceId=" + masterServiceId, m.user(), null);
+            assertThat(response.getStatusCode()).as(response.getBody()).isEqualTo(HttpStatus.OK);
+            return SlotResponses.startsAt(data(response)).stream()
+                    .map(start -> start.withZoneSameInstant(TimeZones.KYIV).getHour())
+                    .toList();
+        }
+
+        private SeededMaster withExtrasHoldingBookings() throws Exception {
+            SeededMaster m = seedIndependentMaster();
+            postTemplate(m.masterId(), m.user(), iv(10, 0, 14, 0));
+            addWindows(m.masterId(), m.user(), iv(18, 0, 20, 0));
+            return m;
+        }
+
+        @Test
+        @DisplayName("SALON_MASTER sending the flag on his own schedule -> 403, extras and overrides untouched")
+        void should_answer403_when_salonMasterSendsFlag() throws Exception {
+            SeededSalon salon = seedSalon();
+            SeededMaster staff = seedSalonMaster(salon, Role.SALON_MASTER, "SALON_MASTER", null);
+            addWindows(staff.masterId(), salon.owner(), iv(18, 0, 20, 0));
+
+            ResponseEntity<String> response = putEdit(staff.masterId(), staff.user(), editBody(true, 12, 16));
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+            assertThat(storedWindows(staff.masterId())).containsExactly("18:00:00-20:00:00");
+            assertThat(overrideRows(staff.masterId())).isZero();
+        }
+
+        @Test
+        @DisplayName("owner/admin of ANOTHER salon sending the flag (write and preview) -> 403, nothing changes")
+        void should_answer403_when_otherSalonManagerSendsFlag() throws Exception {
+            SeededSalon salon = seedSalon();
+            SeededSalon other = seedSalon();
+            SeededMaster staff = seedSalonMaster(salon, Role.SALON_MASTER, "SALON_MASTER", null);
+            addWindows(staff.masterId(), salon.owner(), iv(18, 0, 20, 0));
+            Map<String, Object> preview = new java.util.HashMap<>();
+            preview.put("from", FUTURE_DATE.toString());
+            preview.put("to", FUTURE_DATE.toString());
+            preview.put("kind", "CUSTOM_HOURS");
+            preview.put("intervals", List.of(Map.of("startTime", "12:00:00", "endTime", "16:00:00")));
+            preview.put("replaceExtraHours", true);
+
+            assertThat(putEdit(staff.masterId(), other.owner(), editBody(true, 12, 16)).getStatusCode())
+                    .as("other owner PUT").isEqualTo(HttpStatus.FORBIDDEN);
+            assertThat(putEdit(staff.masterId(), other.admin(), editBody(true, 12, 16)).getStatusCode())
+                    .as("other admin PUT").isEqualTo(HttpStatus.FORBIDDEN);
+            assertThat(exchange(HttpMethod.POST, "/" + staff.masterId() + "/overrides/conflicts", other.admin(),
+                    preview).getStatusCode()).as("other admin preview").isEqualTo(HttpStatus.FORBIDDEN);
+
+            assertThat(storedWindows(staff.masterId())).containsExactly("18:00:00-20:00:00");
+            assertThat(overrideRows(staff.masterId())).isZero();
+        }
+
+        @Test
+        @DisplayName("flag with more than 100 stranded bookings -> 409 even with consent, extras and override unchanged")
+        void should_rejectEvenWithConsent_when_flagAndMoreThanAHundredStranded() throws Exception {
+            SeededMaster master = seedIndependentMaster();
+            addWindows(master.masterId(), master.user(), iv(0, 0, 23, 55));
+            Actor client = seedUser(Role.CLIENT);
+            UUID masterServiceId = createMasterService(master, "Quick");
+            for (int minute = 0; minute < 101; minute++) {
+                insertConfirmedBooking(client.userId(), master.masterId(), masterServiceId,
+                        kyiv(LocalTime.of(5, 0).plusMinutes(minute)), kyiv(LocalTime.of(5, 0).plusMinutes(minute + 1L)));
+            }
+
+            ResponseEntity<String> response = putEdit(master.masterId(), master.user(), editBody(true, 12, 20));
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM bookings WHERE master_id = ? AND status = 'CONFIRMED'", Long.class,
+                    master.masterId())).isEqualTo(101L);
+            assertThat(storedWindows(master.masterId())).containsExactly("00:00:00-23:55:00");
+            assertThat(overrideRows(master.masterId())).isZero();
+        }
+
+        @Test
+        @DisplayName("flag with an exhausted decline budget -> 429, nothing declined, extras and override unchanged")
+        void should_answer429_when_flagAndDeclineBudgetExhausted() throws Exception {
+            SeededMaster m = withExtrasHoldingBookings();
+            Actor client = seedUser(Role.CLIENT);
+            UUID booking = insertConfirmedBooking(client.userId(), m.masterId(), createMasterService(m, "Manicure"),
+                    kyiv(LocalTime.of(11, 0)), kyiv(LocalTime.of(12, 0)));
+            scheduleOverrideDeclineBudgetBuckets.get(m.user().userId().toString()).tryConsumeAsMuchAsPossible();
+
+            ResponseEntity<String> response = putEdit(m.masterId(), m.user(), editBody(true, 12, 20));
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+            assertThat(response.getHeaders().getFirst("Retry-After")).isNotBlank();
+            assertThat(bookingStatus(booking)).isEqualTo("CONFIRMED");
+            assertThat(storedWindows(m.masterId())).containsExactly("18:00:00-20:00:00");
+            assertThat(overrideRows(m.masterId())).isZero();
+        }
+
+        @Test
+        @DisplayName("weekly-schedules PUT with replaceExtraHours in the body ignores it: extras untouched")
+        void should_ignoreFlag_when_templatePut() throws Exception {
+            SeededMaster m = seedIndependentMaster();
+            UUID scheduleId = UUID.fromString(data(postTemplate(m.masterId(), m.user(), iv(9, 0, 18, 0)))
+                    .path("id").asText());
+            addWindows(m.masterId(), m.user(), iv(18, 0, 20, 0));
+            Map<String, Object> body = objectMapper.convertValue(new WeeklyScheduleRequest(FUTURE_DATE, null,
+                    List.of(new WeeklyScheduleDayRequest(FUTURE_DATE.getDayOfWeek().getValue(),
+                            List.of(iv(9, 0, 17, 0))))), new com.fasterxml.jackson.core.type.TypeReference<>() {});
+            body.put("replaceExtraHours", true);
+
+            ResponseEntity<String> response = exchange(HttpMethod.PUT,
+                    "/" + m.masterId() + "/weekly-schedules/" + scheduleId, m.user(), body);
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(storedWindows(m.masterId())).containsExactly("18:00:00-20:00:00");
+        }
+
+        @Test
+        @DisplayName("after a flag PUT: /slots show the edited day only (cache evicted) and the decline is in the outbox")
+        void should_reflectEditedDayInSlots_andWriteOutbox_when_flagPutDeclines() throws Exception {
+            SeededMaster m = withExtrasHoldingBookings();
+            Actor client = seedUser(Role.CLIENT);
+            UUID masterServiceId = createMasterService(m, "Manicure");
+            UUID declined = insertConfirmedBooking(client.userId(), m.masterId(), masterServiceId,
+                    kyiv(LocalTime.of(11, 0)), kyiv(LocalTime.of(12, 0)));
+            assertThat(slotHours(m, masterServiceId)).as("warm cache: base + extras are bookable")
+                    .contains(10, 18, 19);
+
+            ResponseEntity<String> response = putEdit(m.masterId(), m.user(), editBody(true, 12, 16));
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(slotHours(m, masterServiceId)).as("edited day 12-16 only")
+                    .contains(12, 15).doesNotContain(10, 11, 16, 18, 19);
+            assertThat(bookingStatus(declined)).isEqualTo("DECLINED");
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM notification_outbox WHERE event_type = 'STATUS_CHANGED' AND aggregate_id = ?",
+                    Long.class, declined)).isEqualTo(1L);
         }
     }
 }

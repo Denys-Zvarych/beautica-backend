@@ -292,7 +292,7 @@ public class MasterController {
         UUID actorId = AuthenticationUtils.userId(authentication);
         return ApiResponse.ok(scheduleOverrideConflictService.previewConflicts(
                 actorId, masterId, request.from(), request.to(), request.kind(), request.mode(),
-                request.intervals(), request.times()));
+                request.intervals(), request.times(), request.replaceExtraHours()));
     }
 
     @DeleteMapping("/{masterId}/overrides/{date}")
