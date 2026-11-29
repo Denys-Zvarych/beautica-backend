@@ -114,9 +114,13 @@ class ScheduleOverrideConflictServiceExtraHoursTest {
                 .thenReturn(List.of(candidates));
     }
 
+    private static final com.beautica.master.entity.ScheduleExtraHours STORED =
+            org.mockito.Mockito.mock(com.beautica.master.entity.ScheduleExtraHours.class);
+
     private void extrasOnTheDateAre(WorkIntervalDto... windows) {
         when(extraHoursService.findExtras(MASTER_ID, DATE))
                 .thenReturn(Optional.of(new ExtraHoursDto(WeekdayMode.INTERVAL, List.of(windows), List.of())));
+        when(extraHoursService.findStoredExtras(MASTER_ID, DATE)).thenReturn(Optional.of(STORED));
     }
 
     private static ScheduleOverrideRequest customHours(boolean cancelOverlapping, WorkIntervalDto... windows) {
@@ -181,7 +185,7 @@ class ScheduleOverrideConflictServiceExtraHoursTest {
         order.verify(bookingService).declineBookingForBatch(eq(ACTOR_ID), eq(bookingId),
                 eq(new StatusUpdateRequest(CancellationReason.PROVIDER_UNAVAILABLE, null)));
         hook.getValue().run();
-        verify(extraHoursService).deleteExtraHoursWithinOverrideWrite(MASTER_ID, DATE);
+        verify(extraHoursService).deleteExtraHoursWithinOverrideWrite(STORED);
         verify(extraHoursService, never()).deleteExtraHours(any(), any(), any());
     }
 
@@ -218,7 +222,7 @@ class ScheduleOverrideConflictServiceExtraHoursTest {
         service.applyOverrideWithConflictHandling(ACTOR_ID, MASTER_ID, dayOff(false));
 
         verify(masterScheduleService).upsertOverride(eq(ACTOR_ID), eq(MASTER_ID), any());
-        verify(extraHoursService, never()).deleteExtraHoursWithinOverrideWrite(any(), any());
+        verify(extraHoursService, never()).deleteExtraHoursWithinOverrideWrite(any());
     }
 
     @Test
@@ -441,5 +445,96 @@ class ScheduleOverrideConflictServiceExtraHoursTest {
         verify(masterScheduleService).requireScheduleManagementAuthority(ACTOR_ID, MASTER_ID);
         verify(extraHoursService, never()).replaceExtraHours(any(), any(), any(), any());
         verify(extraHoursService, never()).deleteExtraHours(any(), any(), any());
+    }
+
+    // ---- B587: replaceExtraHours ----------------------------------------------------------
+
+    private static ScheduleOverrideRequest customHoursReplacing(boolean cancelOverlapping, WorkIntervalDto... windows) {
+        return new ScheduleOverrideRequest(DATE, ScheduleExceptionKind.CUSTOM_HOURS, WeekdayMode.INTERVAL,
+                List.of(windows), null, cancelOverlapping, null, null, true);
+    }
+
+    @Test
+    @DisplayName("should judge against edited hours alone and pass the extras-delete hook once when flag true")
+    void should_judgeAgainstEditedHoursAlone_andPassHookOnce_when_replaceExtraHoursTrue() {
+        UUID outside = UUID.randomUUID();
+        extrasOnTheDateAre(w(18, 0, 20, 0));
+        bookingsAre(booking(outside, LocalTime.of(10, 0), LocalTime.of(11, 0)),
+                booking(UUID.randomUUID(), LocalTime.of(19, 0), LocalTime.of(19, 30)));
+        org.mockito.ArgumentCaptor<Runnable> hook = org.mockito.ArgumentCaptor.forClass(Runnable.class);
+
+        service.applyOverrideWithConflictHandling(ACTOR_ID, MASTER_ID, customHoursReplacing(true, w(12, 0, 20, 0)));
+
+        verify(bookingService, org.mockito.Mockito.times(1)).declineBookingForBatch(eq(ACTOR_ID), eq(outside), any());
+        verify(masterScheduleService, org.mockito.Mockito.times(1))
+                .upsertOverride(eq(ACTOR_ID), eq(MASTER_ID), any(), hook.capture());
+        hook.getValue().run();
+        verify(extraHoursService).deleteExtraHoursWithinOverrideWrite(STORED);
+    }
+
+    @Test
+    @DisplayName("should strand a booking in former extra time outside the edited hours when flag true")
+    void should_strandBookingInFormerExtraTime_when_replaceExtraHoursTrueAndOutsideEditedHours() {
+        extrasOnTheDateAre(w(18, 0, 20, 0));
+        bookingsAre(booking(UUID.randomUUID(), LocalTime.of(19, 0), LocalTime.of(19, 30)));
+
+        assertThatThrownBy(() -> service.applyOverrideWithConflictHandling(
+                ACTOR_ID, MASTER_ID, customHoursReplacing(false, w(9, 0, 12, 0))))
+                .isInstanceOf(BusinessException.class);
+
+        verify(masterScheduleService, never()).upsertOverride(any(), any(), any(), any());
+        verify(extraHoursService, never()).deleteExtraHoursWithinOverrideWrite(any());
+    }
+
+    @Test
+    @DisplayName("should use the plain write when flag true but the date has no extras")
+    void should_useThePlainWrite_when_replaceExtraHoursTrueAndNoExtras() {
+        bookingsAre();
+
+        service.applyOverrideWithConflictHandling(ACTOR_ID, MASTER_ID, customHoursReplacing(false, w(9, 0, 12, 0)));
+
+        verify(masterScheduleService).upsertOverride(eq(ACTOR_ID), eq(MASTER_ID), any());
+        verify(masterScheduleService, never()).upsertOverride(any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("should behave as a plain day off when flag true on a day off")
+    void should_behaveAsPlainDayOff_when_replaceExtraHoursTrueOnDayOff() {
+        bookingsAre();
+        extrasOnTheDateAre(w(18, 0, 19, 30));
+        ScheduleOverrideRequest request = new ScheduleOverrideRequest(DATE, ScheduleExceptionKind.DAY_OFF,
+                WeekdayMode.INTERVAL, List.of(), null, false, null, null, true);
+
+        service.applyOverrideWithConflictHandling(ACTOR_ID, MASTER_ID, request);
+
+        verify(masterScheduleService, org.mockito.Mockito.times(1)).upsertOverride(any(), any(), any(), any());
+        verify(masterScheduleService, never()).upsertOverride(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("should not look up extras when previewing with flag true")
+    void should_notLookUpExtras_when_previewingWithReplaceExtraHoursTrue() {
+        UUID outsideEdited = UUID.randomUUID();
+        bookingsAre(booking(outsideEdited, LocalTime.of(10, 0), LocalTime.of(11, 0)),
+                booking(UUID.randomUUID(), LocalTime.of(19, 0), LocalTime.of(19, 30)));
+
+        OverrideConflictPreviewResponse preview = service.previewConflicts(ACTOR_ID, MASTER_ID, DATE, DATE,
+                ScheduleExceptionKind.CUSTOM_HOURS, WeekdayMode.INTERVAL, List.of(w(12, 0, 20, 0)), null, true);
+
+        assertThat(preview.totalCount()).isEqualTo(1);
+        assertThat(preview.conflicts().get(0).bookingId()).isEqualTo(outsideEdited);
+        verify(extraHoursService, never()).findExtrasInRange(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("should still merge extras when previewing with flag false")
+    void should_stillMergeExtras_when_previewingWithReplaceExtraHoursFalse() {
+        when(extraHoursService.findExtrasInRange(any(), any(), any())).thenReturn(Map.of());
+        bookingsAre();
+
+        service.previewConflicts(ACTOR_ID, MASTER_ID, DATE, DATE,
+                ScheduleExceptionKind.CUSTOM_HOURS, WeekdayMode.INTERVAL, List.of(w(12, 0, 20, 0)), null);
+
+        verify(extraHoursService).findExtrasInRange(MASTER_ID, DATE, DATE);
     }
 }

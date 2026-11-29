@@ -98,8 +98,21 @@ public record ScheduleOverrideRequest(
         // Phase 15.12 — both null (legacy/omitted) or both set. Display-only; never widens/narrows slots.
         LocalTime windowStart,
 
-        LocalTime windowEnd
+        LocalTime windowEnd,
+
+        // Phase 587 (SCH-47/SCH-50): true = the per-date editor save replaces the WHOLE day; the date's extra
+        // hours are removed in the same write. Absent -> false (byte-identical legacy behaviour). Ignored by
+        // DAY_OFF (which already removes extras).
+        boolean replaceExtraHours
 ) {
+
+    /** Pre-587 canonical shape (no {@code replaceExtraHours}); keeps every existing caller unchanged. */
+    public ScheduleOverrideRequest(
+            LocalDate date, ScheduleExceptionKind kind, WeekdayMode mode,
+            List<WorkIntervalDto> intervals, List<LocalTime> times, boolean cancelOverlapping,
+            LocalTime windowStart, LocalTime windowEnd) {
+        this(date, kind, mode, intervals, times, cancelOverlapping, windowStart, windowEnd, false);
+    }
 
     /**
      * Pre-15.9 convenience constructor: an INTERVAL override (or DAY_OFF) with only intervals. Keeps the

@@ -6,6 +6,7 @@ import com.beautica.auth.Role;
 import com.beautica.booking.dto.AvailableSlotResponse;
 import com.beautica.booking.service.SlotCalculationService;
 import com.beautica.common.TimeZones;
+import com.beautica.support.SlotResponses;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
@@ -366,11 +367,8 @@ class MasterSlotsMultiServiceIT extends AbstractIntegrationTest {
     private List<LocalTime> slotStarts(ResponseEntity<String> resp) {
         assertThat(resp.getStatusCode()).as("expected 200, body=%s", resp.getBody())
                 .isEqualTo(HttpStatus.OK);
-        JsonNode data = readJson(resp).path("data").path("slots");
-        List<LocalTime> starts = new ArrayList<>();
-        for (JsonNode slot : data) {
-            starts.add(parseKyivLocalTime(slot.path("startsAt").asText()));
-        }
+        List<LocalTime> starts = new ArrayList<>(SlotResponses.startsAt(readJson(resp).path("data"))
+                .stream().map(ZonedDateTime::toLocalTime).toList());
         starts.sort(null);
         return starts;
     }
@@ -404,15 +402,6 @@ class MasterSlotsMultiServiceIT extends AbstractIntegrationTest {
             return objectMapper.readTree(resp.getBody());
         } catch (Exception e) {
             throw new AssertionError("response body was not valid JSON: " + resp.getBody(), e);
-        }
-    }
-
-    /** startsAt is a Kyiv-zoned ISO string ("…+03:00" / "…+02:00", possibly with a [Europe/Kyiv] id). */
-    private static LocalTime parseKyivLocalTime(String iso) {
-        try {
-            return ZonedDateTime.parse(iso).toLocalTime();
-        } catch (Exception e) {
-            return OffsetDateTime.parse(iso).toLocalTime();
         }
     }
 

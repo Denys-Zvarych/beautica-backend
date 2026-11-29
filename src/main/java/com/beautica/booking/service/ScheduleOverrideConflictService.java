@@ -22,6 +22,7 @@ import com.beautica.master.dto.ScheduleOverrideRequest;
 import com.beautica.master.dto.ScheduleOverrideResponse;
 import com.beautica.master.dto.WorkIntervalDto;
 import com.beautica.master.entity.ScheduleExceptionKind;
+import com.beautica.master.entity.ScheduleExtraHours;
 import com.beautica.master.entity.WeekdayMode;
 import com.beautica.master.service.ExtraHoursMerger;
 import com.beautica.master.service.ExtraHoursMerger.AvailableDay;
@@ -55,6 +56,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
@@ -238,13 +240,25 @@ public class ScheduleOverrideConflictService {
             UUID actorId, UUID masterId, LocalDate from, LocalDate to,
             ScheduleExceptionKind kind, WeekdayMode mode,
             List<WorkIntervalDto> intervals, List<LocalTime> times) {
+        return previewConflicts(actorId, masterId, from, to, kind, mode, intervals, times, false);
+    }
+
+    /**
+     * Phase 587 (SCH-22): with {@code replaceExtraHours} the dates are judged against the edited hours alone
+     * (the extras would be removed by the write), so no extras lookup is made.
+     */
+    @Transactional(readOnly = true)
+    public OverrideConflictPreviewResponse previewConflicts(
+            UUID actorId, UUID masterId, LocalDate from, LocalDate to,
+            ScheduleExceptionKind kind, WeekdayMode mode,
+            List<WorkIntervalDto> intervals, List<LocalTime> times, boolean replaceExtraHours) {
         masterScheduleService.requireScheduleManagementAuthority(actorId, masterId);
         dateMath.assertExpandable(from, to);
         WeekdayMode effectiveMode = mode != null ? mode : WeekdayMode.INTERVAL;
         AvailableDay overrideDay = ScheduleConflictCalculator.intendedOf(kind, effectiveMode, intervals, times);
         // SCH-47: a CUSTOM_HOURS write never removes extras, so each date is judged against override ∪ extras;
         // a DAY_OFF write removes them, so it is judged against the empty day (no extras lookup needed).
-        Map<LocalDate, ExtraHoursDto> extrasByDate = kind == ScheduleExceptionKind.CUSTOM_HOURS
+        Map<LocalDate, ExtraHoursDto> extrasByDate = kind == ScheduleExceptionKind.CUSTOM_HOURS && !replaceExtraHours
                 ? extraHoursService.findExtrasInRange(masterId, from, to) : Map.of();
 
         return buildPreview(loadCandidates(masterId, from, to), candidate -> {
@@ -298,18 +312,22 @@ public class ScheduleOverrideConflictService {
         return guardedWrite(actorId, masterId, request.date(), request.cancelOverlapping(),
                 () -> findConflictsForDate(
                         masterId, request.date(), request.kind(), request.effectiveMode(),
-                        request.intervals(), request.times()),
+                        request.intervals(), request.times(), request.replaceExtraHours()),
                 master -> {
                     // D7 (SCH-47): a DAY_OFF write removes the date's extras in this same transaction, under
                     // the same advisory lock, after the gate above counted bookings inside them as stranded.
                     // The removal rides INSIDE upsertOverride's single search-visibility capture/flip and its
                     // single cache eviction (the hook), so the write pays for each exactly once. A CUSTOM_HOURS
                     // write, a template write and a range apply never touch extras.
-                    if (request.kind() == ScheduleExceptionKind.DAY_OFF
-                            && extraHoursService.findExtras(masterId, request.date()).isPresent()) {
+                    // Phase 587: CUSTOM_HOURS + replaceExtraHours (the per-date editor save, SCH-50) takes the
+                    // same hook, so the whole day is replaced atomically under the one lock.
+                    Optional<ScheduleExtraHours> stored =
+                            request.kind() == ScheduleExceptionKind.DAY_OFF || request.replaceExtraHours()
+                                    ? extraHoursService.findStoredExtras(masterId, request.date())
+                                    : Optional.empty();
+                    if (stored.isPresent()) {
                         return masterScheduleService.upsertOverride(actorId, masterId, request,
-                                () -> extraHoursService.deleteExtraHoursWithinOverrideWrite(
-                                        masterId, request.date()));
+                                () -> extraHoursService.deleteExtraHoursWithinOverrideWrite(stored.get()));
                     }
                     return masterScheduleService.upsertOverride(actorId, masterId, request);
                 });
@@ -486,10 +504,11 @@ public class ScheduleOverrideConflictService {
 
     private List<OverrideConflictCandidate> findConflictsForDate(
             UUID masterId, LocalDate date, ScheduleExceptionKind kind, WeekdayMode mode,
-            List<WorkIntervalDto> intervals, List<LocalTime> times) {
+            List<WorkIntervalDto> intervals, List<LocalTime> times, boolean replaceExtraHours) {
         // SCH-47: judged against the intended override UNITED with the date's extras for CUSTOM_HOURS (bookings
-        // inside extras are not stranded); a DAY_OFF write removes the extras, so it is the empty day.
-        ExtraHoursDto extras = kind == ScheduleExceptionKind.CUSTOM_HOURS
+        // inside extras are not stranded); a DAY_OFF write, or a CUSTOM_HOURS write with replaceExtraHours
+        // (SCH-50), removes the extras, so extras are not looked up (no extra statement either).
+        ExtraHoursDto extras = kind == ScheduleExceptionKind.CUSTOM_HOURS && !replaceExtraHours
                 ? extraHoursService.findExtras(masterId, date).orElse(null) : null;
         AvailableDay intended = ExtraHoursMerger.merge(
                 ScheduleConflictCalculator.intendedOf(kind, mode, intervals, times), extras);
