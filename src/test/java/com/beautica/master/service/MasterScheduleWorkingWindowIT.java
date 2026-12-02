@@ -2,6 +2,8 @@ package com.beautica.master.service;
 
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.common.exception.BusinessException;
+import com.beautica.common.exception.ScheduleErrorCode;
+import com.beautica.common.exception.ScheduleValidationException;
 import com.beautica.master.dto.EffectiveDayResponse;
 import com.beautica.master.dto.EffectiveDaySource;
 import com.beautica.master.dto.ScheduleOverrideRequest;
@@ -88,6 +90,16 @@ class MasterScheduleWorkingWindowIT extends AbstractIntegrationTest {
 
     private static WeeklyScheduleRequest weekly(WeeklyScheduleDayRequest... days) {
         return new WeeklyScheduleRequest(FUTURE_FROM, null, List.of(days));
+    }
+
+    /**
+     * B582 (SCH-54, D1): a weekly-template day rejection is a 400 carrying {@code SCHEDULE_DAY_INVALID} with a
+     * fixed message — the validator's own message is deliberately dropped, so the weekly tests pin the code.
+     * Each fixture violates exactly one rule and is otherwise valid, so a lost rule still fails the test (the
+     * save would succeed or escape as a non-{@link ScheduleValidationException}).
+     */
+    private static void assertDayInvalid(ScheduleValidationException ex) {
+        assertThat(ex.getCode()).isEqualTo(ScheduleErrorCode.SCHEDULE_DAY_INVALID);
     }
 
     private static WeeklyScheduleDayResponse dayOf(WeeklyScheduleResponse response, int dow) {
@@ -513,8 +525,7 @@ class MasterScheduleWorkingWindowIT extends AbstractIntegrationTest {
 
             assertThatThrownBy(() -> scheduleService.upsertWeeklySchedule(m.actorId(), m.masterId(), null,
                     weekly(dayWithWindow(1, at("11:00:00"), at("18:00:00"), iv("10:00:00", "18:00:00")))))
-                    .isInstanceOf(BusinessException.class)
-                    .hasMessageContaining("must contain every working interval");
+                    .isInstanceOfSatisfying(ScheduleValidationException.class, MasterScheduleWorkingWindowIT::assertDayInvalid);
         }
 
         @Test
@@ -524,8 +535,7 @@ class MasterScheduleWorkingWindowIT extends AbstractIntegrationTest {
 
             assertThatThrownBy(() -> scheduleService.upsertWeeklySchedule(m.actorId(), m.masterId(), null,
                     weekly(dayWithWindow(1, at("09:00:00"), at("17:00:00"), iv("10:00:00", "18:00:00")))))
-                    .isInstanceOf(BusinessException.class)
-                    .hasMessageContaining("must contain every working interval");
+                    .isInstanceOfSatisfying(ScheduleValidationException.class, MasterScheduleWorkingWindowIT::assertDayInvalid);
         }
 
         @Test
@@ -548,8 +558,7 @@ class MasterScheduleWorkingWindowIT extends AbstractIntegrationTest {
 
             assertThatThrownBy(() -> scheduleService.upsertWeeklySchedule(m.actorId(), m.masterId(), null,
                     weekly(dayWithWindow(1, at("09:00:00"), null, iv("10:00:00", "18:00:00")))))
-                    .isInstanceOf(BusinessException.class)
-                    .hasMessageContaining("must both be provided or both omitted");
+                    .isInstanceOfSatisfying(ScheduleValidationException.class, MasterScheduleWorkingWindowIT::assertDayInvalid);
         }
 
         @Test
@@ -561,8 +570,7 @@ class MasterScheduleWorkingWindowIT extends AbstractIntegrationTest {
             // an `end.isBefore(start)` typo would flip while every other window test still passed.
             assertThatThrownBy(() -> scheduleService.upsertWeeklySchedule(m.actorId(), m.masterId(), null,
                     weekly(dayWithWindow(1, at("10:00:00"), at("10:00:00"), iv("10:00:00", "18:00:00")))))
-                    .isInstanceOf(BusinessException.class)
-                    .hasMessageContaining("end must be after its start");
+                    .isInstanceOfSatisfying(ScheduleValidationException.class, MasterScheduleWorkingWindowIT::assertDayInvalid);
         }
 
         @Test
@@ -575,8 +583,7 @@ class MasterScheduleWorkingWindowIT extends AbstractIntegrationTest {
             assertThatThrownBy(() -> scheduleService.upsertWeeklySchedule(m.actorId(), m.masterId(), null,
                     weekly(dayWithWindow(1, at("09:00:00"), at("13:00:00"),
                             iv("10:00:00", "13:00:00"), iv("14:00:00", "18:00:00")))))
-                    .isInstanceOf(BusinessException.class)
-                    .hasMessageContaining("must contain every working interval");
+                    .isInstanceOfSatisfying(ScheduleValidationException.class, MasterScheduleWorkingWindowIT::assertDayInvalid);
         }
 
         @Test
@@ -586,8 +593,7 @@ class MasterScheduleWorkingWindowIT extends AbstractIntegrationTest {
 
             assertThatThrownBy(() -> scheduleService.upsertWeeklySchedule(m.actorId(), m.masterId(), null,
                     weekly(dayWithWindow(1, at("22:00:00"), at("06:00:00"), iv("22:00:00", "23:30:00")))))
-                    .isInstanceOf(BusinessException.class)
-                    .hasMessageContaining("end must be after its start");
+                    .isInstanceOfSatisfying(ScheduleValidationException.class, MasterScheduleWorkingWindowIT::assertDayInvalid);
         }
 
         @Test
@@ -616,8 +622,7 @@ class MasterScheduleWorkingWindowIT extends AbstractIntegrationTest {
                     new WeeklyScheduleRequest(FUTURE_FROM, null, List.of(
                             new WeeklyScheduleDayRequest(1, WeekdayMode.INTERVAL, withNull, null, null, null)))))
                     .as("a null element must surface as a business validation error, never an NPE")
-                    .isInstanceOf(BusinessException.class)
-                    .hasMessageContaining("An interval must not be null");
+                    .isInstanceOfSatisfying(ScheduleValidationException.class, MasterScheduleWorkingWindowIT::assertDayInvalid);
         }
 
         @Test

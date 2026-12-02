@@ -3,6 +3,8 @@ package com.beautica.master.service;
 import com.beautica.common.DateRange;
 import com.beautica.common.TimeZones;
 import com.beautica.common.exception.BusinessException;
+import com.beautica.common.exception.ScheduleErrorCode;
+import com.beautica.common.exception.ScheduleValidationException;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
@@ -211,6 +213,58 @@ class ScheduleDateMathTest {
         assertThatThrownBy(() ->
                 math.assertWithinBounds(LocalDate.of(2024, 6, 1), LocalDate.of(2024, 5, 25)))
                 .isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    void should_passValidRange_when_assertWithinBoundsCoded() {
+        ScheduleDateMath math = atKyivDate(LocalDate.of(2024, 5, 22));
+
+        math.assertWithinBoundsCoded(LocalDate.of(2024, 5, 22), LocalDate.of(2024, 6, 22));
+    }
+
+    @Test
+    void should_throwStartPastCode_when_codedStartIsInThePast() {
+        ScheduleDateMath math = atKyivDate(LocalDate.of(2024, 5, 22));
+
+        assertThatThrownBy(() ->
+                math.assertWithinBoundsCoded(LocalDate.of(2024, 5, 21), LocalDate.of(2024, 6, 22)))
+                .isInstanceOfSatisfying(ScheduleValidationException.class,
+                        ex -> assertThat(ex.getCode()).isEqualTo(ScheduleErrorCode.SCHEDULE_RANGE_START_PAST));
+    }
+
+    @Test
+    void should_throwEndTooFarCode_when_codedEndExceedsCap() {
+        ScheduleDateMath math = atKyivDate(LocalDate.of(2024, 5, 22));
+
+        assertThatThrownBy(() ->
+                math.assertWithinBoundsCoded(LocalDate.of(2024, 5, 22), LocalDate.of(2026, 5, 23)))
+                .isInstanceOfSatisfying(ScheduleValidationException.class,
+                        ex -> assertThat(ex.getCode()).isEqualTo(ScheduleErrorCode.SCHEDULE_RANGE_END_TOO_FAR));
+    }
+
+    @Test
+    void should_throwInvertedCode_when_codedStartAfterEnd() {
+        ScheduleDateMath math = atKyivDate(LocalDate.of(2024, 5, 22));
+
+        assertThatThrownBy(() ->
+                math.assertWithinBoundsCoded(LocalDate.of(2024, 6, 1), LocalDate.of(2024, 5, 25)))
+                .isInstanceOfSatisfying(ScheduleValidationException.class,
+                        ex -> assertThat(ex.getCode()).isEqualTo(ScheduleErrorCode.SCHEDULE_RANGE_INVERTED));
+    }
+
+    @Test
+    void should_keepLegacyMessages_when_assertWithinBoundsUncoded() {
+        ScheduleDateMath math = atKyivDate(LocalDate.of(2024, 5, 22));
+
+        assertThatThrownBy(() -> math.assertWithinBounds(LocalDate.of(2024, 5, 21), LocalDate.of(2024, 6, 22)))
+                .isNotInstanceOf(ScheduleValidationException.class)
+                .hasMessage("Schedule range start must not be in the past");
+        assertThatThrownBy(() -> math.assertWithinBounds(LocalDate.of(2024, 5, 22), LocalDate.of(2026, 5, 23)))
+                .isNotInstanceOf(ScheduleValidationException.class)
+                .hasMessage("Schedule range end exceeds the allowed two-year window");
+        assertThatThrownBy(() -> math.assertWithinBounds(LocalDate.of(2024, 6, 1), LocalDate.of(2024, 5, 25)))
+                .isNotInstanceOf(ScheduleValidationException.class)
+                .hasMessage("Schedule range start must not be after its end");
     }
 
     @Test

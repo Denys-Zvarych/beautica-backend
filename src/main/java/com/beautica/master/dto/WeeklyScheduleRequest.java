@@ -2,7 +2,6 @@ package com.beautica.master.dto;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
-import jakarta.validation.constraints.FutureOrPresent;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
@@ -22,8 +21,9 @@ import java.util.Objects;
  *
  * <p><b>Deferred to Phase 15.4 (service layer):</b>
  * <ul>
- *   <li>The authoritative "no past edits" rule against the injected Kyiv {@code Clock} —
- *       {@link FutureOrPresent} here is request-time convenience only and uses the server default zone.</li>
+ *   <li>The "no past edits" rule against the injected Kyiv {@code Clock}, and the {@code validTo >=
+ *       validFrom} ordering — both enforced in the service so they surface as stable error codes
+ *       (B582), not as bean-validation errors.</li>
  *   <li>The open-ended {@code validTo} horizon cap.</li>
  *   <li>Per-master schedule-window overlap.</li>
  *   <li>Non-overlap of intervals within the same weekday.</li>
@@ -31,7 +31,6 @@ import java.util.Objects;
  */
 public record WeeklyScheduleRequest(
         @NotNull(message = "validFrom is required")
-        @FutureOrPresent(message = "validFrom must be today or in the future")
         LocalDate validFrom,
 
         // null = open-ended (subject to the service-layer horizon cap).
@@ -45,11 +44,6 @@ public record WeeklyScheduleRequest(
         @Size(max = 7, message = "A weekly template may have at most 7 days")
         List<@NotNull(message = "A day must not be null") WeeklyScheduleDayRequest> days
 ) {
-
-    @AssertTrue(message = "validTo must be on or after validFrom")
-    public boolean isWindowOrdered() {
-        return validTo == null || validFrom == null || !validTo.isBefore(validFrom);
-    }
 
     /**
      * Uniqueness of {@code dayOfWeek} across the supplied days.

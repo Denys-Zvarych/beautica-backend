@@ -3,6 +3,8 @@ package com.beautica.master.service;
 import com.beautica.common.DateRange;
 import com.beautica.common.TimeZones;
 import com.beautica.common.exception.BusinessException;
+import com.beautica.common.exception.ScheduleErrorCode;
+import com.beautica.common.exception.ScheduleValidationException;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
@@ -11,6 +13,7 @@ import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Single home for every piece of calendar arithmetic the Master Schedule feature needs.
@@ -104,16 +107,41 @@ public class ScheduleDateMath {
      * surface as a 400 {@link BusinessException}.
      */
     public void assertWithinBounds(LocalDate from, LocalDate to) {
-        LocalDate today = today();
-        if (from.isBefore(today)) {
+        ScheduleErrorCode violation = boundsViolation(from, to).orElse(null);
+        if (violation == ScheduleErrorCode.SCHEDULE_RANGE_START_PAST) {
             throw new BusinessException("Schedule range start must not be in the past");
         }
-        if (to.isAfter(today.plusYears(FAR_FUTURE_CAP_YEARS))) {
+        if (violation == ScheduleErrorCode.SCHEDULE_RANGE_END_TOO_FAR) {
             throw new BusinessException("Schedule range end exceeds the allowed two-year window");
         }
-        if (from.isAfter(to)) {
+        if (violation == ScheduleErrorCode.SCHEDULE_RANGE_INVERTED) {
             throw new BusinessException("Schedule range start must not be after its end");
         }
+    }
+
+    /**
+     * B582: same checks, order and bounds as {@link #assertWithinBounds}, but a violation surfaces as a
+     * {@link ScheduleValidationException} carrying the stable {@link ScheduleErrorCode}. Used only by the
+     * weekly-template write path; every other caller keeps {@link #assertWithinBounds}.
+     */
+    public void assertWithinBoundsCoded(LocalDate from, LocalDate to) {
+        boundsViolation(from, to).ifPresent(code -> {
+            throw new ScheduleValidationException(code);
+        });
+    }
+
+    private Optional<ScheduleErrorCode> boundsViolation(LocalDate from, LocalDate to) {
+        LocalDate today = today();
+        if (from.isBefore(today)) {
+            return Optional.of(ScheduleErrorCode.SCHEDULE_RANGE_START_PAST);
+        }
+        if (to.isAfter(today.plusYears(FAR_FUTURE_CAP_YEARS))) {
+            return Optional.of(ScheduleErrorCode.SCHEDULE_RANGE_END_TOO_FAR);
+        }
+        if (from.isAfter(to)) {
+            return Optional.of(ScheduleErrorCode.SCHEDULE_RANGE_INVERTED);
+        }
+        return Optional.empty();
     }
 
     /**

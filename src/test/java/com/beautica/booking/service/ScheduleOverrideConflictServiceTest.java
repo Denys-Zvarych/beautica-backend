@@ -10,6 +10,10 @@ import com.beautica.common.TimeZones;
 import com.beautica.common.cache.MasterCachePrefixEvictor;
 import com.beautica.common.exception.BusinessException;
 import com.beautica.common.exception.ForbiddenException;
+import com.beautica.master.dto.EffectiveDayResponse;
+import com.beautica.master.dto.EffectiveDaySource;
+import com.beautica.master.dto.ExtraHoursDto;
+import com.beautica.master.dto.WorkIntervalDto;
 import com.beautica.master.dto.OverrideConflictPreviewResponse;
 import com.beautica.master.dto.OverrideConflictResponse;
 import com.beautica.master.dto.ScheduleOverrideRequest;
@@ -40,6 +44,7 @@ import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -708,5 +713,180 @@ class ScheduleOverrideConflictServiceTest {
                         + "scan cap's prefix-truncation dropped")
                 .isEqualTo(11);
         assertThat(result.conflicts()).hasSize(11);
+    }
+
+    // ── phase 580: override CLEAR (SCH-51) ─────────────────────────────────────
+
+    private void givenTemplateDayUnderOverride(LocalTime from, LocalTime to) {
+        when(masterScheduleService.resolveTemplateDaysUnderOverrides(MASTER_ID, DATE, DATE)).thenReturn(Map.of(
+                DATE, new EffectiveDayResponse(DATE, EffectiveDaySource.TEMPLATE, List.of(new WorkIntervalDto(from, to)))));
+    }
+
+    private void givenBookingAt(UUID bookingId, LocalTime start, LocalTime end) {
+        when(bookingRepository.findConfirmedCandidatesForOverrideConflictCheck(any(), any(), any(), any()))
+                .thenReturn(List.of(standaloneCandidate(bookingId, start, end)));
+    }
+
+    @Test
+    void should_declineBookingOutsideTemplate_when_clearWithCancelOverlapping() {
+        UUID bookingId = UUID.randomUUID();
+        when(dateMath.isEditable(DATE)).thenReturn(true);
+        when(masterScheduleService.hasOverride(MASTER_ID, DATE)).thenReturn(true);
+        givenTemplateDayUnderOverride(LocalTime.of(14, 30), LocalTime.of(21, 0));
+        givenBookingAt(bookingId, LocalTime.of(10, 0), LocalTime.of(11, 0));
+        when(extraHoursService.findExtrasInRange(MASTER_ID, DATE, DATE)).thenReturn(Map.of());
+
+        service.applyOverrideClearWithConflictHandling(ACTOR_ID, MASTER_ID, DATE, true);
+
+        verify(masterScheduleService).clearOverride(ACTOR_ID, MASTER_ID, DATE);
+        ArgumentCaptor<StatusUpdateRequest> captor = ArgumentCaptor.forClass(StatusUpdateRequest.class);
+        verify(bookingService).declineBookingForBatch(eq(ACTOR_ID), eq(bookingId), captor.capture());
+        assertThat(captor.getValue().cancellationReason()).isEqualTo(CancellationReason.PROVIDER_UNAVAILABLE);
+        verify(inAppNotificationService).notifyBookingEventsBulk(
+                eq(InAppNotificationType.BOOKING_DECLINED), any(), eq(ACTOR_ID));
+    }
+
+    @Test
+    void should_throw409AndWriteNothing_when_clearStrandsBookingWithoutConsent() {
+        when(dateMath.isEditable(DATE)).thenReturn(true);
+        when(masterScheduleService.hasOverride(MASTER_ID, DATE)).thenReturn(true);
+        givenTemplateDayUnderOverride(LocalTime.of(14, 30), LocalTime.of(21, 0));
+        givenBookingAt(UUID.randomUUID(), LocalTime.of(10, 0), LocalTime.of(11, 0));
+        when(extraHoursService.findExtrasInRange(MASTER_ID, DATE, DATE)).thenReturn(Map.of());
+
+        assertThatThrownBy(() -> service.applyOverrideClearWithConflictHandling(ACTOR_ID, MASTER_ID, DATE, false))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        ex -> assertThat(ex.getStatus()).isEqualTo(org.springframework.http.HttpStatus.CONFLICT));
+
+        verify(masterScheduleService, never()).clearOverride(any(), any(), any());
+        verifyNoInteractions(appointmentTransitionService);
+        verify(bookingService, never()).declineBookingForBatch(any(), any(), any());
+    }
+
+    @Test
+    void should_clearWithoutDeclining_when_bookingInsideTemplateDay() {
+        when(dateMath.isEditable(DATE)).thenReturn(true);
+        when(masterScheduleService.hasOverride(MASTER_ID, DATE)).thenReturn(true);
+        givenTemplateDayUnderOverride(LocalTime.of(9, 0), LocalTime.of(20, 0));
+        givenBookingAt(UUID.randomUUID(), LocalTime.of(10, 0), LocalTime.of(11, 0));
+        when(extraHoursService.findExtrasInRange(MASTER_ID, DATE, DATE)).thenReturn(Map.of());
+
+        service.applyOverrideClearWithConflictHandling(ACTOR_ID, MASTER_ID, DATE, false);
+
+        verify(masterScheduleService).clearOverride(ACTOR_ID, MASTER_ID, DATE);
+        verify(bookingService, never()).declineBookingForBatch(any(), any(), any());
+    }
+
+    @Test
+    void should_keepBookingInsideExtras_when_clearJudgesTemplateUnionExtras() {
+        when(dateMath.isEditable(DATE)).thenReturn(true);
+        when(masterScheduleService.hasOverride(MASTER_ID, DATE)).thenReturn(true);
+        givenTemplateDayUnderOverride(LocalTime.of(14, 30), LocalTime.of(21, 0));
+        givenBookingAt(UUID.randomUUID(), LocalTime.of(10, 0), LocalTime.of(11, 0));
+        when(extraHoursService.findExtrasInRange(MASTER_ID, DATE, DATE)).thenReturn(Map.of(DATE, new ExtraHoursDto(
+                WeekdayMode.INTERVAL, List.of(new WorkIntervalDto(LocalTime.of(9, 0), LocalTime.of(12, 0))), List.of())));
+
+        service.applyOverrideClearWithConflictHandling(ACTOR_ID, MASTER_ID, DATE, false);
+
+        verify(masterScheduleService).clearOverride(ACTOR_ID, MASTER_ID, DATE);
+        verify(bookingService, never()).declineBookingForBatch(any(), any(), any());
+    }
+
+    @Test
+    void should_beCheapNoOp_when_dateHasNoOverride() {
+        when(dateMath.isEditable(DATE)).thenReturn(true);
+        when(masterScheduleService.hasOverride(MASTER_ID, DATE)).thenReturn(false);
+
+        service.applyOverrideClearWithConflictHandling(ACTOR_ID, MASTER_ID, DATE, false);
+
+        verify(masterScheduleService).requireScheduleManagementAuthority(ACTOR_ID, MASTER_ID);
+        verify(bookingRepository, never()).acquireAdvisoryLockWithTimeout(any());
+        verify(bookingRepository, never()).findConfirmedCandidatesForOverrideConflictCheck(any(), any(), any(), any());
+        verify(masterScheduleService, never()).clearOverride(any(), any(), any());
+    }
+
+    @Test
+    void should_throwForbiddenBeforeNoOp_when_actorForeignAndDateHasNoOverride() {
+        when(dateMath.isEditable(DATE)).thenReturn(true);
+        when(masterScheduleService.requireScheduleManagementAuthority(ACTOR_ID, MASTER_ID))
+                .thenThrow(new ForbiddenException("no"));
+
+        assertThatThrownBy(() -> service.applyOverrideClearWithConflictHandling(ACTOR_ID, MASTER_ID, DATE, false))
+                .isInstanceOf(ForbiddenException.class);
+
+        verify(masterScheduleService, never()).hasOverride(any(), any());
+    }
+
+    @Test
+    void should_skipTemplateLookup_when_clearScanIsEmpty() {
+        when(dateMath.isEditable(DATE)).thenReturn(true);
+        when(masterScheduleService.hasOverride(MASTER_ID, DATE)).thenReturn(true);
+        when(bookingRepository.findConfirmedCandidatesForOverrideConflictCheck(any(), any(), any(), any()))
+                .thenReturn(List.of());
+
+        service.applyOverrideClearWithConflictHandling(ACTOR_ID, MASTER_ID, DATE, false);
+
+        verify(masterScheduleService, never()).resolveTemplateDaysUnderOverrides(any(), any(), any());
+        verify(masterScheduleService).clearOverride(ACTOR_ID, MASTER_ID, DATE);
+    }
+
+    @Test
+    void should_skipTemplateLookup_when_previewClearScanIsEmpty() {
+        when(bookingRepository.findConfirmedCandidatesForOverrideConflictCheck(any(), any(), any(), any()))
+                .thenReturn(List.of());
+
+        OverrideConflictPreviewResponse result = service.previewClearConflicts(ACTOR_ID, MASTER_ID, DATE, DATE);
+
+        assertThat(result.conflicts()).isEmpty();
+        verify(masterScheduleService, never()).resolveTemplateDaysUnderOverrides(any(), any(), any());
+    }
+
+    @Test
+    void should_throw409EvenWithConsent_when_clearStrandsMoreThanCap() {
+        when(dateMath.isEditable(DATE)).thenReturn(true);
+        when(masterScheduleService.hasOverride(MASTER_ID, DATE)).thenReturn(true);
+        givenTemplateDayUnderOverride(LocalTime.of(22, 0), LocalTime.of(23, 0));
+        List<OverrideConflictCandidate> many = java.util.stream.IntStream
+                .range(0, ScheduleOverrideConflictService.MAX_CONFLICTS_PER_WRITE + 1)
+                .mapToObj(i -> standaloneCandidate(UUID.randomUUID(),
+                        LocalTime.of(9, 0).plusMinutes(i), LocalTime.of(9, 1).plusMinutes(i)))
+                .toList();
+        when(bookingRepository.findConfirmedCandidatesForOverrideConflictCheck(any(), any(), any(), any()))
+                .thenReturn(many);
+        when(extraHoursService.findExtrasInRange(MASTER_ID, DATE, DATE)).thenReturn(Map.of());
+
+        assertThatThrownBy(() -> service.applyOverrideClearWithConflictHandling(ACTOR_ID, MASTER_ID, DATE, true))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        ex -> assertThat(ex.getStatus()).isEqualTo(org.springframework.http.HttpStatus.CONFLICT));
+
+        verify(masterScheduleService, never()).clearOverride(any(), any(), any());
+    }
+
+    @Test
+    void should_throw400WithoutLock_when_clearTargetsPastDate() {
+        when(dateMath.isEditable(DATE)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.applyOverrideClearWithConflictHandling(ACTOR_ID, MASTER_ID, DATE, true))
+                .isInstanceOf(BusinessException.class);
+
+        verify(bookingRepository, never()).acquireAdvisoryLockWithTimeout(any());
+    }
+
+    @Test
+    void should_reportOnlyStrandedBookingsAndWriteNothing_when_previewClear() {
+        UUID stranded = UUID.randomUUID();
+        givenTemplateDayUnderOverride(LocalTime.of(14, 30), LocalTime.of(21, 0));
+        when(extraHoursService.findExtrasInRange(MASTER_ID, DATE, DATE)).thenReturn(Map.of());
+        when(bookingRepository.findConfirmedCandidatesForOverrideConflictCheck(any(), any(), any(), any()))
+                .thenReturn(List.of(
+                        standaloneCandidate(stranded, LocalTime.of(10, 0), LocalTime.of(11, 0)),
+                        standaloneCandidate(UUID.randomUUID(), LocalTime.of(15, 0), LocalTime.of(16, 0))));
+
+        OverrideConflictPreviewResponse result = service.previewClearConflicts(ACTOR_ID, MASTER_ID, DATE, DATE);
+
+        assertThat(result.conflicts()).extracting(OverrideConflictResponse::bookingId).containsExactly(stranded);
+        verify(masterScheduleService).requireScheduleManagementAuthority(ACTOR_ID, MASTER_ID);
+        verify(masterScheduleService, never()).clearOverride(any(), any(), any());
+        verifyNoInteractions(appointmentTransitionService, inAppNotificationService);
     }
 }
