@@ -8,6 +8,7 @@ import com.beautica.booking.dto.ClientBookingConflictResponse;
 import com.beautica.common.ApiResponse;
 import com.beautica.booking.dto.RescheduleLimitReachedResponse;
 import com.beautica.master.dto.ExtraModeMismatchResponse;
+import com.beautica.master.dto.ScheduleErrorResponse;
 import com.beautica.media.dto.PortfolioLimitReachedResponse;
 import com.beautica.salon.dto.SalonDeletionBlockedResponse;
 import com.beautica.service.dto.DuplicateServiceResponse;
@@ -447,6 +448,19 @@ public class GlobalExceptionHandler {
                 .body(new ApiResponse<>(false,
                         new ExtraModeMismatchResponse(ExtraModeMismatchException.ERROR_CODE),
                         "Invalid request"));
+    }
+
+    /**
+     * B582 (SCH-54) — a rejected weekly-template write: 400 with {@code data = {"code":"SCHEDULE_..."}}, which
+     * {@link #handleBusiness}'s genericised BAD_REQUEST branch would drop. Fixed message, no bound values.
+     */
+    @ExceptionHandler(ScheduleValidationException.class)
+    public ResponseEntity<ApiResponse<ScheduleErrorResponse>> handleScheduleValidation(
+            ScheduleValidationException ex) {
+        logBusiness(ex);
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body(new ApiResponse<>(false, new ScheduleErrorResponse(ex.getCode()), "Invalid request"));
     }
 
     /**

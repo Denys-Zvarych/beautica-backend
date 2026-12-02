@@ -4,6 +4,8 @@ import com.beautica.booking.service.BookingMasterService;
 import com.beautica.common.DateRange;
 import com.beautica.common.cache.MasterCachePrefixEvictor;
 import com.beautica.common.exception.BusinessException;
+import com.beautica.common.exception.ScheduleErrorCode;
+import com.beautica.common.exception.ScheduleValidationException;
 import com.beautica.common.exception.NotFoundException;
 import com.beautica.common.security.AuthorizationService;
 import com.beautica.master.dto.EffectiveDayResponse;
@@ -150,10 +152,10 @@ public class MasterScheduleService {
 
         LocalDate validFrom = request.validFrom();
         LocalDate effectiveTo = request.validTo() != null ? request.validTo() : dateMath.cap();
-        dateMath.assertWithinBounds(validFrom, effectiveTo);
+        dateMath.assertWithinBoundsCoded(validFrom, effectiveTo);
 
         List<WeeklyScheduleDayRequest> days = request.days() != null ? request.days() : List.of();
-        days.forEach(this::validateDay);
+        days.forEach(this::validateWeeklyDay);
         assertNoWindowOverlap(masterId, scheduleId, new DateRange(validFrom, request.validTo()));
 
         MasterSearchVisibilityGuard.Snapshot searchBefore = searchVisibilityGuard.capture(List.of(masterId));
@@ -1089,6 +1091,21 @@ public class MasterScheduleService {
     // ---- validation ---------------------------------------------------------------------
 
     /**
+     * B582: weekly-template write path only — runs {@link #validateDay} and translates its 400
+     * {@link BusinessException} into {@code SCHEDULE_DAY_INVALID}. The underlying validators
+     * ({@link #assertIntervalsNonOverlapping}, {@link #resolveWindow}, {@link #validateDayTimes}) are shared
+     * with the override path and stay unchanged, so override bodies are byte-identical. The original message is
+     * deliberately dropped (D1).
+     */
+    private void validateWeeklyDay(WeeklyScheduleDayRequest day) {
+        try {
+            validateDay(day);
+        } catch (BusinessException ex) {
+            throw new ScheduleValidationException(ScheduleErrorCode.SCHEDULE_DAY_INVALID);
+        }
+    }
+
+    /**
      * Phase 15.8: validates one weekday by its mode. INTERVAL → interval non-overlap rules;
      * EXPLICIT_TIMES → discrete-time rules. Mode exclusivity (no intervals AND times on the same day) is a
      * DTO {@code @AssertTrue} invariant — here we trust {@link WeeklyScheduleDayRequest#effectiveMode()}.
@@ -1276,8 +1293,7 @@ public class MasterScheduleService {
             }
             DateRange existingRange = new DateRange(existing.getValidFrom(), existing.getValidTo());
             if (candidate.overlaps(existingRange)) {
-                throw new BusinessException("Schedule window overlaps an existing window starting "
-                        + existing.getValidFrom());
+                throw new ScheduleValidationException(ScheduleErrorCode.SCHEDULE_WINDOW_OVERLAP);
             }
         }
     }

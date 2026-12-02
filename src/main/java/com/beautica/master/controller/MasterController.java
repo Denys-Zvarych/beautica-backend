@@ -194,6 +194,13 @@ public class MasterController {
         return ApiResponse.ok(masterScheduleService.listWeeklySchedules(masterId));
     }
 
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400",
+            description = "Rejected weekly template; branch on data.code (SCHEDULE_WINDOW_OVERLAP, "
+                    + "SCHEDULE_RANGE_START_PAST, SCHEDULE_RANGE_END_TOO_FAR, SCHEDULE_RANGE_INVERTED, "
+                    + "SCHEDULE_DAY_INVALID); other 400s keep the generic body",
+            content = @io.swagger.v3.oas.annotations.media.Content(
+                    schema = @io.swagger.v3.oas.annotations.media.Schema(
+                            implementation = com.beautica.master.dto.ScheduleErrorEnvelope.class)))
     @PostMapping("/{masterId}/weekly-schedules")
     @PreAuthorize("@authz.canManageMasterSchedule(authentication, #masterId)")
     public ResponseEntity<ApiResponse<WeeklyScheduleResponse>> createWeeklySchedule(
@@ -207,6 +214,13 @@ public class MasterController {
         return ResponseEntity.status(201).body(ApiResponse.ok(created));
     }
 
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400",
+            description = "Rejected weekly template; branch on data.code (SCHEDULE_WINDOW_OVERLAP, "
+                    + "SCHEDULE_RANGE_START_PAST, SCHEDULE_RANGE_END_TOO_FAR, SCHEDULE_RANGE_INVERTED, "
+                    + "SCHEDULE_DAY_INVALID); other 400s keep the generic body",
+            content = @io.swagger.v3.oas.annotations.media.Content(
+                    schema = @io.swagger.v3.oas.annotations.media.Schema(
+                            implementation = com.beautica.master.dto.ScheduleErrorEnvelope.class)))
     @PutMapping("/{masterId}/weekly-schedules/{scheduleId}")
     @PreAuthorize("@authz.canManageMasterSchedule(authentication, #masterId)")
     public ApiResponse<WeeklyScheduleResponse> updateWeeklySchedule(
