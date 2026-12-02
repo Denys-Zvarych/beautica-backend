@@ -98,9 +98,6 @@ class BusinessExceptionMessageGuardTest {
                             + "\"resubmit with cancelOverlapping=true to confirm cancellation\") "
                             + ".formatted(conflicts.size())",
                     1, "count"),
-            new Reviewed("com/beautica/master/service/MasterScheduleService.java",
-                    "\"Schedule window overlaps an existing window starting \" + existing.getValidFrom()", 1,
-                    "server-stored date"),
             new Reviewed("com/beautica/master/service/ScheduleDateMath.java",
                     "\"Date range exceeds the maximum of \" + (maxSpanDays + 1) + \" days\"", 1, "server cap"),
             new Reviewed("com/beautica/salon/service/SalonService.java",

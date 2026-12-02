@@ -303,6 +303,107 @@ class MasterScheduleServiceTest {
         return IntStream.range(0, HORIZON_DAYS).mapToObj(DATE::plusDays).toList();
     }
 
+    // ---- B582: weekly-template error codes (weekly path only) ----
+
+    private static final UUID ACTOR_ID = UUID.randomUUID();
+
+    private com.beautica.master.entity.Master activeMaster() {
+        com.beautica.master.entity.Master master = org.mockito.Mockito.mock(com.beautica.master.entity.Master.class);
+        when(master.isActive()).thenReturn(true);
+        when(masterRepository.findByIdWithUserAndSalon(MASTER_ID)).thenReturn(java.util.Optional.of(master));
+        return master;
+    }
+
+    private static WorkIntervalDto interval(int fromHour, int toHour) {
+        return new WorkIntervalDto(LocalTime.of(fromHour, 0), LocalTime.of(toHour, 0));
+    }
+
+    private static com.beautica.master.dto.WeeklyScheduleRequest weekly(
+            LocalDate from, LocalDate to, com.beautica.master.dto.WeeklyScheduleDayRequest... days) {
+        return new com.beautica.master.dto.WeeklyScheduleRequest(from, to, List.of(days));
+    }
+
+    private static void assertCode(Throwable thrown, com.beautica.common.exception.ScheduleErrorCode code) {
+        assertThat(thrown).isInstanceOfSatisfying(com.beautica.common.exception.ScheduleValidationException.class,
+                ex -> assertThat(ex.getCode()).isEqualTo(code));
+    }
+
+    @Test
+    @DisplayName("should_useCodedBoundsCheck_when_upsertWeeklySchedule")
+    void should_useCodedBoundsCheck_when_upsertWeeklySchedule() {
+        activeMaster();
+        MasterScheduleService service = spyService();
+        var failure = new com.beautica.common.exception.ScheduleValidationException(
+                com.beautica.common.exception.ScheduleErrorCode.SCHEDULE_RANGE_START_PAST);
+        org.mockito.Mockito.doThrow(failure).when(dateMath).assertWithinBoundsCoded(DATE, DATE.plusDays(7));
+
+        assertThatThrownBy(() -> service.upsertWeeklySchedule(
+                ACTOR_ID, MASTER_ID, null, weekly(DATE, DATE.plusDays(7))))
+                .isSameAs(failure);
+        verify(dateMath, org.mockito.Mockito.never()).assertWithinBounds(any(), any());
+    }
+
+    @Test
+    @DisplayName("should_throwWindowOverlapCode_when_windowOverlapsAnotherSchedule")
+    void should_throwWindowOverlapCode_when_windowOverlapsAnotherSchedule() {
+        activeMaster();
+        var existing = org.mockito.Mockito.mock(com.beautica.master.entity.WeeklySchedule.class);
+        when(existing.getValidFrom()).thenReturn(DATE);
+        when(existing.getValidTo()).thenReturn(DATE.plusDays(30));
+        when(weeklyScheduleRepository.findByMasterIdForUpdate(MASTER_ID)).thenReturn(List.of(existing));
+        MasterScheduleService service = spyService();
+
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(() -> service.upsertWeeklySchedule(
+                ACTOR_ID, MASTER_ID, null, weekly(DATE.plusDays(10), DATE.plusDays(20))));
+
+        assertCode(thrown, com.beautica.common.exception.ScheduleErrorCode.SCHEDULE_WINDOW_OVERLAP);
+        assertThat(thrown).hasMessage("Invalid weekly schedule");
+    }
+
+    @Test
+    @DisplayName("should_throwDayInvalidCode_when_dayIntervalsOverlap")
+    void should_throwDayInvalidCode_when_dayIntervalsOverlap() {
+        activeMaster();
+        when(dateMath.cap()).thenReturn(DATE.plusYears(2));
+        MasterScheduleService service = spyService();
+        var day = new com.beautica.master.dto.WeeklyScheduleDayRequest(1, List.of(interval(9, 13), interval(12, 17)));
+
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(() -> service.upsertWeeklySchedule(
+                ACTOR_ID, MASTER_ID, null, weekly(DATE, null, day)));
+
+        assertCode(thrown, com.beautica.common.exception.ScheduleErrorCode.SCHEDULE_DAY_INVALID);
+    }
+
+    @Test
+    @DisplayName("should_throwDayInvalidCode_when_explicitTimesDayHasNoTimes")
+    void should_throwDayInvalidCode_when_explicitTimesDayHasNoTimes() {
+        activeMaster();
+        when(dateMath.cap()).thenReturn(DATE.plusYears(2));
+        MasterScheduleService service = spyService();
+        var day = new com.beautica.master.dto.WeeklyScheduleDayRequest(
+                1, com.beautica.master.entity.WeekdayMode.EXPLICIT_TIMES, List.of(), List.of());
+
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(() -> service.upsertWeeklySchedule(
+                ACTOR_ID, MASTER_ID, null, weekly(DATE, null, day)));
+
+        assertCode(thrown, com.beautica.common.exception.ScheduleErrorCode.SCHEDULE_DAY_INVALID);
+    }
+
+    @Test
+    @DisplayName("should_keepPlainBusinessException_when_overrideIntervalsOverlap")
+    void should_keepPlainBusinessException_when_overrideIntervalsOverlap() {
+        activeMaster();
+        when(dateMath.isEditable(DATE)).thenReturn(true);
+        MasterScheduleService service = spyService();
+        var request = new com.beautica.master.dto.ScheduleOverrideRequest(DATE,
+                com.beautica.master.entity.ScheduleExceptionKind.CUSTOM_HOURS, null,
+                List.of(interval(9, 13), interval(12, 17)), null, false, null, null, false);
+
+        assertThatThrownBy(() -> service.upsertOverride(ACTOR_ID, MASTER_ID, request))
+                .isExactlyInstanceOf(com.beautica.common.exception.BusinessException.class)
+                .hasMessage("Intervals within a day must not overlap");
+    }
+
     /**
      * A master with NO override and NO template over the whole horizon: every date resolves through
      * {@code resolveFromTemplate(date, null)} to a single {@code NO_SCHEDULE} day, so the number of

@@ -28,6 +28,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.slf4j.LoggerFactory;
@@ -1372,6 +1373,32 @@ class GlobalExceptionHandlerTest {
         assertThat(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(response.getBody()))
                 .as("wire body; data.code is the mobile contract, the message is the generic 400 copy")
                 .isEqualTo("{\"success\":false,\"data\":{\"code\":\"EXTRA_MODE_MISMATCH\"},"
+                        + "\"message\":\"Invalid request\"}");
+    }
+
+    // ── weekly-schedule error codes (B582, SCH-54) ──────────────────────────────
+
+    @Test
+    @DisplayName("ScheduleErrorCode — the wire vocabulary is exactly the five SCH-54 codes")
+    void should_exposeExactlyTheFiveSpecCodes_when_scheduleErrorCodeEnumRead() {
+        assertThat(java.util.Arrays.stream(ScheduleErrorCode.values()).map(Enum::name))
+                .containsExactlyInAnyOrder("SCHEDULE_WINDOW_OVERLAP", "SCHEDULE_RANGE_START_PAST",
+                        "SCHEDULE_RANGE_END_TOO_FAR", "SCHEDULE_RANGE_INVERTED", "SCHEDULE_DAY_INVALID");
+    }
+
+    @ParameterizedTest
+    @EnumSource(ScheduleErrorCode.class)
+    @DisplayName("handleScheduleValidation — 400 with the exact coded body, one per code")
+    void should_return400WithExactCodedBody_when_scheduleValidationException(ScheduleErrorCode code)
+            throws Exception {
+        var ex = new ScheduleValidationException(code);
+
+        ResponseEntity<ApiResponse<com.beautica.master.dto.ScheduleErrorResponse>> response =
+                handler.handleScheduleValidation(ex);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(response.getBody()))
+                .isEqualTo("{\"success\":false,\"data\":{\"code\":\"" + code.name() + "\"},"
                         + "\"message\":\"Invalid request\"}");
     }
 
