@@ -339,6 +339,39 @@ public class MasterScheduleService {
         evictSlotsAfterCommit(master);
     }
 
+    /** Whether {@code (master, date)} currently carries an override; one indexed existence statement. */
+    @Transactional(readOnly = true)
+    public boolean hasOverride(UUID masterId, LocalDate date) {
+        return scheduleExceptionRepository.existsByMasterIdAndDate(masterId, date);
+    }
+
+    /**
+     * Phase 580 (SCH-51): the TEMPLATE day (no override, no extras) of every date in {@code [from, to]} that
+     * currently carries an override — exactly the day each of those dates reverts to when its override is
+     * cleared. Dates without an override are absent (clearing them is a no-op that changes nothing). Two
+     * statements for the whole range (§E), never one per date.
+     */
+    @Transactional(readOnly = true)
+    public Map<LocalDate, EffectiveDayResponse> resolveTemplateDaysUnderOverrides(
+            UUID masterId, LocalDate from, LocalDate to) {
+        List<LocalDate> overridden = scheduleExceptionRepository
+                .findByMasterIdAndDateBetweenWithIntervals(masterId, from, to).stream()
+                .map(ScheduleException::getDate)
+                .toList();
+        if (overridden.isEmpty()) {
+            return Map.of();
+        }
+        List<ScheduleTemplate> windows = weeklyScheduleRepository
+                .findOverlappingRangeWithIntervals(masterId, from, to).stream()
+                .map(this::entityTemplate)
+                .toList();
+        Map<LocalDate, EffectiveDayResponse> days = new LinkedHashMap<>();
+        for (LocalDate date : overridden) {
+            days.put(date, resolveFromTemplate(date, firstCovering(windows, date)));
+        }
+        return days;
+    }
+
     // ---- Step 5: single-date resolver ---------------------------------------------------
 
     /**

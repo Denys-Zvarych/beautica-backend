@@ -569,8 +569,10 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
         // notification, so this route is throttled purely as a destructive bulk write, sized for its
         // own fan-out pattern (see class Javadoc's scheduleOverrideWriteBuckets bullet) rather than
         // sharing the SMS-driven decline budget.
-        if (HttpMethod.PUT.matches(method) && path.startsWith(MASTERS_PATH_PREFIX)
-                && path.contains(OVERRIDES_SEGMENT)) {
+        // DELETE .../overrides/{date} (phase 580) runs the same guarded bulk-decline write, so it shares the bucket;
+        // POST .../overrides/conflicts is a read-only preview and stays unthrottled.
+        if ((HttpMethod.PUT.matches(method) || HttpMethod.DELETE.matches(method))
+                && path.startsWith(MASTERS_PATH_PREFIX) && path.contains(OVERRIDES_SEGMENT)) {
             return new BucketRoute(scheduleOverrideWriteBuckets, SCHEDULE_OVERRIDE_RETRY_AFTER_SECONDS);
         }
         // PUT/DELETE /masters/{masterId}/extra-hours/{date} and POST .../{date}/add (B561): the PUT/DELETE run the
