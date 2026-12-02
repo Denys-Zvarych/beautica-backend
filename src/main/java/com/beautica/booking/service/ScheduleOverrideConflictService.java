@@ -20,6 +20,8 @@ import com.beautica.master.dto.OverrideConflictPreviewResponse;
 import com.beautica.master.dto.OverrideConflictResponse;
 import com.beautica.master.dto.ScheduleOverrideRequest;
 import com.beautica.master.dto.ScheduleOverrideResponse;
+import com.beautica.master.dto.WeeklyScheduleRequest;
+import com.beautica.master.dto.WeeklyScheduleResponse;
 import com.beautica.master.dto.WorkIntervalDto;
 import com.beautica.master.entity.ScheduleExceptionKind;
 import com.beautica.master.entity.ScheduleExtraHours;
@@ -429,6 +431,20 @@ public class ScheduleOverrideConflictService {
         masterScheduleService.requireScheduleManagementAuthority(actorId, masterId);
         acquireMasterLock(masterId);
         return extraHoursService.addExtraHours(actorId, masterId, date, request);
+    }
+
+    /**
+     * Write orchestration backing {@code POST/PUT /weekly-schedules} (B581, SCH-D12): the template save deletes
+     * the master's overrides in its range, so it takes the same per-master advisory lock as every override /
+     * extras / booking write (authority first, lock second) — {@link MasterScheduleService} runs the lock hook
+     * after its own validation and before the overlap check and the delete. The lock lives on this side because
+     * this service already depends on {@link MasterScheduleService}; the reverse edge would cycle.
+     */
+    @Transactional
+    public WeeklyScheduleResponse upsertWeeklyScheduleUnderLock(
+            UUID actorId, UUID masterId, UUID scheduleId, WeeklyScheduleRequest request) {
+        return masterScheduleService.upsertWeeklySchedule(
+                actorId, masterId, scheduleId, request, () -> acquireMasterLock(masterId));
     }
 
     private void acquireMasterLock(UUID masterId) {

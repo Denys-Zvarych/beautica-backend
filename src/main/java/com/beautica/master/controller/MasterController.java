@@ -204,7 +204,7 @@ public class MasterController {
     ) {
         UUID actorId = AuthenticationUtils.userId(authentication);
         WeeklyScheduleResponse created =
-                masterScheduleService.upsertWeeklySchedule(actorId, masterId, null, request);
+                scheduleOverrideConflictService.upsertWeeklyScheduleUnderLock(actorId, masterId, null, request);
         return ResponseEntity.status(201).body(ApiResponse.ok(created));
     }
 
@@ -218,7 +218,7 @@ public class MasterController {
     ) {
         UUID actorId = AuthenticationUtils.userId(authentication);
         return ApiResponse.ok(
-                masterScheduleService.upsertWeeklySchedule(actorId, masterId, scheduleId, request));
+                scheduleOverrideConflictService.upsertWeeklyScheduleUnderLock(actorId, masterId, scheduleId, request));
     }
 
     @DeleteMapping("/{masterId}/weekly-schedules/{scheduleId}")

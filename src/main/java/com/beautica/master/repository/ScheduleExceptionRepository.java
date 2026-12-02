@@ -2,6 +2,7 @@ package com.beautica.master.repository;
 
 import com.beautica.master.entity.ScheduleException;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -18,6 +19,20 @@ public interface ScheduleExceptionRepository extends JpaRepository<ScheduleExcep
     boolean existsByMasterIdAndDate(UUID masterId, LocalDate date);
 
     List<ScheduleException> findByMasterIdAndDateBetween(UUID masterId, LocalDate from, LocalDate to);
+
+    /**
+     * Phase 581: one bulk DELETE of a master's overrides in {@code [from, to]} (inclusive); returns the row
+     * count. Child interval/discrete-time rows go via {@code ON DELETE CASCADE} (V71/V85). Flushes pending
+     * writes first and clears the persistence context so no stale override entity can be served afterwards.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            DELETE FROM ScheduleException se
+            WHERE se.master.id = :masterId
+              AND se.date BETWEEN :from AND :to
+            """)
+    int deleteByMasterIdAndDateBetween(
+            @Param("masterId") UUID masterId, @Param("from") LocalDate from, @Param("to") LocalDate to);
 
     /**
      * Phase 15.4: the single override for {@code (master, date)} with its {@code CUSTOM_HOURS}
