@@ -178,35 +178,48 @@ public class MasterScheduleService {
         assertNoWindowOverlap(masterId, scheduleId, new DateRange(validFrom, request.validTo()));
 
         MasterSearchVisibilityGuard.Snapshot searchBefore = searchVisibilityGuard.capture(List.of(masterId));
-        deleteOverridesInRange(actorId, masterId, validFrom, effectiveTo);
         WeeklySchedule schedule = resolveScheduleForUpsert(scheduleId, master);
+        // Snapshot BEFORE replaceDayCollections clears the collections (SCH-D12 option (f)).
+        TemplateCoverage before = scheduleId == null ? TemplateCoverage.NONE : TemplateCoverage.of(schedule);
         schedule.setValidFrom(validFrom);
         schedule.setValidTo(request.validTo());
         replaceDayCollections(schedule, days);
 
         WeeklySchedule saved = weeklyScheduleRepository.save(schedule);
+        TemplateCoverage after = TemplateCoverage.of(saved);
+        // Map BEFORE the bulk delete: it clears the persistence context.
+        WeeklyScheduleResponse response = scheduleMapper.toWeeklyScheduleResponse(saved);
+        replaceOverridesWhereTemplateChanged(actorId, masterId, before, after);
         searchVisibilityGuard.clearSearchCachesIfFlipped(searchBefore);
         evictSlotsAfterCommit(master);
-        return scheduleMapper.toWeeklyScheduleResponse(saved);
+        return response;
     }
 
     /**
-     * Phase 581 (SCH-D12): the saved template wins on every date of its range, so overrides dated
-     * {@code [max(validFrom, today), effectiveTo]} that exist now are deleted in this transaction. Past
-     * overrides stay (history); extras and bookings are never touched (SCH-47, BOOK-E12).
+     * Phase 581 rev. 2 (SCH-D12 option (f)): deletes, in this transaction, the overrides that exist now, are dated
+     * {@code [max(validFrom, today), validTo ?: cap]} and sit on a date whose weekday changed or that newly entered
+     * the range. Everything else (unchanged weekdays, dates leaving a shrunk range, past dates) is kept. Extras and
+     * bookings are never touched (SCH-47, BOOK-E12).
      */
-    private void deleteOverridesInRange(UUID actorId, UUID masterId, LocalDate validFrom, LocalDate effectiveTo) {
+    private void replaceOverridesWhereTemplateChanged(
+            UUID actorId, UUID masterId, TemplateCoverage before, TemplateCoverage after) {
         LocalDate today = dateMath.today();
-        LocalDate from = validFrom.isBefore(today) ? today : validFrom;
-        if (from.isAfter(effectiveTo)) {
+        LocalDate from = after.validFrom().isBefore(today) ? today : after.validFrom();
+        LocalDate to = after.validTo() != null ? after.validTo() : dateMath.cap();
+        if (from.isAfter(to)) {
             return;
         }
-        // One bulk DELETE (children go via ON DELETE CASCADE, V71/V85). It clears the persistence context, so no
-        // later step in this transaction may rely on an entity loaded before it (the weekly template is loaded
-        // after it; the already-loaded Master is only read for ids/slug).
-        int deleted = scheduleExceptionRepository.deleteByMasterIdAndDateBetween(masterId, from, effectiveTo);
-        log.info("Template save replaced overrides: actor={} master={} from={} to={} deleted={}",
-                actorId, masterId, from, effectiveTo, deleted);
+        List<LocalDate> candidates = scheduleExceptionRepository.findDatesByMasterIdAndDateBetween(masterId, from, to);
+        List<LocalDate> dates = candidates.stream().filter(d -> after.changedFor(before, d)).toList();
+        if (dates.isEmpty()) {
+            log.info("Template save replaced overrides: actor={} master={} from={} to={} candidates={} deleted=0",
+                    actorId, masterId, from, to, candidates.size());
+            return;
+        }
+        // One bulk DELETE (children go via ON DELETE CASCADE, V71/V85); it clears the persistence context.
+        int deleted = scheduleExceptionRepository.deleteByMasterIdAndDateIn(masterId, dates);
+        log.info("Template save replaced overrides: actor={} master={} from={} to={} candidates={} deleted={}",
+                actorId, masterId, from, to, candidates.size(), deleted);
     }
 
     // ---- Step 3: per-date override upsert -----------------------------------------------

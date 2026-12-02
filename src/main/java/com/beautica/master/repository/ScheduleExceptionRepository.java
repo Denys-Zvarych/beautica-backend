@@ -20,19 +20,29 @@ public interface ScheduleExceptionRepository extends JpaRepository<ScheduleExcep
 
     List<ScheduleException> findByMasterIdAndDateBetween(UUID masterId, LocalDate from, LocalDate to);
 
+    /** Phase 581 rev. 2: the dates of a master's overrides in {@code [from, to]} (inclusive), ascending. */
+    @Query("""
+            SELECT se.date FROM ScheduleException se
+            WHERE se.master.id = :masterId
+              AND se.date BETWEEN :from AND :to
+            ORDER BY se.date
+            """)
+    List<LocalDate> findDatesByMasterIdAndDateBetween(
+            @Param("masterId") UUID masterId, @Param("from") LocalDate from, @Param("to") LocalDate to);
+
     /**
-     * Phase 581: one bulk DELETE of a master's overrides in {@code [from, to]} (inclusive); returns the row
-     * count. Child interval/discrete-time rows go via {@code ON DELETE CASCADE} (V71/V85). Flushes pending
-     * writes first and clears the persistence context so no stale override entity can be served afterwards.
+     * Phase 581 rev. 2: one bulk DELETE of a master's overrides on exactly {@code dates}; returns the row count.
+     * Child interval/discrete-time rows go via {@code ON DELETE CASCADE} (V71/V85). Flushes pending writes first
+     * and clears the persistence context so no stale override entity can be served afterwards.
      */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             DELETE FROM ScheduleException se
             WHERE se.master.id = :masterId
-              AND se.date BETWEEN :from AND :to
+              AND se.date IN :dates
             """)
-    int deleteByMasterIdAndDateBetween(
-            @Param("masterId") UUID masterId, @Param("from") LocalDate from, @Param("to") LocalDate to);
+    int deleteByMasterIdAndDateIn(
+            @Param("masterId") UUID masterId, @Param("dates") Collection<LocalDate> dates);
 
     /**
      * Phase 15.4: the single override for {@code (master, date)} with its {@code CUSTOM_HOURS}

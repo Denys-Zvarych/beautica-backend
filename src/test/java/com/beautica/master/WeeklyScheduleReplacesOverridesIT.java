@@ -37,6 +37,7 @@ import org.springframework.http.ResponseEntity;
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -195,6 +196,68 @@ class WeeklyScheduleReplacesOverridesIT extends AbstractIntegrationTest {
                 weekRequest(from, to, templateInterval()));
     }
 
+    /** A weekday sent as "off": no intervals, no times (the request builder omits such a day). */
+    private static WeeklyScheduleDayRequest offDay(DayOfWeek dow) {
+        return new WeeklyScheduleDayRequest(dow.getValue(), List.of());
+    }
+
+    private static WeeklyScheduleDayRequest hoursDay(DayOfWeek dow, WorkIntervalDto interval) {
+        return new WeeklyScheduleDayRequest(dow.getValue(), List.of(interval));
+    }
+
+    /** Every weekday = the default template interval, except the weekdays in {@code special} (empty = off, omitted). */
+    private static WeeklyScheduleRequest weekWith(LocalDate from, LocalDate to,
+                                                  Map<DayOfWeek, WeeklyScheduleDayRequest> special) {
+        List<WeeklyScheduleDayRequest> days = java.util.Arrays.stream(DayOfWeek.values())
+                .map(dow -> special.getOrDefault(dow, hoursDay(dow, templateInterval())))
+                .filter(day -> !(day.intervals() != null && day.intervals().isEmpty() && day.times() == null))
+                .toList();
+        return new WeeklyScheduleRequest(from, to, days);
+    }
+
+    private ResponseEntity<String> putDays(UUID masterId, Actor actor, UUID scheduleId, LocalDate from, LocalDate to,
+                                           Map<DayOfWeek, WeeklyScheduleDayRequest> special) throws Exception {
+        return exchange(HttpMethod.PUT, "/" + masterId + "/weekly-schedules/" + scheduleId, actor,
+                weekWith(from, to, special));
+    }
+
+    private UUID createTemplateWith(UUID masterId, Actor actor, LocalDate from, LocalDate to,
+                                    Map<DayOfWeek, WeeklyScheduleDayRequest> special) throws Exception {
+        ResponseEntity<String> response = exchange(HttpMethod.POST, "/" + masterId + "/weekly-schedules", actor,
+                weekWith(from, to, special));
+        assertThat(response.getStatusCode()).as("seed template: " + response.getBody()).isEqualTo(HttpStatus.CREATED);
+        return UUID.fromString(data(response).path("id").asText());
+    }
+
+    /**
+     * SCH-D12 option (f): a PUT that CHANGES every weekday (the default 14:30-18:30 interval plus an extra
+     * 19:00-20:00 one), so every date of the range counts as changed. The first interval stays 14:30 so the
+     * "template starts only" assertions hold.
+     */
+    private ResponseEntity<String> putChangedTemplate(UUID masterId, Actor actor, UUID scheduleId, LocalDate from,
+                                                      LocalDate to) throws Exception {
+        List<WeeklyScheduleDayRequest> days = IntStream.rangeClosed(1, 7)
+                .mapToObj(dow -> new WeeklyScheduleDayRequest(dow, List.of(templateInterval(), iv(19, 0, 20, 0))))
+                .toList();
+        return exchange(HttpMethod.PUT, "/" + masterId + "/weekly-schedules/" + scheduleId, actor,
+                new WeeklyScheduleRequest(from, to, days));
+    }
+
+    /** First date {@code >= from} that falls on {@code dow}. */
+    private static LocalDate firstOn(DayOfWeek dow, LocalDate from) {
+        return from.plusDays(Math.floorMod(dow.getValue() - from.getDayOfWeek().getValue(), 7));
+    }
+
+    /** A date of the template's second week (inside [tplFrom, tplTo]) on {@code dow}. */
+    private LocalDate inRange(DayOfWeek dow) {
+        return firstOn(dow, tplFrom.plusDays(7));
+    }
+
+    private UUID overrideId(UUID masterId, LocalDate date) {
+        return jdbcTemplate.queryForObject(
+                "SELECT id FROM schedule_exceptions WHERE master_id = ? AND date = ?", UUID.class, masterId, date);
+    }
+
     private UUID createTemplate(UUID masterId, Actor actor, LocalDate from, LocalDate to) throws Exception {
         ResponseEntity<String> response = postTemplate(masterId, actor, from, to);
         assertThat(response.getStatusCode()).as("seed template: " + response.getBody()).isEqualTo(HttpStatus.CREATED);
@@ -313,28 +376,202 @@ class WeeklyScheduleReplacesOverridesIT extends AbstractIntegrationTest {
     class ReplaceSemantics {
 
         @Test
-        @DisplayName("prod reproduction: PUT edit of the template deletes the 3 overrides; every day of the range resolves to the template")
-        void should_replaceThreeOverridesAndResolveTemplate_when_templateEditedViaPut() throws Exception {
+        @DisplayName("12.12 regression: a PUT that changes neither days nor range keeps every override and its booking's date stays working")
+        void should_keepOverrides_when_putChangesNeitherDaysNorRange() throws Exception {
             SeededMaster m = seedIndependentMaster();
+            Actor client = seedUser(Role.CLIENT);
+            UUID masterServiceId = createMasterService(m, "Manicure 12.12");
             UUID scheduleId = createTemplate(m.masterId(), m.user(), tplFrom, tplTo);
             seedProdOverrides(m);
-            assertThat(overrideDates(m.masterId())).as("precondition: 3 overrides exist")
-                    .containsExactly(dCustom, dTimes, dDayOff);
-            assertThat(effectiveDay(m.masterId(), m.user(), dCustom).path("source").asText())
-                    .as("precondition: override wins before the save").isEqualTo("OVERRIDE_CUSTOM");
+            LocalDate saturday = inRange(DayOfWeek.SATURDAY);
+            seedDayOffOverride(m.masterId(), m.user(), saturday);
+            UUID booking = insertConfirmedBooking(client.userId(), m.masterId(), masterServiceId, dCustom,
+                    LocalTime.of(10, 0));
+            List<UUID> idsBefore = overrideIds(m.masterId());
+            assertThat(idsBefore).as("precondition: overrides exist").hasSizeGreaterThanOrEqualTo(3);
 
             ResponseEntity<String> response = putTemplate(m.masterId(), m.user(), scheduleId, tplFrom, tplTo);
 
             assertThat(response.getStatusCode()).as(response.getBody()).isEqualTo(HttpStatus.OK);
-            assertThat(overrideDates(m.masterId())).as("the 3 override rows are gone").isEmpty();
-            JsonNode days = effectiveDays(m.masterId(), m.user(), tplFrom, tplTo);
-            assertThat(days).hasSize((int) (tplTo.toEpochDay() - tplFrom.toEpochDay() + 1));
-            for (JsonNode day : days) {
-                assertThat(day.path("source").asText()).as("source of %s", day.path("date")).isEqualTo("TEMPLATE");
-                assertThat(day.path("intervals").get(0).path("startTime").asText())
-                        .as("template start of %s", day.path("date")).startsWith("14:30");
-                assertThat(day.path("times")).as("no discrete times left on %s", day.path("date")).isEmpty();
+            assertThat(overrideIds(m.masterId())).as("same override rows, nothing deleted").isEqualTo(idsBefore);
+            assertThat(effectiveDay(m.masterId(), m.user(), saturday).path("source").asText())
+                    .isEqualTo("OVERRIDE_DAY_OFF");
+            JsonNode bookedDay = effectiveDay(m.masterId(), m.user(), dCustom);
+            assertThat(bookedDay.path("source").asText()).isEqualTo("OVERRIDE_CUSTOM");
+            assertThat(bookedDay.path("intervals").get(0).path("startTime").asText())
+                    .as("the booked date stays working on its override hours").startsWith("09:00");
+            assertThat(bookingStatus(booking)).isEqualTo("CONFIRMED");
+        }
+
+        @Test
+        @DisplayName("a PUT that changes only Monday replaces the Monday overrides; Tuesday and Saturday overrides keep their ids")
+        void should_replaceOnlyChangedWeekdayOverrides_when_putChangesOneWeekday() throws Exception {
+            SeededMaster m = seedIndependentMaster();
+            UUID scheduleId = createTemplate(m.masterId(), m.user(), tplFrom, tplTo);
+            LocalDate monday = inRange(DayOfWeek.MONDAY);
+            LocalDate nextMonday = monday.plusDays(7);
+            LocalDate tuesday = inRange(DayOfWeek.TUESDAY);
+            LocalDate saturday = inRange(DayOfWeek.SATURDAY);
+            seedDayOffOverride(m.masterId(), m.user(), monday);
+            seedCustomOverride(m.masterId(), m.user(), nextMonday, iv(9, 0, 12, 0));
+            seedDayOffOverride(m.masterId(), m.user(), tuesday);
+            seedDayOffOverride(m.masterId(), m.user(), saturday);
+            UUID tuesdayId = overrideId(m.masterId(), tuesday);
+            UUID saturdayId = overrideId(m.masterId(), saturday);
+
+            ResponseEntity<String> response = putDays(m.masterId(), m.user(), scheduleId, tplFrom, tplTo,
+                    Map.of(DayOfWeek.MONDAY, hoursDay(DayOfWeek.MONDAY, iv(15, 0, 19, 0))));
+
+            assertThat(response.getStatusCode()).as(response.getBody()).isEqualTo(HttpStatus.OK);
+            assertThat(overrideDates(m.masterId())).containsExactlyInAnyOrder(tuesday, saturday);
+            assertThat(overrideId(m.masterId(), tuesday)).isEqualTo(tuesdayId);
+            assertThat(overrideId(m.masterId(), saturday)).isEqualTo(saturdayId);
+        }
+
+        @Test
+        @DisplayName("a weekday flipping working -> off and then off -> working replaces its overrides each time")
+        void should_replace_when_weekdayFlipsWorkingOrOff() throws Exception {
+            SeededMaster m = seedIndependentMaster();
+            UUID scheduleId = createTemplate(m.masterId(), m.user(), tplFrom, tplTo);
+            LocalDate monday = inRange(DayOfWeek.MONDAY);
+            LocalDate tuesday = inRange(DayOfWeek.TUESDAY);
+            seedCustomOverride(m.masterId(), m.user(), monday, iv(9, 0, 12, 0));
+            seedCustomOverride(m.masterId(), m.user(), tuesday, iv(9, 0, 12, 0));
+
+            ResponseEntity<String> toOff = putDays(m.masterId(), m.user(), scheduleId, tplFrom, tplTo,
+                    Map.of(DayOfWeek.MONDAY, offDay(DayOfWeek.MONDAY)));
+
+            assertThat(toOff.getStatusCode()).as(toOff.getBody()).isEqualTo(HttpStatus.OK);
+            assertThat(overrideDates(m.masterId())).as("working -> off replaced Monday only").containsExactly(tuesday);
+
+            seedCustomOverride(m.masterId(), m.user(), monday, iv(9, 0, 12, 0));
+            ResponseEntity<String> toWorking = putDays(m.masterId(), m.user(), scheduleId, tplFrom, tplTo, Map.of());
+
+            assertThat(toWorking.getStatusCode()).as(toWorking.getBody()).isEqualTo(HttpStatus.OK);
+            assertThat(overrideDates(m.masterId())).as("off -> working replaced Monday only").containsExactly(tuesday);
+        }
+
+        @Test
+        @DisplayName("a weekday flipping INTERVAL -> EXPLICIT_TIMES replaces its overrides, a neighbour weekday keeps its own")
+        void should_replace_when_weekdayModeFlipsToExplicitTimes() throws Exception {
+            SeededMaster m = seedIndependentMaster();
+            UUID scheduleId = createTemplate(m.masterId(), m.user(), tplFrom, tplTo);
+            LocalDate tuesday = inRange(DayOfWeek.TUESDAY);
+            LocalDate wednesday = inRange(DayOfWeek.WEDNESDAY);
+            seedDayOffOverride(m.masterId(), m.user(), tuesday);
+            seedDayOffOverride(m.masterId(), m.user(), wednesday);
+
+            ResponseEntity<String> response = putDays(m.masterId(), m.user(), scheduleId, tplFrom, tplTo,
+                    Map.of(DayOfWeek.TUESDAY, new WeeklyScheduleDayRequest(DayOfWeek.TUESDAY.getValue(),
+                            WeekdayMode.EXPLICIT_TIMES, null, List.of(LocalTime.of(10, 0)))));
+
+            assertThat(response.getStatusCode()).as(response.getBody()).isEqualTo(HttpStatus.OK);
+            assertThat(overrideDates(m.masterId())).containsExactly(wednesday);
+        }
+
+        @Test
+        @DisplayName("a PUT changing only the display-only window bounds keeps the overrides")
+        void should_keepOverrides_when_onlyDisplayWindowChanges() throws Exception {
+            SeededMaster m = seedIndependentMaster();
+            LocalDate monday = inRange(DayOfWeek.MONDAY);
+            UUID scheduleId = createTemplateWith(m.masterId(), m.user(), tplFrom, tplTo, Map.of(DayOfWeek.MONDAY,
+                    new WeeklyScheduleDayRequest(1, WeekdayMode.INTERVAL, List.of(templateInterval()), null,
+                            LocalTime.of(14, 0), LocalTime.of(19, 0))));
+            seedDayOffOverride(m.masterId(), m.user(), monday);
+            List<UUID> before = overrideIds(m.masterId());
+
+            ResponseEntity<String> response = putDays(m.masterId(), m.user(), scheduleId, tplFrom, tplTo,
+                    Map.of(DayOfWeek.MONDAY,
+                            new WeeklyScheduleDayRequest(1, WeekdayMode.INTERVAL, List.of(templateInterval()), null,
+                                    LocalTime.of(13, 0), LocalTime.of(20, 0))));
+
+            assertThat(response.getStatusCode()).as(response.getBody()).isEqualTo(HttpStatus.OK);
+            assertThat(overrideIds(m.masterId())).isEqualTo(before);
+        }
+
+        @Test
+        @DisplayName("extending validTo replaces overrides only on the newly covered dates; earlier and later ones stay")
+        void should_replaceNewlyCoveredDatesOnly_when_rangeExtended() throws Exception {
+            SeededMaster m = seedIndependentMaster();
+            UUID scheduleId = createTemplate(m.masterId(), m.user(), tplFrom, tplTo);
+            LocalDate inside = tplFrom.plusDays(5);
+            LocalDate newly1 = tplTo.plusDays(5);
+            LocalDate newly2 = tplTo.plusDays(10);
+            LocalDate beyond = tplTo.plusDays(20);
+            for (LocalDate date : List.of(inside, newly1, newly2, beyond)) {
+                seedDayOffOverride(m.masterId(), m.user(), date);
             }
+
+            ResponseEntity<String> response = putTemplate(m.masterId(), m.user(), scheduleId, tplFrom,
+                    tplTo.plusDays(14));
+
+            assertThat(response.getStatusCode()).as(response.getBody()).isEqualTo(HttpStatus.OK);
+            assertThat(overrideDates(m.masterId())).containsExactly(inside, beyond);
+        }
+
+        @Test
+        @DisplayName("moving a future validFrom earlier replaces overrides on the newly covered dates only")
+        void should_replaceNewlyCoveredDates_when_futureValidFromMovedEarlier() throws Exception {
+            SeededMaster m = seedIndependentMaster();
+            LocalDate oldFrom = tplFrom.plusDays(10);
+            UUID scheduleId = createTemplate(m.masterId(), m.user(), oldFrom, tplTo);
+            LocalDate newlyCovered = tplFrom.plusDays(4);
+            LocalDate alreadyCovered = oldFrom.plusDays(2);
+            seedDayOffOverride(m.masterId(), m.user(), newlyCovered);
+            seedDayOffOverride(m.masterId(), m.user(), alreadyCovered);
+
+            ResponseEntity<String> response = putTemplate(m.masterId(), m.user(), scheduleId, tplFrom.plusDays(2),
+                    tplTo);
+
+            assertThat(response.getStatusCode()).as(response.getBody()).isEqualTo(HttpStatus.OK);
+            assertThat(overrideDates(m.masterId())).containsExactly(alreadyCovered);
+        }
+
+        @Test
+        @DisplayName("shrinking validTo keeps overrides both inside the new range and on the dates that leave it")
+        void should_keepOverrides_when_rangeShrinks() throws Exception {
+            SeededMaster m = seedIndependentMaster();
+            UUID scheduleId = createTemplate(m.masterId(), m.user(), tplFrom, tplTo);
+            LocalDate inside = tplFrom.plusDays(5);
+            LocalDate leaving = tplTo.minusDays(2);
+            seedDayOffOverride(m.masterId(), m.user(), inside);
+            seedDayOffOverride(m.masterId(), m.user(), leaving);
+
+            ResponseEntity<String> response = putTemplate(m.masterId(), m.user(), scheduleId, tplFrom,
+                    tplTo.minusDays(10));
+
+            assertThat(response.getStatusCode()).as(response.getBody()).isEqualTo(HttpStatus.OK);
+            assertThat(overrideDates(m.masterId())).containsExactly(inside, leaving);
+        }
+
+        @Test
+        @DisplayName("an open-ended template re-saved open-ended keeps every override, near and far")
+        void should_keepOverrides_when_openEndedResavedOpenEnded() throws Exception {
+            SeededMaster m = seedIndependentMaster();
+            UUID scheduleId = createTemplate(m.masterId(), m.user(), tplFrom, null);
+            seedDayOffOverride(m.masterId(), m.user(), tplFrom.plusDays(5));
+            seedDayOffOverride(m.masterId(), m.user(), today.plusDays(200));
+            List<UUID> before = overrideIds(m.masterId());
+
+            ResponseEntity<String> response = putTemplate(m.masterId(), m.user(), scheduleId, tplFrom, null);
+
+            assertThat(response.getStatusCode()).as(response.getBody()).isEqualTo(HttpStatus.OK);
+            assertThat(overrideIds(m.masterId())).isEqualTo(before);
+        }
+
+        @Test
+        @DisplayName("an open-ended template that becomes bounded (days unchanged) keeps every override")
+        void should_keepOverrides_when_openEndedBecomesBounded() throws Exception {
+            SeededMaster m = seedIndependentMaster();
+            UUID scheduleId = createTemplate(m.masterId(), m.user(), tplFrom, null);
+            seedDayOffOverride(m.masterId(), m.user(), tplFrom.plusDays(5));
+            seedDayOffOverride(m.masterId(), m.user(), today.plusDays(200));
+            List<UUID> before = overrideIds(m.masterId());
+
+            ResponseEntity<String> response = putTemplate(m.masterId(), m.user(), scheduleId, tplFrom, tplTo);
+
+            assertThat(response.getStatusCode()).as(response.getBody()).isEqualTo(HttpStatus.OK);
+            assertThat(overrideIds(m.masterId())).isEqualTo(before);
         }
 
         @Test
@@ -359,7 +596,7 @@ class WeeklyScheduleReplacesOverridesIT extends AbstractIntegrationTest {
             LocalDate past = seedPastOverrideBySql(m.masterId());
             seedDayOffOverride(m.masterId(), m.user(), today.plusDays(2));
 
-            ResponseEntity<String> response = putTemplate(m.masterId(), m.user(), scheduleId, today, tplTo);
+            ResponseEntity<String> response = putChangedTemplate(m.masterId(), m.user(), scheduleId, today, tplTo);
 
             assertThat(response.getStatusCode()).as(response.getBody()).isEqualTo(HttpStatus.OK);
             assertThat(overrideDates(m.masterId())).as("only the past row survives").containsExactly(past);
@@ -378,7 +615,7 @@ class WeeklyScheduleReplacesOverridesIT extends AbstractIntegrationTest {
             seedDayOffOverride(m.masterId(), m.user(), tplFrom);
             seedDayOffOverride(m.masterId(), m.user(), tplTo);
 
-            ResponseEntity<String> response = putTemplate(m.masterId(), m.user(), scheduleId, tplFrom, tplTo);
+            ResponseEntity<String> response = putChangedTemplate(m.masterId(), m.user(), scheduleId, tplFrom, tplTo);
 
             assertThat(response.getStatusCode()).as(response.getBody()).isEqualTo(HttpStatus.OK);
             assertThat(overrideDates(m.masterId()))
@@ -397,7 +634,7 @@ class WeeklyScheduleReplacesOverridesIT extends AbstractIntegrationTest {
             seedDayOffOverride(other.masterId(), other.user(), dDayOff);
             List<UUID> otherBefore = overrideIds(other.masterId());
 
-            ResponseEntity<String> response = putTemplate(m.masterId(), m.user(), scheduleId, tplFrom, tplTo);
+            ResponseEntity<String> response = putChangedTemplate(m.masterId(), m.user(), scheduleId, tplFrom, tplTo);
 
             assertThat(response.getStatusCode()).as(response.getBody()).isEqualTo(HttpStatus.OK);
             assertThat(overrideDates(m.masterId())).isEmpty();
@@ -412,8 +649,9 @@ class WeeklyScheduleReplacesOverridesIT extends AbstractIntegrationTest {
             SeededMaster m = seedIndependentMaster();
             UUID scheduleId = createTemplate(m.masterId(), m.user(), tplFrom, tplTo);
             seedProdOverrides(m);
-            assertThat(putTemplate(m.masterId(), m.user(), scheduleId, tplFrom, tplTo).getStatusCode())
+            assertThat(putChangedTemplate(m.masterId(), m.user(), scheduleId, tplFrom, tplTo).getStatusCode())
                     .isEqualTo(HttpStatus.OK);
+            assertThat(overrideDates(m.masterId())).as("the save replaced the seeded overrides").isEmpty();
 
             seedCustomOverride(m.masterId(), m.user(), dCustom, iv(10, 0, 12, 0));
 
@@ -435,7 +673,7 @@ class WeeklyScheduleReplacesOverridesIT extends AbstractIntegrationTest {
             List<String> before = extrasSnapshot(m.masterId());
             assertThat(before).as("precondition: three extras rows").hasSize(3);
 
-            ResponseEntity<String> response = putTemplate(m.masterId(), m.user(), scheduleId, tplFrom, tplTo);
+            ResponseEntity<String> response = putChangedTemplate(m.masterId(), m.user(), scheduleId, tplFrom, tplTo);
 
             assertThat(response.getStatusCode()).as(response.getBody()).isEqualTo(HttpStatus.OK);
             assertThat(overrideDates(m.masterId())).as("the save did run").isEmpty();
@@ -465,7 +703,7 @@ class WeeklyScheduleReplacesOverridesIT extends AbstractIntegrationTest {
                     .contains(LocalTime.of(9, 0), LocalTime.of(14, 0));
             long outboxBefore = outboxRows();
 
-            ResponseEntity<String> response = putTemplate(m.masterId(), m.user(), scheduleId, tplFrom, tplTo);
+            ResponseEntity<String> response = putChangedTemplate(m.masterId(), m.user(), scheduleId, tplFrom, tplTo);
 
             assertThat(response.getStatusCode()).as(response.getBody()).isEqualTo(HttpStatus.OK);
             assertThat(overrideDates(m.masterId())).as("override deleted").isEmpty();
@@ -496,7 +734,7 @@ class WeeklyScheduleReplacesOverridesIT extends AbstractIntegrationTest {
             UUID booking = insertConfirmedBooking(client.userId(), m.masterId(), masterServiceId, dCustom,
                     LocalTime.of(9, 0));
 
-            ResponseEntity<String> response = putTemplate(m.masterId(), m.user(), scheduleId, tplFrom, tplTo);
+            ResponseEntity<String> response = putChangedTemplate(m.masterId(), m.user(), scheduleId, tplFrom, tplTo);
 
             assertThat(response.getStatusCode()).as(response.getBody()).isEqualTo(HttpStatus.OK);
             assertThat(bookingStatus(booking)).isEqualTo("CONFIRMED");
@@ -583,7 +821,7 @@ class WeeklyScheduleReplacesOverridesIT extends AbstractIntegrationTest {
 
                 CompletableFuture<ResponseEntity<String>> save = CompletableFuture.supplyAsync(() -> {
                     try {
-                        return putTemplate(m.masterId(), m.user(), scheduleId, tplFrom, tplTo);
+                        return putChangedTemplate(m.masterId(), m.user(), scheduleId, tplFrom, tplTo);
                     } catch (Exception e) {
                         throw new IllegalStateException(e);
                     } finally {
@@ -652,8 +890,8 @@ class WeeklyScheduleReplacesOverridesIT extends AbstractIntegrationTest {
         }
 
         private void assertAllowedAndCleared(Target target, Actor actor) throws Exception {
-            ResponseEntity<String> put = putTemplate(target.master().masterId(), actor, target.scheduleId(),
-                    tplFrom, tplTo);
+            ResponseEntity<String> put = putChangedTemplate(target.master().masterId(), actor,
+                    target.scheduleId(), tplFrom, tplTo);
 
             assertThat(put.getStatusCode()).as(put.getBody()).isEqualTo(HttpStatus.OK);
             assertThat(overrideDates(target.master().masterId())).isEmpty();
@@ -729,12 +967,36 @@ class WeeklyScheduleReplacesOverridesIT extends AbstractIntegrationTest {
         }
 
         @Test
+        @DisplayName("PUT on own master path with ANOTHER master's scheduleId -> 404, both masters' overrides unchanged")
+        void should_answer404AndDeleteNothing_when_scheduleIdBelongsToOtherMaster() throws Exception {
+            Target masterA = independentTarget();
+            Target masterB = independentTarget();
+            // The window must not overlap A's own template, else the overlap gate (400) answers before the
+            // ownership lookup; overrides inside the window prove a wrongly-executed save would delete them.
+            LocalDate winFrom = tplTo.plusDays(10);
+            LocalDate winTo = tplTo.plusDays(30);
+            seedDayOffOverride(masterA.master().masterId(), masterA.manager(), winFrom.plusDays(2));
+            seedDayOffOverride(masterB.master().masterId(), masterB.manager(), winFrom.plusDays(2));
+            List<UUID> aBefore = overrideIds(masterA.master().masterId());
+            List<UUID> bBefore = overrideIds(masterB.master().masterId());
+            assertThat(aBefore).as("precondition A").hasSize(4);
+            assertThat(bBefore).as("precondition B").hasSize(4);
+
+            ResponseEntity<String> response = putChangedTemplate(masterA.master().masterId(), masterA.manager(),
+                    masterB.scheduleId(), winFrom, winTo);
+
+            assertThat(response.getStatusCode()).as(response.getBody()).isEqualTo(HttpStatus.NOT_FOUND);
+            assertThat(overrideIds(masterA.master().masterId())).as("A's overrides untouched").isEqualTo(aBefore);
+            assertThat(overrideIds(masterB.master().masterId())).as("B's overrides untouched").isEqualTo(bBefore);
+        }
+
+        @Test
         @DisplayName("a rejected write (validation 400: validTo before validFrom) deletes nothing")
         void should_deleteNothing_when_requestIsInvalid() throws Exception {
             Target target = independentTarget();
             List<UUID> before = overrideIds(target.master().masterId());
 
-            ResponseEntity<String> response = putTemplate(target.master().masterId(), target.manager(),
+            ResponseEntity<String> response = putChangedTemplate(target.master().masterId(), target.manager(),
                     target.scheduleId(), tplTo, tplFrom);
 
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);

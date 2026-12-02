@@ -437,20 +437,24 @@ class MasterScheduleServiceTest {
     }
 
     @Test
-    @DisplayName("should_bulkDeleteOverridesFromValidFromToValidTo_when_templateRangeStartsInFuture")
-    void should_bulkDeleteOverridesFromValidFromToValidTo_when_templateRangeStartsInFuture() {
+    @DisplayName("should_deleteExactCandidateDates_when_firstCreateStartsInFuture")
+    void should_deleteExactCandidateDates_when_firstCreateStartsInFuture() {
         MasterScheduleService service = spyService();
         LocalDate today = LocalDate.of(2026, 12, 2);
         LocalDate validFrom = today.plusDays(3);
         LocalDate validTo = today.plusDays(30);
         arrangeTemplateSave(service, today, today.plusYears(2));
         Runnable lock = org.mockito.Mockito.mock(Runnable.class);
+        List<LocalDate> candidates = List.of(validFrom, validFrom.plusDays(4), validTo);
+        when(scheduleExceptionRepository.findDatesByMasterIdAndDateBetween(MASTER_ID, validFrom, validTo))
+                .thenReturn(candidates);
 
         service.upsertWeeklySchedule(MASTER_ID, MASTER_ID, null,
                 new WeeklyScheduleRequest(validFrom, validTo, List.of()), lock);
 
         verify(lock).run();
-        verify(scheduleExceptionRepository).deleteByMasterIdAndDateBetween(MASTER_ID, validFrom, validTo);
+        verify(scheduleExceptionRepository).findDatesByMasterIdAndDateBetween(MASTER_ID, validFrom, validTo);
+        verify(scheduleExceptionRepository).deleteByMasterIdAndDateIn(MASTER_ID, candidates);
     }
 
     @Test
@@ -460,11 +464,14 @@ class MasterScheduleServiceTest {
         LocalDate today = LocalDate.of(2026, 12, 2);
         LocalDate validTo = today.plusDays(10);
         arrangeTemplateSave(service, today, today.plusYears(2));
+        when(scheduleExceptionRepository.findDatesByMasterIdAndDateBetween(MASTER_ID, today, validTo))
+                .thenReturn(List.of(today));
 
         service.upsertWeeklySchedule(MASTER_ID, MASTER_ID, null,
                 new WeeklyScheduleRequest(today.minusDays(5), validTo, List.of()));
 
-        verify(scheduleExceptionRepository).deleteByMasterIdAndDateBetween(MASTER_ID, today, validTo);
+        verify(scheduleExceptionRepository).findDatesByMasterIdAndDateBetween(MASTER_ID, today, validTo);
+        verify(scheduleExceptionRepository).deleteByMasterIdAndDateIn(MASTER_ID, List.of(today));
     }
 
     @Test
@@ -478,7 +485,75 @@ class MasterScheduleServiceTest {
         service.upsertWeeklySchedule(MASTER_ID, MASTER_ID, null,
                 new WeeklyScheduleRequest(today, null, List.of()));
 
-        verify(scheduleExceptionRepository).deleteByMasterIdAndDateBetween(MASTER_ID, today, cap);
+        verify(scheduleExceptionRepository).findDatesByMasterIdAndDateBetween(MASTER_ID, today, cap);
+    }
+
+    @Test
+    @DisplayName("should_notDeleteButStillEvict_when_noCandidateDateQualifies")
+    void should_notDeleteButStillEvict_when_noCandidateDateQualifies() {
+        MasterScheduleService service = spyService();
+        LocalDate today = LocalDate.of(2026, 12, 2);
+        Master master = arrangeTemplateSave(service, today, today.plusYears(2));
+        org.mockito.Mockito.lenient().when(master.getId()).thenReturn(MASTER_ID);
+        UUID scheduleId = UUID.randomUUID();
+        LocalDate validTo = today.plusDays(30);
+        WeeklySchedule existing = WeeklySchedule.builder().master(master).validFrom(today).validTo(validTo)
+                .intervals(new java.util.ArrayList<>()).build();
+        when(weeklyScheduleRepository.findByIdWithIntervals(scheduleId)).thenReturn(java.util.Optional.of(existing));
+        when(scheduleExceptionRepository.findDatesByMasterIdAndDateBetween(MASTER_ID, today, validTo))
+                .thenReturn(List.of(today.plusDays(1), today.plusDays(8)));
+
+        service.upsertWeeklySchedule(MASTER_ID, MASTER_ID, scheduleId,
+                new WeeklyScheduleRequest(today, validTo, List.of()));
+
+        verify(scheduleExceptionRepository, org.mockito.Mockito.never()).deleteByMasterIdAndDateIn(any(), any());
+        verify(service).evictSlotsAfterCommit(master);
+    }
+
+    @Test
+    @DisplayName("should_throwNotFoundWithoutRepositoryDelete_when_scheduleIdIsForeign")
+    void should_throwNotFoundWithoutRepositoryDelete_when_scheduleIdIsForeign() {
+        MasterScheduleService service = spyService();
+        LocalDate today = LocalDate.of(2026, 12, 2);
+        arrangeTemplateSave(service, today, today.plusYears(2));
+        UUID scheduleId = UUID.randomUUID();
+        when(weeklyScheduleRepository.findByIdWithIntervals(scheduleId)).thenReturn(java.util.Optional.empty());
+        var request = new WeeklyScheduleRequest(today, today.plusDays(10), List.of());
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> service.upsertWeeklySchedule(MASTER_ID, MASTER_ID, scheduleId, request))
+                .isInstanceOf(com.beautica.common.exception.NotFoundException.class);
+
+        verify(scheduleExceptionRepository, org.mockito.Mockito.never())
+                .findDatesByMasterIdAndDateBetween(any(), any(), any());
+        verify(scheduleExceptionRepository, org.mockito.Mockito.never()).deleteByMasterIdAndDateIn(any(), any());
+    }
+
+    @Test
+    @DisplayName("should_throwNotFoundAndNeverQueryOrDelete_when_scheduleBelongsToDifferentMaster")
+    void should_throwNotFoundAndNeverQueryOrDelete_when_scheduleBelongsToDifferentMaster() {
+        MasterScheduleService service = spyService();
+        LocalDate today = LocalDate.of(2026, 12, 2);
+        Master master = arrangeTemplateSave(service, today, today.plusYears(2));
+        org.mockito.Mockito.lenient().when(master.getId()).thenReturn(MASTER_ID);
+        Master otherMaster = org.mockito.Mockito.mock(Master.class);
+        when(otherMaster.getId()).thenReturn(UUID.randomUUID());
+        UUID scheduleId = UUID.randomUUID();
+        WeeklySchedule foreign = WeeklySchedule.builder().master(otherMaster).validFrom(today)
+                .validTo(today.plusDays(30)).intervals(new java.util.ArrayList<>()).build();
+        when(weeklyScheduleRepository.findByIdWithIntervals(scheduleId)).thenReturn(java.util.Optional.of(foreign));
+        var request = new WeeklyScheduleRequest(today, today.plusDays(10), List.of());
+
+        assertThatThrownBy(() -> service.upsertWeeklySchedule(MASTER_ID, MASTER_ID, scheduleId, request))
+                .isInstanceOf(com.beautica.common.exception.NotFoundException.class)
+                .hasMessage("Schedule not found");
+
+        verify(weeklyScheduleRepository, org.mockito.Mockito.never()).save(any());
+        verify(scheduleExceptionRepository, org.mockito.Mockito.never())
+                .findDatesByMasterIdAndDateBetween(any(), any(), any());
+        verify(scheduleExceptionRepository, org.mockito.Mockito.never()).deleteByMasterIdAndDateIn(any(), any());
+        assertThat(foreign.getValidTo()).as("foreign schedule not mutated, actual=%s", foreign.getValidTo())
+                .isEqualTo(today.plusDays(30));
     }
 
     @Test
@@ -497,8 +572,7 @@ class MasterScheduleServiceTest {
                 .isInstanceOf(com.beautica.common.exception.ForbiddenException.class);
 
         verify(lock, org.mockito.Mockito.never()).run();
-        verify(scheduleExceptionRepository, org.mockito.Mockito.never())
-                .deleteByMasterIdAndDateBetween(any(), any(), any());
+        verify(scheduleExceptionRepository, org.mockito.Mockito.never()).deleteByMasterIdAndDateIn(any(), any());
     }
 
     @Test
@@ -517,7 +591,6 @@ class MasterScheduleServiceTest {
                         () -> service.upsertWeeklySchedule(MASTER_ID, MASTER_ID, null, request))
                 .isInstanceOf(com.beautica.common.exception.BusinessException.class);
 
-        verify(scheduleExceptionRepository, org.mockito.Mockito.never())
-                .deleteByMasterIdAndDateBetween(any(), any(), any());
+        verify(scheduleExceptionRepository, org.mockito.Mockito.never()).deleteByMasterIdAndDateIn(any(), any());
     }
 }
