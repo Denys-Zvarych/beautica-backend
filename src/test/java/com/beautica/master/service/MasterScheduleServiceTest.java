@@ -9,6 +9,9 @@ import com.beautica.master.dto.WorkIntervalDto;
 import com.beautica.master.repository.MasterRepository;
 import com.beautica.master.repository.ScheduleExceptionRepository;
 import com.beautica.master.repository.WeeklyScheduleRepository;
+import com.beautica.master.dto.WeeklyScheduleRequest;
+import com.beautica.master.entity.Master;
+import com.beautica.master.entity.WeeklySchedule;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -316,5 +319,104 @@ class MasterScheduleServiceTest {
                 .thenAnswer(invocation -> new EffectiveDayResponse(
                         invocation.getArgument(0), invocation.getArgument(1), List.of()));
         return spyService();
+    }
+
+    // ---- Phase 581 (SCH-D12): template save replaces overrides in [max(validFrom, today), effectiveTo] ----
+
+    private Master arrangeTemplateSave(MasterScheduleService service, LocalDate today, LocalDate cap) {
+        Master master = org.mockito.Mockito.mock(Master.class);
+        when(master.isActive()).thenReturn(true);
+        when(masterRepository.findByIdWithUserAndSalon(MASTER_ID)).thenReturn(java.util.Optional.of(master));
+        org.mockito.Mockito.lenient().when(dateMath.today()).thenReturn(today);
+        org.mockito.Mockito.lenient().when(dateMath.cap()).thenReturn(cap);
+        org.mockito.Mockito.lenient().when(weeklyScheduleRepository.save(any()))
+                .thenAnswer(inv -> inv.getArgument(0));
+        org.mockito.Mockito.lenient().doNothing().when(service).evictSlotsAfterCommit(any());
+        return master;
+    }
+
+    @Test
+    @DisplayName("should_bulkDeleteOverridesFromValidFromToValidTo_when_templateRangeStartsInFuture")
+    void should_bulkDeleteOverridesFromValidFromToValidTo_when_templateRangeStartsInFuture() {
+        MasterScheduleService service = spyService();
+        LocalDate today = LocalDate.of(2026, 12, 2);
+        LocalDate validFrom = today.plusDays(3);
+        LocalDate validTo = today.plusDays(30);
+        arrangeTemplateSave(service, today, today.plusYears(2));
+        Runnable lock = org.mockito.Mockito.mock(Runnable.class);
+
+        service.upsertWeeklySchedule(MASTER_ID, MASTER_ID, null,
+                new WeeklyScheduleRequest(validFrom, validTo, List.of()), lock);
+
+        verify(lock).run();
+        verify(scheduleExceptionRepository).deleteByMasterIdAndDateBetween(MASTER_ID, validFrom, validTo);
+    }
+
+    @Test
+    @DisplayName("should_clampRangeStartToToday_when_validFromIsInThePast")
+    void should_clampRangeStartToToday_when_validFromIsInThePast() {
+        MasterScheduleService service = spyService();
+        LocalDate today = LocalDate.of(2026, 12, 2);
+        LocalDate validTo = today.plusDays(10);
+        arrangeTemplateSave(service, today, today.plusYears(2));
+
+        service.upsertWeeklySchedule(MASTER_ID, MASTER_ID, null,
+                new WeeklyScheduleRequest(today.minusDays(5), validTo, List.of()));
+
+        verify(scheduleExceptionRepository).deleteByMasterIdAndDateBetween(MASTER_ID, today, validTo);
+    }
+
+    @Test
+    @DisplayName("should_useFarFutureCapAsRangeEnd_when_templateIsOpenEnded")
+    void should_useFarFutureCapAsRangeEnd_when_templateIsOpenEnded() {
+        MasterScheduleService service = spyService();
+        LocalDate today = LocalDate.of(2026, 12, 2);
+        LocalDate cap = today.plusYears(2);
+        arrangeTemplateSave(service, today, cap);
+
+        service.upsertWeeklySchedule(MASTER_ID, MASTER_ID, null,
+                new WeeklyScheduleRequest(today, null, List.of()));
+
+        verify(scheduleExceptionRepository).deleteByMasterIdAndDateBetween(MASTER_ID, today, cap);
+    }
+
+    @Test
+    @DisplayName("should_notLockOrDelete_when_actorForbidden")
+    void should_notLockOrDelete_when_actorForbidden() {
+        MasterScheduleService service = spyService();
+        LocalDate today = LocalDate.of(2026, 12, 2);
+        Master master = arrangeTemplateSave(service, today, today.plusYears(2));
+        org.mockito.Mockito.doThrow(new com.beautica.common.exception.ForbiddenException("no"))
+                .when(authz).enforceCanManageMasterSchedule(MASTER_ID, master);
+        Runnable lock = org.mockito.Mockito.mock(Runnable.class);
+        var request = new WeeklyScheduleRequest(today, today.plusDays(10), List.of());
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> service.upsertWeeklySchedule(MASTER_ID, MASTER_ID, null, request, lock))
+                .isInstanceOf(com.beautica.common.exception.ForbiddenException.class);
+
+        verify(lock, org.mockito.Mockito.never()).run();
+        verify(scheduleExceptionRepository, org.mockito.Mockito.never())
+                .deleteByMasterIdAndDateBetween(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("should_notDelete_when_windowOverlaps")
+    void should_notDelete_when_windowOverlaps() {
+        MasterScheduleService service = spyService();
+        LocalDate today = LocalDate.of(2026, 12, 2);
+        arrangeTemplateSave(service, today, today.plusYears(2));
+        WeeklySchedule existing = org.mockito.Mockito.mock(WeeklySchedule.class);
+        when(existing.getValidFrom()).thenReturn(today);
+        when(existing.getValidTo()).thenReturn(today.plusDays(20));
+        when(weeklyScheduleRepository.findByMasterIdForUpdate(MASTER_ID)).thenReturn(List.of(existing));
+        var request = new WeeklyScheduleRequest(today.plusDays(5), today.plusDays(10), List.of());
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> service.upsertWeeklySchedule(MASTER_ID, MASTER_ID, null, request))
+                .isInstanceOf(com.beautica.common.exception.BusinessException.class);
+
+        verify(scheduleExceptionRepository, org.mockito.Mockito.never())
+                .deleteByMasterIdAndDateBetween(any(), any(), any());
     }
 }

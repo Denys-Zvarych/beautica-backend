@@ -14,11 +14,16 @@ import com.beautica.master.dto.WeeklyScheduleRequest;
 import com.beautica.master.dto.WorkIntervalDto;
 import com.beautica.master.entity.ScheduleExceptionKind;
 import com.beautica.master.entity.WeekdayMode;
+import com.beautica.support.ScheduleTestFixtures.SeededSalon;
+import com.beautica.support.ScheduleTestFixtures;
+import com.beautica.support.ScheduleTestFixtures.Actor;
+import com.beautica.support.ScheduleTestFixtures.SeededMaster;
 import com.beautica.support.SlotResponses;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.github.benmanes.caffeine.cache.LoadingCache;
 import io.github.bucket4j.Bucket;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -78,75 +83,36 @@ class MasterExtraHoursIT extends AbstractIntegrationTest {
     // Fixtures
     // ══════════════════════════════════════════════════════════════════════════════════
 
-    private record Actor(UUID userId, String email, Role role) {}
+    private ScheduleTestFixtures fixtures;
 
-    private record SeededMaster(UUID masterId, Actor user) {}
-
-    private record SeededSalon(UUID salonId, Actor owner, Actor admin) {}
+    @BeforeEach
+    void initScheduleFixtures() {
+        fixtures = new ScheduleTestFixtures(jdbcTemplate, "xh", this::testCityId, this::resolveUnusedServiceTypeId);
+    }
 
     private Actor seedUser(Role role) {
-        UUID userId = UUID.randomUUID();
-        String email = role.name().toLowerCase() + "-xh-" + userId + "@beautica.test";
-        jdbcTemplate.update("INSERT INTO users (id, email, password_hash, role, first_name, last_name, "
-                        + "is_active, email_verified) VALUES (?, ?, 'x', ?, 'Fn', 'Ln', true, true)",
-                userId, email, role.name());
-        return new Actor(userId, email, role);
+        return fixtures.seedUser(role);
     }
 
     private SeededMaster seedIndependentMaster() {
-        Actor user = seedUser(Role.INDEPENDENT_MASTER);
-        UUID masterId = UUID.randomUUID();
-        jdbcTemplate.update("INSERT INTO masters (id, user_id, master_type, review_count, is_active, "
-                + "created_at, updated_at) VALUES (?, ?, 'INDEPENDENT_MASTER', 0, true, NOW(), NOW())",
-                masterId, user.userId());
-        return new SeededMaster(masterId, user);
-    }
-
-    private SeededSalon seedSalon() {
-        Actor owner = seedUser(Role.SALON_OWNER);
-        UUID salonId = UUID.randomUUID();
-        jdbcTemplate.update("INSERT INTO salons (id, owner_id, name, is_active, created_at, updated_at, city_id) "
-                        + "VALUES (?, ?, ?, true, NOW(), NOW(), ?)",
-                salonId, owner.userId(), "XH salon " + salonId, testCityId());
-        UUID adminId = UUID.randomUUID();
-        String adminEmail = "salonadmin-xh-" + adminId + "@beautica.test";
-        jdbcTemplate.update("INSERT INTO users (id, email, password_hash, role, salon_id, first_name, last_name, "
-                + "is_active, email_verified) VALUES (?, ?, 'x', 'SALON_ADMIN', ?, 'Fn', 'Ln', true, true)",
-                adminId, adminEmail, salonId);
-        return new SeededSalon(salonId, owner, new Actor(adminId, adminEmail, Role.SALON_ADMIN));
-    }
-
-    private SeededMaster seedSalonMaster(SeededSalon salon, Role userRole, String masterType, Actor user) {
-        Actor masterUser = user != null ? user : seedUser(userRole);
-        UUID masterId = UUID.randomUUID();
-        jdbcTemplate.update("INSERT INTO masters (id, user_id, salon_id, master_type, review_count, is_active, "
-                + "created_at, updated_at) VALUES (?, ?, ?, ?, 0, true, NOW(), NOW())",
-                masterId, masterUser.userId(), salon.salonId(), masterType);
-        return new SeededMaster(masterId, masterUser);
+        return fixtures.seedIndependentMaster();
     }
 
     private UUID createMasterService(SeededMaster master, String serviceName) {
-        UUID serviceDefId = UUID.randomUUID();
-        jdbcTemplate.update("INSERT INTO service_definitions (id, owner_type, owner_id, name, service_type_id, "
-                        + "base_duration_minutes, base_price, buffer_minutes_after, is_active, created_at, updated_at) "
-                        + "VALUES (?, 'INDEPENDENT_MASTER', ?, ?, ?, 60, 500.00, 0, true, NOW(), NOW())",
-                serviceDefId, master.user().userId(), serviceName,
-                resolveUnusedServiceTypeId("INDEPENDENT_MASTER", master.user().userId()));
-        UUID masterServiceId = UUID.randomUUID();
-        jdbcTemplate.update("INSERT INTO master_services (id, master_id, service_def_id, is_active, created_at, "
-                + "updated_at) VALUES (?, ?, ?, true, NOW(), NOW())", masterServiceId, master.masterId(), serviceDefId);
-        return masterServiceId;
+        return fixtures.createMasterService(master, serviceName);
+    }
+
+    private SeededSalon seedSalon() {
+        return fixtures.seedSalon();
+    }
+
+    private SeededMaster seedSalonMaster(SeededSalon salon, Role userRole, String masterType, Actor user) {
+        return fixtures.seedSalonMaster(salon, userRole, masterType, user);
     }
 
     private UUID insertConfirmedBooking(UUID clientId, UUID masterId, UUID masterServiceId,
                                         OffsetDateTime startsAt, OffsetDateTime endsAt) {
-        UUID bookingId = UUID.randomUUID();
-        jdbcTemplate.update("INSERT INTO bookings (id, client_id, master_id, master_service_id, status, "
-                        + "starts_at, ends_at, price_at_booking, duration_minutes_at_booking, "
-                        + "buffer_minutes_at_booking, booking_source, created_at, updated_at) "
-                        + "VALUES (?, ?, ?, ?, 'CONFIRMED', ?, ?, 500.00, 60, 0, 'APP', NOW(), NOW())",
-                bookingId, clientId, masterId, masterServiceId, startsAt, endsAt);
-        return bookingId;
+        return fixtures.insertConfirmedBooking(clientId, masterId, masterServiceId, startsAt, endsAt);
     }
 
     private static OffsetDateTime kyiv(LocalTime time) {

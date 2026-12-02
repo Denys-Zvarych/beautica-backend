@@ -174,6 +174,7 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
      */
     private static final String MASTERS_PATH_PREFIX = "/api/v1/masters/";
     private static final String OVERRIDES_SEGMENT = "/overrides/";
+    private static final String WEEKLY_SCHEDULES_SEGMENT = "/weekly-schedules";
     /** B561: {@code /masters/{masterId}/extra-hours/{date}} — the extras PUT/DELETE share the override write budget. */
     private static final String EXTRA_HOURS_SEGMENT = "/extra-hours/";
     private static final String EXTRA_HOURS_ADD_SUFFIX = "/add";
@@ -580,6 +581,13 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
         if (path.startsWith(MASTERS_PATH_PREFIX) && path.contains(EXTRA_HOURS_SEGMENT)
                 && (HttpMethod.PUT.matches(method) || HttpMethod.DELETE.matches(method)
                 || (HttpMethod.POST.matches(method) && path.endsWith(EXTRA_HOURS_ADD_SUFFIX)))) {
+            return new BucketRoute(scheduleOverrideWriteBuckets, SCHEDULE_OVERRIDE_RETRY_AFTER_SECONDS);
+        }
+        // POST /masters/{masterId}/weekly-schedules and PUT .../weekly-schedules/{id} (B581): a template save now
+        // deletes the overrides in its range under the per-master advisory lock, so it shares the override write
+        // bucket. GET (list) stays unthrottled; DELETE takes no lock and is not routed.
+        if ((HttpMethod.POST.matches(method) || HttpMethod.PUT.matches(method))
+                && path.startsWith(MASTERS_PATH_PREFIX) && path.contains(WEEKLY_SCHEDULES_SEGMENT)) {
             return new BucketRoute(scheduleOverrideWriteBuckets, SCHEDULE_OVERRIDE_RETRY_AFTER_SECONDS);
         }
         if (!HttpMethod.PATCH.matches(method)) {

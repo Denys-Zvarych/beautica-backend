@@ -1015,6 +1015,43 @@ class BookingRateLimitFilterTest {
     }
 
     @Test
+    @DisplayName("should_return429_when_weeklySchedulePostOrPutExceedsTheOverrideBucket")
+    void should_return429_when_weeklySchedulePostOrPutExceedsTheOverrideBucket() throws Exception {
+        // B581: a template save deletes overrides under the per-master advisory lock, so POST and PUT
+        // (incl. /{id}) share the override write bucket (one slot: POST consumes it, PUT is throttled).
+        BookingRateLimitFilter filter = filterWithOverrideBuckets(singleSlotBuckets());
+        authenticateAs(UUID.randomUUID());
+        String base = "/api/v1/masters/" + UUID.randomUUID() + "/weekly-schedules";
+
+        filter.doFilterInternal(new MockHttpServletRequest("POST", base), new MockHttpServletResponse(),
+                new MockFilterChain());
+        MockHttpServletResponse putResponse = new MockHttpServletResponse();
+        MockFilterChain putChain = new MockFilterChain();
+        filter.doFilterInternal(new MockHttpServletRequest("PUT", base + "/" + UUID.randomUUID()),
+                putResponse, putChain);
+
+        assertThat(putResponse.getStatus()).isEqualTo(429);
+        assertThat(putChain.getRequest()).isNull();
+    }
+
+    @Test
+    @DisplayName("should_passThrough_when_weeklySchedulesListed")
+    void should_passThrough_when_weeklySchedulesListed() throws Exception {
+        BookingRateLimitFilter filter = filterWithOverrideBuckets(singleSlotBuckets());
+        authenticateAs(UUID.randomUUID());
+        String path = "/api/v1/masters/" + UUID.randomUUID() + "/weekly-schedules";
+
+        for (int call = 0; call < 3; call++) {
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            MockFilterChain chain = new MockFilterChain();
+            filter.doFilterInternal(new MockHttpServletRequest("GET", path), response, chain);
+
+            assertThat(response.getStatus()).as("GET #%d", call + 1).isNotEqualTo(429);
+            assertThat(chain.getRequest()).isNotNull();
+        }
+    }
+
+    @Test
     @DisplayName("should_passThrough_when_extraHoursPreviewCalled_itTakesNoLockAndDeclinesNothing")
     void should_passThrough_when_extraHoursPreviewCalled_itTakesNoLockAndDeclinesNothing() throws Exception {
         BookingRateLimitFilter filter = filterWithOverrideBuckets(singleSlotBuckets());

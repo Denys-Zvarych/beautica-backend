@@ -33,6 +33,7 @@ import com.beautica.master.repository.ScheduleExtraHoursRepository;
 import com.beautica.master.repository.WeeklyScheduleRepository;
 import com.beautica.service.service.SalonCatalogCacheEvictor;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -83,6 +84,7 @@ import java.util.stream.Collectors;
  * <p><b>No N+1.</b> {@link #resolveEffectiveRange} bulk-loads overrides and overlapping templates for the
  * whole window in two queries, then folds each date in-memory via {@link DateRange}.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class MasterScheduleService {
@@ -144,6 +146,22 @@ public class MasterScheduleService {
     @Transactional
     public WeeklyScheduleResponse upsertWeeklySchedule(
             UUID actorId, UUID masterId, UUID scheduleId, WeeklyScheduleRequest request) {
+        return upsertWeeklySchedule(actorId, masterId, scheduleId, request, () -> { });
+    }
+
+    /**
+     * {@link #upsertWeeklySchedule(UUID, UUID, UUID, WeeklyScheduleRequest)} plus a hook run AFTER authorization
+     * and request validation and BEFORE the window-overlap check and the override delete. The production caller
+     * ({@code ScheduleOverrideConflictService#upsertWeeklyScheduleUnderLock}) passes the per-master advisory lock
+     * acquisition, so a template save serialises against a concurrent override PUT / booking write (B581) while
+     * this class keeps no {@code BookingRepository} dependency (the booking package already depends on this
+     * service, so the lock must be supplied from that side, never injected here — no cycle). A direct caller with
+     * the no-hook overload takes no lock, exactly like {@link #upsertOverride}.
+     */
+    @Transactional
+    public WeeklyScheduleResponse upsertWeeklySchedule(
+            UUID actorId, UUID masterId, UUID scheduleId, WeeklyScheduleRequest request,
+            Runnable acquireMasterLock) {
 
         Master master = loadActiveMaster(masterId);
         authz.enforceCanManageMasterSchedule(actorId, master);
@@ -154,9 +172,11 @@ public class MasterScheduleService {
 
         List<WeeklyScheduleDayRequest> days = request.days() != null ? request.days() : List.of();
         days.forEach(this::validateDay);
+        acquireMasterLock.run();
         assertNoWindowOverlap(masterId, scheduleId, new DateRange(validFrom, request.validTo()));
 
         MasterSearchVisibilityGuard.Snapshot searchBefore = searchVisibilityGuard.capture(List.of(masterId));
+        deleteOverridesInRange(actorId, masterId, validFrom, effectiveTo);
         WeeklySchedule schedule = resolveScheduleForUpsert(scheduleId, master);
         schedule.setValidFrom(validFrom);
         schedule.setValidTo(request.validTo());
@@ -166,6 +186,25 @@ public class MasterScheduleService {
         searchVisibilityGuard.clearSearchCachesIfFlipped(searchBefore);
         evictSlotsAfterCommit(master);
         return scheduleMapper.toWeeklyScheduleResponse(saved);
+    }
+
+    /**
+     * Phase 581 (SCH-D12): the saved template wins on every date of its range, so overrides dated
+     * {@code [max(validFrom, today), effectiveTo]} that exist now are deleted in this transaction. Past
+     * overrides stay (history); extras and bookings are never touched (SCH-47, BOOK-E12).
+     */
+    private void deleteOverridesInRange(UUID actorId, UUID masterId, LocalDate validFrom, LocalDate effectiveTo) {
+        LocalDate today = dateMath.today();
+        LocalDate from = validFrom.isBefore(today) ? today : validFrom;
+        if (from.isAfter(effectiveTo)) {
+            return;
+        }
+        // One bulk DELETE (children go via ON DELETE CASCADE, V71/V85). It clears the persistence context, so no
+        // later step in this transaction may rely on an entity loaded before it (the weekly template is loaded
+        // after it; the already-loaded Master is only read for ids/slug).
+        int deleted = scheduleExceptionRepository.deleteByMasterIdAndDateBetween(masterId, from, effectiveTo);
+        log.info("Template save replaced overrides: actor={} master={} from={} to={} deleted={}",
+                actorId, masterId, from, effectiveTo, deleted);
     }
 
     // ---- Step 3: per-date override upsert -----------------------------------------------

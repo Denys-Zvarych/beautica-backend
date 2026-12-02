@@ -58,6 +58,16 @@ public final class HeldDbLock implements AutoCloseable {
                 candidates);
     }
 
+    /**
+     * Holds the per-master booking/schedule advisory lock (salt 0) — the key expression of
+     * {@code BookingRepository#acquireAdvisoryLockWithTimeout} / {@code acquireAdvisoryLock}, taken by every
+     * override, extras, template and booking write for that master.
+     */
+    public static HeldDbLock masterAdvisoryLock(DataSource dataSource, UUID masterId) throws Exception {
+        return new HeldDbLock(dataSource,
+                "SELECT pg_advisory_xact_lock(hashtextextended(CAST(? AS text), 0))", masterId.toString());
+    }
+
     /** Holds a {@code FOR NO KEY UPDATE} row lock on the salon. */
     public static HeldDbLock salonRow(DataSource dataSource, UUID salonId) throws Exception {
         return new HeldDbLock(dataSource, "SELECT id FROM salons WHERE id = ? FOR NO KEY UPDATE", salonId);
