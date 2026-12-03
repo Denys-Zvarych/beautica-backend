@@ -193,7 +193,7 @@ class BlockCascadeEdgeCasesIT extends AbstractBookingBlockIT {
                 .containsExactly("DECLINED", "DECLINED");
         ArgumentCaptor<String> text = ArgumentCaptor.forClass(String.class);
         verify(bookingSmsDispatcher, times(2)).dispatchOrThrow(
-                eq(BookingSmsDispatcher.Kind.GUEST_PROVIDER_CANCELLATION), eq(GUEST_PHONE), text.capture());
+                eq(BookingSmsDispatcher.Kind.GUEST_PROVIDER_CANCELLATION), any(java.util.UUID.class), eq(GUEST_PHONE), text.capture());
         String cancelUrl = readTree(created).path("cancelUrl").asText();
         assertThat(cancelUrl).matches("^https?://.+/c/[0-9A-Za-z]{16}$");
         assertThat(serviceStarts).as("fixture: two services at distinct starts").hasSize(2).doesNotHaveDuplicates();

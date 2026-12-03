@@ -1,5 +1,6 @@
 package com.beautica.booking.service;
 
+import com.beautica.common.security.ReviewAccountWall;
 import com.beautica.booking.domain.ServiceBookability;
 import com.beautica.booking.domain.GuestCancelToken;
 import com.beautica.booking.dto.AvailableSlotResponse;
@@ -108,6 +109,7 @@ public class GuestBookingService {
     private final ClientPhoneAttachService clientPhoneAttachService;
     /** The create transaction (replaces the former {@code @Transactional} on the two create methods, phase 407 audit). */
     private final TransactionTemplate bookingTx;
+    private final ReviewAccountWall reviewAccountWall;
 
     public GuestBookingService(
             GuestTokenProvider guestTokenProvider,
@@ -131,7 +133,8 @@ public class GuestBookingService {
             BookingBlockGuard bookingBlockGuard,
             GuestTelegramLinkService guestTelegramLinkService,
             ClientPhoneAttachService clientPhoneAttachService,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager,
+            ReviewAccountWall reviewAccountWall) {
         this.guestTokenProvider = guestTokenProvider;
         this.masterRepository = masterRepository;
         this.masterServiceRepository = masterServiceRepository;
@@ -154,6 +157,7 @@ public class GuestBookingService {
         this.guestTelegramLinkService = guestTelegramLinkService;
         this.clientPhoneAttachService = clientPhoneAttachService;
         this.bookingTx = new TransactionTemplate(transactionManager);
+        this.reviewAccountWall = reviewAccountWall;
     }
 
     /**
@@ -388,7 +392,9 @@ public class GuestBookingService {
         // B527 (CLI-62, GST-82) — the per-phone lock, then the CLIENT account that owns this verified phone, if any.
         // Taken here so a verification racing this create either sees this row (and attaches it) or committed first
         // (and this lookup sees the account). Lock order phone -> master: no master lock is taken before this point.
-        User account = clientPhoneAttachService.lockAndFindAccount(guestPhone).orElse(null);
+        // B589 (CLI-103, GST-89) — a review provider's guest is never attached by phone: no lookup, stays a plain guest.
+        User account = reviewAccountWall.isReviewProvider(master) ? null
+                : clientPhoneAttachService.lockAndFindAccount(guestPhone).orElse(null);
         // Phase 398 D2 — provider block gate on the phone the guest token proves (never request-body data); scope
         // from the TARGET master. At create, not OTP verify: verify carries no provider context and would turn
         // into a "blocked anywhere?" probe. Before every slot check, lock and side effect; the per-token cap
@@ -641,7 +647,10 @@ public class GuestBookingService {
     }
 
     /** {@code smsPhone} is {@code null} for an attached booking (B527 GST-82): eviction only, no SMS / Telegram. */
-    private void registerAfterCommit(Master master, Booking saved, String smsPhone, String cancelUrl) {
+    private void registerAfterCommit(Master master, Booking saved, String typedPhone, String cancelUrl) {
+        // B589 (GST-89) — a review provider's guest gets no SMS / Telegram. Decided in the transaction (the owner flag is lazy).
+        boolean reviewProvider = reviewAccountWall.isReviewProvider(master);
+        String smsPhone = reviewProvider ? null : typedPhone;
         String smsText = smsPhone == null ? null : buildConfirmationSms(saved, cancelUrl);
         // Capture the salon id inside the transaction (before the afterCommit callback runs) —
         // null for an independent master (no salon catalogue entry).
@@ -667,7 +676,7 @@ public class GuestBookingService {
             }
             if (smsPhone != null) {
                 bookingSmsDispatcher.dispatch(
-                        BookingSmsDispatcher.Kind.GUEST_CONFIRMATION, smsPhone, smsText);
+                        BookingSmsDispatcher.Kind.GUEST_CONFIRMATION, reviewProvider, smsPhone, smsText);
             }
         };
         BookingAfterCommit.run(task);
@@ -681,8 +690,11 @@ public class GuestBookingService {
      * {@link SlotCalculationService#evictMasterAvailabilityCaches} subsumes the per-{@code (date,
      * service)} key set this method used to enumerate; the salon catalogue is evicted once.
      */
-    private void registerVisitAfterCommit(Master master, Booking firstSaved, String smsPhone,
+    private void registerVisitAfterCommit(Master master, Booking firstSaved, String typedPhone,
                                           String cancelUrl) {
+        // B589 (GST-89) — see registerAfterCommit.
+        boolean reviewProvider = reviewAccountWall.isReviewProvider(master);
+        String smsPhone = reviewProvider ? null : typedPhone;
         String smsText = smsPhone == null ? null : buildConfirmationSms(firstSaved, cancelUrl);
         UUID salonId = master.getSalon() != null ? master.getSalon().getId() : null;
         Runnable task = () -> {
@@ -694,7 +706,7 @@ public class GuestBookingService {
             }
             if (smsPhone != null) {
                 bookingSmsDispatcher.dispatch(
-                        BookingSmsDispatcher.Kind.GUEST_CONFIRMATION, smsPhone, smsText);
+                        BookingSmsDispatcher.Kind.GUEST_CONFIRMATION, reviewProvider, smsPhone, smsText);
             }
         };
         BookingAfterCommit.run(task);

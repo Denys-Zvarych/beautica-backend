@@ -4,6 +4,8 @@ import static com.beautica.client.provider.repository.ClientListSql.MASTER_WHERE
 import static com.beautica.client.provider.repository.ClientListSql.SALON_MASTER_WHERE;
 import static com.beautica.client.provider.repository.ClientListSql.SALON_WHERE;
 
+import com.beautica.review.repository.ReviewSideSql;
+
 /**
  * B526 — the viewer's own visible ratings of one client (CLI-59); B546 adds the guest (phone-keyed) arm. Scope = B507's WHERE blocks verbatim;
  * {@code client_reviews.booking_id} is unique (uq_client_reviews_booking), so the join is an index read from the
@@ -120,7 +122,9 @@ final class ClientRatingSql {
                AND cr.moderation_status = 'VISIBLE' AND cr.comment IS NOT NULL AND cr.comment ~ '\\S'
             """;
     private static final String COMMENTS_USER_WHERE = " WHERE cr.subject_client_id = :userId\n" + COMMENTS_VISIBLE;
-    private static final String COMMENTS_GUEST_WHERE = " WHERE cr.subject_guest_phone = :phone\n" + COMMENTS_VISIBLE;
+    // B589 (CLI-104): cross-provider, so the wall applies per review — author master on the anchor booking's side.
+    private static final String COMMENTS_GUEST_WHERE = " WHERE cr.subject_guest_phone = :phone\n" + COMMENTS_VISIBLE
+            + ReviewSideSql.AUTHOR_ON_BOUND_BOOKING_SIDE;
     private static final String COMMENTS_TAIL = """
              ORDER BY cr.created_at DESC, cr.id
              LIMIT :limit OFFSET :offset

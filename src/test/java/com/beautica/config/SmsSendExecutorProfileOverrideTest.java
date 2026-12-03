@@ -82,7 +82,7 @@ class SmsSendExecutorProfileOverrideTest {
                 RecordingSmsService sms = context.getBean(RecordingSmsService.class);
                 Thread caller = Thread.currentThread();
 
-                dispatcher.dispatch(BookingSmsDispatcher.Kind.WALK_IN_CONFIRMATION,
+                dispatcher.dispatch(BookingSmsDispatcher.Kind.WALK_IN_CONFIRMATION, false,
                         "+380501234567", "Beautica: Запис підтверджено!");
 
                 assertThat(sms.sendingThread.get())
@@ -178,7 +178,7 @@ class SmsSendExecutorProfileOverrideTest {
             @Bean
             BookingSmsDispatcher bookingSmsDispatcher(
                     SmsService smsService, @Qualifier(SEND_BEAN) TaskExecutor send) {
-                return new BookingSmsDispatcher(GuestMessageRouters.smsOnly(smsService), send);
+                return new BookingSmsDispatcher(GuestMessageRouters.smsOnly(smsService), send, org.mockito.Mockito.mock(com.beautica.common.security.ReviewAccountWall.class));
             }
         }
     }

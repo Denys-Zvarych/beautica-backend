@@ -263,7 +263,7 @@ public class ProviderClientService {
                 // the distribution is one grouped query, only when there is something to count (registered gate).
                 int ratingCount = row.getReviewCount() == null ? 0 : row.getReviewCount();
                 List<RatingBucket> distribution = ratingCount > 0 && guestPhone != null
-                        ? ratingSummaryService.guestDistributionFor(guestPhone)
+                        ? ratingSummaryService.guestDistributionFor(guestPhone, row.getAnchorBookingId())
                         : ClientRatingSummaryService.zeroDistribution();
                 yield new ClientCardResponse(ClientKind.GUEST, null, row.getAnchorBookingId(),
                         joinName(row.getGuestName(), row.getGuestSurname()), null,
@@ -392,8 +392,8 @@ public class ProviderClientService {
             }
             case GuestAnchor(UUID bookingId) -> {
                 String phone = ratingsAnchorPhone(scope, bookingId).orElseThrow(ProviderClientService::clientNotFound);
-                rows = guestComments(scope, phone, limit, offset);
-                total = () -> repository.countCommentsOfGuest(phone);
+                rows = guestComments(scope, phone, bookingId, limit, offset);
+                total = () -> repository.countCommentsOfGuest(phone, bookingId);
             }
         }
         List<ClientReviewCommentResponse> items = rows.stream()
@@ -415,15 +415,15 @@ public class ProviderClientService {
         };
     }
 
-    private List<ClientReviewCommentProjection> guestComments(ClientScope scope, String phone, int limit,
-                                                              long offset) {
+    private List<ClientReviewCommentProjection> guestComments(ClientScope scope, String phone, UUID bookingId,
+                                                              int limit, long offset) {
         return switch (scope) {
             case SalonScope(UUID salonId, UUID ignoredMasterId) ->
-                    repository.commentsOfGuestForSalon(phone, salonId, limit, offset);
+                    repository.commentsOfGuestForSalon(phone, bookingId, salonId, limit, offset);
             case MasterScope(UUID masterId, UUID salonId) when salonId == null ->
-                    repository.commentsOfGuestForIndependentMaster(phone, masterId, limit, offset);
+                    repository.commentsOfGuestForIndependentMaster(phone, bookingId, masterId, limit, offset);
             case MasterScope(UUID masterId, UUID ignoredSalonId) ->
-                    repository.commentsOfGuestForSalonMaster(phone, masterId, limit, offset);
+                    repository.commentsOfGuestForSalonMaster(phone, bookingId, masterId, limit, offset);
         };
     }
 

@@ -55,6 +55,7 @@ class BookingReminderJobTest {
     @Mock private org.springframework.transaction.PlatformTransactionManager transactionManager;
     @Mock private ApplicationEventPublisher events;
     @Mock private NotificationOutboxService outboxService;
+    @Mock private com.beautica.common.security.ReviewAccountWall wall;
     @Mock private com.beautica.notification.inapp.service.InAppNotificationService inAppNotificationService;
 
     private BookingReminderJob job;
@@ -69,7 +70,7 @@ class BookingReminderJobTest {
         job = new BookingReminderJob(bookingRepository, new BookingSmsProperties(), events, clock,
                 meters, com.beautica.booking.crypto.GuestCancelTokenCipherFixtures.testPageLinks("https://beautica.app"),
                 new RegisteredBookingReminderSweep(bookingRepository, outboxService, inAppNotificationService),
-                transactionManager);
+                transactionManager, wall);
         logAppender = new ListAppender<>();
         logAppender.start();
         jobLogger = (Logger) LoggerFactory.getLogger(BookingReminderJob.class);
@@ -108,6 +109,18 @@ class BookingReminderJobTest {
         // Hibernate's dirty check issues no second UPDATE per row at commit.
         assertThat(b1.isReminderSent()).isFalse();
         assertThat(b2.isReminderSent()).isFalse();
+    }
+
+    @Test
+    @DisplayName("B589 (GST-89): a review provider's guest booking is claimed but never reminded")
+    void should_publishNoReminder_when_providerIsAReviewAccount() {
+        Booking b1 = guestBooking("+380501111111");
+        when(bookingRepository.findGuestBookingsForReminder(any(), any(), anyBoolean())).thenReturn(List.of(b1));
+        when(wall.isReviewProvider(any(com.beautica.master.entity.Master.class))).thenReturn(true);
+
+        job.sendReminders();
+
+        verifyNoInteractions(events);
     }
 
     /**
@@ -274,7 +287,7 @@ class BookingReminderJobTest {
                 Clock.fixed(OffsetDateTime.parse("2026-06-01T10:00:00Z").toInstant(), ZoneOffset.UTC),
                 new io.micrometer.core.instrument.simple.SimpleMeterRegistry(), com.beautica.booking.crypto.GuestCancelTokenCipherFixtures.testPageLinks("https://beautica.app"),
                 new RegisteredBookingReminderSweep(bookingRepository, outboxService, inAppNotificationService),
-                transactionManager);
+                transactionManager, org.mockito.Mockito.mock(com.beautica.common.security.ReviewAccountWall.class));
         Booking walkIn = walkInBooking("+380503333333", "Акція! пишіть на example.test");
         when(bookingRepository.findGuestBookingsForReminder(any(), any(), org.mockito.ArgumentMatchers.eq(true)))
                 .thenReturn(List.of(walkIn));

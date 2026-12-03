@@ -87,6 +87,10 @@ class ReviewServiceTest {
     @Mock
     private InAppNotificationService inAppNotificationService;
 
+    // B589 (BOOK-90): the legacy-row wall on review create; a bare mock = same side.
+    @Mock
+    private com.beautica.common.security.ReviewAccountWall reviewAccountWall;
+
     @InjectMocks
     private ReviewService reviewService;
 
@@ -1216,5 +1220,24 @@ class ReviewServiceTest {
     private void stubSaveAll(Review saved) {
         when(reviewRepository.saveAll(anyList()))
                 .thenAnswer(inv -> ((List<?>) inv.getArgument(0)).stream().map(r -> saved).toList());
+    }
+
+    @Test
+    @DisplayName("should_throwNotFoundAndSaveNothing_when_bookingCrossesTheReviewWall")
+    void should_throwNotFoundAndSaveNothing_when_bookingCrossesTheReviewWall() {
+        User client = mock(User.class);
+        when(client.getId()).thenReturn(CLIENT_ID);
+        Master master = mock(Master.class);
+        Booking booking = mock(Booking.class);
+        when(booking.getClient()).thenReturn(client);
+        when(booking.getMaster()).thenReturn(master);
+        when(bookingRepository.findByIdWithFullGraph(BOOKING_ID)).thenReturn(Optional.of(booking));
+        org.mockito.Mockito.doThrow(new NotFoundException("Master not found or inactive"))
+                .when(reviewAccountWall).requireSameSideOrGuest(client, master);
+
+        assertThatThrownBy(() -> reviewService.createReview(CLIENT_ID, new CreateReviewRequest(BOOKING_ID, 5, "ok")))
+                .isInstanceOf(NotFoundException.class);
+
+        verify(reviewRepository, never()).saveAndFlush(any(Review.class));
     }
 }

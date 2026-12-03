@@ -54,11 +54,12 @@ class ClientReviewServiceTest {
     @Mock private AuthorizationService authz;
     @Mock private ApplicationEventPublisher eventPublisher;
     @Mock private ModerationService moderationService;
+    @Mock private com.beautica.common.security.ReviewAccountWall reviewAccountWall;
 
     private ClientReviewService service(boolean guestRatingEnabled) {
         return new ClientReviewService(clientReviewRepository, bookingRepository, authz, eventPublisher,
                 new ClientRatingEligibility(new ClientRatingProperties(guestRatingEnabled)),
-                new ClientReviewOwnership(authz), moderationService);
+                new ClientReviewOwnership(authz), moderationService, reviewAccountWall);
     }
 
     private static Booking booking(BookingSource source, User client, String guestPhone) {
@@ -100,6 +101,20 @@ class ClientReviewServiceTest {
 
     private static CreateClientReviewRequest request(Booking booking) {
         return new CreateClientReviewRequest(booking.getId(), 4, "Пунктуальна");
+    }
+
+    @Test
+    @DisplayName("should_throwNotFoundAndSaveNothing_when_completedBookingCrossesTheReviewWall")
+    void should_throwNotFoundAndSaveNothing_when_completedBookingCrossesTheReviewWall() {
+        Booking booking = booking(BookingSource.APP, account(), null);
+        stubLoad(booking);
+        org.mockito.Mockito.doThrow(new com.beautica.common.exception.NotFoundException("Master not found or inactive"))
+                .when(reviewAccountWall).requireSameSideOrGuest(booking.getClient(), booking.getMaster());
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service(true).create(UUID.randomUUID(), request(booking)))
+                .isInstanceOf(com.beautica.common.exception.NotFoundException.class);
+
+        verify(clientReviewRepository, org.mockito.Mockito.never()).saveAndFlush(any(ClientReview.class));
     }
 
     @Test

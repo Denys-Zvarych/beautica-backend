@@ -1,6 +1,7 @@
 package com.beautica.client.provider.repository;
 
 import com.beautica.review.repository.GuestRatingSql;
+import com.beautica.review.repository.ReviewSideSql;
 
 /**
  * B507 — the shared text blocks of the provider client list (D1, CLI-39..41). Three scope variants differ ONLY in
@@ -39,17 +40,45 @@ final class ClientListSql {
                 FROM bookings b
             """;
 
+    // B589 (CLI-104, BOOK-90) — the review wall, folded into the three scope WHEREs so the list, the search, the card, its
+    // visits and its items all drop a registered client on the other side of the wall (a card then has 0 rows -> its
+    // existing 404). Guests (client_id NULL) are untouched. Side = the SCOPE's provider: a salon's owner flag (its
+    // masters inherit, D3) or a master's user / salon-owner flag. Both subqueries are uncorrelated (evaluated once); the
+    // flagged-client set is a hashed subplan over the tiny partial index ix_users_is_review_account (V273).
+    private static final String SIDE_SALON = """
+            COALESCE((SELECT so.is_review_account FROM salons ws JOIN users so ON so.id = ws.owner_id
+                       WHERE ws.id = :salonId), FALSE)""";
+
+    private static final String SIDE_MASTER = """
+            COALESCE((SELECT mu.is_review_account OR COALESCE(so.is_review_account, FALSE)
+                        FROM masters wm
+                        LEFT JOIN users mu ON mu.id = wm.user_id
+                        LEFT JOIN salons ws ON ws.id = wm.salon_id
+                        LEFT JOIN users so ON so.id = ws.owner_id
+                       WHERE wm.id = :masterId), FALSE)""";
+
+    private static final String WALL_OPEN = """
+               AND (b.client_id IS NULL
+                    OR (b.client_id IN (SELECT ru.id FROM users ru WHERE ru.is_review_account)) = """;
+
+    // A salon scope also walls by the booking's MASTER (a flagged salon master is a review provider whatever the
+    // salon's owner is, guests included): row side = the master's own user OR its salon's owner flag.
+    private static final String WALL_SALON = WALL_OPEN + SIDE_SALON + ")\n"
+            + "   AND (b.master_id IN " + ReviewSideSql.FLAGGED_MASTERS + ") = " + SIDE_SALON + "\n";
+
+    private static final String WALL_MASTER = WALL_OPEN + SIDE_MASTER + ")\n";
+
     static final String SALON_WHERE = """
                WHERE b.salon_id = :salonId
-            """;
+            """ + WALL_SALON;
 
     static final String SALON_MASTER_WHERE = """
                WHERE b.salon_id = :salonId AND b.master_id = :masterId
-            """;
+            """ + WALL_SALON;
 
     static final String MASTER_WHERE = """
                WHERE b.master_id = :masterId
-            """;
+            """ + WALL_MASTER;
 
     private static final String IDENTITY_FILTER_AND_GROUP = """
                  AND (b.client_id IS NOT NULL
@@ -134,8 +163,8 @@ final class ClientListSql {
     // row's phone, evaluated only for the LIMITed page rows (never over `filtered`). A registered row (and the
     // empty-page row, whose p.* is NULL) matches no review and keeps its users.avg_rating / review_count.
     private static final String GUEST_RATING_JOIN = "  LEFT JOIN LATERAL (" + GuestRatingSql.AGGREGATE + """
-               AND p.client_id IS NULL AND cr.subject_guest_phone = p.guest_phone) gr ON TRUE
-            """;
+               AND p.client_id IS NULL AND cr.subject_guest_phone = p.guest_phone
+            """ + ReviewSideSql.AUTHOR_ON_PAGE_ANCHOR_SIDE + "   ) gr ON TRUE\n";
 
     private static final String FILTERED_TAIL = """
                  AND (CAST(:q AS text) IS NULL

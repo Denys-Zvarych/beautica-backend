@@ -219,22 +219,22 @@ public interface ProviderClientRepository extends Repository<Booking, UUID> {
 
     @Query(value = ClientRatingSql.COMMENTS_GUEST_SALON, nativeQuery = true)
     List<ClientReviewCommentProjection> commentsOfGuestForSalon(
-            @Param("phone") String phone, @Param("salonId") UUID salonId, @Param("limit") int limit,
+            @Param("phone") String phone, @Param("bookingId") UUID bookingId, @Param("salonId") UUID salonId, @Param("limit") int limit,
             @Param("offset") long offset);
 
     @Query(value = ClientRatingSql.COMMENTS_GUEST_INDEPENDENT, nativeQuery = true)
     List<ClientReviewCommentProjection> commentsOfGuestForIndependentMaster(
-            @Param("phone") String phone, @Param("masterId") UUID masterId, @Param("limit") int limit,
+            @Param("phone") String phone, @Param("bookingId") UUID bookingId, @Param("masterId") UUID masterId, @Param("limit") int limit,
             @Param("offset") long offset);
 
     @Query(value = ClientRatingSql.COMMENTS_GUEST_SALON_MASTER, nativeQuery = true)
     List<ClientReviewCommentProjection> commentsOfGuestForSalonMaster(
-            @Param("phone") String phone, @Param("masterId") UUID masterId, @Param("limit") int limit,
+            @Param("phone") String phone, @Param("bookingId") UUID bookingId, @Param("masterId") UUID masterId, @Param("limit") int limit,
             @Param("offset") long offset);
 
     @Query(value = ClientRatingSql.COUNT_COMMENTS_USER, nativeQuery = true)
     long countCommentsOfUser(@Param("userId") UUID userId);
 
     @Query(value = ClientRatingSql.COUNT_COMMENTS_GUEST, nativeQuery = true)
-    long countCommentsOfGuest(@Param("phone") String phone);
+    long countCommentsOfGuest(@Param("phone") String phone, @Param("bookingId") UUID bookingId);
 }

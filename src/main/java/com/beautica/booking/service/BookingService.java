@@ -57,6 +57,7 @@ import com.beautica.service.service.SalonCatalogCacheEvictor;
 import com.beautica.salon.repository.SalonRepository;
 import com.beautica.user.User;
 import com.beautica.user.UserRepository;
+import com.beautica.common.security.ReviewAccountWall;
 import lombok.RequiredArgsConstructor;
 import org.springframework.lang.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
@@ -142,6 +143,7 @@ public class BookingService {
     private final com.beautica.service.service.PlatformCategoryLabelResolver categoryLabelResolver;
     /** B546 (REV-D04, REV-41) — the one rateable-client predicate the write path also uses (flag + guest phone). */
     private final com.beautica.review.service.ClientRatingEligibility clientRatingEligibility;
+    private final ReviewAccountWall reviewAccountWall;
 
     /**
      * Creates a booking (or replays an idempotent one) and returns the <b>enriched</b> detail view.
@@ -272,7 +274,7 @@ public class BookingService {
             return detail;
         }
         ClientReviewRepository.GuestRatingProjection rating =
-                clientReviewRepository.guestRatingByPhone(booking.getGuestPhone());
+                clientReviewRepository.guestRatingByPhone(booking.getGuestPhone(), booking.getId());
         int count = rating == null || rating.getReviewCount() == null ? 0 : rating.getReviewCount();
         return detail.withGuestClientRating(count, rating == null ? null : rating.getAvgRating());
     }
@@ -2007,7 +2009,7 @@ public class BookingService {
      */
     @Transactional
     public BookingResponse declineBooking(UUID actorUserId, UUID bookingId, StatusUpdateRequest req) {
-        Booking saved = declineBookingCore(actorUserId, bookingId, req);
+        Booking saved = declineBookingCore(actorUserId, bookingId, req, true);
         enqueueProviderDeclineNotifications(saved, actorUserId);
         registerSlotEviction(saved.getMaster().getId(), salonIdOf(saved));
         evictMasterCalendarAfterCommit(saved.getMaster().getId());
@@ -2039,7 +2041,7 @@ public class BookingService {
      * is purely an additive extraction of the shared core its callers use.
      */
     Booking declineBookingForBatch(UUID actorUserId, UUID bookingId, StatusUpdateRequest req) {
-        return declineBookingCore(actorUserId, bookingId, req);
+        return declineBookingCore(actorUserId, bookingId, req, false);
     }
 
     /**
@@ -3121,7 +3123,8 @@ public class BookingService {
      * uses, passing {@link #isStillConfirmed} itself as the freshness predicate (identical, lazy,
      * one-query-per-call semantics to before this split).
      */
-    private Booking declineBookingCore(UUID actorUserId, UUID bookingId, StatusUpdateRequest req) {
+    private Booking declineBookingCore(UUID actorUserId, UUID bookingId, StatusUpdateRequest req,
+                                       boolean wallLegacyRows) {
         // Fix M4: require a reason (BOOK-42)
         if (req.cancellationReason() == null) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "Cancellation reason required for declining a booking");
@@ -3135,7 +3138,7 @@ public class BookingService {
         // enforcement is unchanged (below): a foreign provider still gets 403.
         Booking booking = bookingRepository.findByIdWithFullGraph(bookingId)
                 .orElseThrow(() -> new ForbiddenException("Access denied"));
-        return declineBookingCore(actorUserId, booking, req, this::isStillConfirmed);
+        return declineBookingCore(actorUserId, booking, req, this::isStillConfirmed, wallLegacyRows);
     }
 
     /**
@@ -3157,11 +3160,16 @@ public class BookingService {
      * skips its own check.
      */
     private Booking declineBookingCore(
-            UUID actorUserId, Booking booking, StatusUpdateRequest req, Predicate<UUID> stillConfirmed) {
+            UUID actorUserId, Booking booking, StatusUpdateRequest req, Predicate<UUID> stillConfirmed,
+            boolean wallLegacyRows) {
         if (req.cancellationReason() == null) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "Cancellation reason required for declining a booking");
         }
         authz.enforceCanCancelBooking(actorUserId, booking);
+        if (wallLegacyRows) {
+            // B589 (BOOK-90): a legacy row across the review wall — after authorization; the cascades pass false.
+            reviewAccountWall.requireSameSideOrGuest(booking.getClient(), booking.getMaster());
+        }
         // Multi-service visit item: refuse the single-booking transition (use /appointments/{id}).
         assertNotAppointmentChild(booking);
         assertTransition(booking, BookingStatus.CONFIRMED, BookingStatus.DECLINED);
@@ -3210,6 +3218,8 @@ public class BookingService {
         // provider-authority shape (admits SALON_ADMIN) — see AuthorizationService.enforceCanCompleteBooking
         // / enforceCanCancelBooking.
         authz.enforceCanCompleteBooking(actorUserId, booking);
+        // B589 (BOOK-90): a legacy row across the review wall answers the unknown-master 404 (after authorization).
+        reviewAccountWall.requireSameSideOrGuest(booking.getClient(), booking.getMaster());
         // Multi-service visit item: refuse the single-booking transition (use /appointments/{id}).
         assertNotAppointmentChild(booking);
         assertTransition(booking, BookingStatus.CONFIRMED, BookingStatus.COMPLETED);
@@ -3373,6 +3383,10 @@ public class BookingService {
      * to the round trips this method already makes.
      */
     private BookingResponse cancelBooking(UUID clientUserId, Booking booking, CancelBookingRequest req) {
+        if (booking.getClient() != null && booking.getClient().getId().equals(clientUserId)) {
+            // B589 (BOOK-90): a legacy row across the review wall — after ownership; the self-delete cascade skips it.
+            reviewAccountWall.requireSameSideOrGuest(booking.getClient(), booking.getMaster());
+        }
         Booking saved = cancelBookingCore(clientUserId, booking, req);
         // Phase 496 (NTF-49) — per cancelled booking (BOOK-05, NTF-D11) two rows, one per recipient so each retries
         // alone (audit-fix cycle 1): CLIENT_CANCELLED → the performing master's e-mail; CLIENT_CANCEL_RECEIPT → the
@@ -3789,6 +3803,8 @@ public class BookingService {
         Booking booking = initiatedByProvider
                 ? resolveBookingForProviderReschedule(actorUserId, bookingId)
                 : resolveBookingForClientReschedule(actorUserId, bookingId);
+        // B589 (BOOK-90) — a legacy row across the review wall can never be moved, by either side.
+        reviewAccountWall.requireSameSideOrGuest(booking.getClient(), booking.getMaster());
 
         OffsetDateTime newStartsAt = req.newStartsAt();
         validateStartsAt(newStartsAt, initiatedByProvider);
@@ -4050,6 +4066,13 @@ public class BookingService {
                 .filter(MasterBookability::isBookable)
                 .orElseThrow(() -> new NotFoundException("Master not found or inactive"));
 
+        // B589 (BOOK-90) — review wall, right after the master resolves and before any 400 / service lookup, so a
+        // crossing answers the unknown-master 404 whatever else the request carries. The client row is the same single
+        // read as before, only loaded earlier (statement count unchanged).
+        User client = userRepository.findById(clientId)
+                .orElseThrow(() -> new NotFoundException("Client not found"));
+        reviewAccountWall.requireSameSide(client, master);
+
         // `.filter(isActive)` (Phase 249 QA gate, 2026-08-07). findByMasterIdAndIdWithGraph carries no
         // is_active predicate, and this was the ONLY one of the four master-service resolution paths
         // that did not apply one on top of it:
@@ -4087,8 +4110,6 @@ public class BookingService {
 
         // Fix H3: load and validate the client BEFORE acquiring the advisory lock to
         // minimise the lock hold window — no DB round-trip inside the critical section.
-        User client = userRepository.findById(clientId)
-                .orElseThrow(() -> new NotFoundException("Client not found"));
         // Defence in depth: the controller @PreAuthorize already restricts to CLIENT,
         // but an explicit check here prevents privilege escalation if the annotation is relaxed.
         if (client.getRole() != Role.CLIENT) {

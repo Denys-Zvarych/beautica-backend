@@ -786,7 +786,10 @@ class StaffBookingIT extends AbstractIntegrationTest {
         //
         // Re-baselined (B562, schedule extra hours), 15 -> 16: the schedule-fit gate reads the master's extra-hours row
         // ({@code ScheduleExtraHoursRepository#findByMasterIdAndDate}) -- one fixed SELECT per visit, never per item.
-        private static final long CREATE_FIXED_STATEMENTS = 16L;
+        //
+        // Re-baselined (B589, review wall), 16 -> 17: one fixed SELECT reads the acting account's and the master's review
+        // flags together ({@code MasterRepository#findReviewSides}), before the planner -- per visit, never per item.
+        private static final long CREATE_FIXED_STATEMENTS = 17L;
 
         /**
          * Per-CHAINED-ITEM cost: <b>ZERO</b>. Adding a service to the visit must not add a single
@@ -865,10 +868,10 @@ class StaffBookingIT extends AbstractIntegrationTest {
          * no-email sibling below must cost exactly one statement less, which is what pins the receipt at one row per
          * visit (never per item, never two).
          *
-         * <p>Measured 2026-11-21, re-baselined B562: 19 = {@link #CREATE_FIXED_STATEMENTS} (16) + 2 (the attached account's own in-app
+         * <p>Measured 2026-11-21, re-baselined B562, B589: 20 = {@link #CREATE_FIXED_STATEMENTS} (17) + 2 (the attached account's own in-app
          * path, measured as the no-email sibling's 17) + 1 (the receipt row).
          */
-        private static final long CREATE_ATTACHED_WITH_RECEIPT_STATEMENTS = 19L;
+        private static final long CREATE_ATTACHED_WITH_RECEIPT_STATEMENTS = 20L;
 
         @Test
         @DisplayName("attached walk-in, confirmed email: the pinned cost, one statement more than without an email")

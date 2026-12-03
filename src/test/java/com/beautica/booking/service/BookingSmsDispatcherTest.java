@@ -1,5 +1,6 @@
 package com.beautica.booking.service;
 
+import com.beautica.common.security.ReviewAccountWall;
 import com.beautica.notification.channel.GuestMessageKind;
 import com.beautica.notification.channel.GuestMessageRouter;
 import com.beautica.notification.channel.GuestMessageRouters;
@@ -90,6 +91,7 @@ class BookingSmsDispatcherTest {
     private static final long CHAT_ID = 42L;
 
     @Mock private SmsService smsService;
+    @Mock private ReviewAccountWall wall;
 
     /** Bound to the dispatcher's own logger: the drop line is part of its contract, not incidental. */
     private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
@@ -112,9 +114,9 @@ class BookingSmsDispatcherTest {
     @DisplayName("should_submitTheSendToTheExecutor_when_dispatched")
     void should_submitTheSendToTheExecutor_when_dispatched() {
         RecordingExecutor executor = new RecordingExecutor();
-        BookingSmsDispatcher dispatcher = new BookingSmsDispatcher(GuestMessageRouters.smsOnly(smsService), executor);
+        BookingSmsDispatcher dispatcher = new BookingSmsDispatcher(GuestMessageRouters.smsOnly(smsService), executor, wall);
 
-        dispatcher.dispatch(KIND, PHONE, TEXT);
+        dispatcher.dispatch(KIND, false, PHONE, TEXT);
 
         // The executor holds the task and NOTHING has been sent yet — that gap is the fix. An
         // inline send would leave submitted empty and smsService already called.
@@ -138,9 +140,9 @@ class BookingSmsDispatcherTest {
         TelegramLinkService links = mock(TelegramLinkService.class);
         when(links.findActiveForPhone(PHONE)).thenReturn(Optional.of(new ActiveLink(UUID.randomUUID(), CHAT_ID)));
         BookingSmsDispatcher dispatcher = new BookingSmsDispatcher(linkedRouter(messenger, links),
-                new SyncTaskExecutor());
+                new SyncTaskExecutor(), wall);
 
-        dispatcher.dispatch(kind, PHONE, TEXT);
+        dispatcher.dispatch(kind, false, PHONE, TEXT);
 
         verify(messenger).sendWaiting(CHAT_ID, TEXT);
         verifyNoInteractions(smsService);
@@ -154,9 +156,9 @@ class BookingSmsDispatcherTest {
         TelegramLinkService links = mock(TelegramLinkService.class);
         when(links.findActiveForPhone(PHONE)).thenReturn(Optional.empty());
         BookingSmsDispatcher dispatcher = new BookingSmsDispatcher(linkedRouter(messenger, links),
-                new SyncTaskExecutor());
+                new SyncTaskExecutor(), wall);
 
-        dispatcher.dispatch(kind, PHONE, TEXT);
+        dispatcher.dispatch(kind, false, PHONE, TEXT);
 
         verify(smsService).send(PHONE, TEXT);
         verifyNoInteractions(messenger);
@@ -171,9 +173,9 @@ class BookingSmsDispatcherTest {
         when(links.findActiveForPhone(PHONE)).thenReturn(Optional.of(new ActiveLink(UUID.randomUUID(), CHAT_ID)));
         doThrow(new TelegramDeliveryException("bot api 500")).when(messenger).sendWaiting(CHAT_ID, TEXT);
         BookingSmsDispatcher dispatcher = new BookingSmsDispatcher(linkedRouter(messenger, links),
-                new SyncTaskExecutor());
+                new SyncTaskExecutor(), wall);
 
-        dispatcher.dispatch(kind, PHONE, TEXT);
+        dispatcher.dispatch(kind, false, PHONE, TEXT);
 
         verify(messenger).sendWaiting(CHAT_ID, TEXT);
         verify(smsService).send(PHONE, TEXT);
@@ -185,9 +187,9 @@ class BookingSmsDispatcherTest {
     @DisplayName("should_routeAsTheSameNamedGuestMessageKind_when_anyKindDispatched")
     void should_routeAsTheSameNamedGuestMessageKind_when_anyKindDispatched(BookingSmsDispatcher.Kind kind) {
         GuestMessageRouter router = mock(GuestMessageRouter.class);
-        BookingSmsDispatcher dispatcher = new BookingSmsDispatcher(router, new SyncTaskExecutor());
+        BookingSmsDispatcher dispatcher = new BookingSmsDispatcher(router, new SyncTaskExecutor(), wall);
 
-        dispatcher.dispatch(kind, PHONE, TEXT);
+        dispatcher.dispatch(kind, false, PHONE, TEXT);
 
         verify(router).deliver(GuestMessageKind.valueOf(kind.name()), PHONE, TEXT);
         assertThat(GuestMessageKind.valueOf(kind.name()).token()).isEqualTo(kind.token());
@@ -226,11 +228,11 @@ class BookingSmsDispatcherTest {
     @DisplayName("should_swallowTheFailure_when_theProviderThrows")
     void should_swallowTheFailure_when_theProviderThrows() {
         doThrow(new SmsDeliveryException("provider down")).when(smsService).send(anyString(), anyString());
-        BookingSmsDispatcher dispatcher = new BookingSmsDispatcher(GuestMessageRouters.smsOnly(smsService), new SyncTaskExecutor());
+        BookingSmsDispatcher dispatcher = new BookingSmsDispatcher(GuestMessageRouters.smsOnly(smsService), new SyncTaskExecutor(), wall);
 
         // Synchronous executor, so the failure would surface at the call site if it escaped at all —
         // and the call site is an afterCommit callback on an already-committed booking.
-        assertThatCode(() -> dispatcher.dispatch(KIND, PHONE, TEXT)).doesNotThrowAnyException();
+        assertThatCode(() -> dispatcher.dispatch(KIND, false, PHONE, TEXT)).doesNotThrowAnyException();
 
         verify(smsService).send(eq(PHONE), eq(TEXT));
     }
@@ -241,9 +243,9 @@ class BookingSmsDispatcherTest {
         TaskExecutor saturated = task -> {
             throw new RejectedExecutionException("smsSendExecutor is full");
         };
-        BookingSmsDispatcher dispatcher = new BookingSmsDispatcher(GuestMessageRouters.smsOnly(smsService), saturated);
+        BookingSmsDispatcher dispatcher = new BookingSmsDispatcher(GuestMessageRouters.smsOnly(smsService), saturated, wall);
 
-        assertThatCode(() -> dispatcher.dispatch(KIND, PHONE, TEXT)).doesNotThrowAnyException();
+        assertThatCode(() -> dispatcher.dispatch(KIND, false, PHONE, TEXT)).doesNotThrowAnyException();
 
         verifyNoInteractions(smsService);
     }
@@ -268,7 +270,7 @@ class BookingSmsDispatcherTest {
         TaskExecutor saturated = task -> {
             throw new RejectedExecutionException("smsSendExecutor is full");
         };
-        new BookingSmsDispatcher(GuestMessageRouters.smsOnly(smsService), saturated).dispatch(KIND, PHONE, TEXT);
+        new BookingSmsDispatcher(GuestMessageRouters.smsOnly(smsService), saturated, wall).dispatch(KIND, false, PHONE, TEXT);
 
         assertThat(appender.list)
                 .as("a dropped confirmation must be reported at ERROR under a stable alert token")
@@ -291,10 +293,10 @@ class BookingSmsDispatcherTest {
         TaskExecutor saturated = task -> {
             throw new RejectedExecutionException("smsSendExecutor is full");
         };
-        BookingSmsDispatcher dispatcher = new BookingSmsDispatcher(GuestMessageRouters.smsOnly(smsService), saturated);
+        BookingSmsDispatcher dispatcher = new BookingSmsDispatcher(GuestMessageRouters.smsOnly(smsService), saturated, wall);
 
         // The outbox drain needs the rejection to re-queue the row; swallowing it would mark it SENT.
-        assertThatThrownBy(() -> dispatcher.dispatchOrThrow(GUEST_KIND, PHONE, TEXT))
+        assertThatThrownBy(() -> dispatcher.dispatchOrThrow(GUEST_KIND, UUID.randomUUID(), PHONE, TEXT))
                 .isInstanceOf(SmsBackpressureException.class)
                 .hasCauseInstanceOf(RejectedExecutionException.class);
 
@@ -312,9 +314,9 @@ class BookingSmsDispatcherTest {
     void should_submitAndSwallowProviderFailure_when_dispatchOrThrowAccepted() {
         doThrow(new SmsDeliveryException("provider down")).when(smsService).send(anyString(), anyString());
         RecordingExecutor executor = new RecordingExecutor();
-        BookingSmsDispatcher dispatcher = new BookingSmsDispatcher(GuestMessageRouters.smsOnly(smsService), executor);
+        BookingSmsDispatcher dispatcher = new BookingSmsDispatcher(GuestMessageRouters.smsOnly(smsService), executor, wall);
 
-        dispatcher.dispatchOrThrow(GUEST_KIND, PHONE, TEXT);
+        dispatcher.dispatchOrThrow(GUEST_KIND, UUID.randomUUID(), PHONE, TEXT);
 
         assertThat(executor.submitted).hasSize(1);
         verifyNoInteractions(smsService);
@@ -330,9 +332,9 @@ class BookingSmsDispatcherTest {
         CountDownLatch release = new CountDownLatch(1);
         ThreadPoolTaskExecutor pool = blockedPool(release, BookingSmsDispatcher.OUTBOX_QUEUE_RESERVE - 1);
         try {
-            BookingSmsDispatcher dispatcher = new BookingSmsDispatcher(GuestMessageRouters.smsOnly(smsService), pool);
+            BookingSmsDispatcher dispatcher = new BookingSmsDispatcher(GuestMessageRouters.smsOnly(smsService), pool, wall);
 
-            assertThatThrownBy(() -> dispatcher.dispatchOrThrow(GUEST_KIND, PHONE, TEXT))
+            assertThatThrownBy(() -> dispatcher.dispatchOrThrow(GUEST_KIND, UUID.randomUUID(), PHONE, TEXT))
                     .isInstanceOf(SmsBackpressureException.class);
 
             assertThat(pool.getThreadPoolExecutor().getQueue()).as("nothing queued into the reserve").isEmpty();
@@ -351,9 +353,9 @@ class BookingSmsDispatcherTest {
         CountDownLatch release = new CountDownLatch(1);
         ThreadPoolTaskExecutor pool = blockedPool(release, BookingSmsDispatcher.OUTBOX_QUEUE_RESERVE);
         try {
-            BookingSmsDispatcher dispatcher = new BookingSmsDispatcher(GuestMessageRouters.smsOnly(smsService), pool);
+            BookingSmsDispatcher dispatcher = new BookingSmsDispatcher(GuestMessageRouters.smsOnly(smsService), pool, wall);
 
-            dispatcher.dispatchOrThrow(GUEST_KIND, PHONE, TEXT);
+            dispatcher.dispatchOrThrow(GUEST_KIND, UUID.randomUUID(), PHONE, TEXT);
 
             assertThat(pool.getThreadPoolExecutor().getQueue()).hasSize(1);
         } finally {
@@ -370,9 +372,9 @@ class BookingSmsDispatcherTest {
         // One free slot left: deep inside the reserve, still above zero.
         ThreadPoolTaskExecutor pool = blockedPool(release, 1);
         try {
-            BookingSmsDispatcher dispatcher = new BookingSmsDispatcher(GuestMessageRouters.smsOnly(smsService), pool);
+            BookingSmsDispatcher dispatcher = new BookingSmsDispatcher(GuestMessageRouters.smsOnly(smsService), pool, wall);
 
-            dispatcher.dispatch(KIND, PHONE, TEXT);
+            dispatcher.dispatch(KIND, false, PHONE, TEXT);
 
             assertThat(pool.getThreadPoolExecutor().getQueue().remainingCapacity()).isZero();
             assertThat(appender.list).noneMatch(event -> event.getFormattedMessage().contains("booking_sms_dropped"));
@@ -408,6 +410,67 @@ class BookingSmsDispatcherTest {
         });
         assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
         return pool;
+    }
+
+    // ── B589 (GST-89): the known-side overload ──
+
+    @ParameterizedTest
+    @EnumSource(value = BookingSmsDispatcher.Kind.class, names = {"GUEST_CONFIRMATION", "WALK_IN_CONFIRMATION"})
+    @DisplayName("should_sendNothingAndAskNobody_when_callerPassesReviewProvider")
+    void should_sendNothingAndAskNobody_when_callerPassesReviewProvider(BookingSmsDispatcher.Kind kind) {
+        RecordingExecutor executor = new RecordingExecutor();
+        BookingSmsDispatcher dispatcher = new BookingSmsDispatcher(GuestMessageRouters.smsOnly(smsService), executor, wall);
+
+        dispatcher.dispatch(kind, true, PHONE, TEXT);
+
+        assertThat(executor.submitted).isEmpty();
+        verifyNoInteractions(smsService, wall);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = BookingSmsDispatcher.Kind.class, names = {"GUEST_CONFIRMATION", "WALK_IN_CONFIRMATION"})
+    @DisplayName("should_send_when_callerPassesRealProvider")
+    void should_send_when_callerPassesRealProvider(BookingSmsDispatcher.Kind kind) {
+        BookingSmsDispatcher dispatcher = new BookingSmsDispatcher(
+                GuestMessageRouters.smsOnly(smsService), new SyncTaskExecutor(), wall);
+
+        dispatcher.dispatch(kind, false, PHONE, TEXT);
+
+        verify(smsService).send(PHONE, TEXT);
+        verifyNoInteractions(wall);
+    }
+
+    // ── B589 (GST-89): a review provider's booking sends nothing on any message type ──
+
+    @ParameterizedTest
+    @EnumSource(BookingSmsDispatcher.Kind.class)
+    @DisplayName("should_sendNothing_when_dispatchedForAReviewProvider")
+    void should_sendNothing_when_dispatchedForAReviewProvider(BookingSmsDispatcher.Kind kind) {
+        UUID masterId = UUID.randomUUID();
+        when(wall.isReviewProvider(masterId)).thenReturn(true);
+        RecordingExecutor executor = new RecordingExecutor();
+        BookingSmsDispatcher dispatcher = new BookingSmsDispatcher(GuestMessageRouters.smsOnly(smsService), executor, wall);
+
+        dispatcher.dispatch(kind, masterId, PHONE, TEXT);
+        dispatcher.dispatchOrThrow(kind, masterId, PHONE, TEXT);
+
+        assertThat(executor.submitted).isEmpty();
+        verifyNoInteractions(smsService);
+    }
+
+    @ParameterizedTest
+    @EnumSource(BookingSmsDispatcher.Kind.class)
+    @DisplayName("should_sendAsBefore_when_dispatchedForARealProvider")
+    void should_sendAsBefore_when_dispatchedForARealProvider(BookingSmsDispatcher.Kind kind) {
+        UUID masterId = UUID.randomUUID();
+        when(wall.isReviewProvider(masterId)).thenReturn(false);
+        BookingSmsDispatcher dispatcher = new BookingSmsDispatcher(
+                GuestMessageRouters.smsOnly(smsService), new SyncTaskExecutor(), wall);
+
+        dispatcher.dispatch(kind, masterId, PHONE, TEXT);
+        dispatcher.dispatchOrThrow(kind, masterId, PHONE, TEXT);
+
+        verify(smsService, org.mockito.Mockito.times(2)).send(PHONE, TEXT);
     }
 
     /** Captures submitted tasks instead of running them, so "submitted" and "ran" stay separable. */
