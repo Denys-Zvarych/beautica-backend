@@ -18,6 +18,7 @@ import com.beautica.master.dto.MasterPublicProfileResponse;
 import com.beautica.master.dto.MasterSummaryResponse;
 import com.beautica.master.dto.EffectiveDayResponse;
 import com.beautica.master.dto.MasterWorkingDayResponse;
+import com.beautica.master.dto.OverrideConflictKind;
 import com.beautica.master.dto.OverrideConflictPreviewResponse;
 import com.beautica.master.dto.OverrideConflictQueryRequest;
 import com.beautica.master.dto.RotateMasterRequest;
@@ -194,6 +195,16 @@ public class MasterController {
         return ApiResponse.ok(masterScheduleService.listWeeklySchedules(masterId));
     }
 
+    @io.swagger.v3.oas.annotations.responses.ApiResponses({
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", useReturnTypeSchema = true),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400",
+            description = "Rejected weekly template; branch on data.code (SCHEDULE_WINDOW_OVERLAP, "
+                    + "SCHEDULE_RANGE_START_PAST, SCHEDULE_RANGE_END_TOO_FAR, SCHEDULE_RANGE_INVERTED, "
+                    + "SCHEDULE_DAY_INVALID); other 400s keep the generic body",
+            content = @io.swagger.v3.oas.annotations.media.Content(
+                    schema = @io.swagger.v3.oas.annotations.media.Schema(
+                            implementation = com.beautica.master.dto.ScheduleErrorEnvelope.class)))
+    })
     @PostMapping("/{masterId}/weekly-schedules")
     @PreAuthorize("@authz.canManageMasterSchedule(authentication, #masterId)")
     public ResponseEntity<ApiResponse<WeeklyScheduleResponse>> createWeeklySchedule(
@@ -203,10 +214,20 @@ public class MasterController {
     ) {
         UUID actorId = AuthenticationUtils.userId(authentication);
         WeeklyScheduleResponse created =
-                masterScheduleService.upsertWeeklySchedule(actorId, masterId, null, request);
+                scheduleOverrideConflictService.upsertWeeklyScheduleUnderLock(actorId, masterId, null, request);
         return ResponseEntity.status(201).body(ApiResponse.ok(created));
     }
 
+    @io.swagger.v3.oas.annotations.responses.ApiResponses({
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", useReturnTypeSchema = true),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400",
+            description = "Rejected weekly template; branch on data.code (SCHEDULE_WINDOW_OVERLAP, "
+                    + "SCHEDULE_RANGE_START_PAST, SCHEDULE_RANGE_END_TOO_FAR, SCHEDULE_RANGE_INVERTED, "
+                    + "SCHEDULE_DAY_INVALID); other 400s keep the generic body",
+            content = @io.swagger.v3.oas.annotations.media.Content(
+                    schema = @io.swagger.v3.oas.annotations.media.Schema(
+                            implementation = com.beautica.master.dto.ScheduleErrorEnvelope.class)))
+    })
     @PutMapping("/{masterId}/weekly-schedules/{scheduleId}")
     @PreAuthorize("@authz.canManageMasterSchedule(authentication, #masterId)")
     public ApiResponse<WeeklyScheduleResponse> updateWeeklySchedule(
@@ -217,7 +238,7 @@ public class MasterController {
     ) {
         UUID actorId = AuthenticationUtils.userId(authentication);
         return ApiResponse.ok(
-                masterScheduleService.upsertWeeklySchedule(actorId, masterId, scheduleId, request));
+                scheduleOverrideConflictService.upsertWeeklyScheduleUnderLock(actorId, masterId, scheduleId, request));
     }
 
     @DeleteMapping("/{masterId}/weekly-schedules/{scheduleId}")
@@ -290,9 +311,13 @@ public class MasterController {
             Authentication authentication
     ) {
         UUID actorId = AuthenticationUtils.userId(authentication);
+        if (request.kind() == OverrideConflictKind.CLEAR) {
+            return ApiResponse.ok(scheduleOverrideConflictService.previewClearConflicts(
+                    actorId, masterId, request.from(), request.to()));
+        }
         return ApiResponse.ok(scheduleOverrideConflictService.previewConflicts(
-                actorId, masterId, request.from(), request.to(), request.kind(), request.mode(),
-                request.intervals(), request.times(), request.replaceExtraHours()));
+                actorId, masterId, request.from(), request.to(), request.kind().toScheduleExceptionKind(),
+                request.mode(), request.intervals(), request.times(), request.replaceExtraHours()));
     }
 
     @DeleteMapping("/{masterId}/overrides/{date}")
@@ -300,10 +325,12 @@ public class MasterController {
     public ResponseEntity<ApiResponse<Void>> clearOverride(
             @PathVariable UUID masterId,
             @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(defaultValue = "false") boolean cancelOverlapping,
             Authentication authentication
     ) {
         UUID actorId = AuthenticationUtils.userId(authentication);
-        masterScheduleService.clearOverride(actorId, masterId, date);
+        scheduleOverrideConflictService.applyOverrideClearWithConflictHandling(
+                actorId, masterId, date, cancelOverlapping);
         return ResponseEntity.noContent().build();
     }
 

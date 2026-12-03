@@ -13,6 +13,10 @@ import com.beautica.master.entity.WeekdayMode;
 import com.beautica.master.service.MasterScheduleService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.beautica.support.ScheduleTestFixtures;
+import com.beautica.support.ScheduleTestFixtures.Actor;
+import com.beautica.support.ScheduleTestFixtures.SeededMaster;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -89,43 +93,23 @@ class MasterScheduleOverrideConflictIT extends AbstractIntegrationTest {
     // Fixtures — actors, masters, services, bookings
     // ══════════════════════════════════════════════════════════════════════════════════
 
-    private record Actor(UUID userId, String email, Role role) {}
+    private ScheduleTestFixtures fixtures;
 
-    private record SeededMaster(UUID masterId, Actor owner) {}
+    @BeforeEach
+    void initScheduleFixtures() {
+        fixtures = new ScheduleTestFixtures(jdbcTemplate, "ovc", this::testCityId, this::resolveUnusedServiceTypeId);
+    }
 
     private Actor seedUser(Role role) {
-        UUID userId = UUID.randomUUID();
-        String email = role.name().toLowerCase() + "-ovc-" + userId + "@beautica.test";
-        jdbcTemplate.update("INSERT INTO users (id, email, password_hash, role, first_name, last_name, "
-                        + "is_active, email_verified) VALUES (?, ?, 'x', ?, 'Fn', 'Ln', true, true)",
-                userId, email, role.name());
-        return new Actor(userId, email, role);
+        return fixtures.seedUser(role);
     }
 
     private SeededMaster seedIndependentMaster() {
-        Actor owner = seedUser(Role.INDEPENDENT_MASTER);
-        UUID masterId = UUID.randomUUID();
-        jdbcTemplate.update("INSERT INTO masters (id, user_id, master_type, avg_rating, review_count, "
-                        + "is_active, created_at, updated_at) "
-                        + "VALUES (?, ?, 'INDEPENDENT_MASTER', 0.00, 0, true, NOW(), NOW())",
-                masterId, owner.userId());
-        return new SeededMaster(masterId, owner);
+        return fixtures.seedIndependentMaster();
     }
 
     private UUID createMasterService(SeededMaster master, String serviceName) {
-        UUID serviceDefId = UUID.randomUUID();
-        jdbcTemplate.update(
-                "INSERT INTO service_definitions (id, owner_type, owner_id, name, service_type_id, "
-                        + "base_duration_minutes, base_price, buffer_minutes_after, is_active, created_at, updated_at) "
-                        + "VALUES (?, 'INDEPENDENT_MASTER', ?, ?, ?, 60, 500.00, 0, true, NOW(), NOW())",
-                serviceDefId, master.owner().userId(), serviceName,
-                resolveUnusedServiceTypeId("INDEPENDENT_MASTER", master.owner().userId()));
-        UUID masterServiceId = UUID.randomUUID();
-        jdbcTemplate.update(
-                "INSERT INTO master_services (id, master_id, service_def_id, is_active, created_at, updated_at) "
-                        + "VALUES (?, ?, ?, true, NOW(), NOW())",
-                masterServiceId, master.masterId(), serviceDefId);
-        return masterServiceId;
+        return fixtures.createMasterService(master, serviceName);
     }
 
     private String tokenFor(Actor a) {
@@ -145,14 +129,7 @@ class MasterScheduleOverrideConflictIT extends AbstractIntegrationTest {
 
     private UUID insertConfirmedBooking(
             UUID clientId, UUID masterId, UUID masterServiceId, OffsetDateTime startsAt, OffsetDateTime endsAt) {
-        UUID bookingId = UUID.randomUUID();
-        jdbcTemplate.update(
-                "INSERT INTO bookings (id, client_id, master_id, master_service_id, status, "
-                        + "starts_at, ends_at, price_at_booking, duration_minutes_at_booking, "
-                        + "buffer_minutes_at_booking, booking_source, created_at, updated_at) "
-                        + "VALUES (?, ?, ?, ?, 'CONFIRMED', ?, ?, 500.00, 60, 0, 'APP', NOW(), NOW())",
-                bookingId, clientId, masterId, masterServiceId, startsAt, endsAt);
-        return bookingId;
+        return fixtures.insertConfirmedBooking(clientId, masterId, masterServiceId, startsAt, endsAt);
     }
 
     private UUID insertConfirmedGuestBooking(
@@ -260,7 +237,7 @@ class MasterScheduleOverrideConflictIT extends AbstractIntegrationTest {
             UUID bookingId = insertConfirmedBooking(client.userId(), master.masterId(), masterServiceId,
                     kyiv(FUTURE_DATE, LocalTime.of(10, 0)), kyiv(FUTURE_DATE, LocalTime.of(11, 0)));
 
-            ResponseEntity<String> resp = putOverride(master.masterId(), master.owner(),
+            ResponseEntity<String> resp = putOverride(master.masterId(), master.user(),
                     new ScheduleOverrideRequest(FUTURE_DATE, ScheduleExceptionKind.DAY_OFF, List.of()));
 
             assertThat(resp.getStatusCode())
@@ -285,7 +262,7 @@ class MasterScheduleOverrideConflictIT extends AbstractIntegrationTest {
             UUID bookingId = insertConfirmedBooking(client.userId(), master.masterId(), masterServiceId,
                     kyiv(FUTURE_DATE, LocalTime.of(10, 0)), kyiv(FUTURE_DATE, LocalTime.of(11, 0)));
 
-            ResponseEntity<String> resp = putOverride(master.masterId(), master.owner(),
+            ResponseEntity<String> resp = putOverride(master.masterId(), master.user(),
                     new ScheduleOverrideRequest(FUTURE_DATE, ScheduleExceptionKind.DAY_OFF, WeekdayMode.INTERVAL,
                             List.of(), null, true));
 
@@ -320,7 +297,7 @@ class MasterScheduleOverrideConflictIT extends AbstractIntegrationTest {
                     kyiv(FUTURE_DATE, LocalTime.of(14, 0)), kyiv(FUTURE_DATE, LocalTime.of(15, 0)));
             List<WorkIntervalDto> narrowed = List.of(new WorkIntervalDto(LocalTime.of(9, 0), LocalTime.of(13, 0)));
 
-            ResponseEntity<String> preview = previewConflicts(master.masterId(), master.owner(),
+            ResponseEntity<String> preview = previewConflicts(master.masterId(), master.user(),
                     new OverrideConflictQueryRequest(FUTURE_DATE, FUTURE_DATE, ScheduleExceptionKind.CUSTOM_HOURS,
                             WeekdayMode.INTERVAL, narrowed, null));
             assertThat(preview.getStatusCode()).isEqualTo(HttpStatus.OK);
@@ -331,7 +308,7 @@ class MasterScheduleOverrideConflictIT extends AbstractIntegrationTest {
             assertThat(conflict.path("bookingId").asText()).isEqualTo(bookingId.toString());
             assertThat(conflict.path("serviceName").asText()).isEqualTo("Haircut");
 
-            ResponseEntity<String> put = putOverride(master.masterId(), master.owner(),
+            ResponseEntity<String> put = putOverride(master.masterId(), master.user(),
                     new ScheduleOverrideRequest(FUTURE_DATE, ScheduleExceptionKind.CUSTOM_HOURS, WeekdayMode.INTERVAL,
                             narrowed, null, false));
             assertThat(put.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
@@ -348,7 +325,7 @@ class MasterScheduleOverrideConflictIT extends AbstractIntegrationTest {
                     kyiv(FUTURE_DATE, LocalTime.of(10, 0)), kyiv(FUTURE_DATE, LocalTime.of(11, 0)));
             List<WorkIntervalDto> stillCovers = List.of(new WorkIntervalDto(LocalTime.of(9, 0), LocalTime.of(17, 0)));
 
-            ResponseEntity<String> put = putOverride(master.masterId(), master.owner(),
+            ResponseEntity<String> put = putOverride(master.masterId(), master.user(),
                     new ScheduleOverrideRequest(FUTURE_DATE, ScheduleExceptionKind.CUSTOM_HOURS, WeekdayMode.INTERVAL,
                             stillCovers, null, false));
 
@@ -378,7 +355,7 @@ class MasterScheduleOverrideConflictIT extends AbstractIntegrationTest {
             UUID bookingId = insertConfirmedBooking(client.userId(), master.masterId(), masterServiceId,
                     kyiv(FUTURE_DATE, LocalTime.of(10, 0)), kyiv(FUTURE_DATE, LocalTime.of(10, 45)));
 
-            ResponseEntity<String> put = putOverride(master.masterId(), master.owner(),
+            ResponseEntity<String> put = putOverride(master.masterId(), master.user(),
                     new ScheduleOverrideRequest(FUTURE_DATE, ScheduleExceptionKind.CUSTOM_HOURS,
                             WeekdayMode.EXPLICIT_TIMES, List.of(),
                             List.of(LocalTime.of(10, 0), LocalTime.of(12, 0)), false));
@@ -396,14 +373,14 @@ class MasterScheduleOverrideConflictIT extends AbstractIntegrationTest {
             UUID bookingId = insertConfirmedBooking(client.userId(), master.masterId(), masterServiceId,
                     kyiv(FUTURE_DATE, LocalTime.of(10, 15)), kyiv(FUTURE_DATE, LocalTime.of(11, 0)));
 
-            ResponseEntity<String> preview = previewConflicts(master.masterId(), master.owner(),
+            ResponseEntity<String> preview = previewConflicts(master.masterId(), master.user(),
                     new OverrideConflictQueryRequest(FUTURE_DATE, FUTURE_DATE, ScheduleExceptionKind.CUSTOM_HOURS,
                             WeekdayMode.EXPLICIT_TIMES, null, List.of(LocalTime.of(10, 0), LocalTime.of(11, 0))));
             assertThat(dataOf(preview).path("totalCount").asInt())
                     .as("10:15 matches neither discrete time 10:00 nor 11:00")
                     .isEqualTo(1);
 
-            ResponseEntity<String> put = putOverride(master.masterId(), master.owner(),
+            ResponseEntity<String> put = putOverride(master.masterId(), master.user(),
                     new ScheduleOverrideRequest(FUTURE_DATE, ScheduleExceptionKind.CUSTOM_HOURS,
                             WeekdayMode.EXPLICIT_TIMES, List.of(),
                             List.of(LocalTime.of(10, 0), LocalTime.of(11, 0)), false));
@@ -429,7 +406,7 @@ class MasterScheduleOverrideConflictIT extends AbstractIntegrationTest {
             UUID bookingId = insertConfirmedBooking(client.userId(), master.masterId(), masterServiceId,
                     kyiv(FUTURE_DATE, LocalTime.of(9, 30)), kyiv(FUTURE_DATE, LocalTime.of(10, 0)));
             List<WorkIntervalDto> initial = List.of(new WorkIntervalDto(LocalTime.of(9, 0), LocalTime.of(12, 0)));
-            ResponseEntity<String> initialPut = putOverride(master.masterId(), master.owner(),
+            ResponseEntity<String> initialPut = putOverride(master.masterId(), master.user(),
                     new ScheduleOverrideRequest(FUTURE_DATE, ScheduleExceptionKind.CUSTOM_HOURS, WeekdayMode.INTERVAL,
                             initial, null, false));
             assertThat(initialPut.getStatusCode())
@@ -437,13 +414,13 @@ class MasterScheduleOverrideConflictIT extends AbstractIntegrationTest {
                     .isEqualTo(HttpStatus.OK);
 
             List<WorkIntervalDto> widened = List.of(new WorkIntervalDto(LocalTime.of(9, 0), LocalTime.of(18, 0)));
-            ResponseEntity<String> preview = previewConflicts(master.masterId(), master.owner(),
+            ResponseEntity<String> preview = previewConflicts(master.masterId(), master.user(),
                     new OverrideConflictQueryRequest(FUTURE_DATE, FUTURE_DATE, ScheduleExceptionKind.CUSTOM_HOURS,
                             WeekdayMode.INTERVAL, widened, null));
             assertThat(dataOf(preview).path("conflicts")).isEmpty();
             assertThat(dataOf(preview).path("totalCount").asInt()).isZero();
 
-            ResponseEntity<String> widenPut = putOverride(master.masterId(), master.owner(),
+            ResponseEntity<String> widenPut = putOverride(master.masterId(), master.user(),
                     new ScheduleOverrideRequest(FUTURE_DATE, ScheduleExceptionKind.CUSTOM_HOURS, WeekdayMode.INTERVAL,
                             widened, null, false));
             assertThat(widenPut.getStatusCode())
@@ -472,13 +449,13 @@ class MasterScheduleOverrideConflictIT extends AbstractIntegrationTest {
             UUID bookingId = insertConfirmedBooking(client.userId(), master.masterId(), masterServiceId,
                     alreadyStarted, alreadyStarted.plusMinutes(60));
 
-            ResponseEntity<String> preview = previewConflicts(master.masterId(), master.owner(),
+            ResponseEntity<String> preview = previewConflicts(master.masterId(), master.user(),
                     new OverrideConflictQueryRequest(today, today, ScheduleExceptionKind.DAY_OFF, null, null, null));
             assertThat(dataOf(preview).path("conflicts"))
                     .as("a booking whose startsAt is already in the past must never surface as a conflict")
                     .isEmpty();
 
-            ResponseEntity<String> put = putOverride(master.masterId(), master.owner(),
+            ResponseEntity<String> put = putOverride(master.masterId(), master.user(),
                     new ScheduleOverrideRequest(today, ScheduleExceptionKind.DAY_OFF, WeekdayMode.INTERVAL,
                             List.of(), null, true));
             assertThat(put.getStatusCode())
@@ -511,7 +488,7 @@ class MasterScheduleOverrideConflictIT extends AbstractIntegrationTest {
 
             // New hours [09:00-11:00] fully cover items 1 & 2 but orphan item 3 (11:00-12:00).
             List<WorkIntervalDto> partialCover = List.of(new WorkIntervalDto(LocalTime.of(9, 0), LocalTime.of(11, 0)));
-            ResponseEntity<String> put = putOverride(master.masterId(), master.owner(),
+            ResponseEntity<String> put = putOverride(master.masterId(), master.user(),
                     new ScheduleOverrideRequest(FUTURE_DATE, ScheduleExceptionKind.CUSTOM_HOURS, WeekdayMode.INTERVAL,
                             partialCover, null, true));
 
@@ -541,7 +518,7 @@ class MasterScheduleOverrideConflictIT extends AbstractIntegrationTest {
             List<UUID> childIds = jdbcTemplate.queryForList(
                     "SELECT id FROM bookings WHERE appointment_id = ? ORDER BY starts_at", UUID.class, appointmentId);
 
-            ResponseEntity<String> put = putOverride(master.masterId(), master.owner(),
+            ResponseEntity<String> put = putOverride(master.masterId(), master.user(),
                     new ScheduleOverrideRequest(FUTURE_DATE, ScheduleExceptionKind.DAY_OFF, WeekdayMode.INTERVAL,
                             List.of(), null, true));
 
@@ -578,7 +555,7 @@ class MasterScheduleOverrideConflictIT extends AbstractIntegrationTest {
             insertConfirmedBooking(clientId, master.masterId(), masterServiceId,
                     kyiv(FUTURE_DATE, LocalTime.of(10, 0)), kyiv(FUTURE_DATE, LocalTime.of(11, 0)));
 
-            ResponseEntity<String> preview = previewConflicts(master.masterId(), master.owner(),
+            ResponseEntity<String> preview = previewConflicts(master.masterId(), master.user(),
                     new OverrideConflictQueryRequest(FUTURE_DATE, FUTURE_DATE, ScheduleExceptionKind.DAY_OFF,
                             null, null, null));
 
@@ -598,7 +575,7 @@ class MasterScheduleOverrideConflictIT extends AbstractIntegrationTest {
                     kyiv(FUTURE_DATE, LocalTime.of(15, 0)), kyiv(FUTURE_DATE, LocalTime.of(16, 0)),
                     "Ihor", "Petrenko");
 
-            ResponseEntity<String> preview = previewConflicts(master.masterId(), master.owner(),
+            ResponseEntity<String> preview = previewConflicts(master.masterId(), master.user(),
                     new OverrideConflictQueryRequest(FUTURE_DATE, FUTURE_DATE, ScheduleExceptionKind.DAY_OFF,
                             null, null, null));
 
@@ -637,7 +614,7 @@ class MasterScheduleOverrideConflictIT extends AbstractIntegrationTest {
                             + "FROM generate_series(0, 500) AS n",
                     client.userId(), master.masterId(), masterServiceId, base, base);
 
-            ResponseEntity<String> preview = previewConflicts(master.masterId(), master.owner(),
+            ResponseEntity<String> preview = previewConflicts(master.masterId(), master.user(),
                     new OverrideConflictQueryRequest(FUTURE_DATE, FUTURE_DATE, ScheduleExceptionKind.DAY_OFF,
                             null, null, null));
 
@@ -663,7 +640,7 @@ class MasterScheduleOverrideConflictIT extends AbstractIntegrationTest {
             insertConfirmedBooking(client.userId(), master.masterId(), masterServiceId,
                     kyiv(FUTURE_DATE, LocalTime.of(10, 0)), kyiv(FUTURE_DATE, LocalTime.of(10, 30)));
 
-            ResponseEntity<String> preview = previewConflicts(master.masterId(), master.owner(),
+            ResponseEntity<String> preview = previewConflicts(master.masterId(), master.user(),
                     new OverrideConflictQueryRequest(FUTURE_DATE, FUTURE_DATE, ScheduleExceptionKind.DAY_OFF,
                             null, null, null));
 
@@ -706,7 +683,7 @@ class MasterScheduleOverrideConflictIT extends AbstractIntegrationTest {
                             + "FROM generate_series(0, 100) AS n",
                     client.userId(), master.masterId(), masterServiceId, base, base);
 
-            ResponseEntity<String> put = putOverride(master.masterId(), master.owner(),
+            ResponseEntity<String> put = putOverride(master.masterId(), master.user(),
                     new ScheduleOverrideRequest(FUTURE_DATE, ScheduleExceptionKind.DAY_OFF, WeekdayMode.INTERVAL,
                             List.of(), null, true));
 
@@ -752,7 +729,7 @@ class MasterScheduleOverrideConflictIT extends AbstractIntegrationTest {
             UUID booking3 = insertConfirmedBooking(client.userId(), master.masterId(), masterServiceId,
                     kyiv(FUTURE_DATE, LocalTime.of(11, 0)), kyiv(FUTURE_DATE, LocalTime.of(11, 30)));
 
-            ResponseEntity<String> put = putOverride(master.masterId(), master.owner(),
+            ResponseEntity<String> put = putOverride(master.masterId(), master.user(),
                     new ScheduleOverrideRequest(FUTURE_DATE, ScheduleExceptionKind.DAY_OFF, WeekdayMode.INTERVAL,
                             List.of(), null, true));
 
@@ -795,7 +772,7 @@ class MasterScheduleOverrideConflictIT extends AbstractIntegrationTest {
                     kyiv(FUTURE_DATE, LocalTime.of(15, 0)), kyiv(FUTURE_DATE, LocalTime.of(16, 0)),
                     "Ihor", "Petrenko");
 
-            ResponseEntity<String> put = putOverride(master.masterId(), master.owner(),
+            ResponseEntity<String> put = putOverride(master.masterId(), master.user(),
                     new ScheduleOverrideRequest(FUTURE_DATE, ScheduleExceptionKind.DAY_OFF, WeekdayMode.INTERVAL,
                             List.of(), null, true));
 
@@ -845,7 +822,7 @@ class MasterScheduleOverrideConflictIT extends AbstractIntegrationTest {
 
             for (int i = 0; i < 31; i++) {
                 LocalDate date = FUTURE_DATE.plusDays(i);
-                ResponseEntity<String> put = putOverride(master.masterId(), master.owner(),
+                ResponseEntity<String> put = putOverride(master.masterId(), master.user(),
                         new ScheduleOverrideRequest(date, ScheduleExceptionKind.DAY_OFF, List.of()));
 
                 assertThat(put.getStatusCode())

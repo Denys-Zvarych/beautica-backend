@@ -261,6 +261,11 @@ class BookingRateLimitFilterTest {
                 "PUT", "/api/v1/masters/" + masterId + "/overrides/" + date);
     }
 
+    private static MockHttpServletRequest deleteScheduleOverride(UUID masterId, LocalDate date) {
+        return new MockHttpServletRequest(
+                "DELETE", "/api/v1/masters/" + masterId + "/overrides/" + date);
+    }
+
     /** Phase 22.4 — the staff walk-in create, {@code POST /masters/{masterId}/bookings}. */
     private static MockHttpServletRequest postStaffBooking(UUID masterId) {
         return new MockHttpServletRequest("POST", "/api/v1/masters/" + masterId + "/bookings");
@@ -919,6 +924,58 @@ class BookingRateLimitFilterTest {
     }
 
     @Test
+    @DisplayName("should_return429_when_sameActorExceedsCapacityOnScheduleOverrideDeletePath")
+    void should_return429_when_sameActorExceedsCapacityOnScheduleOverrideDeletePath() throws Exception {
+        BookingRateLimitFilter filter = filterWithOverrideBuckets(singleSlotBuckets());
+        authenticateAs(UUID.randomUUID());
+        UUID masterId = UUID.randomUUID();
+        LocalDate date = LocalDate.now().plusDays(1);
+
+        filter.doFilterInternal(deleteScheduleOverride(masterId, date), new MockHttpServletResponse(), new MockFilterChain());
+
+        MockHttpServletResponse secondResponse = new MockHttpServletResponse();
+        MockFilterChain secondChain = new MockFilterChain();
+        filter.doFilterInternal(deleteScheduleOverride(masterId, date), secondResponse, secondChain);
+
+        assertThat(secondResponse.getStatus())
+                .as("DELETE /masters/{id}/overrides/{date} must be throttled on the override write bucket")
+                .isEqualTo(429);
+        assertThat(secondChain.getRequest()).isNull();
+    }
+
+    @Test
+    @DisplayName("should_shareBucket_when_overridePutAndDeleteCalledBySameActor")
+    void should_shareBucket_when_overridePutAndDeleteCalledBySameActor() throws Exception {
+        BookingRateLimitFilter filter = filterWithOverrideBuckets(singleSlotBuckets());
+        authenticateAs(UUID.randomUUID());
+        UUID masterId = UUID.randomUUID();
+        LocalDate date = LocalDate.now().plusDays(1);
+
+        filter.doFilterInternal(putScheduleOverride(masterId, date), new MockHttpServletResponse(), new MockFilterChain());
+
+        MockHttpServletResponse secondResponse = new MockHttpServletResponse();
+        filter.doFilterInternal(deleteScheduleOverride(masterId, date), secondResponse, new MockFilterChain());
+
+        assertThat(secondResponse.getStatus()).isEqualTo(429);
+    }
+
+    @Test
+    @DisplayName("should_notThrottle_when_overrideConflictsPreviewPostedRepeatedlyEvenWithExhaustedOverrideBucket")
+    void should_notThrottle_when_overrideConflictsPreviewPostedRepeatedlyEvenWithExhaustedOverrideBucket() throws Exception {
+        BookingRateLimitFilter filter = filterWithOverrideBuckets(singleSlotBuckets());
+        authenticateAs(UUID.randomUUID());
+        UUID masterId = UUID.randomUUID();
+
+        filter.doFilterInternal(postOverrideConflictsPreview(masterId), new MockHttpServletResponse(), new MockFilterChain());
+        MockHttpServletResponse secondResponse = new MockHttpServletResponse();
+        MockFilterChain secondChain = new MockFilterChain();
+        filter.doFilterInternal(postOverrideConflictsPreview(masterId), secondResponse, secondChain);
+
+        assertThat(secondResponse.getStatus()).isNotEqualTo(429);
+        assertThat(secondChain.getRequest()).isNotNull();
+    }
+
+    @Test
     @DisplayName("should_notShareBucket_when_declineAndScheduleOverrideAreBothCalledBySameActor")
     void should_notShareBucket_when_declineAndScheduleOverrideAreBothCalledBySameActor() throws Exception {
         // The two routes used to share ONE bucket (pre-D6); now they must NOT — exhausting either
@@ -1012,6 +1069,43 @@ class BookingRateLimitFilterTest {
 
         assertThat(second.getStatus()).isEqualTo(429);
         assertThat(secondChain.getRequest()).isNull();
+    }
+
+    @Test
+    @DisplayName("should_return429_when_weeklySchedulePostOrPutExceedsTheOverrideBucket")
+    void should_return429_when_weeklySchedulePostOrPutExceedsTheOverrideBucket() throws Exception {
+        // B581: a template save deletes overrides under the per-master advisory lock, so POST and PUT
+        // (incl. /{id}) share the override write bucket (one slot: POST consumes it, PUT is throttled).
+        BookingRateLimitFilter filter = filterWithOverrideBuckets(singleSlotBuckets());
+        authenticateAs(UUID.randomUUID());
+        String base = "/api/v1/masters/" + UUID.randomUUID() + "/weekly-schedules";
+
+        filter.doFilterInternal(new MockHttpServletRequest("POST", base), new MockHttpServletResponse(),
+                new MockFilterChain());
+        MockHttpServletResponse putResponse = new MockHttpServletResponse();
+        MockFilterChain putChain = new MockFilterChain();
+        filter.doFilterInternal(new MockHttpServletRequest("PUT", base + "/" + UUID.randomUUID()),
+                putResponse, putChain);
+
+        assertThat(putResponse.getStatus()).isEqualTo(429);
+        assertThat(putChain.getRequest()).isNull();
+    }
+
+    @Test
+    @DisplayName("should_passThrough_when_weeklySchedulesListed")
+    void should_passThrough_when_weeklySchedulesListed() throws Exception {
+        BookingRateLimitFilter filter = filterWithOverrideBuckets(singleSlotBuckets());
+        authenticateAs(UUID.randomUUID());
+        String path = "/api/v1/masters/" + UUID.randomUUID() + "/weekly-schedules";
+
+        for (int call = 0; call < 3; call++) {
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            MockFilterChain chain = new MockFilterChain();
+            filter.doFilterInternal(new MockHttpServletRequest("GET", path), response, chain);
+
+            assertThat(response.getStatus()).as("GET #%d", call + 1).isNotEqualTo(429);
+            assertThat(chain.getRequest()).isNotNull();
+        }
     }
 
     @Test

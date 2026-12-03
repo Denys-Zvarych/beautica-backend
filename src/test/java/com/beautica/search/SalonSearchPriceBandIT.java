@@ -406,8 +406,8 @@ class SalonSearchPriceBandIT extends AbstractIntegrationTest {
         UUID bookableDefId = seedService(bookableMaster, salonId, "FIXED",
                 new BigDecimal("600.00"), null, null, null, null);
 
-        // valid_from = today + 400. @FutureOrPresent on WeeklyScheduleRequest#validFrom has NO
-        // upper bound, so this is reachable over the public API.
+        // valid_from = today + 400. WeeklyScheduleRequest#validFrom has NO
+        // DTO-level upper bound, so this is reachable over the public API.
         UUID farFutureMaster = seedSalonMaster(salonId);
         seedFarFutureSchedule(farFutureMaster);
         seedService(farFutureMaster, salonId, "FIXED", new BigDecimal("90.00"), null, null, null, null);

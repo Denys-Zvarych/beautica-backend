@@ -366,24 +366,23 @@ class ScheduleDtoValidationTest {
         }
 
         @Test
-        @DisplayName("rejects validFrom when in the past (@FutureOrPresent)")
-        void should_reject_when_validFromPast() {
+        @DisplayName("accepts a past validFrom at the DTO layer (service answers SCHEDULE_RANGE_START_PAST)")
+        void should_accept_when_validFromPast() {
             var req = new WeeklyScheduleRequest(LocalDate.now().minusDays(1), null, List.of(day(1)));
 
             Set<ConstraintViolation<WeeklyScheduleRequest>> violations = validator.validate(req);
 
-            assertThat(hasViolationOn(violations, "validFrom")).isTrue();
+            assertThat(hasViolationOn(violations, "validFrom")).isFalse();
         }
 
         @Test
-        @DisplayName("rejects window (isWindowOrdered) when validTo is before validFrom")
-        void should_reject_when_validToBeforeValidFrom() {
+        @DisplayName("accepts validTo before validFrom at the DTO layer (service answers SCHEDULE_RANGE_INVERTED)")
+        void should_accept_when_validToBeforeValidFrom() {
             var req = new WeeklyScheduleRequest(FUTURE, FUTURE.minusDays(1), List.of(day(1)));
 
             Set<ConstraintViolation<WeeklyScheduleRequest>> violations = validator.validate(req);
 
-            assertThat(violations).isNotEmpty();
-            assertThat(hasViolationOn(violations, "windowOrdered")).isTrue();
+            assertThat(violations).isEmpty();
         }
 
         @Test

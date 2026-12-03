@@ -4,6 +4,8 @@ import com.beautica.booking.service.BookingMasterService;
 import com.beautica.common.DateRange;
 import com.beautica.common.cache.MasterCachePrefixEvictor;
 import com.beautica.common.exception.BusinessException;
+import com.beautica.common.exception.ScheduleErrorCode;
+import com.beautica.common.exception.ScheduleValidationException;
 import com.beautica.common.exception.NotFoundException;
 import com.beautica.common.security.AuthorizationService;
 import com.beautica.master.dto.EffectiveDayResponse;
@@ -33,6 +35,7 @@ import com.beautica.master.repository.ScheduleExtraHoursRepository;
 import com.beautica.master.repository.WeeklyScheduleRepository;
 import com.beautica.service.service.SalonCatalogCacheEvictor;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -83,6 +86,7 @@ import java.util.stream.Collectors;
  * <p><b>No N+1.</b> {@link #resolveEffectiveRange} bulk-loads overrides and overlapping templates for the
  * whole window in two queries, then folds each date in-memory via {@link DateRange}.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class MasterScheduleService {
@@ -144,28 +148,78 @@ public class MasterScheduleService {
     @Transactional
     public WeeklyScheduleResponse upsertWeeklySchedule(
             UUID actorId, UUID masterId, UUID scheduleId, WeeklyScheduleRequest request) {
+        return upsertWeeklySchedule(actorId, masterId, scheduleId, request, () -> { });
+    }
+
+    /**
+     * {@link #upsertWeeklySchedule(UUID, UUID, UUID, WeeklyScheduleRequest)} plus a hook run AFTER authorization
+     * and request validation and BEFORE the window-overlap check and the override delete. The production caller
+     * ({@code ScheduleOverrideConflictService#upsertWeeklyScheduleUnderLock}) passes the per-master advisory lock
+     * acquisition, so a template save serialises against a concurrent override PUT / booking write (B581) while
+     * this class keeps no {@code BookingRepository} dependency (the booking package already depends on this
+     * service, so the lock must be supplied from that side, never injected here — no cycle). A direct caller with
+     * the no-hook overload takes no lock, exactly like {@link #upsertOverride}.
+     */
+    @Transactional
+    public WeeklyScheduleResponse upsertWeeklySchedule(
+            UUID actorId, UUID masterId, UUID scheduleId, WeeklyScheduleRequest request,
+            Runnable acquireMasterLock) {
 
         Master master = loadActiveMaster(masterId);
         authz.enforceCanManageMasterSchedule(actorId, master);
 
         LocalDate validFrom = request.validFrom();
         LocalDate effectiveTo = request.validTo() != null ? request.validTo() : dateMath.cap();
-        dateMath.assertWithinBounds(validFrom, effectiveTo);
+        dateMath.assertWithinBoundsCoded(validFrom, effectiveTo);
 
         List<WeeklyScheduleDayRequest> days = request.days() != null ? request.days() : List.of();
-        days.forEach(this::validateDay);
+        days.forEach(this::validateWeeklyDay);
+        acquireMasterLock.run();
         assertNoWindowOverlap(masterId, scheduleId, new DateRange(validFrom, request.validTo()));
 
         MasterSearchVisibilityGuard.Snapshot searchBefore = searchVisibilityGuard.capture(List.of(masterId));
         WeeklySchedule schedule = resolveScheduleForUpsert(scheduleId, master);
+        // Snapshot BEFORE replaceDayCollections clears the collections (SCH-D12 option (f)).
+        TemplateCoverage before = scheduleId == null ? TemplateCoverage.NONE : TemplateCoverage.of(schedule);
         schedule.setValidFrom(validFrom);
         schedule.setValidTo(request.validTo());
         replaceDayCollections(schedule, days);
 
         WeeklySchedule saved = weeklyScheduleRepository.save(schedule);
+        TemplateCoverage after = TemplateCoverage.of(saved);
+        // Map BEFORE the bulk delete: it clears the persistence context.
+        WeeklyScheduleResponse response = scheduleMapper.toWeeklyScheduleResponse(saved);
+        replaceOverridesWhereTemplateChanged(actorId, masterId, before, after);
         searchVisibilityGuard.clearSearchCachesIfFlipped(searchBefore);
         evictSlotsAfterCommit(master);
-        return scheduleMapper.toWeeklyScheduleResponse(saved);
+        return response;
+    }
+
+    /**
+     * Phase 581 rev. 2 (SCH-D12 option (f)): deletes, in this transaction, the overrides that exist now, are dated
+     * {@code [max(validFrom, today), validTo ?: cap]} and sit on a date whose weekday changed or that newly entered
+     * the range. Everything else (unchanged weekdays, dates leaving a shrunk range, past dates) is kept. Extras and
+     * bookings are never touched (SCH-47, BOOK-E12).
+     */
+    private void replaceOverridesWhereTemplateChanged(
+            UUID actorId, UUID masterId, TemplateCoverage before, TemplateCoverage after) {
+        LocalDate today = dateMath.today();
+        LocalDate from = after.validFrom().isBefore(today) ? today : after.validFrom();
+        LocalDate to = after.validTo() != null ? after.validTo() : dateMath.cap();
+        if (from.isAfter(to)) {
+            return;
+        }
+        List<LocalDate> candidates = scheduleExceptionRepository.findDatesByMasterIdAndDateBetween(masterId, from, to);
+        List<LocalDate> dates = candidates.stream().filter(d -> after.changedFor(before, d)).toList();
+        if (dates.isEmpty()) {
+            log.info("Template save replaced overrides: actor={} master={} from={} to={} candidates={} deleted=0",
+                    actorId, masterId, from, to, candidates.size());
+            return;
+        }
+        // One bulk DELETE (children go via ON DELETE CASCADE, V71/V85); it clears the persistence context.
+        int deleted = scheduleExceptionRepository.deleteByMasterIdAndDateIn(masterId, dates);
+        log.info("Template save replaced overrides: actor={} master={} from={} to={} candidates={} deleted={}",
+                actorId, masterId, from, to, candidates.size(), deleted);
     }
 
     // ---- Step 3: per-date override upsert -----------------------------------------------
@@ -337,6 +391,39 @@ public class MasterScheduleService {
                 .ifPresent(scheduleExceptionRepository::delete);
         searchVisibilityGuard.clearSearchCachesIfFlipped(searchBefore);
         evictSlotsAfterCommit(master);
+    }
+
+    /** Whether {@code (master, date)} currently carries an override; one indexed existence statement. */
+    @Transactional(readOnly = true)
+    public boolean hasOverride(UUID masterId, LocalDate date) {
+        return scheduleExceptionRepository.existsByMasterIdAndDate(masterId, date);
+    }
+
+    /**
+     * Phase 580 (SCH-51): the TEMPLATE day (no override, no extras) of every date in {@code [from, to]} that
+     * currently carries an override — exactly the day each of those dates reverts to when its override is
+     * cleared. Dates without an override are absent (clearing them is a no-op that changes nothing). Two
+     * statements for the whole range (§E), never one per date.
+     */
+    @Transactional(readOnly = true)
+    public Map<LocalDate, EffectiveDayResponse> resolveTemplateDaysUnderOverrides(
+            UUID masterId, LocalDate from, LocalDate to) {
+        List<LocalDate> overridden = scheduleExceptionRepository
+                .findByMasterIdAndDateBetweenWithIntervals(masterId, from, to).stream()
+                .map(ScheduleException::getDate)
+                .toList();
+        if (overridden.isEmpty()) {
+            return Map.of();
+        }
+        List<ScheduleTemplate> windows = weeklyScheduleRepository
+                .findOverlappingRangeWithIntervals(masterId, from, to).stream()
+                .map(this::entityTemplate)
+                .toList();
+        Map<LocalDate, EffectiveDayResponse> days = new LinkedHashMap<>();
+        for (LocalDate date : overridden) {
+            days.put(date, resolveFromTemplate(date, firstCovering(windows, date)));
+        }
+        return days;
     }
 
     // ---- Step 5: single-date resolver ---------------------------------------------------
@@ -1089,6 +1176,21 @@ public class MasterScheduleService {
     // ---- validation ---------------------------------------------------------------------
 
     /**
+     * B582: weekly-template write path only — runs {@link #validateDay} and translates its 400
+     * {@link BusinessException} into {@code SCHEDULE_DAY_INVALID}. The underlying validators
+     * ({@link #assertIntervalsNonOverlapping}, {@link #resolveWindow}, {@link #validateDayTimes}) are shared
+     * with the override path and stay unchanged, so override bodies are byte-identical. The original message is
+     * deliberately dropped (D1).
+     */
+    private void validateWeeklyDay(WeeklyScheduleDayRequest day) {
+        try {
+            validateDay(day);
+        } catch (BusinessException ex) {
+            throw new ScheduleValidationException(ScheduleErrorCode.SCHEDULE_DAY_INVALID);
+        }
+    }
+
+    /**
      * Phase 15.8: validates one weekday by its mode. INTERVAL → interval non-overlap rules;
      * EXPLICIT_TIMES → discrete-time rules. Mode exclusivity (no intervals AND times on the same day) is a
      * DTO {@code @AssertTrue} invariant — here we trust {@link WeeklyScheduleDayRequest#effectiveMode()}.
@@ -1276,8 +1378,7 @@ public class MasterScheduleService {
             }
             DateRange existingRange = new DateRange(existing.getValidFrom(), existing.getValidTo());
             if (candidate.overlaps(existingRange)) {
-                throw new BusinessException("Schedule window overlaps an existing window starting "
-                        + existing.getValidFrom());
+                throw new ScheduleValidationException(ScheduleErrorCode.SCHEDULE_WINDOW_OVERLAP);
             }
         }
     }
