@@ -949,15 +949,16 @@ public interface BookingRepository extends JpaRepository<Booking, UUID>, Booking
      * salon fetch from {@code m.salon} to {@code b.salon}: the visit's address block is resolved
      * from the ITEM's own salon snapshot ({@code AppointmentDetailResponse#from} reads
      * {@code first.getSalon()}), which is real-property access and would otherwise lazy-load.
-     * {@code b.client} is deliberately
-     * NOT fetched — the appointment header carries the client, and the item projection does not read
-     * it.
+     * {@code b.client} is fetched (LEFT, a guest row has none) since B589: the review wall reads the client's
+     * own {@code is_review_account} flag on the per-item transitions, and a lazy proxy there cost one extra
+     * statement for every real provider (the item projection itself still does not read it).
      */
     @Query("""
             SELECT b FROM Booking b
             JOIN FETCH b.master m
             LEFT JOIN FETCH m.user
             LEFT JOIN FETCH b.salon
+            LEFT JOIN FETCH b.client
             JOIN FETCH b.masterService ms
             JOIN FETCH ms.serviceDefinition sd
             JOIN FETCH sd.serviceType
