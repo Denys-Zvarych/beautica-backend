@@ -3,13 +3,18 @@ package com.beautica.ops;
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.booking.BookingTestFixtures;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
@@ -40,9 +45,37 @@ class ReviewAccountOperatorStatsSqlIT extends AbstractIntegrationTest {
         fx = new BookingTestFixtures(restTemplate, jdbcTemplate, objectMapper, passwordEncoder);
     }
 
+    /**
+     * Loads the CLASSPATH copy ({@code src/test/resources/release-sql}) so the IT is self-contained: CI checks out the
+     * backend repo alone, with no root {@code docs/release}. {@link #should_matchRootDocs_when_rootCheckoutPresent} keeps
+     * the copies from drifting from the operator's scripts.
+     */
     private String script(String name) throws Exception {
-        String sql = Files.readString(RELEASE_DOCS.resolve(name)).strip();
+        String sql = classpathCopy(name).strip();
         return sql.endsWith(";") ? sql.substring(0, sql.length() - 1) : sql;
+    }
+
+    private static String classpathCopy(String name) throws Exception {
+        try (InputStream in = ReviewAccountOperatorStatsSqlIT.class.getResourceAsStream("/release-sql/" + name)) {
+            assertThat(in).as("classpath copy release-sql/%s", name).isNotNull();
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"daily-stats.sql", "tester-activity.sql", "tester-activity-daily.sql"})
+    @DisplayName("drift guard: the classpath copy is byte-equal to ../docs/release (skipped when the root repo is absent, e.g. CI)")
+    void should_matchRootDocs_when_rootCheckoutPresent(String name) throws Exception {
+        Path root = RELEASE_DOCS.resolve(name);
+        Assumptions.assumeTrue(Files.exists(root), "root docs/release not checked out");
+
+        byte[] copy;
+        try (InputStream in = ReviewAccountOperatorStatsSqlIT.class.getResourceAsStream("/release-sql/" + name)) {
+            copy = in.readAllBytes();
+        }
+
+        assertThat(copy).as("src/test/resources/release-sql/%s drifted from docs/release/%s — re-copy it", name, name)
+                .isEqualTo(Files.readAllBytes(root));
     }
 
     private Map<Integer, Long> dailyStats() throws Exception {
