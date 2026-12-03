@@ -381,7 +381,7 @@ class GuestMessageRoutingIT extends AbstractWalkInBookingSmsIT {
     void should_sendConfirmationToTelegramOnly_when_phoneLinked(BookingSmsDispatcher.Kind kind) {
         link(LINK_PHONE, ALLOWED_CHAT);
 
-        bookingSmsDispatcher.dispatch(kind, LINK_PHONE, CONFIRMATION_HEADLINE);
+        bookingSmsDispatcher.dispatch(kind, false, LINK_PHONE, CONFIRMATION_HEADLINE);
 
         assertThat(telegramTexts()).containsExactly(CONFIRMATION_HEADLINE);
         TURBOSMS.verify(0, postRequestedFor(urlEqualTo(TURBOSMS_PATH)));
@@ -395,7 +395,7 @@ class GuestMessageRoutingIT extends AbstractWalkInBookingSmsIT {
         link(LINK_PHONE, ALLOWED_CHAT);
         stubTelegram(500, "{\"ok\":false,\"error_code\":500,\"description\":\"Internal Server Error\"}");
 
-        bookingSmsDispatcher.dispatch(kind, LINK_PHONE, CONFIRMATION_HEADLINE);
+        bookingSmsDispatcher.dispatch(kind, false, LINK_PHONE, CONFIRMATION_HEADLINE);
 
         assertThat(telegramRequests()).hasSize(1);
         TURBOSMS.verify(1, postRequestedFor(urlEqualTo(TURBOSMS_PATH)));

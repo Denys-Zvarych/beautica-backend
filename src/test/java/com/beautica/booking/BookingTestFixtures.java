@@ -83,6 +83,42 @@ public class BookingTestFixtures {
         this.passwordEncoder = passwordEncoder;
     }
 
+    // ── B589 review-wall helpers (shared by the B589 ITs) ─────────────────────────────────────
+
+    /** Operator SQL, exactly as in prod: the only way {@code users.is_review_account} is ever set. */
+    public void flagReviewAccount(UUID userId) {
+        jdbcTemplate.update("UPDATE users SET is_review_account = true WHERE id = ?", userId);
+    }
+
+    /** Flags the user behind {@code masterId}, making that master a review provider. */
+    public void flagMasterUser(UUID masterId) {
+        jdbcTemplate.update("UPDATE users SET is_review_account = true WHERE id = (SELECT user_id FROM masters WHERE id = ?)",
+                masterId);
+    }
+
+    /** A unique throwaway e-mail for a B589 fixture user. */
+    public String reviewTestEmail(String tag) {
+        return "b589-" + tag + "-" + UUID.randomUUID() + "@beautica.test";
+    }
+
+    /** 10:00 Kyiv, {@code daysAhead} days from today (negative = past): inside the fixtures' 09:00-17:00 hours. */
+    public java.time.OffsetDateTime kyivSlot(int daysAhead) {
+        return ZonedDateTime.now(TimeZones.KYIV).plusDays(daysAhead).withHour(10).withMinute(0).withSecond(0)
+                .withNano(0).toOffsetDateTime();
+    }
+
+    /** A raw 60-minute APP booking row of {@code clientId} on a master's service ({@code salonId} null = independent). */
+    public UUID seedBooking(UUID clientId, UUID masterId, UUID serviceId, UUID salonId, String status, int daysFromNow) {
+        UUID id = UUID.randomUUID();
+        java.time.OffsetDateTime start = kyivSlot(daysFromNow);
+        jdbcTemplate.update(
+                "INSERT INTO bookings (id, client_id, master_id, master_service_id, salon_id, status, starts_at, ends_at, "
+                        + "price_at_booking, duration_minutes_at_booking, buffer_minutes_at_booking, booking_source, "
+                        + "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 500.00, 60, 0, 'APP', NOW(), NOW())",
+                id, clientId, masterId, serviceId, salonId, status, start, start.plusMinutes(60));
+        return id;
+    }
+
     /**
      * Resolves a real {@code cities.id} row for salon fixtures. This class does not extend
      * {@code AbstractIntegrationTest} (by design, see the class javadoc), so it cannot inherit

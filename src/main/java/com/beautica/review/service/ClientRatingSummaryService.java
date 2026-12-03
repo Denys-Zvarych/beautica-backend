@@ -50,8 +50,8 @@ public class ClientRatingSummaryService {
      * {@link com.beautica.review.repository.GuestRatingSql} (REV-36, one computation for card, list and detail).
      */
     @Transactional(readOnly = true)
-    public List<RatingBucket> guestDistributionFor(String phone) {
-        return zeroFilled(clientReviewRepository.countByGuestPhoneGroupByRating(phone).stream()
+    public List<RatingBucket> guestDistributionFor(String phone, UUID anchorBookingId) {
+        return zeroFilled(clientReviewRepository.countByGuestPhoneGroupByRating(phone, anchorBookingId).stream()
                 .collect(Collectors.toMap(RatingCountProjection::getRating, RatingCountProjection::getCount)));
     }
 

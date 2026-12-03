@@ -102,6 +102,7 @@ class StaffBookingServiceTest {
     @Mock private com.beautica.master.repository.MasterRepository masterRepository;
     @Mock private com.beautica.client.service.ClientPhoneAttachService clientPhoneAttachService;
     @Mock private WalkInCreateBudget walkInCreateBudget;
+    @Mock private com.beautica.common.security.ReviewAccountWall reviewAccountWall;
     @Mock private com.beautica.notification.service.NotificationOutboxService outboxService;
     @Mock private MasterServiceRepository masterServiceRepository;
     @Mock private BookingRepository bookingRepository;
@@ -140,7 +141,7 @@ class StaffBookingServiceTest {
      * profile, so ordering is deterministic here for the same reason it is there.
      */
     private BookingSmsDispatcher bookingSmsDispatcher() {
-        return new BookingSmsDispatcher(GuestMessageRouters.smsOnly(smsService), new SyncTaskExecutor());
+        return new BookingSmsDispatcher(GuestMessageRouters.smsOnly(smsService), new SyncTaskExecutor(), org.mockito.Mockito.mock(com.beautica.common.security.ReviewAccountWall.class));
     }
 
     private final UUID masterId = UUID.randomUUID();
@@ -160,7 +161,7 @@ class StaffBookingServiceTest {
                 bookingSmsDispatcher(), new BookingSmsProperties(),
                 Clock.fixed(NOW, ZoneOffset.UTC), appointmentService, inAppNotificationService,
                 new GuestCancelUrlBuilder(CANCEL_BASE_URL), GuestCancelTokenCipherFixtures.testCipher(),
-                clientPhoneAttachService, walkInCreateBudget, outboxService);
+                clientPhoneAttachService, walkInCreateBudget, outboxService, reviewAccountWall);
         org.mockito.Mockito.lenient().when(walkInCreateBudget.tryConsume(any())).thenReturn(true);
         // Lenient: rejection-path tests never reach the enrich() call, and MockitoExtension's
         // default STRICT_STUBS would otherwise flag this as an unnecessary stub for every one of
@@ -274,6 +275,36 @@ class StaffBookingServiceTest {
             create(command(guest(RAW_PHONE)));
 
             verifyNoInteractions(outboxService);
+        }
+
+        @Test
+        @DisplayName("B589 (CLI-103, GST-89): a review provider's walk-in skips the attach lookup, stays a guest and sends no SMS")
+        void should_skipAttachLookupAndSendNoSms_when_masterIsAReviewProvider() {
+            stubHappyPath(salonMaster(), assignment(null, null));
+            when(reviewAccountWall.requireSameSide(eq(staffUserId), eq(masterId))).thenReturn(true);
+
+            create(command(guest(RAW_PHONE)));
+
+            verify(clientPhoneAttachService, org.mockito.Mockito.never()).findAccountUnderHeldLock(any());
+            verify(clientPhoneAttachService, org.mockito.Mockito.never()).attachNew(any(com.beautica.user.User.class),
+                    any(Booking.class));
+            assertThat(captureSaved().getClient()).isNull();
+            verifyNoInteractions(smsService);
+        }
+
+        @Test
+        @DisplayName("B589 (BOOK-90): an actor on the other side of the review wall gets the unknown-master 404 and nothing is written")
+        void should_throwUnknownMaster404AndWriteNothing_when_actorCrossesTheWall() {
+            when(masterRepository.findByIdWithUserAndSalon(masterId)).thenReturn(Optional.of(salonMaster()));
+            when(reviewAccountWall.requireSameSide(eq(staffUserId), eq(masterId)))
+                    .thenThrow(new NotFoundException("Master not found or inactive"));
+
+            assertThatThrownBy(() -> create(command(guest(RAW_PHONE))))
+                    .isInstanceOf(NotFoundException.class)
+                    .hasMessage("Master not found or inactive");
+
+            verify(bookingRepository, never()).saveAll(any());
+            verifyNoInteractions(smsService);
         }
 
         @Test
@@ -939,7 +970,7 @@ class StaffBookingServiceTest {
                     salonCatalogCacheEvictor, new VisitPlanner(masterServiceRepository),
                     bookingSmsDispatcher(), properties, Clock.fixed(NOW, ZoneOffset.UTC), appointmentService,
                     inAppNotificationService, new GuestCancelUrlBuilder(CANCEL_BASE_URL),
-                    GuestCancelTokenCipherFixtures.testCipher(), clientPhoneAttachService, walkInCreateBudget, outboxService);
+                    GuestCancelTokenCipherFixtures.testCipher(), clientPhoneAttachService, walkInCreateBudget, outboxService, reviewAccountWall);
             stubHappyPath(salonMaster(), assignment(null, null));
 
             create(command(guest(RAW_PHONE)));

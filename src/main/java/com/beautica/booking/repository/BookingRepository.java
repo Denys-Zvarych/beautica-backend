@@ -949,15 +949,16 @@ public interface BookingRepository extends JpaRepository<Booking, UUID>, Booking
      * salon fetch from {@code m.salon} to {@code b.salon}: the visit's address block is resolved
      * from the ITEM's own salon snapshot ({@code AppointmentDetailResponse#from} reads
      * {@code first.getSalon()}), which is real-property access and would otherwise lazy-load.
-     * {@code b.client} is deliberately
-     * NOT fetched — the appointment header carries the client, and the item projection does not read
-     * it.
+     * {@code b.client} is fetched (LEFT, a guest row has none) since B589: the review wall reads the client's
+     * own {@code is_review_account} flag on the per-item transitions, and a lazy proxy there cost one extra
+     * statement for every real provider (the item projection itself still does not read it).
      */
     @Query("""
             SELECT b FROM Booking b
             JOIN FETCH b.master m
             LEFT JOIN FETCH m.user
             LEFT JOIN FETCH b.salon
+            LEFT JOIN FETCH b.client
             JOIN FETCH b.masterService ms
             JOIN FETCH ms.serviceDefinition sd
             JOIN FETCH sd.serviceType
@@ -2297,6 +2298,12 @@ public interface BookingRepository extends JpaRepository<Booking, UUID>, Booking
                AND guest_pii_anonymised_at IS NULL
                AND client_detached_at IS NULL
                AND booking_source IN ('LINK', 'STAFF')
+               AND NOT EXISTS (SELECT 1 FROM masters rm
+                                 LEFT JOIN users rmu ON rmu.id = rm.user_id
+                                 LEFT JOIN salons rs ON rs.id = rm.salon_id
+                                 LEFT JOIN users rso ON rso.id = rs.owner_id
+                                WHERE rm.id = bookings.master_id
+                                  AND (rmu.is_review_account OR rso.is_review_account))
             """, nativeQuery = true)
     int attachGuestRowsByPhone(@Param("phone") String phone, @Param("clientId") UUID clientId,
                                @Param("reason") String reason, @Param("at") Instant at);
@@ -2321,11 +2328,18 @@ public interface BookingRepository extends JpaRepository<Booking, UUID>, Booking
                        AND b.client_id IS NULL
                        AND b.guest_pii_anonymised_at IS NULL
                        AND b.client_detached_at IS NULL
-                       AND b.booking_source IN ('LINK', 'STAFF')) open_phones
+                       AND b.booking_source IN ('LINK', 'STAFF')
+                       AND NOT EXISTS (SELECT 1 FROM masters rm
+                                         LEFT JOIN users rmu ON rmu.id = rm.user_id
+                                         LEFT JOIN salons rs ON rs.id = rm.salon_id
+                                         LEFT JOIN users rso ON rso.id = rs.owner_id
+                                        WHERE rm.id = b.master_id
+                                          AND (rmu.is_review_account OR rso.is_review_account))) open_phones
               JOIN users u ON u.phone_number = open_phones.guest_phone
                           AND u.phone_verified_at IS NOT NULL
              WHERE u.role = 'CLIENT'
                AND u.is_active
+               AND NOT u.is_review_account
              ORDER BY random()
              LIMIT :limit
             """, nativeQuery = true)
@@ -2396,6 +2410,8 @@ public interface BookingRepository extends JpaRepository<Booking, UUID>, Booking
             SELECT b FROM Booking b
             JOIN FETCH b.master m
             LEFT JOIN FETCH m.user
+            LEFT JOIN FETCH m.salon msal
+            LEFT JOIN FETCH msal.owner
             JOIN FETCH b.masterService ms
             JOIN FETCH ms.serviceDefinition sd
             JOIN FETCH sd.serviceType

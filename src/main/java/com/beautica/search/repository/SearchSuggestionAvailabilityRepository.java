@@ -1,6 +1,8 @@
 package com.beautica.search.repository;
 
+import com.beautica.common.security.ReviewAccountRegistry;
 import com.beautica.master.repository.MasterBookabilitySql;
+import com.beautica.review.repository.ReviewSideSql;
 import com.beautica.master.service.ScheduleDateMath;
 import com.beautica.salon.repository.SalonSearchSql;
 import com.beautica.search.service.SearchService;
@@ -12,6 +14,7 @@ import org.springframework.stereotype.Repository;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -76,8 +79,13 @@ public class SearchSuggestionAvailabilityRepository {
      */
     private final ScheduleDateMath scheduleDateMath;
 
-    public SearchSuggestionAvailabilityRepository(ScheduleDateMath scheduleDateMath) {
+    // B590: the in-memory review-provider / review-salon id sets, bound as arrays into the side predicates.
+    private final ReviewAccountRegistry reviewAccountRegistry;
+
+    public SearchSuggestionAvailabilityRepository(ScheduleDateMath scheduleDateMath,
+                                                  ReviewAccountRegistry reviewAccountRegistry) {
         this.scheduleDateMath = scheduleDateMath;
+        this.reviewAccountRegistry = reviewAccountRegistry;
     }
 
     private static final String SQL =
@@ -89,12 +97,14 @@ public class SearchSuggestionAvailabilityRepository {
                     + "JOIN service_definitions sd ON sd.id = ms.service_def_id AND sd.is_active = true "
                     + "WHERE %s"
                     + "%s"
+                    + "%s"
                     + "UNION "
                     + "SELECT DISTINCT sd.category AS category, sd.service_type_id AS service_type_id "
                     + "FROM salons s "
                     + "JOIN service_definitions sd ON sd.owner_type = 'SALON' AND sd.owner_id = s.id "
                     + "AND sd.is_active = true "
                     + "WHERE s.is_active = true "
+                    + "%s"
                     + "%s"
                     + "%s";
 
@@ -119,7 +129,13 @@ public class SearchSuggestionAvailabilityRepository {
      * from the same two class-load-time constants above; no {@code %s} formatting is needed at all
      * because nothing here varies per call.
      */
-    private static final String ACTIVE_PLACES_SQL =
+    static String activePlacesSql(boolean reviewSide, boolean anyMaster, boolean anySalon) {
+        return ACTIVE_PLACES_HEAD + ReviewSideSql.discoverySideOfMaster("m", reviewSide, anyMaster)
+                + ACTIVE_PLACES_MIDDLE + ReviewSideSql.discoverySideOfSalon("s", reviewSide, anySalon)
+                + SALON_BOOKABLE_GATE;
+    }
+
+    private static final String ACTIVE_PLACES_HEAD =
             "SELECT DISTINCT " + SearchService.DISCOVERY_CITY_EXPR + " AS city_id, "
                     + SearchService.DISCOVERY_DISTRICT_EXPR + " AS district_id "
                     + "FROM masters m "
@@ -127,14 +143,15 @@ public class SearchSuggestionAvailabilityRepository {
                     + "LEFT JOIN salons sal ON sal.id = m.salon_id "
                     + "JOIN master_services ms ON ms.master_id = m.id AND ms.is_active = true "
                     + "JOIN service_definitions sd ON sd.id = ms.service_def_id AND sd.is_active = true "
-                    + "WHERE " + MASTER_ACTIVE_PREDICATE
-                    + "UNION "
+                    + "WHERE " + MASTER_ACTIVE_PREDICATE;
+
+    private static final String ACTIVE_PLACES_MIDDLE =
+            "UNION "
                     + "SELECT DISTINCT s.city_id AS city_id, s.district_id AS district_id "
                     + "FROM salons s "
                     + "JOIN service_definitions sd ON sd.owner_type = 'SALON' AND sd.owner_id = s.id "
                     + "AND sd.is_active = true "
-                    + "WHERE s.is_active = true "
-                    + SALON_BOOKABLE_GATE;
+                    + "WHERE s.is_active = true ";
 
     private static String captureMasterActivePredicate() {
         StringBuilder sb = new StringBuilder();
@@ -162,6 +179,12 @@ public class SearchSuggestionAvailabilityRepository {
      */
     @SuppressWarnings("unchecked")
     public List<Object[]> findAvailable(UUID cityId, UUID districtId) {
+        return findAvailable(cityId, districtId, false);
+    }
+
+    /** B590: {@code reviewSide} = the viewer's side of the review wall (SRCH-34/35). */
+    @SuppressWarnings("unchecked")
+    public List<Object[]> findAvailable(UUID cityId, UUID districtId, boolean reviewSide) {
         LocalityMode mode = LocalityMode.resolve(districtId, cityId);
         Map<String, Object> params = new HashMap<>();
         params.put("includedRole", SearchService.ROLE_INDEPENDENT_MASTER);
@@ -171,9 +194,12 @@ public class SearchSuggestionAvailabilityRepository {
             params.put("cityId", cityId);
         }
 
-        String sql = buildAvailabilitySql(mode);
+        Set<UUID> reviewMasters = reviewAccountRegistry.reviewMasterIds();
+        Set<UUID> reviewSalons = reviewAccountRegistry.reviewSalonIds();
+        String sql = buildAvailabilitySql(mode, reviewSide, !reviewMasters.isEmpty(), !reviewSalons.isEmpty());
         Query query = entityManager.createNativeQuery(sql);
         params.forEach(query::setParameter);
+        bindReviewSides(query, sql, reviewMasters, reviewSalons);
         bindToday(query, sql);
         return query.getResultList();
     }
@@ -189,10 +215,30 @@ public class SearchSuggestionAvailabilityRepository {
      */
     @SuppressWarnings("unchecked")
     public List<Object[]> findActivePlaces() {
-        Query query = entityManager.createNativeQuery(ACTIVE_PLACES_SQL);
+        return findActivePlaces(false);
+    }
+
+    /** B590: the active places of one viewer side. */
+    @SuppressWarnings("unchecked")
+    public List<Object[]> findActivePlaces(boolean reviewSide) {
+        Set<UUID> reviewMasters = reviewAccountRegistry.reviewMasterIds();
+        Set<UUID> reviewSalons = reviewAccountRegistry.reviewSalonIds();
+        String sql = activePlacesSql(reviewSide, !reviewMasters.isEmpty(), !reviewSalons.isEmpty());
+        Query query = entityManager.createNativeQuery(sql);
         query.setParameter("includedRole", SearchService.ROLE_INDEPENDENT_MASTER);
-        bindToday(query, ACTIVE_PLACES_SQL);
+        bindReviewSides(query, sql, reviewMasters, reviewSalons);
+        bindToday(query, sql);
         return query.getResultList();
+    }
+
+    /** Binds each review-side array only when the assembled SQL references it (real side + nothing flagged binds none). */
+    private static void bindReviewSides(Query query, String sql, Set<UUID> reviewMasters, Set<UUID> reviewSalons) {
+        if (sql.contains(":" + ReviewSideSql.REVIEW_MASTER_IDS_PARAM)) {
+            query.setParameter(ReviewSideSql.REVIEW_MASTER_IDS_PARAM, reviewMasters.toArray(UUID[]::new));
+        }
+        if (sql.contains(":" + ReviewSideSql.REVIEW_SALON_IDS_PARAM)) {
+            query.setParameter(ReviewSideSql.REVIEW_SALON_IDS_PARAM, reviewSalons.toArray(UUID[]::new));
+        }
     }
 
     private void bindToday(Query query, String sql) {
@@ -210,10 +256,17 @@ public class SearchSuggestionAvailabilityRepository {
      * in it.
      */
     static String buildAvailabilitySql(LocalityMode mode) {
+        return buildAvailabilitySql(mode, false, false, false);
+    }
+
+    /** B590: the side predicates are fixed literals from {@link ReviewSideSql}, chosen by a boolean — never request text. */
+    static String buildAvailabilitySql(LocalityMode mode, boolean reviewSide, boolean anyMaster, boolean anySalon) {
         return SQL.formatted(
                 MASTER_ACTIVE_PREDICATE,
                 MasterLocalityFragment.forMode(mode).sql,
+                ReviewSideSql.discoverySideOfMaster("m", reviewSide, anyMaster),
                 SalonLocalityFragment.forMode(mode).sql,
+                ReviewSideSql.discoverySideOfSalon("s", reviewSide, anySalon),
                 SALON_BOOKABLE_GATE);
     }
 

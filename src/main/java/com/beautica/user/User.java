@@ -252,6 +252,14 @@ public class User extends AuditableEntity {
     @Column(name = "privacy_policy_version", length = 32, updatable = false)
     private String privacyPolicyVersion;
 
+    /**
+     * Phase 589 (AUTH-90) — Google Play review account. Set ONLY by operator SQL ({@code users.is_review_account}, V273):
+     * read-only mapping, no setter, never in a DTO or request. Walls the account off from real users (BOOK-90).
+     */
+    @JsonIgnore
+    @Column(name = "is_review_account", nullable = false, insertable = false, updatable = false)
+    private boolean reviewAccount;
+
     protected User() {
     }
 
@@ -763,5 +771,10 @@ public class User extends AuditableEntity {
 
     public String getPrivacyPolicyVersion() {
         return privacyPolicyVersion;
+    }
+
+    /** AUTH-90 — operator-set review-account flag; read-only. */
+    public boolean isReviewAccount() {
+        return reviewAccount;
     }
 }

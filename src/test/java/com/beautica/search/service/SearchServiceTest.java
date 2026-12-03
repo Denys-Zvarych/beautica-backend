@@ -115,6 +115,11 @@ class SearchServiceTest {
     @Mock
     private StrictBookableResolver strictBookableResolver;
 
+    // B590: the viewer's side of the review wall; a plain mock answers false (real side) so every pre-existing
+    // assertion runs against the real-side SQL.
+    @Mock
+    private com.beautica.common.security.ReviewViewerSide reviewViewerSide;
+
     private SearchService service;
 
     private ArgumentCaptor<String> sqlCaptor;
@@ -124,7 +129,7 @@ class SearchServiceTest {
         service = new SearchService(
                 salonRepository, discoveryLocationResolver, serviceTypeSlugResolver,
                 platformCategoryLabelResolver, cacheManager, new ScheduleDateMath(FIXED_CLOCK),
-                strictBookableResolver);
+                strictBookableResolver, reviewViewerSide);
         ReflectionTestUtils.setField(service, "entityManager", entityManager);
         sqlCaptor = ArgumentCaptor.forClass(String.class);
         // The seam passes through the (cityId, districtId) pair by default;
@@ -234,6 +239,79 @@ class SearchServiceTest {
                 20,
                 null
         );
+    }
+
+    // ── B590 (SRCH-34/35) — viewer side of the review wall in the master / salon SQL ────
+
+    private static final java.util.UUID FLAGGED_MASTER = java.util.UUID.fromString("00000000-0000-0000-0000-0000000000aa");
+
+    private List<String> candidateSqlOf(int expectedCalls) {
+        ArgumentCaptor<String> candidate = ArgumentCaptor.forClass(String.class);
+        verify(strictBookableResolver, times(expectedCalls)).resolveCandidateQuery(candidate.capture(), any(), anyString());
+        return candidate.getAllValues();
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<java.util.Map<String, Object>> candidateParamsOf(int expectedCalls) {
+        ArgumentCaptor<java.util.Map<String, Object>> params = ArgumentCaptor.forClass(java.util.Map.class);
+        verify(strictBookableResolver, times(expectedCalls)).resolveCandidateQuery(anyString(), params.capture(), anyString());
+        return params.getAllValues();
+    }
+
+    @Test
+    @DisplayName("B590: a real viewer with nothing flagged runs the exact pre-B590 SQL (no side text, no bind) everywhere")
+    void should_addNothing_when_realViewerAndNothingFlagged() {
+        stubNativeQueries(List.of(), 0L);
+
+        service.searchMasters(cityRequest(), PageRequest.of(0, 20));
+
+        assertThat(sqlCaptor.getAllValues().get(0)).doesNotContain("reviewMasterIds");
+        assertThat(candidateSqlOf(1).get(0)).doesNotContain("reviewMasterIds");
+        assertThat(candidateParamsOf(1).get(0)).doesNotContainKey("reviewMasterIds");
+    }
+
+    @Test
+    @DisplayName("B590: a real viewer's master CANDIDATE query (only) excludes the bound flagged ids")
+    void should_excludeReviewMasters_when_realViewerSearchesMastersAndSomethingIsFlagged() {
+        when(reviewViewerSide.reviewMasterIds()).thenReturn(java.util.Set.of(FLAGGED_MASTER));
+        stubNativeQueries(List.of(), 0L);
+
+        service.searchMasters(cityRequest(), PageRequest.of(0, 20));
+
+        assertThat(sqlCaptor.getAllValues().get(0)).doesNotContain("reviewMasterIds");
+        assertThat(candidateSqlOf(1).get(0)).contains("AND NOT (m.id = ANY(:reviewMasterIds))")
+                .doesNotContain("NOT IN").doesNotContain("is_review_account");
+        assertThat((java.util.UUID[]) candidateParamsOf(1).get(0).get("reviewMasterIds"))
+                .containsExactly(FLAGGED_MASTER);
+    }
+
+    @Test
+    @DisplayName("B590: a review viewer's master search keeps ONLY the bound flagged ids (even when the set is empty)")
+    void should_includeOnlyReviewMasters_when_reviewViewerSearchesMasters() {
+        when(reviewViewerSide.reviewViewer()).thenReturn(true);
+        stubNativeQueries(List.of(), 0L);
+
+        service.searchMasters(cityRequest(), PageRequest.of(0, 20));
+
+        assertThat(candidateSqlOf(1).get(0)).contains("AND m.id = ANY(:reviewMasterIds)")
+                .doesNotContain("NOT (m.id");
+        assertThat((java.util.UUID[]) candidateParamsOf(1).get(0).get("reviewMasterIds")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("B590: the salon candidate query (which gates every salon result) carries the viewer's side")
+    void should_carryViewerSideInSalonCandidateQuery_when_searchingSalons() {
+        when(reviewViewerSide.reviewMasterIds()).thenReturn(java.util.Set.of(FLAGGED_MASTER));
+        service.searchSalons(new SalonSearchRequest(null, null, null, null, null, null, 0, 20, null),
+                PageRequest.of(0, 20));
+        when(reviewViewerSide.reviewViewer()).thenReturn(true);
+        service.searchSalons(new SalonSearchRequest(null, null, null, null, null, null, 0, 20, null),
+                PageRequest.of(0, 20));
+
+        List<String> candidates = candidateSqlOf(2);
+
+        assertThat(candidates.get(0)).contains("AND NOT (m.id = ANY(:reviewMasterIds))");
+        assertThat(candidates.get(1)).contains("AND m.id = ANY(:reviewMasterIds)").doesNotContain("NOT (m.id");
     }
 
     // ── bookability "today" — bound from the app Clock, never the DB clock ────

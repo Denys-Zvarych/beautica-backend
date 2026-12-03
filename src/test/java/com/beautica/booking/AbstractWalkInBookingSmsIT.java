@@ -429,6 +429,14 @@ abstract class AbstractWalkInBookingSmsIT extends AbstractStaffBookingIT {
         }
     }
 
+    /** A real CLIENT account that owns {@link #E164_PHONE} (verified), the number the walk-in fixtures type. */
+    protected UUID realClientWithVerifiedPhone() {
+        SeededUser client = insertUser("CLIENT", null);
+        jdbcTemplate.update("UPDATE users SET phone_number = ?, phone_verified_at = NOW() WHERE id = ?",
+                E164_PHONE, client.id());
+        return client.id();
+    }
+
     protected String sentText() throws Exception {
         List<LoggedRequest> requests = TURBOSMS.findAll(postRequestedFor(urlEqualTo(TURBOSMS_PATH)));
         assertThat(requests).as("exactly one SMS").hasSize(1);

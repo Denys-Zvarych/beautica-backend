@@ -189,6 +189,11 @@ app:
     # Test profile only — Base64 of 32 0x01 bytes (distinct from the outbox key on purpose).
     key: AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=
   internal-api-key: test-internal-api-key
+  review-account:
+    # B590 — the review-account registry's @Scheduled refresh never fires mid-test (same reasoning as the outbox drain
+    # below: a background reload landing inside a statement-count window flakes it). The first load is synchronous at
+    # startup; ITs that flip a flag call ReviewAccountRegistry#refresh() explicitly (ReviewAccountFixtures#publishFlags).
+    refresh-ms: 3600000
   guest-pii-retention:
     # Phase 373 — no job bean in tests; ITs drive GuestPiiAnonymisationService directly.
     enabled: false
@@ -203,6 +208,12 @@ app:
       job:
         fixed-delay-ms: 3600000
         initial-delay-ms: 3600000
+    reminder:
+      # CI flake (#251): the hard-wall-clock BookingReminderJob crons (hourly 24h sweep, 2h sweep) fired inside
+      # @SpringBootTest contexts mid statement-count capture window (LocalityDiscoveryPerfHardeningTest, SRCH-30),
+      # adding reads. "-" = Scheduled.CRON_DISABLED; ITs call sendReminders()/sweepTwoHour() directly.
+      cron-24h: "-"
+      cron-2h: "-"
 
 notification:
   outbox:

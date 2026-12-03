@@ -1,5 +1,6 @@
 package com.beautica.review.invite.service;
 
+import com.beautica.common.security.ReviewAccountWall;
 import com.beautica.booking.event.GuestBookingCompletedEvent;
 import com.beautica.booking.event.GuestVisitCompletedEvent;
 import com.beautica.config.BookingSmsProperties;
@@ -60,6 +61,7 @@ public class ReviewInviteScheduler {
     private final BookingSmsProperties bookingSmsProperties;
     private final Clock clock;
     private final TransactionTemplate requiresNew;
+    private final ReviewAccountWall reviewAccountWall;
 
     public ReviewInviteScheduler(ReviewInviteRepository reviewInviteRepository,
                                  ReviewInviteEligibility eligibility,
@@ -67,13 +69,15 @@ public class ReviewInviteScheduler {
                                  ReviewInviteProperties properties,
                                  BookingSmsProperties bookingSmsProperties,
                                  Clock clock,
-                                 PlatformTransactionManager transactionManager) {
+                                 PlatformTransactionManager transactionManager,
+                                 ReviewAccountWall reviewAccountWall) {
         this.reviewInviteRepository = reviewInviteRepository;
         this.eligibility = eligibility;
         this.quietHours = quietHours;
         this.properties = properties;
         this.bookingSmsProperties = bookingSmsProperties;
         this.clock = clock;
+        this.reviewAccountWall = reviewAccountWall;
         this.requiresNew = new TransactionTemplate(transactionManager);
         this.requiresNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -120,6 +124,14 @@ public class ReviewInviteScheduler {
 
     private void createInvite(VisitSnapshot visit, Instant completedAt) {
         if (!visit.isReviewInviteVisit()) {
+            return;
+        }
+        // B589 (GST-89) — a review provider's guest never gets a review invite: no row is created.
+        boolean reviewProvider = visit.bookingId() != null
+                ? reviewAccountWall.isReviewProviderBooking(visit.bookingId())
+                : reviewAccountWall.isReviewProviderVisit(visit.appointmentId());
+        if (reviewProvider) {
+            log.info("event=guest_message_suppressed kind=review_invite reason=review_provider");
             return;
         }
         Verdict verdict = eligibility.evaluate(visit);

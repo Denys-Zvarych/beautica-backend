@@ -348,8 +348,11 @@ class StaffBookingEndpointIT extends AbstractStaffBookingIT {
          *
          * <p>Re-baselined (B562) 21 -&gt; 22 together with {@code CREATE_FIXED_STATEMENTS} (15 -&gt; 16): the schedule-fit gate
          * reads the extra-hours row ({@code ScheduleExtraHoursRepository#findByMasterIdAndDate}), one fixed SELECT.
+         *
+         * <p>Re-baselined (B589) 22 -&gt; 23: the review wall reads the acting account's and the master's review flags in ONE
+         * fixed SELECT ({@code MasterRepository#findReviewSides}) before the service planner.
          */
-        private static final long WALK_IN_CREATE_DIFFERENT_ACTOR_STATEMENTS = 22L;
+        private static final long WALK_IN_CREATE_DIFFERENT_ACTOR_STATEMENTS = 23L;
 
         @Test
         @DisplayName("STATEMENT-COUNT GATE: admin creates a walk-in for a DIFFERENT performing master "

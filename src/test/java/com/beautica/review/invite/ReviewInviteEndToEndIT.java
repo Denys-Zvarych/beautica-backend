@@ -303,7 +303,7 @@ class ReviewInviteEndToEndIT extends AbstractReviewInviteIT {
     /** A scheduler identical to the bean but stamped by a fixed clock — the D3 boundary without touching the context. */
     private ReviewInviteScheduler fixedClockScheduler(Instant now) {
         return new ReviewInviteScheduler(reviewInviteRepository, eligibility, quietHours, reviewInviteProperties,
-                bookingSmsProperties, Clock.fixed(now, ZoneOffset.UTC), transactionManager);
+                bookingSmsProperties, Clock.fixed(now, ZoneOffset.UTC), transactionManager, org.mockito.Mockito.mock(com.beautica.common.security.ReviewAccountWall.class));
     }
 
     /** The retention job's erasure of a guest visit: items first, then the header (AppointmentRepository shape). */

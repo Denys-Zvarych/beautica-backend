@@ -122,6 +122,48 @@ class SalonGuestBookingSmsIT extends AbstractWalkInBookingSmsIT {
                 .doesNotContain(salonSlug);
     }
 
+    @Test
+    @DisplayName("B589: the salon master (not the owner) is a review account → the real drain completes the decline "
+            + "row and sends NO SMS")
+    void should_sendNoSms_when_salonMasterIsAReviewAccountAndBookingDeclined() throws Exception {
+        // B590: a guest create on a review provider's link is refused (GST-90), so the legacy cross-wall row is built the
+        // way it arises in production: the guest books while the master is still REAL, then the operator flags the master.
+        ResponseEntity<String> created = salonBook(salonMasterId, salonMasterService, tomorrowAt(LocalTime.of(12, 0)),
+                guestTokenProvider.generate(LINK_PHONE));
+        assertThat(created.getStatusCode()).as(created.getBody()).isEqualTo(HttpStatus.CREATED);
+        drainWorker.drain();
+        jdbcTemplate.update("UPDATE users SET is_review_account = true WHERE id = (SELECT user_id FROM masters WHERE id = ?)",
+                salonMasterId);
+        resetTurbosms();
+        UUID appointmentId = UUID.fromString(readJson(created.getBody()).path("appointmentId").asText());
+        UUID item = jdbcTemplate.queryForObject(
+                "SELECT id FROM bookings WHERE appointment_id = ? ORDER BY starts_at LIMIT 1", UUID.class, appointmentId);
+
+        int statusChangedBeforeDecline = statusChangedRows(item);
+
+        ResponseEntity<String> decline = restTemplate.exchange(
+                "/api/v1/appointments/" + appointmentId + "/services/" + item + "/decline",
+                HttpMethod.PATCH, new HttpEntity<>("{}", bearerHeaders(tokenFor(salon.ownerEmail()))), String.class);
+        drainWorker.drain();
+
+        assertThat(decline.getStatusCode()).as(decline.getBody()).isEqualTo(HttpStatus.NO_CONTENT);
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM bookings WHERE id = ?", String.class, item))
+                .as("the decline really ran, so the empty SMS journal below proves the wall and not a dead endpoint")
+                .isEqualTo("DECLINED");
+        assertThat(statusChangedRows(item) - statusChangedBeforeDecline)
+                .as("the decline wrote its own STATUS_CHANGED row (the dispatcher drop completes it, never leaves it retrying)")
+                .isEqualTo(1);
+        assertThat(TURBOSMS.findAll(postRequestedFor(urlEqualTo(TURBOSMS_PATH)))).isEmpty();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM notification_outbox WHERE status <> 'SENT'", Integer.class)).isZero();
+    }
+
+    private int statusChangedRows(UUID bookingId) {
+        return jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM notification_outbox WHERE event_type = 'STATUS_CHANGED' AND aggregate_id = ?",
+                Integer.class, bookingId);
+    }
+
     private ResponseEntity<String> salonBook(UUID masterId, UUID masterServiceId, OffsetDateTime startsAt,
                                              String token) {
         HttpHeaders headers = guestBookingHeaders();

@@ -89,6 +89,9 @@ class AppointmentServiceTest {
     @Mock
     private com.beautica.moderation.service.BookingBlockGuard bookingBlockGuard;
 
+    @Mock
+    private com.beautica.common.security.ReviewAccountWall reviewAccountWall;
+
     @InjectMocks
     private AppointmentService appointmentService;
 

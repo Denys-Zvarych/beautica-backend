@@ -97,7 +97,7 @@ class ProviderClientServiceTest {
     void should_carryGuestPhoneRating_when_guestCardIsRead() {
         List<RatingBucket> buckets = List.of(new RatingBucket(5, 1L), new RatingBucket(4, 1L),
                 new RatingBucket(3, 0L), new RatingBucket(2, 0L), new RatingBucket(1, 0L));
-        when(ratingSummaryService.guestDistributionFor(GUEST_PHONE)).thenReturn(buckets);
+        when(ratingSummaryService.guestDistributionFor(eq(GUEST_PHONE), any())).thenReturn(buckets);
         var row = guestCardRow(2, new BigDecimal("4.50"));
         when(repository.cardGuestBySalon(eq(salonId), eq(bookingId), any())).thenReturn(row);
         lenient().when(clientBlockService.blockedAmong(any(), anyCollection(), anyCollection()))
@@ -1202,7 +1202,7 @@ class ProviderClientServiceTest {
         UUID unknown = UUID.randomUUID();
         when(repository.findGuestAnchorPhoneBySalon(salonId, bookingId)).thenReturn(Optional.of(GUEST_PHONE));
         when(repository.findGuestAnchorPhoneBySalon(salonId, unknown)).thenReturn(Optional.empty());
-        when(repository.commentsOfGuestForSalon(GUEST_PHONE, salonId, 20, 0L)).thenReturn(List.of());
+        when(repository.commentsOfGuestForSalon(GUEST_PHONE, bookingId, salonId, 20, 0L)).thenReturn(List.of());
 
         var page = service.getComments(new SalonScope(salonId, null), new ClientRef.GuestAnchor(bookingId),
                 PageRequest.of(0, 20));
@@ -1210,8 +1210,8 @@ class ProviderClientServiceTest {
         assertThat(page.getTotalElements()).isZero();
         assertThatThrownBy(() -> service.getComments(new SalonScope(salonId, null), new ClientRef.GuestAnchor(unknown),
                 PageRequest.of(0, 20))).isInstanceOf(NotFoundException.class).hasMessage("CLIENT_NOT_FOUND");
-        verify(repository).commentsOfGuestForSalon(GUEST_PHONE, salonId, 20, 0L);
-        verify(repository, never()).countCommentsOfGuest(any());
+        verify(repository).commentsOfGuestForSalon(GUEST_PHONE, bookingId, salonId, 20, 0L);
+        verify(repository, never()).countCommentsOfGuest(any(), any());
     }
 
     @Test

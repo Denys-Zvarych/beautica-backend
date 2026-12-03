@@ -53,7 +53,7 @@ public class SearchSuggestionAvailability {
     @Cacheable(value = CACHE_NAME)
     @Transactional(readOnly = true)
     PlaceAvailability forPlace(SuggestionPlaceKey key) {
-        List<Object[]> rows = repository.findAvailable(key.cityId(), key.districtId());
+        List<Object[]> rows = repository.findAvailable(key.cityId(), key.districtId(), key.reviewSide());
         if (rows.isEmpty()) {
             return PlaceAvailability.EMPTY;
         }

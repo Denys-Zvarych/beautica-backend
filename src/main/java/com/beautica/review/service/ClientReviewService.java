@@ -60,6 +60,7 @@ public class ClientReviewService {
     private final ClientRatingEligibility eligibility;
     private final ClientReviewOwnership ownership;
     private final ModerationService moderationService;
+    private final com.beautica.common.security.ReviewAccountWall reviewAccountWall;
 
     static final String GUEST_DISABLED_MESSAGE = "Cannot review a guest booking — no client account exists";
     static final String NO_IDENTITY_MESSAGE = "Cannot review this booking — it has no client identity";
@@ -84,6 +85,8 @@ public class ClientReviewService {
         // equality inlined at the call site — the provider-authority predicate here is the same
         // non-trivial shape decline/complete/reschedule already share via enforceCan*).
         authz.enforceCanReviewClient(actorUserId, booking);
+        // B589 (BOOK-90): a legacy COMPLETED booking across the review wall answers the unknown-master 404.
+        reviewAccountWall.requireSameSideOrGuest(booking.getClient(), booking.getMaster());
 
         // 3. 400 if the booking is not COMPLETED. Unlike ReviewService#createReview (client-side),
         // this direction does NOT extend eligibility to an elapsed-but-unclosed CONFIRMED booking

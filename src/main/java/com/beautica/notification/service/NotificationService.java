@@ -675,7 +675,8 @@ public class NotificationService {
         // saturated smsSendExecutor must reach the drain's backpressure branch (row back to PENDING,
         // no attempt counted) instead of being swallowed and the row marked SENT with the SMS lost.
         // Safe to retry because the SMS is the ONLY side effect of every LINK-guest branch.
-        bookingSmsDispatcher.dispatchOrThrow(BookingSmsDispatcher.Kind.GUEST_PROVIDER_CANCELLATION, phone, text);
+        bookingSmsDispatcher.dispatchOrThrow(BookingSmsDispatcher.Kind.GUEST_PROVIDER_CANCELLATION,
+                lead.getMaster().getId(), phone, text);
     }
 
     /**
@@ -760,7 +761,8 @@ public class NotificationService {
         if (!guestRescheduleSmsBudget.tryReserve(booking.getId(), phone, outboxEntryId)) {
             return;
         }
-        bookingSmsDispatcher.dispatchOrThrow(BookingSmsDispatcher.Kind.GUEST_PROVIDER_RESCHEDULE, phone,
+        bookingSmsDispatcher.dispatchOrThrow(BookingSmsDispatcher.Kind.GUEST_PROVIDER_RESCHEDULE,
+                booking.getMaster().getId(), phone,
                 guestRescheduleSmsText.render(booking));
     }
 

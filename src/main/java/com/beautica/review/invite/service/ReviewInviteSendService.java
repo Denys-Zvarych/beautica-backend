@@ -203,6 +203,12 @@ public class ReviewInviteSendService {
             invite.skip(verdict.skipReason());
             return Optional.empty();
         }
+        // B589 (GST-89) — an invite scheduled before the flag was set is skipped, never sent.
+        // The flag rides the visit view this batch already read (no per-invite probe).
+        if (visit.reviewProvider()) {
+            invite.skip(ReviewInviteSkipReason.NOTHING_TO_REVIEW);
+            return Optional.empty();
+        }
         String rawToken = tokenGenerator.generateToken(TOKEN_BYTES);
         invite.markSent(ReviewInviteTokenHasher.hash(rawToken), now, now.plus(properties.ttl()));
         return Optional.of(new PreparedInviteSms(invite.getId(), visit.guestPhone(), smsText.render(rawToken)));

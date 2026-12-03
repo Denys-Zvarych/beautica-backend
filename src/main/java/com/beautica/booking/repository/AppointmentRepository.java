@@ -688,6 +688,13 @@ public interface AppointmentRepository extends JpaRepository<Appointment, UUID> 
                AND guest_pii_anonymised_at IS NULL
                AND client_detached_at IS NULL
                AND booking_source IN ('LINK', 'STAFF')
+               AND NOT EXISTS (SELECT 1 FROM bookings rb
+                                 JOIN masters rm ON rm.id = rb.master_id
+                                 LEFT JOIN users rmu ON rmu.id = rm.user_id
+                                 LEFT JOIN salons rs ON rs.id = rm.salon_id
+                                 LEFT JOIN users rso ON rso.id = rs.owner_id
+                                WHERE rb.appointment_id = appointments.id
+                                  AND (rmu.is_review_account OR rso.is_review_account))
             """, nativeQuery = true)
     int attachGuestVisitsByPhone(@org.springframework.data.repository.query.Param("phone") String phone,
                                  @org.springframework.data.repository.query.Param("clientId") java.util.UUID clientId,

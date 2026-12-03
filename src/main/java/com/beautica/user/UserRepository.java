@@ -70,7 +70,7 @@ public interface UserRepository extends JpaRepository<User, UUID>, TransactionLo
      * booking-time lookup and the retroactive attach ({@code ClientPhoneAttachService}); V261 mirrors it in SQL.
      */
     @Query("SELECT u FROM User u WHERE u.phoneNumber = :phone AND u.phoneVerifiedAt IS NOT NULL "
-            + "AND u.role = com.beautica.auth.Role.CLIENT AND u.isActive = true")
+            + "AND u.role = com.beautica.auth.Role.CLIENT AND u.isActive = true AND u.reviewAccount = false")
     Optional<User> findAttachableClientByVerifiedPhone(@Param("phone") String phoneE164);
 
     /** B527 (D7) — the account's VERIFIED phone (E.164), empty for an unverified / absent phone. PK lookup. */

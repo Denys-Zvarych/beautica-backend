@@ -95,7 +95,7 @@ class BookingReminderJobTwoHourTest {
         org.springframework.scheduling.annotation.Scheduled scheduled = BookingReminderJob.class
                 .getMethod("sweepTwoHour").getAnnotation(org.springframework.scheduling.annotation.Scheduled.class);
 
-        assertThat(scheduled.cron()).isEqualTo("0 5/15 * * * *");
+        assertThat(scheduled.cron()).isEqualTo("${app.booking.reminder.cron-2h:0 5/15 * * * *}");
     }
 
     @Test
@@ -417,7 +417,7 @@ class BookingReminderJobTwoHourTest {
         return new BookingReminderJob(bookingRepository, properties, events, Clock.fixed(now, ZoneOffset.UTC), meters,
                 com.beautica.booking.crypto.GuestCancelTokenCipherFixtures.testPageLinks("https://beautica.app"),
                 new RegisteredBookingReminderSweep(bookingRepository, outboxService, inAppNotificationService),
-                transactionManager);
+                transactionManager, org.mockito.Mockito.mock(com.beautica.common.security.ReviewAccountWall.class));
     }
 
     // ── phase 435 copy: independent vs salon variant, optional address line, visit phrase ──────────

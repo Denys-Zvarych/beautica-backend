@@ -216,9 +216,11 @@ public interface ClientReviewRepository extends JpaRepository<ClientReview, UUID
               FROM client_reviews cr
              WHERE cr.subject_guest_phone = :phone
                AND cr.moderation_status = 'VISIBLE'
+            """ + ReviewSideSql.AUTHOR_ON_BOUND_BOOKING_SIDE + """
              GROUP BY cr.rating
             """, nativeQuery = true)
-    List<RatingCountProjection> countByGuestPhoneGroupByRating(@Param("phone") String phone);
+    List<RatingCountProjection> countByGuestPhoneGroupByRating(@Param("phone") String phone,
+                                                               @Param("bookingId") UUID bookingId);
 
     /** B546 — a guest phone's computed rating: {@code avgRating} null and {@code reviewCount} 0 when unrated. */
     interface GuestRatingProjection {
@@ -232,8 +234,9 @@ public interface ClientReviewRepository extends JpaRepository<ClientReview, UUID
      * computation as the client card and list. Always exactly one row.
      */
     @Query(value = "SELECT g.avg_rating AS avgRating, g.review_count AS reviewCount FROM ("
-            + GuestRatingSql.AGGREGATE + "   AND cr.subject_guest_phone = :phone) g", nativeQuery = true)
-    GuestRatingProjection guestRatingByPhone(@Param("phone") String phone);
+            + GuestRatingSql.AGGREGATE + "   AND cr.subject_guest_phone = :phone\n"
+            + ReviewSideSql.AUTHOR_ON_BOUND_BOOKING_SIDE + ") g", nativeQuery = true)
+    GuestRatingProjection guestRatingByPhone(@Param("phone") String phone, @Param("bookingId") UUID bookingId);
 
     /**
      * Phase 415 — the parties of a client review: who answers for it (the salon when the review's own {@code salon_id}

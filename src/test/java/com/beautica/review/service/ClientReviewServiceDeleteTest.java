@@ -73,7 +73,8 @@ class ClientReviewServiceDeleteTest {
     void setUp() {
         service = new ClientReviewService(clientReviewRepository, bookingRepository, authz, eventPublisher,
                 new ClientRatingEligibility(new ClientRatingProperties(true)),
-                new ClientReviewOwnership(authz), moderationService);
+                new ClientReviewOwnership(authz), moderationService,
+                org.mockito.Mockito.mock(com.beautica.common.security.ReviewAccountWall.class));
     }
 
     // ── fixtures ────────────────────────────────────────────────────────────────

@@ -53,6 +53,7 @@ class LinkedBookingDetailsSenderTest {
     @Mock private GuestBookingDetailsText detailsText;
     @Mock private GuestMessageRouter guestMessageRouter;
     @Mock private TaskScheduler taskScheduler;
+    @Mock private com.beautica.common.security.ReviewAccountWall wall;
 
     private final BookingSmsProperties smsProperties = new BookingSmsProperties();
 
@@ -67,7 +68,7 @@ class LinkedBookingDetailsSenderTest {
         telegram = mock(TelegramProperties.class);
         lenient().when(telegram.enabled()).thenReturn(telegramEnabled);
         return new LinkedBookingDetailsSender(detailsText, guestMessageRouter, telegram, smsProperties, taskScheduler,
-                executor);
+                executor, wall);
     }
 
     private Runnable scheduledTask() {
@@ -101,6 +102,19 @@ class LinkedBookingDetailsSenderTest {
         scheduledTask().run();
 
         verify(guestMessageRouter).deliverTelegramOnly(CHAT, TEXT);
+    }
+
+    @Test
+    @DisplayName("B589: send nothing when the booking's provider is a review account")
+    void should_sendNothing_when_providerIsAReviewAccount() {
+        when(taskScheduler.getClock()).thenReturn(Clock.fixed(NOW, ZoneOffset.UTC));
+        when(wall.isReviewProviderBooking(BOOKING_ID)).thenReturn(true);
+        LinkedBookingDetailsSender sender = sender(true, new SyncTaskExecutor());
+        sender.scheduleAfterLink(CHAT, BOOKING_ID, PHONE_HASH);
+
+        scheduledTask().run();
+
+        verifyNoInteractions(detailsText, guestMessageRouter);
     }
 
     @Test
