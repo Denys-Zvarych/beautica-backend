@@ -411,6 +411,61 @@ public interface MasterRepository extends JpaRepository<Master, UUID> {
             """)
     Optional<Master> findByIdWithUserAndSalon(@Param("masterId") UUID masterId);
 
+
+    /**
+     * B589 (BOOK-90, D3) — {@code true} when the master's user, or its salon's owner, is a review account. The by-id twin
+     * of {@code ReviewAccountWall#isReviewProvider(Master)} for callers with no open session (after-commit and outbox
+     * drain paths): one PK-driven statement, nothing lazy touched.
+     */
+    @Query("""
+            SELECT COUNT(m) > 0 FROM Master m
+            LEFT JOIN m.user u
+            LEFT JOIN m.salon s
+            LEFT JOIN s.owner o
+            WHERE m.id = :masterId AND (u.reviewAccount = true OR o.reviewAccount = true)
+            """)
+    boolean isReviewProvider(@Param("masterId") UUID masterId);
+
+    /** B589 (GST-89) — {@code true} when the booking's master is a review provider (by booking id, no open session needed). */
+    @Query("""
+            SELECT COUNT(b) > 0 FROM Booking b
+            JOIN b.master m
+            LEFT JOIN m.user u
+            LEFT JOIN m.salon s
+            LEFT JOIN s.owner o
+            WHERE b.id = :bookingId AND (u.reviewAccount = true OR o.reviewAccount = true)
+            """)
+    boolean isReviewProviderBooking(@Param("bookingId") UUID bookingId);
+
+    /** B589 (GST-89) — {@code true} when the visit's master is a review provider (every item shares one master). */
+    @Query("""
+            SELECT COUNT(b) > 0 FROM Booking b
+            JOIN b.master m
+            LEFT JOIN m.user u
+            LEFT JOIN m.salon s
+            LEFT JOIN s.owner o
+            WHERE b.appointment.id = :appointmentId AND (u.reviewAccount = true OR o.reviewAccount = true)
+            """)
+    boolean isReviewProviderVisit(@Param("appointmentId") UUID appointmentId);
+
+    /** B589 — both sides of the wall for one acting account and one master, in ONE statement (the staff walk-in). */
+    interface ReviewSides {
+        boolean getActorFlag();
+
+        boolean getProviderFlag();
+    }
+
+    @Query("""
+            SELECT a.reviewAccount AS actorFlag,
+                   (COALESCE(u.reviewAccount, false) OR COALESCE(o.reviewAccount, false)) AS providerFlag
+            FROM Master m
+            LEFT JOIN m.user u
+            LEFT JOIN m.salon s
+            LEFT JOIN s.owner o, User a
+            WHERE m.id = :masterId AND a.id = :actorId
+            """)
+    Optional<ReviewSides> findReviewSides(@Param("masterId") UUID masterId, @Param("actorId") UUID actorId);
+
     /**
      * The id of the master's salon, <b>but only when that salon is owned by {@code ownerId}</b> and
      * still open — otherwise empty.
@@ -701,10 +756,14 @@ public interface MasterRepository extends JpaRepository<Master, UUID> {
             SELECT m FROM Master m
             JOIN FETCH m.user
             LEFT JOIN FETCH m.salon s
+            LEFT JOIN FETCH s.owner
             WHERE m.bookingSlug = :slug
               AND m.isActive = true
               AND (s IS NULL OR s.isActive = true)
             """)
+    // B590: the salon OWNER rides the same statement (LEFT JOIN FETCH s.owner, one more to-one on a PK/slug lookup): the guest
+    // create's review-wall check reads owner.isReviewAccount, and a lazy owner load there was one extra statement per
+    // real salon-master booking. Pinned by ReviewAccountBookLinkIT (statement count = pre-B589 baseline).
     Optional<Master> findByBookingSlugWithUser(@Param("slug") String slug);
 
     /**
@@ -762,6 +821,7 @@ public interface MasterRepository extends JpaRepository<Master, UUID> {
             SELECT m FROM Master m
             JOIN FETCH m.user
             JOIN FETCH m.salon s
+            LEFT JOIN FETCH s.owner
             WHERE m.id = :masterId
               AND s.bookingSlug = :salonSlug
               AND s.isActive = true

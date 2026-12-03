@@ -25,4 +25,7 @@ public interface ReviewInviteVisitView {
     String getPolicyVersion();
 
     boolean getHasUnreviewedCompleted();
+
+    /** B589 (GST-89): the visit's master is a review provider (own user or salon owner flagged). */
+    boolean getReviewProvider();
 }

@@ -388,7 +388,7 @@ class SearchSuggestionIT extends AbstractIntegrationTest {
         JsonNode result = data(get("?q=" + queryPrefix(type.nameUk()) + "&location.cityId=" + unknownCityId));
 
         assertThat(result).isEmpty();
-        verify(availabilityRepository, never()).findAvailable(unknownCityId, null);
+        verify(availabilityRepository, never()).findAvailable(unknownCityId, null, false);
     }
 
     // ── active-places short-circuit (audit-fix cycle 1, finding 2) ───────────────────────────────
@@ -404,21 +404,21 @@ class SearchSuggestionIT extends AbstractIntegrationTest {
         // contain it. Must be [] WITHOUT ever calling findAvailable(cityId, ...).
         JsonNode beforeSeed = data(get("?q=" + queryPrefix(type.nameUk()) + "&location.cityId=" + cityId));
         assertThat(beforeSeed).isEmpty();
-        verify(availabilityRepository, never()).findAvailable(cityId, null);
+        verify(availabilityRepository, never()).findAvailable(cityId, null, false);
 
         // Seed AFTER the active-places snapshot was cached: still short-circuited (accepted TTL
         // staleness, same contract as the per-place availability cache) — still zero repository calls.
         seedIndependentMasterOffering(cityId, null, type);
         JsonNode stillEmpty = data(get("?q=" + queryPrefix(type.nameUk()) + "&location.cityId=" + cityId));
         assertThat(stillEmpty).isEmpty();
-        verify(availabilityRepository, never()).findAvailable(cityId, null);
+        verify(availabilityRepository, never()).findAvailable(cityId, null, false);
 
         // Evict the active-places cache (TTL-expiry proxy) -> the next request rebuilds the
         // active-places snapshot, now sees cityId, and calls through to findAvailable exactly once.
         cacheManager.getCache(ACTIVE_PLACES_CACHE).clear();
         JsonNode afterEvict = data(get("?q=" + queryPrefix(type.nameUk()) + "&location.cityId=" + cityId));
         assertThat(findByType(afterEvict, "SERVICE", type.slug())).isNotNull();
-        verify(availabilityRepository, times(1)).findAvailable(cityId, null);
+        verify(availabilityRepository, times(1)).findAvailable(cityId, null, false);
     }
 
     @Test
@@ -433,7 +433,7 @@ class SearchSuggestionIT extends AbstractIntegrationTest {
                 + "&location.cityId=" + cityId + "&location.districtId=" + unknownDistrictId));
 
         assertThat(result).isEmpty();
-        verify(availabilityRepository, never()).findAvailable(null, unknownDistrictId);
+        verify(availabilityRepository, never()).findAvailable(null, unknownDistrictId, false);
     }
 
     @Test
@@ -507,7 +507,7 @@ class SearchSuggestionIT extends AbstractIntegrationTest {
         get("?q=" + queryPrefix(type.nameUk()) + "&location.cityId=" + cityId);
         get("?q=" + queryPrefix(type.nameUk()) + "&location.cityId=" + cityId);
 
-        verify(availabilityRepository, times(1)).findAvailable(cityId, null);
+        verify(availabilityRepository, times(1)).findAvailable(cityId, null, false);
     }
 
     @Test
@@ -521,7 +521,7 @@ class SearchSuggestionIT extends AbstractIntegrationTest {
         get("?q=" + queryPrefix(type.nameUk()) + "&location.cityId=" + cityId + "&location.districtId=" + districtId);
         get("?q=" + queryPrefix(type.nameUk()) + "&location.districtId=" + districtId);
 
-        verify(availabilityRepository, times(1)).findAvailable(null, districtId);
+        verify(availabilityRepository, times(1)).findAvailable(null, districtId, false);
     }
 
     @Test
@@ -536,8 +536,8 @@ class SearchSuggestionIT extends AbstractIntegrationTest {
         get("?q=" + queryPrefix(type.nameUk()) + "&location.cityId=" + cityA);
         get("?q=" + queryPrefix(type.nameUk()) + "&location.cityId=" + cityB);
 
-        verify(availabilityRepository, times(1)).findAvailable(cityA, null);
-        verify(availabilityRepository, times(1)).findAvailable(cityB, null);
+        verify(availabilityRepository, times(1)).findAvailable(cityA, null, false);
+        verify(availabilityRepository, times(1)).findAvailable(cityB, null, false);
     }
 
     @Test
@@ -555,7 +555,7 @@ class SearchSuggestionIT extends AbstractIntegrationTest {
         cacheManager.getCache(AVAILABILITY_CACHE).clear();
         get("?q=" + queryPrefix(type.nameUk()) + "&location.cityId=" + cityId);
 
-        verify(availabilityRepository, times(2)).findAvailable(cityId, null);
+        verify(availabilityRepository, times(2)).findAvailable(cityId, null, false);
     }
 
     // ── word-start / substring smoke (exhaustive matrix owned by SearchSuggestionServiceTest) ──

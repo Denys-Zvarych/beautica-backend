@@ -68,6 +68,8 @@ class ReviewServiceCacheTest {
     @MockBean MasterRepository masterRepository;
     @MockBean ApplicationEventPublisher eventPublisher;
     @MockBean InAppNotificationService inAppNotificationService;
+    // B589: createReview-only seam (void no-op); the @Cacheable read paths under test never call it.
+    @MockBean com.beautica.common.security.ReviewAccountWall reviewAccountWall;
 
     @Autowired ReviewService reviewService;
     @Autowired CacheManager cacheManager;

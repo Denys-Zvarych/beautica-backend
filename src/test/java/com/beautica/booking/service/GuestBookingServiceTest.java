@@ -97,7 +97,7 @@ class GuestBookingServiceTest {
                 GuestCancelTokenCipherFixtures.testCipher(),
                 java.time.Clock.fixed(OffsetDateTime.parse("2026-06-01T10:00:00Z").toInstant(), ZoneOffset.UTC),
                 inAppNotificationService, retiredBookingSlugGuard, salonGuestMasterResolver, guestTokenBookingCap,
-                bookingBlockGuard, guestTelegramLinkService, clientPhoneAttachService, transactionManager);
+                bookingBlockGuard, guestTelegramLinkService, clientPhoneAttachService, transactionManager, org.mockito.Mockito.mock(com.beautica.common.security.ReviewAccountWall.class));
 
         // Phase 337 fix: BookingSlotLockGuard.lockMasterAndAssertFree now re-checks bookability
         // AFTER the advisory lock (PostLockSlotGuard, closing the self-delete-race CRITICAL), fused
@@ -126,7 +126,7 @@ class GuestBookingServiceTest {
      * while still proving the service holds no {@code SmsService} of its own.
      */
     private BookingSmsDispatcher smsDispatcher() {
-        return new BookingSmsDispatcher(GuestMessageRouters.smsOnly(smsService), new SyncTaskExecutor());
+        return new BookingSmsDispatcher(GuestMessageRouters.smsOnly(smsService), new SyncTaskExecutor(), org.mockito.Mockito.mock(com.beautica.common.security.ReviewAccountWall.class));
     }
 
     @Test
@@ -255,7 +255,7 @@ class GuestBookingServiceTest {
                 GuestCancelTokenCipherFixtures.testCipher(),
                 java.time.Clock.fixed(OffsetDateTime.parse("2026-06-01T10:00:00Z").toInstant(), ZoneOffset.UTC),
                 inAppNotificationService, retiredBookingSlugGuard, salonGuestMasterResolver, guestTokenBookingCap,
-                bookingBlockGuard, realTelegram, clientPhoneAttachService, transactionManager);
+                bookingBlockGuard, realTelegram, clientPhoneAttachService, transactionManager, org.mockito.Mockito.mock(com.beautica.common.security.ReviewAccountWall.class));
 
         GuestBookingResponse response = withRealTelegram.createGuestBooking("Bearer guest.jwt.token", SLUG,
                 new GuestBookingRequest(serviceId, null, startsAt, "Олена", "Коваль", true, "2026-10-20"));

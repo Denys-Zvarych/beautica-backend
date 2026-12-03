@@ -5,6 +5,7 @@ import static com.beautica.client.provider.repository.ClientListSql.SALON_MASTER
 import static com.beautica.client.provider.repository.ClientListSql.SALON_WHERE;
 
 import com.beautica.review.repository.GuestRatingSql;
+import com.beautica.review.repository.ReviewSideSql;
 
 /**
  * B508 — the native statements behind the provider client card and visit history (CLI-42..45). The scope variants
@@ -126,7 +127,8 @@ final class ClientCardSql {
     // invalid, which the service turns into the uniform 404 anyway).
     private static final String CARD_GUEST_FROM = "\n  FROM (" + CARD_AGG + ") a\n"
             + "  CROSS JOIN LATERAL (" + GuestRatingSql.AGGREGATE
-            + "   AND cr.subject_guest_phone = (SELECT guest_phone FROM anchor)) gr\n";
+            + "   AND cr.subject_guest_phone = (SELECT guest_phone FROM anchor)\n"
+            + ReviewSideSql.AUTHOR_ON_BOUND_BOOKING_SIDE + "  ) gr\n";
 
     // B518 (GST-80): the registered phone rides the existing users join (no extra statement) and is NULL unless the
     // number is SMS-verified (V244 phone_verified_at) - the unverified number never leaves the database.

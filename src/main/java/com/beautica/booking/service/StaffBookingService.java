@@ -29,6 +29,7 @@ import com.beautica.notification.service.NotificationOutboxService;
 import com.beautica.salon.entity.Salon;
 import com.beautica.service.service.SalonCatalogCacheEvictor;
 import com.beautica.user.User;
+import com.beautica.common.security.ReviewAccountWall;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -180,6 +181,7 @@ public class StaffBookingService {
     private final WalkInCreateBudget walkInCreateBudget;
     /** B527 (NTF-67) — the attached client's receipt email rides the existing client-facing STATUS_CHANGED row. */
     private final NotificationOutboxService outboxService;
+    private final ReviewAccountWall reviewAccountWall;
 
     /**
      * Per-recipient ceiling on walk-in confirmation SMS, mirroring {@code PhoneOtpService}'s
@@ -275,6 +277,8 @@ public class StaffBookingService {
                 .filter(MasterBookability::isBookable)
                 .orElseThrow(() -> new NotFoundException("Master not found or inactive"));
         assertMasterInScope(master, cmd.scope(), actorId);
+        // B589 (BOOK-90) — the acting account and the master's provider must be on the same side of the review wall.
+        boolean reviewProvider = reviewAccountWall.requireSameSide(actorId, master.getId());
 
         // STAFF floor: "now" is bookable, the past is not. Deliberately NOT the shared ≥15-min guard.
         BookingStartsAtValidator.validateStaff(cmd.startsAt(), clock);
@@ -322,7 +326,10 @@ public class StaffBookingService {
         // seen by this lookup. Blocks are NOT consulted: a walk-in ignores blocks (MOD-28), attached or not.
         // Resolved BEFORE the per-phone cap: an attached visit has guest_phone NULL, so the cap must also count the
         // account's own STAFF visits or it would never trip for a registered client's phone.
-        User account = clientPhoneAttachService.findAccountUnderHeldLock(guestPhone).orElse(null);
+        // B589 (CLI-103, GST-89, D4) — a review provider's walk-in phone is never trusted: no attach lookup (the
+        // walk-in stays a plain guest) and, below, no SMS / Telegram, even when the number belongs to a real account.
+        User account = reviewProvider ? null
+                : clientPhoneAttachService.findAccountUnderHeldLock(guestPhone).orElse(null);
         assertWalkInSmsBudgetForPhone(guestPhone, account);
         // B527 audit cycle 2 — per-actor walk-in create budget (30/h), charged for EVERY create, matched phone or not, so
         // that its 429 carries no "this phone is a client" signal. After the per-phone cap and every validation above,
@@ -401,9 +408,9 @@ public class StaffBookingService {
         // after the persistence context closes, so touching a lazy association from there would be a
         // LazyInitializationException. EXACTLY ONE SMS for the whole visit (Phase 22.13); since phase
         // 435 it names no service at all, only the visit start and the master.
-        if (account == null) {
+        if (account == null && !reviewProvider) {
             registerWalkInConfirmationSms(
-                    guestPhone,
+                    reviewProvider, guestPhone,
                     buildWalkInConfirmationSms(saved.get(0), firstStart, lastEnd,
                             guestCancelUrlBuilder.build(cancelToken)));
         }
@@ -625,9 +632,9 @@ public class StaffBookingService {
      * <p>Whether anything actually leaves the building is not this method's business — see the
      * class Javadoc.
      */
-    private void registerWalkInConfirmationSms(String guestPhone, String smsText) {
+    private void registerWalkInConfirmationSms(boolean reviewProvider, String guestPhone, String smsText) {
         BookingAfterCommit.run(() -> bookingSmsDispatcher.dispatch(
-                BookingSmsDispatcher.Kind.WALK_IN_CONFIRMATION, guestPhone, smsText));
+                BookingSmsDispatcher.Kind.WALK_IN_CONFIRMATION, reviewProvider, guestPhone, smsText));
     }
 
     /**

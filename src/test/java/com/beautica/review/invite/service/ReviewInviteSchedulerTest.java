@@ -54,6 +54,8 @@ class ReviewInviteSchedulerTest {
     private ReviewInviteEligibility eligibility;
     @Mock
     private PlatformTransactionManager transactionManager;
+    @Mock
+    private com.beautica.common.security.ReviewAccountWall wall;
 
     private ReviewInviteScheduler scheduler;
     private final UUID appointmentId = UUID.randomUUID();
@@ -68,7 +70,7 @@ class ReviewInviteSchedulerTest {
         BookingSmsProperties sms = new BookingSmsProperties();
         sms.getSms().setEnabled(smsEnabled);
         return new ReviewInviteScheduler(repository, eligibility, new QuietHoursCalculator(props), props, sms,
-                Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
+                Clock.fixed(NOW, ZoneOffset.UTC), transactionManager, wall);
     }
 
     @Test
@@ -104,6 +106,19 @@ class ReviewInviteSchedulerTest {
 
         verify(repository).insertIfAbsent(any(), eq(appointmentId), eq(PHONE_HASHER.hash(PHONE).hash()),
                 eq("SCHEDULED"), eq(COMPLETED_AT.plusSeconds(7_200)), isNull(), eq(NOW));
+    }
+
+    @Test
+    @DisplayName("B589: a review provider's visit and booking get NO invite row at all")
+    void should_createNoInviteRow_when_providerIsAReviewAccount() {
+        stubTransaction();
+        stubVisit(BookingSource.LINK, false);
+        when(wall.isReviewProviderVisit(appointmentId)).thenReturn(true);
+
+        scheduler.onGuestVisitCompleted(new GuestVisitCompletedEvent(appointmentId, COMPLETED_AT));
+
+        verify(repository, never()).insertIfAbsent(any(), any(), any(), any(), any(), any(), any());
+        verifyNoInteractions(eligibility);
     }
 
     @Test
@@ -287,6 +302,7 @@ class ReviewInviteSchedulerTest {
             public boolean getAnonymised() { return false; }
             public String getPolicyVersion() { return ReviewInviteTestProperties.MIN_POLICY_VERSION; }
             public boolean getHasUnreviewedCompleted() { return true; }
+            public boolean getReviewProvider() { return false; }
         };
         when(repository.findBookingViews(List.of(bookingId))).thenReturn(List.of(view));
     }
@@ -305,6 +321,7 @@ class ReviewInviteSchedulerTest {
             public boolean getAnonymised() { return false; }
             public String getPolicyVersion() { return ReviewInviteTestProperties.MIN_POLICY_VERSION; }
             public boolean getHasUnreviewedCompleted() { return true; }
+            public boolean getReviewProvider() { return false; }
         };
         when(repository.findVisitViews(List.of(appointmentId))).thenReturn(List.of(view));
     }

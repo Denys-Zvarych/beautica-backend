@@ -1,5 +1,6 @@
 package com.beautica.search.service;
 
+import com.beautica.common.security.ReviewViewerSide;
 import com.beautica.search.dto.LocationFilter;
 import com.beautica.search.dto.SearchSuggestionResponse;
 import com.beautica.search.dto.SuggestionType;
@@ -49,14 +50,17 @@ public class SearchSuggestionService {
     private final SearchSuggestionCatalogue catalogue;
     private final SearchSuggestionAvailability availability;
     private final SearchSuggestionActivePlaces activePlaces;
+    private final ReviewViewerSide reviewViewerSide;
 
     public SearchSuggestionService(
             SearchSuggestionCatalogue catalogue,
             SearchSuggestionAvailability availability,
-            SearchSuggestionActivePlaces activePlaces) {
+            SearchSuggestionActivePlaces activePlaces,
+            ReviewViewerSide reviewViewerSide) {
         this.catalogue = catalogue;
         this.availability = availability;
         this.activePlaces = activePlaces;
+        this.reviewViewerSide = reviewViewerSide;
     }
 
     /**
@@ -76,7 +80,8 @@ public class SearchSuggestionService {
         SuggestionCatalogueSnapshot snapshot = catalogue.snapshot();
         PlaceAvailability place = resolvePlaceAvailability(SuggestionPlaceKey.of(
                 location != null ? location.cityId() : null,
-                location != null ? location.districtId() : null));
+                location != null ? location.districtId() : null,
+                reviewViewerSide.reviewViewer()));
 
         List<Candidate> candidates = new ArrayList<>();
         collectCategoryCandidates(snapshot, place, tokens, candidates);
@@ -108,7 +113,7 @@ public class SearchSuggestionService {
         if (key.isNational()) {
             return availability.forPlace(key);
         }
-        ActivePlaces active = activePlaces.snapshot();
+        ActivePlaces active = activePlaces.snapshot(key.reviewSide());
         boolean isActive = key.districtId() != null
                 ? active.districtIds().contains(key.districtId())
                 : active.cityIds().contains(key.cityId());

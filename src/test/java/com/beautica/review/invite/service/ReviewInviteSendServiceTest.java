@@ -80,6 +80,23 @@ class ReviewInviteSendServiceTest {
     }
 
     @Test
+    @DisplayName("B589: an invite of a review provider's visit is skipped, no token issued, nothing to send")
+    void should_skipAndSendNothing_when_providerIsAReviewAccount() {
+        ReviewInvite invite = scheduled(NOW.minus(Duration.ofMinutes(5)));
+        when(repository.claimDue(NOW, 50)).thenReturn(List.of(invite));
+        when(repository.findVisitViews(List.of(invite.getAppointmentId())))
+                .thenReturn(List.of(reviewProviderView(invite.getAppointmentId())));
+        when(eligibility.evaluateInBatch(any(), any())).thenReturn(new Verdict(PHONE_HASHER.hash(PHONE), null));
+
+        List<PreparedInviteSms> prepared = service.claimAndPrepare(NOW);
+
+        assertThat(prepared).isEmpty();
+        assertThat(invite.getStatus()).isEqualTo(ReviewInviteStatus.SKIPPED);
+        assertThat(invite.getTokenHash()).isNull();
+        verify(tokenGenerator, never()).generateToken(16);
+    }
+
+    @Test
     @DisplayName("a gate failing at send → SKIPPED with that reason, no token issued, nothing to send")
     void should_skipWithReason_when_gateFailsAtSend() {
         ReviewInvite invite = scheduled(NOW.minus(Duration.ofMinutes(5)));
@@ -339,6 +356,7 @@ class ReviewInviteSendServiceTest {
             public boolean getAnonymised() { return false; }
             public String getPolicyVersion() { return ReviewInviteTestProperties.MIN_POLICY_VERSION; }
             public boolean getHasUnreviewedCompleted() { return true; }
+            public boolean getReviewProvider() { return false; }
         };
     }
 
@@ -366,6 +384,21 @@ class ReviewInviteSendServiceTest {
             public boolean getAnonymised() { return false; }
             public String getPolicyVersion() { return ReviewInviteTestProperties.MIN_POLICY_VERSION; }
             public boolean getHasUnreviewedCompleted() { return true; }
+            public boolean getReviewProvider() { return false; }
+        };
+    }
+
+    private static ReviewInviteVisitView reviewProviderView(UUID appointmentId) {
+        return new ReviewInviteVisitView() {
+            public UUID getAppointmentId() { return appointmentId; }
+            public UUID getBookingId() { return null; }
+            public String getBookingSource() { return BookingSource.LINK.name(); }
+            public boolean getHasClient() { return false; }
+            public String getGuestPhone() { return PHONE; }
+            public boolean getAnonymised() { return false; }
+            public String getPolicyVersion() { return ReviewInviteTestProperties.MIN_POLICY_VERSION; }
+            public boolean getHasUnreviewedCompleted() { return true; }
+            public boolean getReviewProvider() { return true; }
         };
     }
 }

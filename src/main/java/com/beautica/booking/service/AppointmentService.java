@@ -28,6 +28,7 @@ import com.beautica.service.entity.MasterServiceAssignment;
 import com.beautica.service.service.SalonCatalogCacheEvictor;
 import com.beautica.user.User;
 import com.beautica.user.UserRepository;
+import com.beautica.common.security.ReviewAccountWall;
 import lombok.RequiredArgsConstructor;
 import org.springframework.lang.Nullable;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -97,6 +98,7 @@ public class AppointmentService {
     private final InAppNotificationService inAppNotificationService;
     // Phase 398 — refuses a create when the provider blocked this client account (BOOKING_UNAVAILABLE).
     private final BookingBlockGuard bookingBlockGuard;
+    private final ReviewAccountWall reviewAccountWall;
 
     /**
      * Creates a multi-service visit, or replays the idempotent one, and returns the enriched detail.
@@ -275,6 +277,12 @@ public class AppointmentService {
                 .filter(MasterBookability::isBookable)
                 .orElseThrow(() -> new NotFoundException("Master not found or inactive"));
 
+        // B589 (BOOK-90) — review wall, right after the master resolves and before any 400 / service lookup. The client
+        // row is the same single read as before, only loaded earlier (statement count unchanged).
+        User client = userRepository.findById(clientId)
+                .orElseThrow(() -> new NotFoundException("Client not found"));
+        reviewAccountWall.requireSameSide(client, master);
+
         OffsetDateTime firstStart = request.startsAt().toOffsetDateTime();
         // Same lead-time floor + max-window cap as the single-service create path (DRY).
         BookingStartsAtValidator.validate(firstStart, clock);
@@ -287,8 +295,6 @@ public class AppointmentService {
         OffsetDateTime lastEnd = items.get(items.size() - 1).endsAt();
 
         // Fix H3 shape: load + validate the client BEFORE the locks to keep the lock window tight.
-        User client = userRepository.findById(clientId)
-                .orElseThrow(() -> new NotFoundException("Client not found"));
         // Defence in depth: the controller @PreAuthorize already restricts to CLIENT.
         if (client.getRole() != Role.CLIENT) {
             throw new ForbiddenException("Only clients can create appointments");

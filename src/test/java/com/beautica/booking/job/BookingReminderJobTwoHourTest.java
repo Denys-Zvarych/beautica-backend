@@ -417,7 +417,7 @@ class BookingReminderJobTwoHourTest {
         return new BookingReminderJob(bookingRepository, properties, events, Clock.fixed(now, ZoneOffset.UTC), meters,
                 com.beautica.booking.crypto.GuestCancelTokenCipherFixtures.testPageLinks("https://beautica.app"),
                 new RegisteredBookingReminderSweep(bookingRepository, outboxService, inAppNotificationService),
-                transactionManager);
+                transactionManager, org.mockito.Mockito.mock(com.beautica.common.security.ReviewAccountWall.class));
     }
 
     // ── phase 435 copy: independent vs salon variant, optional address line, visit phrase ──────────

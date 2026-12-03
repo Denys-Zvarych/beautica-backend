@@ -32,6 +32,7 @@ class SearchSuggestionServiceTest {
     private SearchSuggestionCatalogue catalogue;
     private SearchSuggestionAvailability availability;
     private SearchSuggestionActivePlaces activePlaces;
+    private com.beautica.common.security.ReviewViewerSide reviewViewerSide;
     private SearchSuggestionService service;
 
     @BeforeEach
@@ -39,7 +40,8 @@ class SearchSuggestionServiceTest {
         catalogue = mock(SearchSuggestionCatalogue.class);
         availability = mock(SearchSuggestionAvailability.class);
         activePlaces = mock(SearchSuggestionActivePlaces.class);
-        service = new SearchSuggestionService(catalogue, availability, activePlaces);
+        reviewViewerSide = mock(com.beautica.common.security.ReviewViewerSide.class);
+        service = new SearchSuggestionService(catalogue, availability, activePlaces, reviewViewerSide);
     }
 
     private static CatalogueServiceEntry service(String slug, String nameUk, String categoryKey) {
@@ -318,11 +320,11 @@ class SearchSuggestionServiceTest {
         when(catalogue.snapshot()).thenReturn(new SuggestionCatalogueSnapshot(List.of(category), List.of()));
         when(availability.forPlace(any())).thenReturn(new PlaceAvailability(Set.of("NAILS"), Set.of()));
         UUID cityId = UUID.randomUUID();
-        when(activePlaces.snapshot()).thenReturn(new ActivePlaces(Set.of(cityId), Set.of()));
+        when(activePlaces.snapshot(false)).thenReturn(new ActivePlaces(Set.of(cityId), Set.of()));
 
         service.suggest("ман", 8, new LocationFilter(cityId, null));
 
-        org.mockito.Mockito.verify(availability).forPlace(new SuggestionPlaceKey(cityId, null));
+        org.mockito.Mockito.verify(availability).forPlace(new SuggestionPlaceKey(cityId, null, false));
     }
 
     // ── active-places short-circuit (audit-fix cycle 1, finding 2) ───────────────────────────────
@@ -344,7 +346,7 @@ class SearchSuggestionServiceTest {
         var category = new CatalogueCategoryEntry("NAILS", "Манікюр");
         when(catalogue.snapshot()).thenReturn(new SuggestionCatalogueSnapshot(List.of(category), List.of()));
         UUID cityId = UUID.randomUUID();
-        when(activePlaces.snapshot()).thenReturn(new ActivePlaces(Set.of(), Set.of()));
+        when(activePlaces.snapshot(false)).thenReturn(new ActivePlaces(Set.of(), Set.of()));
 
         List<SearchSuggestionResponse> result = service.suggest("ман", 8, new LocationFilter(cityId, null));
 
@@ -358,13 +360,13 @@ class SearchSuggestionServiceTest {
         var category = new CatalogueCategoryEntry("NAILS", "Манікюр");
         when(catalogue.snapshot()).thenReturn(new SuggestionCatalogueSnapshot(List.of(category), List.of()));
         UUID cityId = UUID.randomUUID();
-        when(activePlaces.snapshot()).thenReturn(new ActivePlaces(Set.of(cityId), Set.of()));
+        when(activePlaces.snapshot(false)).thenReturn(new ActivePlaces(Set.of(cityId), Set.of()));
         when(availability.forPlace(any())).thenReturn(new PlaceAvailability(Set.of("NAILS"), Set.of()));
 
         List<SearchSuggestionResponse> result = service.suggest("ман", 8, new LocationFilter(cityId, null));
 
         assertThat(result).extracting(SearchSuggestionResponse::label).containsExactly("Манікюр");
-        verify(availability).forPlace(new SuggestionPlaceKey(cityId, null));
+        verify(availability).forPlace(new SuggestionPlaceKey(cityId, null, false));
     }
 
     @Test
@@ -374,13 +376,13 @@ class SearchSuggestionServiceTest {
         when(catalogue.snapshot()).thenReturn(new SuggestionCatalogueSnapshot(List.of(category), List.of()));
         UUID cityId = UUID.randomUUID();
         UUID districtId = UUID.randomUUID();
-        when(activePlaces.snapshot()).thenReturn(new ActivePlaces(Set.of(), Set.of(districtId)));
+        when(activePlaces.snapshot(false)).thenReturn(new ActivePlaces(Set.of(), Set.of(districtId)));
         when(availability.forPlace(any())).thenReturn(new PlaceAvailability(Set.of("NAILS"), Set.of()));
 
         List<SearchSuggestionResponse> result = service.suggest("ман", 8, new LocationFilter(cityId, districtId));
 
         assertThat(result).extracting(SearchSuggestionResponse::label).containsExactly("Манікюр");
-        verify(availability).forPlace(new SuggestionPlaceKey(null, districtId));
+        verify(availability).forPlace(new SuggestionPlaceKey(null, districtId, false));
     }
 
     @Test
@@ -390,7 +392,7 @@ class SearchSuggestionServiceTest {
         when(catalogue.snapshot()).thenReturn(new SuggestionCatalogueSnapshot(List.of(category), List.of()));
         UUID cityId = UUID.randomUUID();
         UUID districtId = UUID.randomUUID();
-        when(activePlaces.snapshot()).thenReturn(new ActivePlaces(Set.of(cityId), Set.of()));
+        when(activePlaces.snapshot(false)).thenReturn(new ActivePlaces(Set.of(cityId), Set.of()));
 
         List<SearchSuggestionResponse> result = service.suggest("ман", 8, new LocationFilter(cityId, districtId));
 

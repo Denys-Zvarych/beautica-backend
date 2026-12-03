@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -162,11 +163,11 @@ class BlockCancelsFutureBookingsIT extends AbstractBookingBlockIT {
                 .isEqualTo(1);
         ArgumentCaptor<String> text = ArgumentCaptor.forClass(String.class);
         verify(bookingSmsDispatcher).dispatchOrThrow(
-                eq(BookingSmsDispatcher.Kind.GUEST_PROVIDER_CANCELLATION), eq(GUEST_PHONE), text.capture());
+                eq(BookingSmsDispatcher.Kind.GUEST_PROVIDER_CANCELLATION), any(java.util.UUID.class), eq(GUEST_PHONE), text.capture());
         assertThat(text.getValue()).startsWith("Beautica: Ваш запис ").contains("скасовано")
                 .doesNotContainIgnoringCase("блок");
         verify(bookingSmsDispatcher, never()).dispatchOrThrow(
-                eq(BookingSmsDispatcher.Kind.GUEST_PROVIDER_CANCELLATION), eq(OTHER_PHONE), anyString());
+                eq(BookingSmsDispatcher.Kind.GUEST_PROVIDER_CANCELLATION), any(java.util.UUID.class), eq(OTHER_PHONE), anyString());
     }
 
     @Test

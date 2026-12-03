@@ -156,6 +156,8 @@ class BookingServiceCacheTest {
     // all four tests below at context load with NoSuchBeanDefinitionException, not on an assertion.
     // The eviction paths exercised here use appointment-less bookings, so the mock is never called.
     @MockBean com.beautica.booking.repository.AppointmentRepository appointmentRepository;
+    // B589: void no-op seam (requireSameSideOrGuest) on decline/complete/cancel; never short-circuits eviction.
+    @MockBean com.beautica.common.security.ReviewAccountWall reviewAccountWall;
     // Phases 397/398: ClientBlockService (provider detail block state) and BookingBlockGuard (create-time block
     // refusal) entered the BookingService constructor. Same slice rule as above — supply them as mocks; the
     // eviction paths exercised here never reach either.

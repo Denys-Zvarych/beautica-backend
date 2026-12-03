@@ -185,7 +185,7 @@ class NotificationServiceTest {
 
         service.notifyBookingStatusChanged(BookingVisit.single(booking));
 
-        verify(bookingSmsDispatcher, org.mockito.Mockito.times(1)).dispatchOrThrow(eq(KIND), eq(GUEST_PHONE), anyString());
+        verify(bookingSmsDispatcher, org.mockito.Mockito.times(1)).dispatchOrThrow(eq(KIND), any(), eq(GUEST_PHONE), anyString());
         verify(emailService, never()).sendBookingDeclinedEmail(anyString(), any());
     }
 
@@ -226,12 +226,12 @@ class NotificationServiceTest {
     void should_propagateRejection_when_guestDeclineSmsExecutorSaturated() {
         Booking booking = buildGuestBookingMockForDecline(null);
         doThrow(new java.util.concurrent.RejectedExecutionException("saturated"))
-                .when(bookingSmsDispatcher).dispatchOrThrow(eq(KIND), eq(GUEST_PHONE), anyString());
+                .when(bookingSmsDispatcher).dispatchOrThrow(eq(KIND), any(), eq(GUEST_PHONE), anyString());
 
         assertThatThrownBy(() -> service.notifyBookingStatusChanged(BookingVisit.single(booking)))
                 .isInstanceOf(java.util.concurrent.RejectedExecutionException.class);
 
-        verify(bookingSmsDispatcher, never()).dispatch(any(), any(), any());
+        verify(bookingSmsDispatcher, never()).dispatch(any(), any(UUID.class), any(), any());
     }
 
     @Test
@@ -1029,13 +1029,15 @@ class NotificationServiceTest {
         lenient().when(msa.getServiceDefinition()).thenReturn(sd);
         lenient().when(booking.getMasterService()).thenReturn(msa);
 
+        lenient().when(booking.getMaster()).thenReturn(Master.builder().build());
+
         return booking;
     }
 
     /** The one text queued for the guest — fails if anything other than exactly one dispatch happened. */
     private String dispatchedText() {
         ArgumentCaptor<String> textCaptor = ArgumentCaptor.forClass(String.class);
-        verify(bookingSmsDispatcher).dispatchOrThrow(eq(KIND), eq(GUEST_PHONE), textCaptor.capture());
+        verify(bookingSmsDispatcher).dispatchOrThrow(eq(KIND), any(), eq(GUEST_PHONE), textCaptor.capture());
         return textCaptor.getValue();
     }
 
@@ -1055,7 +1057,7 @@ class NotificationServiceTest {
 
         service.notifyBookingRescheduledClient(booking);
 
-        verify(bookingSmsDispatcher).dispatchOrThrow(RESCHEDULE_KIND, GUEST_PHONE, RESCHEDULE_0108);
+        verify(bookingSmsDispatcher).dispatchOrThrow(eq(RESCHEDULE_KIND), any(), eq(GUEST_PHONE), eq(RESCHEDULE_0108));
         verifyNoMoreInteractions(bookingSmsDispatcher);
         verifyNoInteractions(emailService);
     }
@@ -1067,7 +1069,7 @@ class NotificationServiceTest {
 
         service.notifyBookingRescheduledClient(booking);
 
-        verify(bookingSmsDispatcher).dispatchOrThrow(RESCHEDULE_KIND, GUEST_PHONE, RESCHEDULE_0108);
+        verify(bookingSmsDispatcher).dispatchOrThrow(eq(RESCHEDULE_KIND), any(), eq(GUEST_PHONE), eq(RESCHEDULE_0108));
         verifyNoInteractions(emailService);
     }
 
@@ -1099,7 +1101,7 @@ class NotificationServiceTest {
     void should_propagateBackpressure_when_guestRescheduleSmsPoolSaturated() {
         Booking booking = lenientRouteBooking(BookingSource.LINK, null, BookingStatus.CONFIRMED, GUEST_PHONE);
         doThrow(new com.beautica.notification.sms.SmsBackpressureException("saturated"))
-                .when(bookingSmsDispatcher).dispatchOrThrow(eq(RESCHEDULE_KIND), eq(GUEST_PHONE), anyString());
+                .when(bookingSmsDispatcher).dispatchOrThrow(eq(RESCHEDULE_KIND), any(), eq(GUEST_PHONE), anyString());
 
         assertThatThrownBy(() -> service.notifyBookingRescheduledClient(booking))
                 .isInstanceOf(com.beautica.notification.sms.SmsBackpressureException.class);
@@ -1157,7 +1159,7 @@ class NotificationServiceTest {
 
         org.mockito.InOrder order = org.mockito.Mockito.inOrder(rescheduleSmsBudget, bookingSmsDispatcher);
         order.verify(rescheduleSmsBudget).tryReserve(booking.getId(), GUEST_PHONE, entryId);
-        order.verify(bookingSmsDispatcher).dispatchOrThrow(RESCHEDULE_KIND, GUEST_PHONE, RESCHEDULE_0108);
+        order.verify(bookingSmsDispatcher).dispatchOrThrow(eq(RESCHEDULE_KIND), any(), eq(GUEST_PHONE), eq(RESCHEDULE_0108));
     }
 
     @Test
@@ -1178,7 +1180,7 @@ class NotificationServiceTest {
 
         service.notifyBookingRescheduledClient(booking, UUID.randomUUID(), null);
 
-        verify(bookingSmsDispatcher).dispatchOrThrow(RESCHEDULE_KIND, GUEST_PHONE, RESCHEDULE_0108);
+        verify(bookingSmsDispatcher).dispatchOrThrow(eq(RESCHEDULE_KIND), any(), eq(GUEST_PHONE), eq(RESCHEDULE_0108));
     }
 
     // -------------------------------------------------------------------------
@@ -1339,7 +1341,7 @@ class NotificationServiceTest {
         }
 
         verify(bookingSmsDispatcher, org.mockito.Mockito.times(predicted ? 1 : 0))
-                .dispatchOrThrow(any(), any(), any());
+                .dispatchOrThrow(any(), any(), any(), any());
     }
 
     @ParameterizedTest
@@ -1417,6 +1419,7 @@ class NotificationServiceTest {
         lenient().when(booking.getStatus()).thenReturn(status);
         lenient().when(booking.getGuestPhone()).thenReturn(phone);
         lenient().when(booking.getStartsAt()).thenReturn(OffsetDateTime.parse("2026-08-01T10:00:00+03:00"));
+        lenient().when(booking.getMaster()).thenReturn(Master.builder().build());
         return booking;
     }
 

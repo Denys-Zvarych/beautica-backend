@@ -110,6 +110,8 @@ class ReviewControllerTest {
     @MockBean private ReviewService reviewService;
     /** Backs the real {@link ReviewViewerService} (phase 395 authoredByViewer). */
     @MockBean private ReviewRepository reviewRepository;
+    /** B590: the real {@link ReviewViewerService} asks it whether a review's provider is hidden (default: no). */
+    @MockBean private com.beautica.common.security.ReviewViewerSide reviewViewerSide;
     @MockBean(name = "authz") private AuthorizationService authorizationService;
     @MockBean private JwtTokenProvider jwtTokenProvider;
 

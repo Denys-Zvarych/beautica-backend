@@ -39,12 +39,13 @@ class ReviewViewerServiceTest {
 
     @Mock private ReviewService reviewService;
     @Mock private ReviewRepository reviewRepository;
+    @Mock private com.beautica.common.security.ReviewViewerSide reviewViewerSide;
 
     private ReviewViewerService service;
 
     @BeforeEach
     void setUp() {
-        service = new ReviewViewerService(reviewService, reviewRepository);
+        service = new ReviewViewerService(reviewService, reviewRepository, reviewViewerSide);
     }
 
     @Test
@@ -140,5 +141,17 @@ class ReviewViewerServiceTest {
     private static SalonReviewResponse salonReview() {
         return new SalonReviewResponse(UUID.randomUUID(), MASTER_ID, "Ірина", "Т.", "Олена К.", "Манікюр", 4,
                 "Добре", CREATED, false, ReviewSource.APP);
+    }
+
+    @Test
+    @DisplayName("B590: a review of a provider on the other side of the wall answers like an unknown review")
+    void should_throwNotFound_when_reviewProviderIsOnTheOtherSide() {
+        ReviewResponse review = review();
+        when(reviewService.getReview(review.id())).thenReturn(review);
+        when(reviewViewerSide.hidesMaster(review.masterId())).thenReturn(true);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.getReview(review.id(), VIEWER_ID))
+                .isInstanceOf(com.beautica.common.exception.NotFoundException.class)
+                .hasMessage("Review not found");
     }
 }

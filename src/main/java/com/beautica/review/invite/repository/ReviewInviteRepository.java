@@ -1,6 +1,7 @@
 package com.beautica.review.invite.repository;
 
 import com.beautica.review.invite.entity.ReviewInvite;
+import com.beautica.review.repository.ReviewSideSql;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -92,7 +93,10 @@ public interface ReviewInviteRepository extends JpaRepository<ReviewInvite, UUID
                    EXISTS (SELECT 1 FROM bookings b
                            WHERE b.appointment_id = a.id AND b.status = 'COMPLETED'
                              AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.booking_id = b.id))
-                                                           AS hasUnreviewedCompleted
+                                                           AS hasUnreviewedCompleted,
+                   EXISTS (SELECT 1 FROM bookings rb WHERE rb.appointment_id = a.id
+                           AND\s""" + ReviewSideSql.SIDE_OF_VISIT_ITEM_MASTER + """
+            )                                              AS reviewProvider
             FROM appointments a
             WHERE a.id IN (:appointmentIds)
             """, nativeQuery = true)
@@ -131,7 +135,9 @@ public interface ReviewInviteRepository extends JpaRepository<ReviewInvite, UUID
                    b.guest_privacy_policy_version          AS policyVersion,
                    (b.status = 'COMPLETED'
                     AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.booking_id = b.id))
-                                                           AS hasUnreviewedCompleted
+                                                           AS hasUnreviewedCompleted,
+                   """ + ReviewSideSql.SIDE_OF_BOOKING_ROW_MASTER + """
+                                                           AS reviewProvider
             FROM bookings b
             WHERE b.id IN (:bookingIds) AND b.appointment_id IS NULL
             """, nativeQuery = true)

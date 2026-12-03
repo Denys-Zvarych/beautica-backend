@@ -1,5 +1,6 @@
 package com.beautica.booking.job;
 
+import com.beautica.common.security.ReviewAccountWall;
 import com.beautica.booking.domain.GuestSmsProviderText;
 import com.beautica.booking.domain.GuestSmsServiceName;
 import com.beautica.booking.domain.GuestVisitAddress;
@@ -112,6 +113,8 @@ public class BookingReminderJob {
      * its own ({@code REQUIRES_NEW}) first, so its claimed booking rows are not held locked through the guest leg.
      */
     private final TransactionTemplate guestLegTx;
+    /** B589 (GST-89) — a review provider's guest gets no reminder. */
+    private final ReviewAccountWall reviewAccountWall;
 
     public BookingReminderJob(
             BookingRepository bookingRepository,
@@ -121,7 +124,8 @@ public class BookingReminderJob {
             MeterRegistry meterRegistry,
             GuestBookingPageLinks pageLinks,
             RegisteredBookingReminderSweep registeredReminders,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager,
+            ReviewAccountWall reviewAccountWall) {
         this.bookingRepository = bookingRepository;
         this.smsProperties = smsProperties;
         this.events = events;
@@ -130,6 +134,7 @@ public class BookingReminderJob {
         this.pageLinks = pageLinks;
         this.registeredReminders = registeredReminders;
         this.guestLegTx = new TransactionTemplate(transactionManager);
+        this.reviewAccountWall = reviewAccountWall;
     }
 
     /**
@@ -431,6 +436,12 @@ public class BookingReminderJob {
         // the erase cancels upcoming rows before wiping — but a null must never reach the SMS sender.
         if (booking.getGuestPhone() == null) {
             log.warn("Guest reminder skipped: booking {} has no guestPhone", booking.getId());
+            return;
+        }
+        // B589 (GST-89) — inside the sweep's transaction (the salon owner's flag is lazy): a review provider's guest
+        // is never reminded; the claim already flipped reminder_sent, so it is not retried.
+        if (reviewAccountWall.isReviewProvider(booking.getMaster())) {
+            log.info("event=guest_message_suppressed kind=reminder reason=review_provider");
             return;
         }
         try {

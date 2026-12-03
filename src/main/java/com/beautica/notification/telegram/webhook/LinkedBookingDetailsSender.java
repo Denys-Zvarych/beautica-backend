@@ -1,5 +1,6 @@
 package com.beautica.notification.telegram.webhook;
 
+import com.beautica.common.security.ReviewAccountWall;
 import com.beautica.booking.service.GuestBookingDetailsText;
 import com.beautica.config.BookingSmsProperties;
 import com.beautica.config.TelegramProperties;
@@ -58,19 +59,22 @@ public class LinkedBookingDetailsSender {
     private final BookingSmsProperties bookingSmsProperties;
     private final TaskScheduler taskScheduler;
     private final TaskExecutor sendExecutor;
+    private final ReviewAccountWall reviewAccountWall;
 
     public LinkedBookingDetailsSender(GuestBookingDetailsText detailsText,
                                       GuestMessageRouter guestMessageRouter,
                                       TelegramProperties telegramProperties,
                                       BookingSmsProperties bookingSmsProperties,
                                       TaskScheduler taskScheduler,
-                                      @Qualifier("telegramDetailsExecutor") TaskExecutor sendExecutor) {
+                                      @Qualifier("telegramDetailsExecutor") TaskExecutor sendExecutor,
+                                      ReviewAccountWall reviewAccountWall) {
         this.detailsText = detailsText;
         this.guestMessageRouter = guestMessageRouter;
         this.telegramProperties = telegramProperties;
         this.bookingSmsProperties = bookingSmsProperties;
         this.taskScheduler = taskScheduler;
         this.sendExecutor = sendExecutor;
+        this.reviewAccountWall = reviewAccountWall;
     }
 
     /** Schedules the details message for {@code chatId}; returns at once and never throws. */
@@ -102,6 +106,11 @@ public class LinkedBookingDetailsSender {
             return;
         }
         try {
+            // B589 (GST-89) — a review provider's guest gets no Telegram message either.
+            if (reviewAccountWall.isReviewProviderBooking(bookingId)) {
+                logResult("REVIEW_PROVIDER");
+                return;
+            }
             Optional<String> text = detailsText.render(bookingId, provenPhoneHash);
             if (text.isEmpty()) {
                 logResult("NOTHING_TO_CONFIRM");

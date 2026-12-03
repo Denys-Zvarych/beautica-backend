@@ -9,6 +9,7 @@ import com.beautica.booking.entity.Booking;
 import com.beautica.booking.repository.BookingRepository;
 import com.beautica.common.RatingBucket;
 import com.beautica.common.exception.BusinessException;
+import com.beautica.common.security.ReviewAccountWall;
 import com.beautica.common.exception.ForbiddenException;
 import com.beautica.common.PageResponse;
 import com.beautica.common.exception.NotFoundException;
@@ -66,6 +67,8 @@ public class ReviewService {
     // Phase 333 — see InAppNotificationService's class javadoc for why this is a separate seam,
     // never derived from the eventPublisher/outbox side-effects above.
     private final InAppNotificationService inAppNotificationService;
+    // B589 (BOOK-90): a legacy booking across the review wall is not reviewable (the unknown-master 404).
+    private final ReviewAccountWall reviewAccountWall;
 
     /**
      * Absolute-instant "now" for {@link BookingClosureRule#isReviewEligible} — {@link
@@ -95,6 +98,7 @@ public class ReviewService {
             throw new ForbiddenException("Not authorized to review this booking");
         }
 
+        reviewAccountWall.requireSameSideOrGuest(booking.getClient(), booking.getMaster());
         requireReviewable(booking);
 
         Review review = Review.builder()

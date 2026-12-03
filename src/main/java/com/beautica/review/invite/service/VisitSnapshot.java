@@ -18,6 +18,7 @@ import java.util.UUID;
  * @param anonymised             {@code guest_pii_anonymised_at IS NOT NULL}
  * @param policyVersion          the privacy-policy version the guest accepted, {@code null} for pre-381 visits
  * @param hasUnreviewedCompleted at least one COMPLETED booking of the visit has no review yet
+ * @param reviewProvider         B589 (GST-89): the visit's master is a review provider — never invited
  */
 public record VisitSnapshot(
         UUID appointmentId,
@@ -27,8 +28,17 @@ public record VisitSnapshot(
         String guestPhone,
         boolean anonymised,
         String policyVersion,
-        boolean hasUnreviewedCompleted
+        boolean hasUnreviewedCompleted,
+        boolean reviewProvider
 ) {
+
+    /** The pre-B589 shape: a real provider ({@code reviewProvider = false}). */
+    public VisitSnapshot(UUID appointmentId, UUID bookingId, BookingSource source, boolean hasClient,
+                         String guestPhone, boolean anonymised, String policyVersion,
+                         boolean hasUnreviewedCompleted) {
+        this(appointmentId, bookingId, source, hasClient, guestPhone, anonymised, policyVersion,
+                hasUnreviewedCompleted, false);
+    }
 
     /** A visit-keyed snapshot ({@code bookingId = null}) — the pre-D7 shape. */
     public VisitSnapshot(UUID appointmentId, BookingSource source, boolean hasClient, String guestPhone,
@@ -39,7 +49,7 @@ public record VisitSnapshot(
     static VisitSnapshot of(ReviewInviteVisitView view) {
         return new VisitSnapshot(view.getAppointmentId(), view.getBookingId(),
                 BookingSource.valueOf(view.getBookingSource()), view.getHasClient(), view.getGuestPhone(), view.getAnonymised(), view.getPolicyVersion(),
-                view.getHasUnreviewedCompleted());
+                view.getHasUnreviewedCompleted(), view.getReviewProvider());
     }
 
     /** A LINK visit with no account — the only source the min-policy-version gate (D2) applies to. */

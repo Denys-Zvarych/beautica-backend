@@ -18,12 +18,21 @@ import java.util.UUID;
  *       (no place chosen at all).</li>
  * </ul>
  */
-record SuggestionPlaceKey(UUID cityId, UUID districtId) {
+record SuggestionPlaceKey(UUID cityId, UUID districtId, boolean reviewSide) {
 
+    /** Real-side key (the pre-B590 shape): every existing caller. */
     static SuggestionPlaceKey of(UUID cityId, UUID districtId) {
+        return of(cityId, districtId, false);
+    }
+
+    /**
+     * B590 (SRCH-34/35): the viewer's side is part of the key, so a review viewer's availability is never served to a
+     * real viewer from the 10-minute cache (and the reverse).
+     */
+    static SuggestionPlaceKey of(UUID cityId, UUID districtId, boolean reviewSide) {
         return districtId != null
-                ? new SuggestionPlaceKey(null, districtId)
-                : new SuggestionPlaceKey(cityId, null);
+                ? new SuggestionPlaceKey(null, districtId, reviewSide)
+                : new SuggestionPlaceKey(cityId, null, reviewSide);
     }
 
     boolean isNational() {

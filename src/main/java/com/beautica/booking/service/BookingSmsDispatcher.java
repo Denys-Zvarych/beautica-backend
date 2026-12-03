@@ -1,5 +1,6 @@
 package com.beautica.booking.service;
 
+import com.beautica.common.security.ReviewAccountWall;
 import com.beautica.notification.channel.GuestMessageKind;
 import com.beautica.notification.channel.GuestMessageRouter;
 import com.beautica.notification.sms.SmsBackpressureException;
@@ -10,6 +11,7 @@ import org.springframework.core.task.TaskExecutor;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Component;
 
+import java.util.UUID;
 import java.util.concurrent.RejectedExecutionException;
 
 /**
@@ -114,15 +116,63 @@ public class BookingSmsDispatcher {
 
     private final GuestMessageRouter guestMessageRouter;
     private final TaskExecutor smsSendExecutor;
+    private final ReviewAccountWall reviewAccountWall;
 
     /**
      * @param guestMessageRouter the one channel seam for every kind (Telegram when linked, SMS otherwise and as the
      *                           fallback); its SMS leg is the gated {@code SmsService}
      */
     public BookingSmsDispatcher(GuestMessageRouter guestMessageRouter,
-                                @Qualifier("smsSendExecutor") TaskExecutor smsSendExecutor) {
+                                @Qualifier("smsSendExecutor") TaskExecutor smsSendExecutor,
+                                ReviewAccountWall reviewAccountWall) {
         this.guestMessageRouter = guestMessageRouter;
         this.smsSendExecutor = smsSendExecutor;
+        this.reviewAccountWall = reviewAccountWall;
+    }
+
+    /**
+     * B589 (GST-89) — {@link #dispatch(Kind, String, String)} for a booking of {@code providerMasterId}: nothing is sent
+     * (no SMS, no Telegram) when that master is a review provider (BOOK-90); the drop is counted in one log line, not an error.
+     */
+    public void dispatch(Kind kind, boolean reviewProvider, String phoneE164, String text) {
+        if (reviewProvider) {
+            logSuppressed(kind);
+            return;
+        }
+        dispatch(kind, phoneE164, text);
+    }
+
+    /** As {@link #dispatch(Kind, boolean, String, String)}, resolving the side from the master id (one PK read). */
+    public void dispatch(Kind kind, UUID providerMasterId, String phoneE164, String text) {
+        if (suppressedForReviewProvider(kind, providerMasterId)) {
+            return;
+        }
+        dispatch(kind, phoneE164, text);
+    }
+
+    /**
+     * B589 (GST-89) — {@link #dispatchOrThrow(Kind, String, String)} for a booking of {@code providerMasterId}: a review
+     * provider's message is dropped and the call returns normally, so the outbox row completes instead of retrying
+     * forever. By id on purpose: the outbox drain has no open session guarantee, so the side is ONE id-keyed projection
+     * read, never a lazy {@code master.getSalon().getOwner()} walk (one SELECT per message).
+     */
+    public void dispatchOrThrow(Kind kind, UUID providerMasterId, String phoneE164, String text) {
+        if (suppressedForReviewProvider(kind, providerMasterId)) {
+            return;
+        }
+        dispatchOrThrow(kind, phoneE164, text);
+    }
+
+    private boolean suppressedForReviewProvider(Kind kind, UUID providerMasterId) {
+        if (!reviewAccountWall.isReviewProvider(providerMasterId)) {
+            return false;
+        }
+        logSuppressed(kind);
+        return true;
+    }
+
+    private static void logSuppressed(Kind kind) {
+        log.info("event=guest_message_suppressed kind={} reason=review_provider", kind.token());
     }
 
     /**
@@ -133,7 +183,7 @@ public class BookingSmsDispatcher {
      * @param text      the fully rendered body — rendered by the caller inside the transaction,
      *                  while its lazy associations are still managed
      */
-    public void dispatch(Kind kind, String phoneE164, String text) {
+    private void dispatch(Kind kind, String phoneE164, String text) {
         try {
             smsSendExecutor.execute(() -> sendSafely(kind, phoneE164, text));
         } catch (RejectedExecutionException e) {
@@ -170,7 +220,7 @@ public class BookingSmsDispatcher {
      * @throws SmsBackpressureException when the pool refuses the task or its free queue slots are
      *                                  below {@link #OUTBOX_QUEUE_RESERVE}
      */
-    public void dispatchOrThrow(Kind kind, String phoneE164, String text) {
+    private void dispatchOrThrow(Kind kind, String phoneE164, String text) {
         if (remainingQueueCapacity() < OUTBOX_QUEUE_RESERVE) {
             // Kind only — no recipient, no rendered body (Anti-Bug §I).
             log.warn("event=booking_sms_deferred kind={} reason=request_path_reserve — the caller re-queues "

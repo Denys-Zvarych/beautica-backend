@@ -138,7 +138,7 @@ class AppointmentTransitionServiceTest {
                 eventPublisher,
                 clock,
                 inAppNotificationService
-        );
+        , org.mockito.Mockito.mock(com.beautica.common.security.ReviewAccountWall.class));
         appointmentId = UUID.randomUUID();
     }
 

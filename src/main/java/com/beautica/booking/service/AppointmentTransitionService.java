@@ -27,6 +27,7 @@ import com.beautica.notification.service.NotificationOutboxService;
 import com.beautica.salon.entity.Salon;
 import com.beautica.service.service.SalonCatalogCacheEvictor;
 import com.beautica.user.User;
+import com.beautica.common.security.ReviewAccountWall;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -88,6 +89,7 @@ public class AppointmentTransitionService {
     // Phase 333 — see InAppNotificationService's class javadoc for why this is a separate seam from
     // outboxService, never called from it.
     private final InAppNotificationService inAppNotificationService;
+    private final ReviewAccountWall reviewAccountWall;
 
     /**
      * Provider-initiated PER-SERVICE decline — declines exactly ONE service line of a multi-service
@@ -181,6 +183,9 @@ public class AppointmentTransitionService {
                 .filter(item -> item.getId().equals(bookingId))
                 .findFirst()
                 .orElseThrow(() -> new NotFoundException("Appointment service not found"));
+
+        // B589 (BOOK-90) — a legacy row across the review wall answers the unknown-master 404 (after authorization).
+        reviewAccountWall.requireSameSideOrGuest(target.getClient(), target.getMaster());
 
         assertItemTransition(target, BookingStatus.DECLINED);
 
@@ -713,6 +718,9 @@ public class AppointmentTransitionService {
                 .findFirst()
                 .orElseThrow(() -> new NotFoundException("Appointment service not found"));
 
+        // B589 (BOOK-90) — a legacy row across the review wall answers the unknown-master 404 (after authorization).
+        reviewAccountWall.requireSameSideOrGuest(target.getClient(), target.getMaster());
+
         assertItemTransition(target, BookingStatus.COMPLETED);
 
         // Canonical appointments-before-bookings lock order (mirrors declineAppointmentItem): lock
@@ -876,6 +884,9 @@ public class AppointmentTransitionService {
                 && (target.getClient() == null || !target.getClient().getId().equals(actorUserId))) {
             throw new ForbiddenException("Access denied");
         }
+
+        // B589 (BOOK-90) — a legacy row across the review wall can never be moved, by either side.
+        reviewAccountWall.requireSameSideOrGuest(target.getClient(), target.getMaster());
 
         assertItemReschedulable(target);
         if (initiatedByProvider) {

@@ -205,7 +205,7 @@ class BookingServiceTest {
                 // B546: the REAL predicate (guest flag off, the production default), never a mock.
                 new com.beautica.review.service.ClientRatingEligibility(
                         new com.beautica.review.config.ClientRatingProperties(false))
-        );
+        , org.mockito.Mockito.mock(com.beautica.common.security.ReviewAccountWall.class));
         // Phase 397: provider-role detail reads ask for the block state; default to "not blockable".
         lenient().when(clientBlockService.blockStateFor(any(), any(), any()))
                 .thenReturn(com.beautica.moderation.dto.ClientBlockState.NOT_BLOCKABLE);
@@ -598,6 +598,8 @@ class BookingServiceTest {
     @DisplayName("404 NotFoundException is thrown when the master service assignment does not exist")
     void should_throw404_when_masterServiceNotFound() {
         when(masterRepository.findByIdWithUserAndSalon(masterId)).thenReturn(Optional.of(master));
+        // B589: the client row is read right after the master resolves (the review wall), before the service lookup / 400s.
+        when(userRepository.findById(clientId)).thenReturn(Optional.of(client));
         when(masterServiceRepository.findByMasterIdAndIdWithGraph(masterId, masterServiceId)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> bookingService.createBooking(clientId, null, validRequest()))
@@ -611,6 +613,8 @@ class BookingServiceTest {
         retiredDef.setActive(false);
         MasterServiceAssignment retired = buildMsa(masterServiceId, master, retiredDef, null, null);
         when(masterRepository.findByIdWithUserAndSalon(masterId)).thenReturn(Optional.of(master));
+        // B589: the client row is read right after the master resolves (the review wall), before the service lookup / 400s.
+        when(userRepository.findById(clientId)).thenReturn(Optional.of(client));
         when(masterServiceRepository.findByMasterIdAndIdWithGraph(masterId, masterServiceId))
                 .thenReturn(Optional.of(retired));
 
@@ -733,6 +737,8 @@ class BookingServiceTest {
     void should_throwNotFoundException_when_serviceDoesNotBelongToMaster() {
         // Arrange — master is found and active; but the service lookup returns empty
         when(masterRepository.findByIdWithUserAndSalon(masterId)).thenReturn(Optional.of(master));
+        // B589: the client row is read right after the master resolves (the review wall), before the service lookup / 400s.
+        when(userRepository.findById(clientId)).thenReturn(Optional.of(client));
         when(masterServiceRepository.findByMasterIdAndIdWithGraph(masterId, masterServiceId))
                 .thenReturn(Optional.empty());
 
@@ -745,6 +751,8 @@ class BookingServiceTest {
     @DisplayName("400 is thrown when the requested start time is in the past")
     void should_throw400_when_startsAtInThePast() {
         when(masterRepository.findByIdWithUserAndSalon(masterId)).thenReturn(Optional.of(master));
+        // B589: the client row is read right after the master resolves (the review wall), before the service lookup / 400s.
+        when(userRepository.findById(clientId)).thenReturn(Optional.of(client));
         when(masterServiceRepository.findByMasterIdAndIdWithGraph(masterId, masterServiceId)).thenReturn(Optional.of(msa));
 
         CreateBookingRequest pastRequest = new CreateBookingRequest(
@@ -766,6 +774,8 @@ class BookingServiceTest {
     @DisplayName("400 is thrown when the requested start time is exactly 14 minutes from now (below minimum lead time)")
     void should_throw400_when_startsAtIsExactly14MinutesFromNow() {
         when(masterRepository.findByIdWithUserAndSalon(masterId)).thenReturn(Optional.of(master));
+        // B589: the client row is read right after the master resolves (the review wall), before the service lookup / 400s.
+        when(userRepository.findById(clientId)).thenReturn(Optional.of(client));
         when(masterServiceRepository.findByMasterIdAndIdWithGraph(masterId, masterServiceId)).thenReturn(Optional.of(msa));
 
         CreateBookingRequest request = new CreateBookingRequest(
@@ -816,6 +826,8 @@ class BookingServiceTest {
     @DisplayName("400 is thrown when the requested start time is more than 180 days in the future")
     void should_throw400_when_startsAtMoreThan180DaysAhead() {
         when(masterRepository.findByIdWithUserAndSalon(masterId)).thenReturn(Optional.of(master));
+        // B589: the client row is read right after the master resolves (the review wall), before the service lookup / 400s.
+        when(userRepository.findById(clientId)).thenReturn(Optional.of(client));
         when(masterServiceRepository.findByMasterIdAndIdWithGraph(masterId, masterServiceId)).thenReturn(Optional.of(msa));
 
         CreateBookingRequest farFutureRequest = new CreateBookingRequest(
@@ -5097,21 +5109,21 @@ class BookingServiceTest {
     @DisplayName("B546 (BOOK-78) — a guest booking detail carries the phone-keyed avg + count (one statement)")
     void should_fillGuestClientRating_when_guestBookingHasPhone() {
         guestDetailBooking();
-        when(clientReviewRepository.guestRatingByPhone(GUEST_PHONE))
+        when(clientReviewRepository.guestRatingByPhone(eq(GUEST_PHONE), any()))
                 .thenReturn(guestRating(2, new BigDecimal("4.50")));
 
         BookingDetailResponse result = bookingService.getBooking(UUID.randomUUID(), bookingId);
 
         assertThat(result.clientAvgRating()).isEqualByComparingTo("4.50");
         assertThat(result.clientReviewCount()).isEqualTo(2);
-        verify(clientReviewRepository).guestRatingByPhone(GUEST_PHONE);
+        verify(clientReviewRepository).guestRatingByPhone(eq(GUEST_PHONE), any());
     }
 
     @Test
     @DisplayName("B546 (BOOK-78) — an unrated guest with a phone gets count 0 and a null average, not null/null")
     void should_returnZeroCount_when_guestBookingIsUnrated() {
         guestDetailBooking();
-        when(clientReviewRepository.guestRatingByPhone(GUEST_PHONE)).thenReturn(guestRating(0, null));
+        when(clientReviewRepository.guestRatingByPhone(eq(GUEST_PHONE), any())).thenReturn(guestRating(0, null));
 
         BookingDetailResponse result = bookingService.getBooking(UUID.randomUUID(), bookingId);
 
@@ -5129,7 +5141,7 @@ class BookingServiceTest {
 
         assertThat(result.clientAvgRating()).isNull();
         assertThat(result.clientReviewCount()).isNull();
-        verify(clientReviewRepository, never()).guestRatingByPhone(any());
+        verify(clientReviewRepository, never()).guestRatingByPhone(any(), any());
     }
 
     @Test
