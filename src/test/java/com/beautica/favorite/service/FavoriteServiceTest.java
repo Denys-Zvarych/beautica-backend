@@ -115,6 +115,10 @@ class FavoriteServiceTest {
     @Mock
     private com.beautica.service.service.ServiceCatalogService serviceCatalogService;
 
+    /** B590: in-memory review wall; a plain mock answers "nothing flagged, real client" so every existing test is unchanged. */
+    @Mock
+    private com.beautica.common.security.ReviewAccountRegistry reviewAccountRegistry;
+
     /**
      * Real date math on a fixed clock: 22:30Z on 5 Oct 2026 is already 6 Oct in Kyiv, so every
      * favourites query stubbed with {@link #KYIV_TODAY} below also pins that the bookability "today"
@@ -1163,13 +1167,13 @@ class FavoriteServiceTest {
                     // so the LEFT JOIN yields NULL for every one of them.
                     null, null, null, null, null, null, null
             };
-            when(favoriteRepository.findFavoriteMasterRows(eq(clientId), eq(KYIV_TODAY)))
-                    .thenReturn(List.<Object[]>of(row));
+            when(favoriteRepository.findFavoriteMasterRows(eq(clientId), eq(KYIV_TODAY), any(Pageable.class)))
+                    .thenReturn(new PageImpl<>(List.<Object[]>of(row)));
             when(discoveryLocationResolver.resolveLabels(anyCollection(), anyCollection()))
                     .thenReturn(new DiscoveryLabels(
                             Map.of(cityId, "Київ"), Map.of(districtId, "Печерський")));
 
-            List<FavoriteMasterResponse> result = favoriteService.listMasterFavorites(clientId);
+            List<FavoriteMasterResponse> result = favoriteService.listMasterFavorites(clientId, Pageable.unpaged()).getContent();
 
             assertThat(result).hasSize(1);
             assertThat(result.get(0))
@@ -1194,11 +1198,11 @@ class FavoriteServiceTest {
             UUID masterId = UUID.randomUUID();
             Object[] row = {masterId, "Олена", "Коваль", null, null, null, null, null, null, null,
                     "INDEPENDENT_MASTER", null, null, null, null, null, null, null};
-            when(favoriteRepository.findFavoriteMasterRows(eq(clientId), eq(KYIV_TODAY))).thenReturn(List.<Object[]>of(row));
+            when(favoriteRepository.findFavoriteMasterRows(eq(clientId), eq(KYIV_TODAY), any(Pageable.class))).thenReturn(new PageImpl<>(List.<Object[]>of(row)));
             when(discoveryLocationResolver.resolveLabels(anyCollection(), anyCollection()))
                     .thenReturn(new DiscoveryLabels(Map.of(), Map.of()));
 
-            List<FavoriteMasterResponse> result = favoriteService.listMasterFavorites(clientId);
+            List<FavoriteMasterResponse> result = favoriteService.listMasterFavorites(clientId, Pageable.unpaged()).getContent();
 
             assertThat(result.get(0).avgRating()).isNull();
             assertThat(result.get(0).cityLabel()).isNull();
@@ -1270,8 +1274,8 @@ class FavoriteServiceTest {
                     new BigDecimal("4.10"), "вул. Лесі Українки", "3", "домофон", "SALON_MASTER",
                     null, null,
                     salonCId, "Салон Nord", null, null, null};
-            when(favoriteRepository.findFavoriteMasterRows(eq(clientId), eq(KYIV_TODAY)))
-                    .thenReturn(List.of(salonMaster, salonOwner, localitylessSalonMaster));
+            when(favoriteRepository.findFavoriteMasterRows(eq(clientId), eq(KYIV_TODAY), any(Pageable.class)))
+                    .thenReturn(new PageImpl<>(List.of(salonMaster, salonOwner, localitylessSalonMaster)));
             // BOTH ids resolve to a label — so a fall-through to the master's own locality would
             // print «Полтава» rather than silently yielding null and passing this test anyway.
             when(discoveryLocationResolver.resolveLabels(anyCollection(), anyCollection()))
@@ -1279,7 +1283,7 @@ class FavoriteServiceTest {
                             Map.of(salonCityId, "Київ", ownCityId, "Полтава"),
                             Map.of(salonDistrictId, "Печерський", ownDistrictId, "Київський")));
 
-            List<FavoriteMasterResponse> result = favoriteService.listMasterFavorites(clientId);
+            List<FavoriteMasterResponse> result = favoriteService.listMasterFavorites(clientId, Pageable.unpaged()).getContent();
 
             assertThat(result)
                     .as("no row may echo the employee's own users.street — for a multi-salon owner "
@@ -1342,12 +1346,12 @@ class FavoriteServiceTest {
             Object[] unknownType = {UUID.randomUUID(), "Б", "Б", null, null, null, null,
                     "вул. Тестова", "2", "нотатка", "FUTURE_MASTER_TYPE",
                     null, null, null, null, null, null, null};
-            when(favoriteRepository.findFavoriteMasterRows(eq(clientId), eq(KYIV_TODAY)))
-                    .thenReturn(List.of(nullType, unknownType));
+            when(favoriteRepository.findFavoriteMasterRows(eq(clientId), eq(KYIV_TODAY), any(Pageable.class)))
+                    .thenReturn(new PageImpl<>(List.of(nullType, unknownType)));
             when(discoveryLocationResolver.resolveLabels(anyCollection(), anyCollection()))
                     .thenReturn(new DiscoveryLabels(Map.of(), Map.of()));
 
-            List<FavoriteMasterResponse> result = favoriteService.listMasterFavorites(clientId);
+            List<FavoriteMasterResponse> result = favoriteService.listMasterFavorites(clientId, Pageable.unpaged()).getContent();
 
             assertThat(result)
                     .as("unknown master type fails CLOSED — a missing street line is recoverable, "
@@ -1364,9 +1368,9 @@ class FavoriteServiceTest {
         @Test
         @DisplayName("short-circuits with no label resolution when the client has no favorites (no N+1)")
         void should_returnEmpty_when_noFavorites() {
-            when(favoriteRepository.findFavoriteMasterRows(eq(clientId), eq(KYIV_TODAY))).thenReturn(List.of());
+            when(favoriteRepository.findFavoriteMasterRows(eq(clientId), eq(KYIV_TODAY), any(Pageable.class))).thenReturn(new PageImpl<>(List.of()));
 
-            List<FavoriteMasterResponse> result = favoriteService.listMasterFavorites(clientId);
+            List<FavoriteMasterResponse> result = favoriteService.listMasterFavorites(clientId, Pageable.unpaged()).getContent();
 
             assertThat(result).isEmpty();
             verifyNoInteractions(discoveryLocationResolver);
@@ -1384,12 +1388,12 @@ class FavoriteServiceTest {
             Object[] r3 = {UUID.randomUUID(), "C", "C", null, null, null, null, null, null, null,
                     "SALON_OWNER", cityId, null,
                     UUID.randomUUID(), "Салон Mocha", null, null, null};
-            when(favoriteRepository.findFavoriteMasterRows(eq(clientId), eq(KYIV_TODAY)))
-                    .thenReturn(List.of(r1, r2, r3));
+            when(favoriteRepository.findFavoriteMasterRows(eq(clientId), eq(KYIV_TODAY), any(Pageable.class)))
+                    .thenReturn(new PageImpl<>(List.of(r1, r2, r3)));
             when(discoveryLocationResolver.resolveLabels(anyCollection(), anyCollection()))
                     .thenReturn(new DiscoveryLabels(Map.of(cityId, "Львів"), Map.of()));
 
-            List<FavoriteMasterResponse> result = favoriteService.listMasterFavorites(clientId);
+            List<FavoriteMasterResponse> result = favoriteService.listMasterFavorites(clientId, Pageable.unpaged()).getContent();
 
             assertThat(result).hasSize(3);
             // One batched resolve for all three rows — a per-row call would be 3 invocations.
@@ -1419,12 +1423,12 @@ class FavoriteServiceTest {
             Object[] row = {salonId, "Salon Bella", "https://cdn/s.png",
                     cityId, districtId, new BigDecimal("4.20"),
                     "вул. Дерибасівська", "7", "2-й поверх"};
-            when(favoriteRepository.findFavoriteSalonRows(eq(clientId), eq(KYIV_TODAY))).thenReturn(List.<Object[]>of(row));
+            when(favoriteRepository.findFavoriteSalonRows(eq(clientId), eq(KYIV_TODAY), any(Pageable.class))).thenReturn(new PageImpl<>(List.<Object[]>of(row)));
             when(discoveryLocationResolver.resolveLabels(anyCollection(), anyCollection()))
                     .thenReturn(new DiscoveryLabels(
                             Map.of(cityId, "Одеса"), Map.of(districtId, "Приморський")));
 
-            List<FavoriteSalonResponse> result = favoriteService.listSalonFavorites(clientId);
+            List<FavoriteSalonResponse> result = favoriteService.listSalonFavorites(clientId, Pageable.unpaged()).getContent();
 
             assertThat(result.get(0))
                     .extracting(FavoriteSalonResponse::salonId, FavoriteSalonResponse::name,
@@ -1448,11 +1452,11 @@ class FavoriteServiceTest {
         void should_returnNullRating_when_salonNeverReviewed() {
             UUID salonId = UUID.randomUUID();
             Object[] row = {salonId, "New Salon", null, null, null, null, null, null, null};
-            when(favoriteRepository.findFavoriteSalonRows(eq(clientId), eq(KYIV_TODAY))).thenReturn(List.<Object[]>of(row));
+            when(favoriteRepository.findFavoriteSalonRows(eq(clientId), eq(KYIV_TODAY), any(Pageable.class))).thenReturn(new PageImpl<>(List.<Object[]>of(row)));
             when(discoveryLocationResolver.resolveLabels(anyCollection(), anyCollection()))
                     .thenReturn(new DiscoveryLabels(Map.of(), Map.of()));
 
-            List<FavoriteSalonResponse> result = favoriteService.listSalonFavorites(clientId);
+            List<FavoriteSalonResponse> result = favoriteService.listSalonFavorites(clientId, Pageable.unpaged()).getContent();
 
             assertThat(result.get(0).avgRating()).isNull();
             assertThat(result.get(0).street()).isNull();
@@ -1463,9 +1467,9 @@ class FavoriteServiceTest {
         @Test
         @DisplayName("short-circuits with no label resolution when the client has no salon favorites")
         void should_returnEmpty_when_noSalonFavorites() {
-            when(favoriteRepository.findFavoriteSalonRows(eq(clientId), eq(KYIV_TODAY))).thenReturn(List.of());
+            when(favoriteRepository.findFavoriteSalonRows(eq(clientId), eq(KYIV_TODAY), any(Pageable.class))).thenReturn(new PageImpl<>(List.of()));
 
-            List<FavoriteSalonResponse> result = favoriteService.listSalonFavorites(clientId);
+            List<FavoriteSalonResponse> result = favoriteService.listSalonFavorites(clientId, Pageable.unpaged()).getContent();
 
             assertThat(result).isEmpty();
             verifyNoInteractions(discoveryLocationResolver);
@@ -1515,10 +1519,10 @@ class FavoriteServiceTest {
             UUID nails = UUID.randomUUID();
             UUID hair = UUID.randomUUID();
             UUID brows = UUID.randomUUID();
-            when(favoriteRepository.findFavoriteMasterRows(eq(clientId), eq(KYIV_TODAY))).thenReturn(List.<Object[]>of(
+            when(favoriteRepository.findFavoriteMasterRows(eq(clientId), eq(KYIV_TODAY), any(Pageable.class))).thenReturn(new PageImpl<>(List.<Object[]>of(
                     masterRow(nails, "INDEPENDENT_MASTER"),
                     masterRow(hair, "INDEPENDENT_MASTER"),
-                    masterRow(brows, "INDEPENDENT_MASTER")));
+                    masterRow(brows, "INDEPENDENT_MASTER"))));
             noLocalityLabels();
             when(favoriteCategoryResolver.resolveForMasters(anyCollection()))
                     .thenReturn(new FavoriteCategories(Map.of(
@@ -1526,7 +1530,7 @@ class FavoriteServiceTest {
                             hair, List.of(new FavoriteCategoryView("HAIRCUT", "Стрижка")),
                             brows, List.of(new FavoriteCategoryView("BROWS", "Брови")))));
 
-            List<FavoriteMasterResponse> result = favoriteService.listMasterFavorites(clientId);
+            List<FavoriteMasterResponse> result = favoriteService.listMasterFavorites(clientId, Pageable.unpaged()).getContent();
 
             assertThat(result)
                     .as("each card carries the categories of ITS OWN offering; a lookup keyed "
@@ -1544,8 +1548,8 @@ class FavoriteServiceTest {
             UUID makeupSalon = UUID.randomUUID();
             UUID lashSalon = UUID.randomUUID();
             UUID emptySalon = UUID.randomUUID();
-            when(favoriteRepository.findFavoriteSalonRows(eq(clientId), eq(KYIV_TODAY))).thenReturn(List.<Object[]>of(
-                    salonRow(makeupSalon), salonRow(lashSalon), salonRow(emptySalon)));
+            when(favoriteRepository.findFavoriteSalonRows(eq(clientId), eq(KYIV_TODAY), any(Pageable.class))).thenReturn(new PageImpl<>(List.<Object[]>of(
+                    salonRow(makeupSalon), salonRow(lashSalon), salonRow(emptySalon))));
             when(discoveryLocationResolver.resolveLabels(anyCollection(), anyCollection()))
                     .thenReturn(new DiscoveryLabels(Map.of(), Map.of()));
             when(favoriteCategoryResolver.resolveForSalons(anyCollection()))
@@ -1553,7 +1557,7 @@ class FavoriteServiceTest {
                             makeupSalon, List.of(new FavoriteCategoryView("MAKEUP", "Макіяж")),
                             lashSalon, List.of(new FavoriteCategoryView("EYELASH", "Вії")))));
 
-            List<FavoriteSalonResponse> result = favoriteService.listSalonFavorites(clientId);
+            List<FavoriteSalonResponse> result = favoriteService.listSalonFavorites(clientId, Pageable.unpaged()).getContent();
 
             assertThat(result)
                     .as("the design puts BOTH kinds on one axis; the third salon offers nothing "
@@ -1574,13 +1578,13 @@ class FavoriteServiceTest {
         @DisplayName("categories is EMPTY, never null, when the master offers nothing categorisable")
         void should_returnEmptyCategories_when_masterOffersNothing() {
             UUID masterId = UUID.randomUUID();
-            when(favoriteRepository.findFavoriteMasterRows(eq(clientId), eq(KYIV_TODAY)))
-                    .thenReturn(List.<Object[]>of(masterRow(masterId, "INDEPENDENT_MASTER")));
+            when(favoriteRepository.findFavoriteMasterRows(eq(clientId), eq(KYIV_TODAY), any(Pageable.class)))
+                    .thenReturn(new PageImpl<>(List.<Object[]>of(masterRow(masterId, "INDEPENDENT_MASTER"))));
             noLocalityLabels();
             when(favoriteCategoryResolver.resolveForMasters(anyCollection()))
                     .thenReturn(FavoriteCategories.empty());
 
-            List<FavoriteMasterResponse> result = favoriteService.listMasterFavorites(clientId);
+            List<FavoriteMasterResponse> result = favoriteService.listMasterFavorites(clientId, Pageable.unpaged()).getContent();
 
             assertThat(result.get(0).categories()).isNotNull().isEmpty();
         }
@@ -1605,14 +1609,14 @@ class FavoriteServiceTest {
             Object[] row = masterRow(masterId, "SALON_MASTER");
             row[13] = salonId;
             row[14] = "Salon Bella";
-            when(favoriteRepository.findFavoriteMasterRows(eq(clientId), eq(KYIV_TODAY))).thenReturn(List.<Object[]>of(row));
+            when(favoriteRepository.findFavoriteMasterRows(eq(clientId), eq(KYIV_TODAY), any(Pageable.class))).thenReturn(new PageImpl<>(List.<Object[]>of(row)));
             noLocalityLabels();
             when(favoriteCategoryResolver.resolveForMasters(anyCollection()))
                     .thenReturn(new FavoriteCategories(Map.of(
                             masterId, List.of(new FavoriteCategoryView("MANICURE", "Манікюр")),
                             salonId, List.of(new FavoriteCategoryView("MAKEUP", "Макіяж")))));
 
-            List<FavoriteMasterResponse> result = favoriteService.listMasterFavorites(clientId);
+            List<FavoriteMasterResponse> result = favoriteService.listMasterFavorites(clientId, Pageable.unpaged()).getContent();
 
             assertThat(result.get(0))
                     .as("the card resolves its ADDRESS through the salon but its CATEGORIES "
@@ -1637,13 +1641,13 @@ class FavoriteServiceTest {
             UUID first = UUID.randomUUID();
             UUID second = UUID.randomUUID();
             UUID third = UUID.randomUUID();
-            when(favoriteRepository.findFavoriteMasterRows(eq(clientId), eq(KYIV_TODAY))).thenReturn(List.<Object[]>of(
+            when(favoriteRepository.findFavoriteMasterRows(eq(clientId), eq(KYIV_TODAY), any(Pageable.class))).thenReturn(new PageImpl<>(List.<Object[]>of(
                     masterRow(first, "INDEPENDENT_MASTER"),
                     masterRow(second, "INDEPENDENT_MASTER"),
-                    masterRow(third, "INDEPENDENT_MASTER")));
+                    masterRow(third, "INDEPENDENT_MASTER"))));
             noLocalityLabels();
 
-            favoriteService.listMasterFavorites(clientId);
+            favoriteService.listMasterFavorites(clientId, Pageable.unpaged()).getContent();
 
             @SuppressWarnings("unchecked")
             ArgumentCaptor<Collection<UUID>> ids = ArgumentCaptor.forClass(Collection.class);
@@ -1666,12 +1670,12 @@ class FavoriteServiceTest {
         @DisplayName("routes a salon listing to the salon resolver method and never the master one")
         void should_useSalonResolverMethod_when_listingSalons() {
             UUID salonId = UUID.randomUUID();
-            when(favoriteRepository.findFavoriteSalonRows(eq(clientId), eq(KYIV_TODAY)))
-                    .thenReturn(List.<Object[]>of(salonRow(salonId)));
+            when(favoriteRepository.findFavoriteSalonRows(eq(clientId), eq(KYIV_TODAY), any(Pageable.class)))
+                    .thenReturn(new PageImpl<>(List.<Object[]>of(salonRow(salonId))));
             when(discoveryLocationResolver.resolveLabels(anyCollection(), anyCollection()))
                     .thenReturn(new DiscoveryLabels(Map.of(), Map.of()));
 
-            favoriteService.listSalonFavorites(clientId);
+            favoriteService.listSalonFavorites(clientId, Pageable.unpaged()).getContent();
 
             verify(favoriteCategoryResolver).resolveForSalons(anyCollection());
             verify(favoriteCategoryResolver, never()).resolveForMasters(anyCollection());
@@ -1680,9 +1684,9 @@ class FavoriteServiceTest {
         @Test
         @DisplayName("never touches the category resolver for an empty page")
         void should_skipCategoryResolution_when_pageIsEmpty() {
-            when(favoriteRepository.findFavoriteMasterRows(eq(clientId), eq(KYIV_TODAY))).thenReturn(List.of());
+            when(favoriteRepository.findFavoriteMasterRows(eq(clientId), eq(KYIV_TODAY), any(Pageable.class))).thenReturn(new PageImpl<>(List.of()));
 
-            favoriteService.listMasterFavorites(clientId);
+            favoriteService.listMasterFavorites(clientId, Pageable.unpaged()).getContent();
 
             verifyNoInteractions(favoriteCategoryResolver);
         }

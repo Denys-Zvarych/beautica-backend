@@ -725,7 +725,7 @@ class FavoriteMigrationIT extends AbstractIntegrationTest {
         setCategory(lashes, "LASH_EXTENSIONS");
         favoriteService.addFavorite(clientId, FavoriteTargetType.MASTER, masterId);
 
-        List<FavoriteMasterResponse> result = favoriteService.listMasterFavorites(clientId);
+        List<FavoriteMasterResponse> result = favoriteService.listMasterFavorites(clientId, Pageable.unpaged()).getContent();
 
         assertThat(result).hasSize(1);
         assertThat(result.get(0).categories())
@@ -753,7 +753,7 @@ class FavoriteMigrationIT extends AbstractIntegrationTest {
         setCategory(second, "NAIL_SERVICE");
         favoriteService.addFavorite(clientId, FavoriteTargetType.MASTER, masterId);
 
-        List<FavoriteMasterResponse> result = favoriteService.listMasterFavorites(clientId);
+        List<FavoriteMasterResponse> result = favoriteService.listMasterFavorites(clientId, Pageable.unpaged()).getContent();
 
         assertThat(result.get(0).categories())
                 .extracting(FavoriteCategoryView::code)
@@ -774,7 +774,7 @@ class FavoriteMigrationIT extends AbstractIntegrationTest {
         clearCategory(createIndependentMasterService(masterId));
         favoriteService.addFavorite(clientId, FavoriteTargetType.MASTER, masterId);
 
-        List<FavoriteMasterResponse> result = favoriteService.listMasterFavorites(clientId);
+        List<FavoriteMasterResponse> result = favoriteService.listMasterFavorites(clientId, Pageable.unpaged()).getContent();
 
         assertThat(result).hasSize(1);
         assertThat(result.get(0).categories()).isNotNull().isEmpty();
@@ -798,7 +798,7 @@ class FavoriteMigrationIT extends AbstractIntegrationTest {
         jdbcTemplate.update("UPDATE master_services SET is_active = false WHERE id = ?", inactiveOne);
         favoriteService.addFavorite(clientId, FavoriteTargetType.MASTER, masterId);
 
-        List<FavoriteMasterResponse> result = favoriteService.listMasterFavorites(clientId);
+        List<FavoriteMasterResponse> result = favoriteService.listMasterFavorites(clientId, Pageable.unpaged()).getContent();
 
         assertThat(result.get(0).categories())
                 .extracting(FavoriteCategoryView::code)
@@ -829,7 +829,7 @@ class FavoriteMigrationIT extends AbstractIntegrationTest {
                 deleted);
         favoriteService.addFavorite(clientId, FavoriteTargetType.MASTER, masterId);
 
-        List<FavoriteMasterResponse> result = favoriteService.listMasterFavorites(clientId);
+        List<FavoriteMasterResponse> result = favoriteService.listMasterFavorites(clientId, Pageable.unpaged()).getContent();
 
         assertThat(result.get(0).categories())
                 .extracting(FavoriteCategoryView::code)
@@ -856,7 +856,7 @@ class FavoriteMigrationIT extends AbstractIntegrationTest {
         setCategory(lashService, "LASH_EXTENSIONS");
         favoriteService.addFavorite(clientId, FavoriteTargetType.SALON, salonId);
 
-        List<FavoriteSalonResponse> result = favoriteService.listSalonFavorites(clientId);
+        List<FavoriteSalonResponse> result = favoriteService.listSalonFavorites(clientId, Pageable.unpaged()).getContent();
 
         assertThat(result).hasSize(1);
         assertThat(result.get(0).categories())
@@ -887,7 +887,7 @@ class FavoriteMigrationIT extends AbstractIntegrationTest {
                 UUID.randomUUID(), salonId, resolveUnusedServiceTypeId("SALON", salonId));
         favoriteService.addFavorite(clientId, FavoriteTargetType.SALON, salonId);
 
-        List<FavoriteSalonResponse> result = favoriteService.listSalonFavorites(clientId);
+        List<FavoriteSalonResponse> result = favoriteService.listSalonFavorites(clientId, Pageable.unpaged()).getContent();
 
         assertThat(result.get(0).categories()).isEmpty();
     }
@@ -911,7 +911,7 @@ class FavoriteMigrationIT extends AbstractIntegrationTest {
         jdbcTemplate.update("UPDATE masters SET is_active = false WHERE id = ?", master);
         favoriteService.addFavorite(clientId, FavoriteTargetType.SALON, salonId);
 
-        List<FavoriteSalonResponse> result = favoriteService.listSalonFavorites(clientId);
+        List<FavoriteSalonResponse> result = favoriteService.listSalonFavorites(clientId, Pageable.unpaged()).getContent();
 
         assertThat(result.get(0).categories())
                 .as("the master left, so the salon no longer offers NAIL_SERVICE through them")
@@ -944,7 +944,7 @@ class FavoriteMigrationIT extends AbstractIntegrationTest {
         favoriteService.addFavorite(clientId, FavoriteTargetType.SALON, salonA);
         favoriteService.addFavorite(clientId, FavoriteTargetType.SALON, salonB);
 
-        List<FavoriteSalonResponse> result = favoriteService.listSalonFavorites(clientId);
+        List<FavoriteSalonResponse> result = favoriteService.listSalonFavorites(clientId, Pageable.unpaged()).getContent();
 
         assertThat(result)
                 .as("salon A: the performing master is theirs, but the service isn't. Salon B: "
@@ -984,7 +984,7 @@ class FavoriteMigrationIT extends AbstractIntegrationTest {
         setCategory(liveOne, "HAIRDRESSING");
         favoriteService.addFavorite(clientId, FavoriteTargetType.MASTER, masterId);
 
-        List<FavoriteMasterResponse> result = favoriteService.listMasterFavorites(clientId);
+        List<FavoriteMasterResponse> result = favoriteService.listMasterFavorites(clientId, Pageable.unpaged()).getContent();
 
         assertThat(result.get(0).categories())
                 .as("MANICURE resolves to no label and is dropped; HAIRDRESSING survives")

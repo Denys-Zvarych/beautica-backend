@@ -54,10 +54,11 @@ public class SearchSuggestionActivePlaces {
         this.repository = repository;
     }
 
-    @Cacheable(value = CACHE_NAME, sync = true)
+    /** B590: one snapshot per viewer side (key {@code reviewSide}); the real side is the pre-B590 snapshot. */
+    @Cacheable(value = CACHE_NAME, key = "#reviewSide", sync = true)
     @Transactional(readOnly = true)
-    ActivePlaces snapshot() {
-        List<Object[]> rows = repository.findActivePlaces();
+    ActivePlaces snapshot(boolean reviewSide) {
+        List<Object[]> rows = repository.findActivePlaces(reviewSide);
         if (rows.isEmpty()) {
             return ActivePlaces.EMPTY;
         }

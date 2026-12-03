@@ -51,4 +51,32 @@ public final class ReviewSideSql {
     /** The list's variant: author on the side of the page row's anchor booking. */
     public static final String AUTHOR_ON_PAGE_ANCHOR_SIDE =
             "   AND " + SIDE_OF_REVIEW_AUTHOR + " = " + SIDE_OF_PAGE_ANCHOR + "\n";
+
+    /** Bind name of the in-memory review-provider master id array (B590 discovery side predicate). */
+    public static final String REVIEW_MASTER_IDS_PARAM = "reviewMasterIds";
+
+    /** Bind name of the in-memory review-salon id array (B590 discovery side predicate). */
+    public static final String REVIEW_SALON_IDS_PARAM = "reviewSalonIds";
+
+    /**
+     * B590 (SRCH-34/35) — discovery side predicate over a master alias (appended inside a WHERE chain), built from the
+     * registry's BOUND id array — no subplan, no NULL-fragile {@code NOT IN}. A review viewer keeps only masters inside
+     * the array; a real viewer keeps masters outside it, and when nothing is flagged ({@code anyFlagged == false}) the
+     * real side emits <b>nothing</b>, so a real viewer runs the exact pre-B590 SQL.
+     */
+    public static String discoverySideOfMaster(String masterAlias, boolean reviewViewer, boolean anyFlagged) {
+        return side(masterAlias, REVIEW_MASTER_IDS_PARAM, reviewViewer, anyFlagged);
+    }
+
+    /** B590 — the same predicate over a salon alias, bound to the review-salon id array. */
+    public static String discoverySideOfSalon(String salonAlias, boolean reviewViewer, boolean anyFlagged) {
+        return side(salonAlias, REVIEW_SALON_IDS_PARAM, reviewViewer, anyFlagged);
+    }
+
+    private static String side(String alias, String param, boolean reviewViewer, boolean anyFlagged) {
+        if (reviewViewer) {
+            return "AND " + alias + ".id = ANY(:" + param + ") ";
+        }
+        return anyFlagged ? "AND NOT (" + alias + ".id = ANY(:" + param + ")) " : "";
+    }
 }

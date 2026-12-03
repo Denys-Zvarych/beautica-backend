@@ -17,6 +17,7 @@ import com.beautica.location.DiscoveryLocationResolver;
 import com.beautica.location.DiscoveryLocationResolver.DiscoveryLabels;
 import com.beautica.master.entity.Master;
 import com.beautica.master.entity.MasterType;
+import com.beautica.common.security.ReviewAccountRegistry;
 import com.beautica.master.repository.MasterRepository;
 import com.beautica.master.service.ScheduleDateMath;
 import com.beautica.salon.repository.SalonRepository;
@@ -104,6 +105,8 @@ public class FavoriteService {
     // Bound "today" for the bookability fragments in the master/salon favourite queries
     // (MasterBookabilitySql#TODAY_PARAM) — the app clock's Kyiv date, never the DB clock.
     private final ScheduleDateMath scheduleDateMath;
+    // B590 (SRCH-34/35): in-memory review wall — a provider on the other side of the client's side is unknown to them.
+    private final ReviewAccountRegistry reviewAccountRegistry;
 
     /**
      * Favorites the target for {@code clientUserId} (the authenticated principal).
@@ -114,7 +117,7 @@ public class FavoriteService {
      */
     @Transactional
     public FavoriteResponse addFavorite(UUID clientUserId, FavoriteTargetType targetType, UUID targetId) {
-        validateTarget(targetType, targetId);
+        validateTarget(clientUserId, targetType, targetId);
 
         return favoriteRepository
                 .findByClientIdAndTargetTypeAndTargetId(clientUserId, targetType, targetId)
@@ -141,8 +144,12 @@ public class FavoriteService {
      */
     @Transactional(readOnly = true)
     public Page<FavoriteMasterResponse> listMasterFavorites(UUID clientUserId, Pageable pageable) {
-        Page<Object[]> rows = favoriteRepository.findFavoriteMasterRows(
-                clientUserId, scheduleDateMath.today(), SortWhitelist.stripSort(pageable));
+        Page<Object[]> rows = sidedLists(clientUserId)
+                ? favoriteRepository.findFavoriteMasterRowsOfSide(
+                        clientUserId, scheduleDateMath.today(), reviewAccountRegistry.isReviewAccount(clientUserId),
+                        reviewAccountRegistry.reviewMasterIds().toArray(UUID[]::new), SortWhitelist.stripSort(pageable))
+                : favoriteRepository.findFavoriteMasterRows(
+                        clientUserId, scheduleDateMath.today(), SortWhitelist.stripSort(pageable));
         if (rows.isEmpty()) {
             // No label resolution for an empty page (no N+1); preserve page metadata.
             return rows.map(row -> (FavoriteMasterResponse) null);
@@ -159,8 +166,12 @@ public class FavoriteService {
      */
     @Transactional(readOnly = true)
     public Page<FavoriteSalonResponse> listSalonFavorites(UUID clientUserId, Pageable pageable) {
-        Page<Object[]> rows = favoriteRepository.findFavoriteSalonRows(
-                clientUserId, scheduleDateMath.today(), SortWhitelist.stripSort(pageable));
+        Page<Object[]> rows = sidedLists(clientUserId)
+                ? favoriteRepository.findFavoriteSalonRowsOfSide(
+                        clientUserId, scheduleDateMath.today(), reviewAccountRegistry.isReviewAccount(clientUserId),
+                        reviewAccountRegistry.reviewSalonIds().toArray(UUID[]::new), SortWhitelist.stripSort(pageable))
+                : favoriteRepository.findFavoriteSalonRows(
+                        clientUserId, scheduleDateMath.today(), SortWhitelist.stripSort(pageable));
         if (rows.isEmpty()) {
             // No label resolution for an empty page (no N+1); preserve page metadata.
             return rows.map(row -> (FavoriteSalonResponse) null);
@@ -168,49 +179,6 @@ public class FavoriteService {
         DiscoveryLabels labels = resolveLabels(rows.getContent(), 3, 4);
         FavoriteCategories categories = resolveSalonCategories(rows.getContent());
         return rows.map(row -> mapSalonRow(row, labels, categories));
-    }
-
-    /**
-     * Legacy unbounded single-page variant of
-     * {@link #listMasterFavorites(UUID, Pageable)}, retained for existing unit tests;
-     * the controller uses the paginated overload. Returns this client's favorited
-     * masters, newest favorite first, with resolved locality labels.
-     */
-    @Transactional(readOnly = true)
-    public List<FavoriteMasterResponse> listMasterFavorites(UUID clientUserId) {
-        List<Object[]> rows = favoriteRepository.findFavoriteMasterRows(clientUserId, scheduleDateMath.today());
-        if (rows.isEmpty()) {
-            return List.of();
-        }
-
-        DiscoveryLabels labels = resolveMasterLabels(rows);
-        FavoriteCategories categories = resolveMasterCategories(rows);
-        List<FavoriteMasterResponse> results = new ArrayList<>(rows.size());
-        for (Object[] row : rows) {
-            results.add(mapMasterRow(row, labels, categories));
-        }
-        return results;
-    }
-
-    /**
-     * Legacy unbounded single-page variant of
-     * {@link #listSalonFavorites(UUID, Pageable)}, retained for existing unit tests;
-     * the controller uses the paginated overload.
-     */
-    @Transactional(readOnly = true)
-    public List<FavoriteSalonResponse> listSalonFavorites(UUID clientUserId) {
-        List<Object[]> rows = favoriteRepository.findFavoriteSalonRows(clientUserId, scheduleDateMath.today());
-        if (rows.isEmpty()) {
-            return List.of();
-        }
-
-        DiscoveryLabels labels = resolveLabels(rows, 3, 4);
-        FavoriteCategories categories = resolveSalonCategories(rows);
-        List<FavoriteSalonResponse> results = new ArrayList<>(rows.size());
-        for (Object[] row : rows) {
-            results.add(mapSalonRow(row, labels, categories));
-        }
-        return results;
     }
 
     /**
@@ -269,14 +237,28 @@ public class FavoriteService {
      */
     @Transactional(readOnly = true)
     public Page<FavoriteServiceResponse> listServiceFavorites(UUID clientUserId, Pageable pageable) {
-        Page<FavoriteServiceResponse> rows = favoriteRepository
-                .findFavoriteServiceRows(clientUserId, SortWhitelist.stripSort(pageable))
-                .map(FavoriteServiceResponse::fromRow);
+        Page<Object[]> raw = sidedLists(clientUserId)
+                ? favoriteRepository.findFavoriteServiceRowsOfSide(
+                        clientUserId, reviewAccountRegistry.isReviewAccount(clientUserId),
+                        reviewAccountRegistry.reviewMasterIds().toArray(UUID[]::new),
+                        reviewAccountRegistry.reviewSalonIds().toArray(UUID[]::new), SortWhitelist.stripSort(pageable))
+                : favoriteRepository.findFavoriteServiceRows(clientUserId, SortWhitelist.stripSort(pageable));
+        Page<FavoriteServiceResponse> rows = raw.map(FavoriteServiceResponse::fromRow);
 
         Map<UUID, ServicePricing.Hull> hulls =
                 serviceCatalogService.hullsForSalonServices(salonServiceDefIds(rows.getContent()));
 
         return hulls.isEmpty() ? rows : rows.map(row -> priceBySalonHull(row, hulls));
+    }
+
+    /**
+     * B590: the side-filtered list queries run only when something is flagged or the client is a review account; a
+     * real client with nothing flagged keeps the unmodified (exact pre-B590) statements. Memory-only check.
+     */
+    private boolean sidedLists(UUID clientUserId) {
+        return reviewAccountRegistry.isReviewAccount(clientUserId)
+                || !reviewAccountRegistry.reviewMasterIds().isEmpty()
+                || !reviewAccountRegistry.reviewSalonIds().isEmpty();
     }
 
     /**
@@ -315,15 +297,15 @@ public class FavoriteService {
 
     // ── target validation ─────────────────────────────────────────────────────
 
-    private void validateTarget(FavoriteTargetType targetType, UUID targetId) {
+    private void validateTarget(UUID clientUserId, FavoriteTargetType targetType, UUID targetId) {
         // Exhaustive switch over the enum with NO default: adding a FavoriteTargetType value
         // must fail compilation here rather than silently persist an unvalidated target.
         // Do not add a default branch to silence it.
         switch (targetType) {
-            case MASTER -> validateMasterTarget(targetId);
-            case SALON -> validateSalonTarget(targetId);
-            case SERVICE -> validateServiceTarget(targetId);
-            case SALON_SERVICE -> validateSalonServiceTarget(targetId);
+            case MASTER -> validateMasterTarget(clientUserId, targetId);
+            case SALON -> validateSalonTarget(clientUserId, targetId);
+            case SERVICE -> validateServiceTarget(clientUserId, targetId);
+            case SALON_SERVICE -> validateSalonServiceTarget(clientUserId, targetId);
         }
     }
 
@@ -364,7 +346,18 @@ public class FavoriteService {
      * <p>Both halves collapse to the SAME {@code 400}: an unprivileged client must not be able to
      * tell "this master deactivated" from "their salon closed".
      */
-    private void validateMasterTarget(UUID masterId) {
+    /**
+     * B590: {@code true} when the target provider is on the other side of the review wall from {@code clientUserId} —
+     * the add must then answer exactly like an unknown id. Memory-only; {@code false} for everyone while nothing is flagged.
+     */
+    private boolean crossesWall(UUID clientUserId, boolean targetIsReview) {
+        return reviewAccountRegistry.isReviewAccount(clientUserId) != targetIsReview;
+    }
+
+    private void validateMasterTarget(UUID clientUserId, UUID masterId) {
+        if (crossesWall(clientUserId, reviewAccountRegistry.isReviewMaster(masterId))) {
+            throw new NotFoundException("Master not found");
+        }
         Master master = masterRepository.findByIdWithUserAndSalon(masterId)
                 .orElseThrow(() -> new NotFoundException("Master not found"));
         if (!MasterBookability.isBookable(master)) {
@@ -382,8 +375,9 @@ public class FavoriteService {
      * A deactivated salon is indistinguishable from a missing one for an unprivileged client,
      * so this stays a {@code 404} rather than leaking the salon's continued existence.
      */
-    private void validateSalonTarget(UUID salonId) {
-        if (!salonRepository.existsByIdAndIsActiveTrue(salonId)) {
+    private void validateSalonTarget(UUID clientUserId, UUID salonId) {
+        if (crossesWall(clientUserId, reviewAccountRegistry.isReviewSalon(salonId))
+                || !salonRepository.existsByIdAndIsActiveTrue(salonId)) {
             throw new NotFoundException("Salon not found");
         }
     }
@@ -426,12 +420,16 @@ public class FavoriteService {
      * every independent master. Costs no extra query: the finder {@code LEFT JOIN FETCH}es the
      * salon.
      */
-    private void validateServiceTarget(UUID masterServiceId) {
+    private void validateServiceTarget(UUID clientUserId, UUID masterServiceId) {
         MasterServiceAssignment assignment = masterServiceRepository
                 .findByIdWithServiceDefinitionAndMaster(masterServiceId)
                 .orElseThrow(() -> new NotFoundException("Service not found"));
 
         Master master = assignment.getMaster();
+
+        if (crossesWall(clientUserId, reviewAccountRegistry.isReviewMaster(master.getId()))) {
+            throw new NotFoundException("Service not found");
+        }
 
         // The master + salon terms are NOT hand-rolled here: MasterBookability.isBookable is the
         // single canonical definition (see that class's javadoc), so a change to the rule reaches
@@ -474,9 +472,14 @@ public class FavoriteService {
      * the favourite is written; the row survives and the list query filters it out, then back in
      * if a master is re-assigned — no cleanup job, consistent with every other arm).
      */
-    private void validateSalonServiceTarget(UUID serviceDefId) {
+    private void validateSalonServiceTarget(UUID clientUserId, UUID serviceDefId) {
         ServiceDefinition definition = serviceRepository.findById(serviceDefId)
                 .orElseThrow(() -> new NotFoundException("Service not found"));
+
+        if (definition.getOwnerType() == OwnerType.SALON
+                && crossesWall(clientUserId, reviewAccountRegistry.isReviewSalon(definition.getOwnerId()))) {
+            throw new NotFoundException("Service not found");
+        }
 
         if (!definition.isActive()) {
             throw new BusinessException(HttpStatus.BAD_REQUEST,

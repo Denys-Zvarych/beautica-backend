@@ -756,10 +756,14 @@ public interface MasterRepository extends JpaRepository<Master, UUID> {
             SELECT m FROM Master m
             JOIN FETCH m.user
             LEFT JOIN FETCH m.salon s
+            LEFT JOIN FETCH s.owner
             WHERE m.bookingSlug = :slug
               AND m.isActive = true
               AND (s IS NULL OR s.isActive = true)
             """)
+    // B590: the salon OWNER rides the same statement (LEFT JOIN FETCH s.owner, one more to-one on a PK/slug lookup): the guest
+    // create's review-wall check reads owner.isReviewAccount, and a lazy owner load there was one extra statement per
+    // real salon-master booking. Pinned by ReviewAccountBookLinkIT (statement count = pre-B589 baseline).
     Optional<Master> findByBookingSlugWithUser(@Param("slug") String slug);
 
     /**
@@ -817,6 +821,7 @@ public interface MasterRepository extends JpaRepository<Master, UUID> {
             SELECT m FROM Master m
             JOIN FETCH m.user
             JOIN FETCH m.salon s
+            LEFT JOIN FETCH s.owner
             WHERE m.id = :masterId
               AND s.bookingSlug = :salonSlug
               AND s.isActive = true

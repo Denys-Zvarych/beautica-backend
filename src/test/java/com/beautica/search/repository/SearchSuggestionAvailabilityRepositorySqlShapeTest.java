@@ -74,6 +74,12 @@ class SearchSuggestionAvailabilityRepositorySqlShapeTest {
 
     /** Independently rebuilds the expected SQL text from the same shared primitives, byte for byte. */
     private static String expectedSql(SearchSuggestionAvailabilityRepository.LocalityMode mode) {
+        // Real viewer, nothing flagged: the exact pre-B590 statement (no side text at all).
+        return expectedSql(mode, false, false, false);
+    }
+
+    private static String expectedSql(SearchSuggestionAvailabilityRepository.LocalityMode mode, boolean reviewSide,
+                                      boolean anyMaster, boolean anySalon) {
         return "SELECT DISTINCT sd.category AS category, sd.service_type_id AS service_type_id "
                 + "FROM masters m "
                 + "JOIN users u ON u.id = m.user_id "
@@ -82,6 +88,7 @@ class SearchSuggestionAvailabilityRepositorySqlShapeTest {
                 + "JOIN service_definitions sd ON sd.id = ms.service_def_id AND sd.is_active = true "
                 + "WHERE " + masterActivePredicate()
                 + masterLocality(mode)
+                + com.beautica.review.repository.ReviewSideSql.discoverySideOfMaster("m", reviewSide, anyMaster)
                 + "UNION "
                 + "SELECT DISTINCT sd.category AS category, sd.service_type_id AS service_type_id "
                 + "FROM salons s "
@@ -89,7 +96,24 @@ class SearchSuggestionAvailabilityRepositorySqlShapeTest {
                 + "AND sd.is_active = true "
                 + "WHERE s.is_active = true "
                 + salonLocality(mode)
+                + com.beautica.review.repository.ReviewSideSql.discoverySideOfSalon("s", reviewSide, anySalon)
                 + salonBookableGate();
+    }
+
+    @ParameterizedTest
+    @EnumSource(SearchSuggestionAvailabilityRepository.LocalityMode.class)
+    @DisplayName("B590: sides use bound id arrays (no subplan); real + nothing flagged is the exact pre-B590 SQL")
+    void should_matchKnownShape_forReviewSide(SearchSuggestionAvailabilityRepository.LocalityMode mode) {
+        String review = SearchSuggestionAvailabilityRepository.buildAvailabilitySql(mode, true, true, true);
+        String realFlagged = SearchSuggestionAvailabilityRepository.buildAvailabilitySql(mode, false, true, true);
+        String realNone = SearchSuggestionAvailabilityRepository.buildAvailabilitySql(mode, false, false, false);
+
+        assertThat(review).isEqualTo(expectedSql(mode, true, true, true));
+        assertThat(review).contains("m.id = ANY(:reviewMasterIds)").contains("s.id = ANY(:reviewSalonIds)");
+        assertThat(realFlagged).contains("NOT (m.id = ANY(:reviewMasterIds))")
+                .contains("NOT (s.id = ANY(:reviewSalonIds))");
+        assertThat(realNone).isEqualTo(expectedSql(mode)).doesNotContain("review");
+        assertThat(review + realFlagged).doesNotContain("NOT IN").doesNotContain("is_review_account");
     }
 
     @ParameterizedTest

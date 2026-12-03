@@ -1,5 +1,7 @@
 package com.beautica.review.service;
 
+import com.beautica.common.exception.NotFoundException;
+import com.beautica.common.security.ReviewViewerSide;
 import com.beautica.review.dto.ReviewResponse;
 import com.beautica.review.dto.SalonReviewResponse;
 import com.beautica.review.dto.SalonReviewSort;
@@ -38,6 +40,8 @@ public class ReviewViewerService {
 
     private final ReviewService reviewService;
     private final ReviewRepository reviewRepository;
+    // B590: a review of a provider on the other side of the review wall answers like an unknown review (memory-only).
+    private final ReviewViewerSide reviewViewerSide;
 
     public Page<ReviewResponse> getReviewsForMaster(
             UUID masterId, SalonReviewSort sort, Pageable pageable,
@@ -57,6 +61,9 @@ public class ReviewViewerService {
 
     public ReviewResponse getReview(UUID reviewId, @Nullable UUID viewerId) {
         ReviewResponse review = reviewService.getReview(reviewId);
+        if (reviewViewerSide.hidesMaster(review.masterId())) {
+            throw new NotFoundException("Review not found");
+        }
         return review.withAuthoredByViewer(!authoredIds(viewerId, List.of(review), ReviewResponse::id).isEmpty());
     }
 

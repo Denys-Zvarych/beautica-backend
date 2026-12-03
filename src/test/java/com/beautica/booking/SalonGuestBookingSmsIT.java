@@ -126,12 +126,14 @@ class SalonGuestBookingSmsIT extends AbstractWalkInBookingSmsIT {
     @DisplayName("B589: the salon master (not the owner) is a review account → the real drain completes the decline "
             + "row and sends NO SMS")
     void should_sendNoSms_when_salonMasterIsAReviewAccountAndBookingDeclined() throws Exception {
-        jdbcTemplate.update("UPDATE users SET is_review_account = true WHERE id = (SELECT user_id FROM masters WHERE id = ?)",
-                salonMasterId);
+        // B590: a guest create on a review provider's link is refused (GST-90), so the legacy cross-wall row is built the
+        // way it arises in production: the guest books while the master is still REAL, then the operator flags the master.
         ResponseEntity<String> created = salonBook(salonMasterId, salonMasterService, tomorrowAt(LocalTime.of(12, 0)),
                 guestTokenProvider.generate(LINK_PHONE));
         assertThat(created.getStatusCode()).as(created.getBody()).isEqualTo(HttpStatus.CREATED);
         drainWorker.drain();
+        jdbcTemplate.update("UPDATE users SET is_review_account = true WHERE id = (SELECT user_id FROM masters WHERE id = ?)",
+                salonMasterId);
         resetTurbosms();
         UUID appointmentId = UUID.fromString(readJson(created.getBody()).path("appointmentId").asText());
         UUID item = jdbcTemplate.queryForObject(

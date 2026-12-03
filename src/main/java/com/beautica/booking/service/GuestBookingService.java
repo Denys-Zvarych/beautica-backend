@@ -317,7 +317,7 @@ public class GuestBookingService {
         // so no redundant .filter(Master::isActive) is applied on top of it.
         return createThenAttachTelegram(() -> createFor(bearerToken,
                 () -> masterRepository.findByBookingSlugWithUser(slug).orElseThrow(() -> bookingPageNotFound(slug)),
-                req));
+                () -> bookingPageNotFound(slug), req));
     }
 
     /**
@@ -338,7 +338,8 @@ public class GuestBookingService {
     public GuestBookingResponse createSalonGuestBooking(
             String bearerToken, String salonSlug, UUID masterId, GuestBookingRequest req) {
         return createThenAttachTelegram(() -> createFor(bearerToken,
-                () -> salonGuestMasterResolver.resolveBookableMaster(salonSlug, masterId), req));
+                () -> salonGuestMasterResolver.resolveBookableMaster(salonSlug, masterId),
+                () -> new NotFoundException("Booking page not found"), req));
     }
 
     /**
@@ -377,7 +378,8 @@ public class GuestBookingService {
      * {@code masterResolver} runs inside this transaction, so the returned master stays managed.
      */
     private CreatedGuestBooking createFor(
-            String bearerToken, Supplier<Master> masterResolver, GuestBookingRequest req) {
+            String bearerToken, Supplier<Master> masterResolver, Supplier<NotFoundException> unknownLink,
+            GuestBookingRequest req) {
         GuestTokenProvider.GuestTokenClaims guest = extractGuestClaims(bearerToken);
         guestTokenBookingCap.reserve(guest);
         String guestPhone = guest.phone();
@@ -389,12 +391,18 @@ public class GuestBookingService {
         BookingStartsAtValidator.validate(req.startsAt(), kyivClock);
 
         Master master = masterResolver.get();
+        // B590 (GST-90) — a review provider's booking link is dead for everyone. The in-memory registry that hides the
+        // link at the web layer lags a freshly minted / regenerated slug by up to its refresh interval; this DB-truth
+        // check closes that gap before any account lookup, lock, row or side effect (the cap reserved above is
+        // released by this transaction's rollback). Same answer as an unknown link.
+        if (reviewAccountWall.isReviewProvider(master)) {
+            throw unknownLink.get();
+        }
         // B527 (CLI-62, GST-82) — the per-phone lock, then the CLIENT account that owns this verified phone, if any.
         // Taken here so a verification racing this create either sees this row (and attaches it) or committed first
         // (and this lookup sees the account). Lock order phone -> master: no master lock is taken before this point.
         // B589 (CLI-103, GST-89) — a review provider's guest is never attached by phone: no lookup, stays a plain guest.
-        User account = reviewAccountWall.isReviewProvider(master) ? null
-                : clientPhoneAttachService.lockAndFindAccount(guestPhone).orElse(null);
+        User account = clientPhoneAttachService.lockAndFindAccount(guestPhone).orElse(null);
         // Phase 398 D2 — provider block gate on the phone the guest token proves (never request-body data); scope
         // from the TARGET master. At create, not OTP verify: verify carries no provider context and would turn
         // into a "blocked anywhere?" probe. Before every slot check, lock and side effect; the per-token cap

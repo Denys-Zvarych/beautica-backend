@@ -230,9 +230,7 @@ public interface FavoriteRepository extends JpaRepository<Favorite, UUID> {
      * <p><b>Pagination (§E-3, §J):</b> the result is bounded by {@code Pageable}
      * (LIMIT/OFFSET). The
      * stable {@code ORDER BY f.created_at DESC, f.target_id} is preserved as a total order
-     * so paging never drops or duplicates a row across pages. The unbounded
-     * {@link #findFavoriteMasterRows(UUID, LocalDate)} overload below exists only for the legacy
-     * single-page service path and its unit tests; the controller never calls it.
+     * so paging never drops or duplicates a row across pages.
      */
     @Query(value = """
             SELECT f.target_id              AS master_id,
@@ -282,9 +280,10 @@ public interface FavoriteRepository extends JpaRepository<Favorite, UUID> {
             Pageable pageable);
 
     /**
-     * Unbounded single-page variant of {@link #findFavoriteMasterRows(UUID, LocalDate, Pageable)}.
-     * Retained only for the legacy {@code FavoriteService.listMasterFavorites(UUID)}
-     * overload and its unit tests — the controller exclusively uses the paginated form.
+     * B590 (CLI-D14 / SRCH-34/35) — the side-filtered twin of {@code findFavoriteMasterRows}: the SAME statement plus a bound predicate
+     * keeping only providers on the client's side of the review wall (a review client keeps only review providers, a
+     * real client none of them). The service calls it ONLY when something is flagged (or the client is a review account);
+     * with nothing flagged a real client keeps running the unmodified query above — exact pre-B590 SQL.
      */
     @Query(value = """
             SELECT f.target_id              AS master_id,
@@ -313,12 +312,29 @@ public interface FavoriteRepository extends JpaRepository<Favorite, UUID> {
               AND f.target_type = 'MASTER'
               AND m.is_active = true
               AND (m.salon_id IS NULL OR sal.is_active = true)
+              AND (m.id = ANY(:reviewMasterIds)) = :reviewSide
               AND """ + MasterBookabilitySql.BOOKABLE_MASTER_M + """
             ORDER BY f.created_at DESC, f.target_id
-            """, nativeQuery = true)
-    List<Object[]> findFavoriteMasterRows(
+            """,
+            countQuery = """
+            SELECT count(*)
+            FROM favorites f
+            JOIN masters m ON m.id = f.target_id
+            LEFT JOIN salons sal ON sal.id = m.salon_id
+            WHERE f.client_id = :clientId
+              AND f.target_type = 'MASTER'
+              AND m.is_active = true
+              AND (m.salon_id IS NULL OR sal.is_active = true)
+              AND (m.id = ANY(:reviewMasterIds)) = :reviewSide
+              AND """ + MasterBookabilitySql.BOOKABLE_MASTER_M + """
+            """,
+            nativeQuery = true)
+    Page<Object[]> findFavoriteMasterRowsOfSide(
             @Param("clientId") UUID clientId,
-            @Param(MasterBookabilitySql.TODAY_PARAM) LocalDate today);
+            @Param(MasterBookabilitySql.TODAY_PARAM) LocalDate today,
+            @Param("reviewSide") boolean reviewSide,
+            @Param("reviewMasterIds") UUID[] reviewMasterIds,
+            Pageable pageable);
 
     /**
      * Per-client favorited-salons projection for {@code GET /favorites/salons}.
@@ -366,8 +382,6 @@ public interface FavoriteRepository extends JpaRepository<Favorite, UUID> {
      *
      * <p><b>Pagination (§E-3, §J):</b> bounded by {@code Pageable}; the stable
      * {@code ORDER BY f.created_at DESC, s.id} is a total order so paging is consistent.
-     * The unbounded {@link #findFavoriteSalonRows(UUID, LocalDate)} overload below is the legacy
-     * single-page path used by its unit tests only; the controller never calls it.
      */
     @Query(value = """
             SELECT s.id                     AS salon_id,
@@ -403,9 +417,10 @@ public interface FavoriteRepository extends JpaRepository<Favorite, UUID> {
             Pageable pageable);
 
     /**
-     * Unbounded single-page variant of {@link #findFavoriteSalonRows(UUID, LocalDate, Pageable)}.
-     * Retained only for the legacy {@code FavoriteService.listSalonFavorites(UUID)}
-     * overload and its unit tests — the controller exclusively uses the paginated form.
+     * B590 (CLI-D14 / SRCH-34/35) — the side-filtered twin of {@code findFavoriteSalonRows}: the SAME statement plus a bound predicate
+     * keeping only providers on the client's side of the review wall (a review client keeps only review providers, a
+     * real client none of them). The service calls it ONLY when something is flagged (or the client is a review account);
+     * with nothing flagged a real client keeps running the unmodified query above — exact pre-B590 SQL.
      */
     @Query(value = """
             SELECT s.id                     AS salon_id,
@@ -422,12 +437,27 @@ public interface FavoriteRepository extends JpaRepository<Favorite, UUID> {
             WHERE f.client_id = :clientId
               AND f.target_type = 'SALON'
               AND s.is_active = true
+              AND (s.id = ANY(:reviewSalonIds)) = :reviewSide
               AND """ + MasterBookabilitySql.BOOKABLE_SALON_S + """
             ORDER BY f.created_at DESC, s.id
-            """, nativeQuery = true)
-    List<Object[]> findFavoriteSalonRows(
+            """,
+            countQuery = """
+            SELECT count(*)
+            FROM favorites f
+            JOIN salons s ON s.id = f.target_id
+            WHERE f.client_id = :clientId
+              AND f.target_type = 'SALON'
+              AND s.is_active = true
+              AND (s.id = ANY(:reviewSalonIds)) = :reviewSide
+              AND """ + MasterBookabilitySql.BOOKABLE_SALON_S + """
+            """,
+            nativeQuery = true)
+    Page<Object[]> findFavoriteSalonRowsOfSide(
             @Param("clientId") UUID clientId,
-            @Param(MasterBookabilitySql.TODAY_PARAM) LocalDate today);
+            @Param(MasterBookabilitySql.TODAY_PARAM) LocalDate today,
+            @Param("reviewSide") boolean reviewSide,
+            @Param("reviewSalonIds") UUID[] reviewSalonIds,
+            Pageable pageable);
 
     /**
      * Per-client favorited-services page for {@code GET /favorites/services} — the BEAUTY
@@ -639,6 +669,134 @@ public interface FavoriteRepository extends JpaRepository<Favorite, UUID> {
             nativeQuery = true)
     Page<Object[]> findFavoriteServiceRows(@Param("clientId") UUID clientId,
                                            Pageable pageable);
+
+    /**
+     * B590 (CLI-D14 / SRCH-34/35) — the side-filtered twin of {@code findFavoriteServiceRows}: the SAME statement plus a bound predicate
+     * keeping only providers on the client's side of the review wall (a review client keeps only review providers, a
+     * real client none of them). The service calls it ONLY when something is flagged (or the client is a review account);
+     * with nothing flagged a real client keeps running the unmodified query above — exact pre-B590 SQL.
+     */
+    @Query(value = """
+            SELECT * FROM (
+                SELECT
+                    'MASTER'                 AS source_type,
+                    msa.id                   AS master_service_id,
+                    m.id                     AS master_id,
+                    sd.id                    AS service_def_id,
+                    sd.name                  AS service_name,
+                    u.first_name             AS master_first_name,
+                    u.last_name              AS master_last_name,
+                    u.avatar_url             AS master_avatar_url,
+                    sd.base_duration_minutes AS def_base_duration_minutes,
+                    msa.duration_override_minutes AS duration_override_minutes,
+                    sd.price_type            AS def_price_type,
+                    sd.base_price            AS def_base_price,
+                    sd.price_max             AS def_price_max,
+                    msa.price_type_override  AS price_type_override,
+                    msa.price_override       AS price_override,
+                    msa.price_max_override   AS price_max_override,
+                    NULL::uuid               AS salon_id,
+                    NULL::varchar            AS salon_name,
+                    NULL::varchar            AS salon_avatar_url,
+                    f.created_at             AS created_at,
+                    f.id                     AS favorite_id
+                FROM favorites f
+                JOIN master_services msa ON msa.id = f.target_id
+                JOIN service_definitions sd ON sd.id = msa.service_def_id
+                JOIN masters m ON m.id = msa.master_id
+                JOIN users u ON u.id = m.user_id
+                LEFT JOIN salons sal ON sal.id = m.salon_id
+                WHERE f.client_id = :clientId
+                  AND f.target_type = 'SERVICE'
+                  AND msa.is_active = true
+                  AND sd.is_active = true
+                  AND m.is_active = true
+                  AND (m.salon_id IS NULL OR sal.is_active = true)
+                  AND (m.id = ANY(:reviewMasterIds)) = :reviewSide
+
+                UNION ALL
+
+                SELECT
+                    'SALON'                  AS source_type,
+                    NULL::uuid               AS master_service_id,
+                    NULL::uuid               AS master_id,
+                    sd.id                    AS service_def_id,
+                    sd.name                  AS service_name,
+                    NULL::varchar            AS master_first_name,
+                    NULL::varchar            AS master_last_name,
+                    NULL::varchar            AS master_avatar_url,
+                    sd.base_duration_minutes AS def_base_duration_minutes,
+                    NULL::int                AS duration_override_minutes,
+                    sd.price_type            AS def_price_type,
+                    sd.base_price            AS def_base_price,
+                    sd.price_max             AS def_price_max,
+                    NULL::varchar            AS price_type_override,
+                    NULL::numeric            AS price_override,
+                    NULL::numeric            AS price_max_override,
+                    sal.id                   AS salon_id,
+                    sal.name                 AS salon_name,
+                    sal.avatar_url           AS salon_avatar_url,
+                    f.created_at             AS created_at,
+                    f.id                     AS favorite_id
+                FROM favorites f
+                JOIN service_definitions sd ON sd.id = f.target_id AND sd.owner_type = 'SALON'
+                JOIN salons sal ON sal.id = sd.owner_id
+                WHERE f.client_id = :clientId
+                  AND f.target_type = 'SALON_SERVICE'
+                  AND sd.is_active = true
+                  AND sal.is_active = true
+                  AND (sal.id = ANY(:reviewSalonIds)) = :reviewSide
+                  AND EXISTS (
+                      SELECT 1 FROM master_services msa2
+                      JOIN masters m2 ON m2.id = msa2.master_id
+                      WHERE msa2.service_def_id = sd.id
+                        AND msa2.is_active = true
+                        AND m2.is_active = true
+                        AND m2.salon_id = sal.id
+                        AND m2.is_active = true
+                  )
+            ) combined
+            ORDER BY created_at DESC, favorite_id
+            """,
+            countQuery = """
+            SELECT
+                (SELECT COUNT(*)
+                 FROM favorites f
+                 JOIN master_services msa ON msa.id = f.target_id
+                 JOIN service_definitions sd ON sd.id = msa.service_def_id
+                 JOIN masters m ON m.id = msa.master_id
+                 LEFT JOIN salons sal ON sal.id = m.salon_id
+                 WHERE f.client_id = :clientId
+                   AND f.target_type = 'SERVICE'
+                   AND msa.is_active = true
+                   AND sd.is_active = true
+                   AND m.is_active = true
+                   AND (m.salon_id IS NULL OR sal.is_active = true)
+                   AND (m.id = ANY(:reviewMasterIds)) = :reviewSide)
+                +
+                (SELECT COUNT(*)
+                 FROM favorites f
+                 JOIN service_definitions sd ON sd.id = f.target_id AND sd.owner_type = 'SALON'
+                 JOIN salons sal ON sal.id = sd.owner_id
+                 WHERE f.client_id = :clientId
+                   AND f.target_type = 'SALON_SERVICE'
+                   AND sd.is_active = true
+                   AND sal.is_active = true
+                   AND (sal.id = ANY(:reviewSalonIds)) = :reviewSide
+                   AND EXISTS (
+                       SELECT 1 FROM master_services msa2
+                       JOIN masters m2 ON m2.id = msa2.master_id
+                       WHERE msa2.service_def_id = sd.id
+                         AND msa2.is_active = true
+                         AND m2.is_active = true
+                         AND m2.salon_id = sal.id))
+            """,
+            nativeQuery = true)
+    Page<Object[]> findFavoriteServiceRowsOfSide(@Param("clientId") UUID clientId,
+                                                 @Param("reviewSide") boolean reviewSide,
+                                                 @Param("reviewMasterIds") UUID[] reviewMasterIds,
+                                                 @Param("reviewSalonIds") UUID[] reviewSalonIds,
+                                                 Pageable pageable);
 
     /**
      * Membership test for polymorphic target ids a CLIENT has favourited — backs the per-request
