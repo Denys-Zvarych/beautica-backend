@@ -44,14 +44,18 @@ class ReviewProviderWalkInIT extends AbstractWalkInBookingSmsIT {
     }
 
     @Test
-    @DisplayName("review salon guest (LINK) booking: no SMS to the typed phone")
-    void should_sendNoSms_when_guestBooksAReviewProvider() {
+    @DisplayName("review salon guest (LINK) booking: refused as the unknown-master 404 (GST-90) — no booking, no SMS, no outbox row")
+    void should_refuseAndSendNoSms_when_guestBooksAReviewProvider() {
+        // B590 (GST-90): a guest create on a review provider's link is refused up front, so nothing can reach the typed phone.
+        // (The earlier 201-then-no-SMS shape is unreachable; the legacy cross-wall row is covered in SalonGuestBookingSmsIT.)
         jdbcTemplate.update("UPDATE users SET is_review_account = true WHERE id = ?", salon.ownerId());
         resetTurbosms();
 
         var resp = createGuestBooking(tomorrowAtNoon());
 
-        assertThat(resp.getStatusCode()).as(resp.getBody()).isEqualTo(HttpStatus.CREATED);
+        assertThat(resp.getStatusCode()).as(resp.getBody()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM bookings", Integer.class)).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM notification_outbox", Integer.class)).isZero();
         TURBOSMS.verify(0, postRequestedFor(urlEqualTo(TURBOSMS_PATH)));
     }
 
