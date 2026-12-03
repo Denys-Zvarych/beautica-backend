@@ -143,7 +143,7 @@ public class BookingReminderJob {
      * afterwards, so the registered claim's row locks end before the guest leg; a failing registered leg is contained
      * ({@link #runRegisteredLeg}) and never skips the guest leg.
      */
-    @Scheduled(cron = "0 0 * * * *")
+    @Scheduled(cron = "${app.booking.reminder.cron-24h:0 0 * * * *}")
     public void sendReminders() {
         OffsetDateTime now = OffsetDateTime.now(clock);
         // Phase 494 — the registered-client e-mail leg first (same window), so the guest leg's early return on an
@@ -256,7 +256,7 @@ public class BookingReminderJob {
     // top-of-hour jobs; the 30-minute window still covers every start at two ticks.
     // Phase 522 audit-fix 4 — NOT @Transactional: the registered leg commits its own transaction (REQUIRES_NEW) and
     // the guest leg runs in guestLegTx afterwards, so the registered claim's row locks end before the guest leg.
-    @Scheduled(cron = "0 5/15 * * * *")
+    @Scheduled(cron = "${app.booking.reminder.cron-2h:0 5/15 * * * *}")
     public void sweepTwoHour() {
         BookingSmsProperties.Reminder2h config = smsProperties.getReminder2h();
         if (!config.isEnabled()) {

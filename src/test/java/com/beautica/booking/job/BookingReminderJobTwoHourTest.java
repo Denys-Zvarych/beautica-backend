@@ -95,7 +95,7 @@ class BookingReminderJobTwoHourTest {
         org.springframework.scheduling.annotation.Scheduled scheduled = BookingReminderJob.class
                 .getMethod("sweepTwoHour").getAnnotation(org.springframework.scheduling.annotation.Scheduled.class);
 
-        assertThat(scheduled.cron()).isEqualTo("0 5/15 * * * *");
+        assertThat(scheduled.cron()).isEqualTo("${app.booking.reminder.cron-2h:0 5/15 * * * *}");
     }
 
     @Test
