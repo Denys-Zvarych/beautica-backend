@@ -43,7 +43,7 @@ public class MasterTimeBlockController {
 
     @GetMapping
     @PreAuthorize("hasAnyRole('INDEPENDENT_MASTER','SALON_OWNER','SALON_ADMIN','SALON_MASTER')")
-    @Operation(summary = "List calendar notes overlapping a window (at most 93 days)",
+    @Operation(operationId = "listTimeBlocks", summary = "List calendar notes overlapping a window (at most 93 days)",
             security = @SecurityRequirement(name = "bearerAuth"))
     public ApiResponse<List<TimeBlockResponse>> list(
             @PathVariable UUID masterId,
@@ -56,7 +56,7 @@ public class MasterTimeBlockController {
 
     @PostMapping
     @PreAuthorize("hasAnyRole('INDEPENDENT_MASTER','SALON_OWNER','SALON_ADMIN')")
-    @Operation(summary = "Add a calendar note; 409 when it overlaps an active booking",
+    @Operation(operationId = "createTimeBlock", summary = "Add a calendar note; 409 when it overlaps an active booking",
             security = @SecurityRequirement(name = "bearerAuth"))
     public ResponseEntity<ApiResponse<TimeBlockResponse>> create(
             @PathVariable UUID masterId, @Valid @RequestBody TimeBlockRequest request, Authentication auth) {
@@ -67,7 +67,7 @@ public class MasterTimeBlockController {
 
     @PutMapping("/{id}")
     @PreAuthorize("hasAnyRole('INDEPENDENT_MASTER','SALON_OWNER','SALON_ADMIN')")
-    @Operation(summary = "Edit a calendar note; 409 when the new range overlaps an active booking",
+    @Operation(operationId = "updateTimeBlock", summary = "Edit a calendar note; 409 when the new range overlaps an active booking",
             security = @SecurityRequirement(name = "bearerAuth"))
     public ApiResponse<TimeBlockResponse> update(
             @PathVariable UUID masterId, @PathVariable UUID id,
@@ -78,7 +78,7 @@ public class MasterTimeBlockController {
 
     @DeleteMapping("/{id}")
     @PreAuthorize("hasAnyRole('INDEPENDENT_MASTER','SALON_OWNER','SALON_ADMIN')")
-    @Operation(summary = "Delete a calendar note", security = @SecurityRequirement(name = "bearerAuth"))
+    @Operation(operationId = "deleteTimeBlock", summary = "Delete a calendar note", security = @SecurityRequirement(name = "bearerAuth"))
     public ResponseEntity<Void> delete(@PathVariable UUID masterId, @PathVariable UUID id, Authentication auth) {
         UUID actorId = AuthenticationUtils.userId(auth);
         timeBlockService.delete(actorId, masterId, id);
