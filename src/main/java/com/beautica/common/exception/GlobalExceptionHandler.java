@@ -464,6 +464,46 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * Phase 611 (SCH-72) — a service-level field validation failure: 400 with the same top-level {@code errors}
+     * map a {@code @Valid} failure carries, so the client renders inline field errors. Fixed messages only.
+     */
+    @ExceptionHandler(FieldValidationException.class)
+    public ResponseEntity<ApiResponse<Void>> handleFieldValidation(FieldValidationException ex) {
+        logBusiness(ex);
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body(ApiResponse.validationError("Validation failed — check request parameters", ex.getErrors()));
+    }
+
+    /**
+     * Phase 611 (SCH-73) — a calendar-note write overlapping a booking that holds its slot: 409 with
+     * {@code data = {"code":"TIME_BLOCK_BOOKING_CONFLICT","conflicts":[…]}}, which {@link #handleBusiness}'s
+     * genericised CONFLICT branch would drop. Fixed message.
+     */
+    @ExceptionHandler(TimeBlockBookingConflictException.class)
+    public ResponseEntity<ApiResponse<TimeBlockConflictResponse>> handleTimeBlockBookingConflict(
+            TimeBlockBookingConflictException ex) {
+        logBusiness(ex);
+        return ResponseEntity
+                .status(HttpStatus.CONFLICT)
+                .body(new ApiResponse<>(false,
+                        new TimeBlockConflictResponse(TimeBlockBookingConflictException.ERROR_CODE, ex.getConflicts()),
+                        "Time block overlaps an existing booking"));
+    }
+
+    /** Phase 611 — the per-master cap on future calendar notes: 409 with the fixed {@code TIME_BLOCK_LIMIT_REACHED} code. */
+    @ExceptionHandler(TimeBlockLimitReachedException.class)
+    public ResponseEntity<ApiResponse<TimeBlockLimitReachedResponse>> handleTimeBlockLimitReached(
+            TimeBlockLimitReachedException ex) {
+        logBusiness(ex);
+        return ResponseEntity
+                .status(HttpStatus.CONFLICT)
+                .body(new ApiResponse<>(false,
+                        new TimeBlockLimitReachedResponse(TimeBlockLimitReachedException.ERROR_CODE),
+                        TimeBlockLimitReachedException.MESSAGE));
+    }
+
+    /**
      * Phase 431 — distinct 409 for the guest-booking reschedule cap (5 provider reschedules per guest
      * booking/visit per rolling 24 h): the {@link RescheduleLimitReachedResponse} body carries
      * {@code RESCHEDULE_LIMIT_REACHED} under {@code data.code}, which {@link #handleBusiness}'s

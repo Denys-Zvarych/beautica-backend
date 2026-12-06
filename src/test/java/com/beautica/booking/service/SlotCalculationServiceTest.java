@@ -84,6 +84,9 @@ class SlotCalculationServiceTest {
     private MasterServiceRepository masterServiceRepository;
 
     @Mock
+    private com.beautica.master.timeblock.repository.MasterTimeBlockRepository timeBlockRepository;
+
+    @Mock
     private MasterScheduleService masterScheduleService;
 
     @Mock
@@ -107,7 +110,8 @@ class SlotCalculationServiceTest {
                 timeSlotCalculator,
                 cacheEvictor,
                 clock,
-                new com.beautica.config.BookingSmsProperties());
+                new com.beautica.config.BookingSmsProperties(),
+                timeBlockRepository);
     }
 
     // --- helpers: build EffectiveDayResponse the resolver would return for a date ---

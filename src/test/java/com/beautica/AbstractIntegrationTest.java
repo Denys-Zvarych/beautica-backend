@@ -142,6 +142,8 @@ public abstract class AbstractIntegrationTest {
         jdbcTemplate.execute("DELETE FROM schedule_extra_hours");
         jdbcTemplate.execute("DELETE FROM weekly_schedules");
         jdbcTemplate.execute("DELETE FROM schedule_exceptions");
+        // Phase 611 (V274): master calendar notes FK masters (ON DELETE CASCADE); deleted explicitly, in FK order (§O-7).
+        jdbcTemplate.execute("DELETE FROM master_time_blocks");
         // Phase 378 — tombstones reference masters / salons / users (ON DELETE SET NULL): delete first.
         jdbcTemplate.execute("DELETE FROM retired_booking_slugs");
         jdbcTemplate.execute("DELETE FROM masters");

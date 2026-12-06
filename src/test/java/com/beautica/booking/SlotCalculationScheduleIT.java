@@ -96,6 +96,9 @@ class SlotCalculationScheduleIT extends AbstractIntegrationTest {
     private MasterServiceRepository masterServiceRepository;
 
     @Autowired
+    private com.beautica.master.timeblock.repository.MasterTimeBlockRepository timeBlockRepository;
+
+    @Autowired
     private org.springframework.cache.CacheManager slotCacheManager;
 
     @Autowired
@@ -161,7 +164,7 @@ class SlotCalculationScheduleIT extends AbstractIntegrationTest {
                 bookingRepository, masterServiceRepository, masterScheduleService,
                 new ScheduleDateMath(fixed), timeSlotCalculator,
                 new MasterCachePrefixEvictor(slotCacheManager), fixed,
-                new com.beautica.config.BookingSmsProperties());
+                new com.beautica.config.BookingSmsProperties(), timeBlockRepository);
     }
 
     private static WeeklyScheduleRequest weekly(LocalDate from, LocalDate to, WeeklyScheduleDayRequest... days) {
