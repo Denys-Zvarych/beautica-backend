@@ -154,6 +154,7 @@ class CachePrefixEvictionKeyShapeTest {
     // MasterService ctor dependency: the public roster's strict verdict (SAL-09).
     @MockBean com.beautica.search.service.StrictBookableResolver strictBookableResolver;
     @MockBean com.beautica.common.util.TimeSlotCalculator timeSlotCalculator;
+    @MockBean com.beautica.master.timeblock.repository.MasterTimeBlockRepository timeBlockRepository;
 
     // DashboardService collaborators
     @MockBean EntityManager entityManager;
