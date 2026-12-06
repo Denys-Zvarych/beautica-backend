@@ -122,6 +122,11 @@ class CachePrefixEvictionKeyShapeTest {
         Clock clock() {
             return Clock.fixed(Instant.parse("2026-07-22T09:00:00Z"), ZoneOffset.UTC);
         }
+
+        @Bean
+        com.beautica.config.BookingSmsProperties bookingSmsProperties() {
+            return new com.beautica.config.BookingSmsProperties();
+        }
     }
 
     // MasterService collaborators
