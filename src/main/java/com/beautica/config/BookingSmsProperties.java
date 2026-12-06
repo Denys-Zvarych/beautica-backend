@@ -21,7 +21,7 @@ import org.springframework.validation.annotation.Validated;
 public class BookingSmsProperties {
 
     /**
-     * THE booking horizon (env {@code BOOKING_MAX_DAYS_AHEAD}, default 730 = 2 years): the furthest a booking may
+     * THE booking horizon (code default 730 = 2 years, no env override): the furthest a booking may
      * start and the furthest any availability / bookable-days / slots read serves, for EVERY path — guest link
      * ({@code /book/{slug}/...}), registered client, staff. A start or {@code date} beyond {@code today + this}
      * is a 400. Replaces the former separate guest knob {@code availability-max-days} (default 60) and the

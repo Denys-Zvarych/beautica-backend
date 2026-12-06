@@ -36,7 +36,7 @@ public final class BookingWindow {
     /**
      * Default booking horizon (2 years, product decision 2026-12-06): a booking cannot start more than this
      * many days from now. This is ONLY the default and the upper bound of the config property
-     * {@code app.booking.max-days-ahead} (env {@code BOOKING_MAX_DAYS_AHEAD}); every enforcement site reads
+     * {@code app.booking.max-days-ahead} (code-only, no env override); every enforcement site reads
      * the bound value from {@code BookingSmsProperties#getMaxDaysAhead()}, so the guest link, the registered
      * client and the staff paths — and every availability read — share ONE number. It is also the horizon
      * literal baked into {@code MasterBookabilitySql}, which is why the property is capped at it.
