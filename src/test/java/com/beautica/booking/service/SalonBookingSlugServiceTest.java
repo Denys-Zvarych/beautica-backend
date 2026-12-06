@@ -304,10 +304,10 @@ class SalonBookingSlugServiceTest {
         UUID a2 = UUID.randomUUID();
         when(serviceCatalogService.getSalonCatalogSnapshot(salonId)).thenReturn(
                 new com.beautica.service.dto.SalonCatalogSnapshot(catalogue, java.util.Map.of(
-                s1, List.of(new com.beautica.booking.dto.SalonServiceMasterRef(second, b1),
-                        new com.beautica.booking.dto.SalonServiceMasterRef(outsideRoster, UUID.randomUUID()),
-                        new com.beautica.booking.dto.SalonServiceMasterRef(first, a1)),
-                s2, List.of(new com.beautica.booking.dto.SalonServiceMasterRef(first, a2)))));
+                s1, List.of(new com.beautica.booking.dto.SalonServiceMasterRef(second, b1, 30),
+                        new com.beautica.booking.dto.SalonServiceMasterRef(outsideRoster, UUID.randomUUID(), 30),
+                        new com.beautica.booking.dto.SalonServiceMasterRef(first, a1, 30)),
+                s2, List.of(new com.beautica.booking.dto.SalonServiceMasterRef(first, a2, 30)))));
 
         SalonBookingSlugInfoResponse page = service.findBySlug(SLUG);
 
@@ -315,10 +315,10 @@ class SalonBookingSlugServiceTest {
         assertThat(page.masters().get(1).masterSlug()).as("slug-less master listed with null slug").isNull();
         assertThat(page.serviceCoverage()).extracting("serviceId").containsExactly(s1, s2, s3);
         assertThat(page.serviceCoverage().get(0).masters()).containsExactly(
-                new com.beautica.booking.dto.SalonServiceMasterRef(first, a1),
-                new com.beautica.booking.dto.SalonServiceMasterRef(second, b1));
+                new com.beautica.booking.dto.SalonServiceMasterRef(first, a1, 30),
+                new com.beautica.booking.dto.SalonServiceMasterRef(second, b1, 30));
         assertThat(page.serviceCoverage().get(1).masters())
-                .containsExactly(new com.beautica.booking.dto.SalonServiceMasterRef(first, a2));
+                .containsExactly(new com.beautica.booking.dto.SalonServiceMasterRef(first, a2, 30));
         assertThat(page.serviceCoverage().get(2).masters()).isEmpty();
     }
 

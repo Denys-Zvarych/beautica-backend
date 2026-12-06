@@ -96,4 +96,9 @@ public class MasterServiceAssignment extends AuditableEntity {
 
     @Column(name = "is_active", nullable = false)
     private boolean isActive;
+
+    /** This master's effective duration for the service: the per-master override, else the definition's base. */
+    public int effectiveDurationMinutes() {
+        return durationOverrideMinutes != null ? durationOverrideMinutes : getServiceDefinition().getBaseDurationMinutes();
+    }
 }

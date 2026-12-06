@@ -831,10 +831,10 @@ class ServiceCatalogServiceCatalogTest {
         assertThat(snapshot.catalog()).isEqualTo(service.getSalonServiceCatalog(salonId));
         assertThat(snapshot.coverage()).containsOnlyKeys(shared.getId(), annaOnly.getId());
         assertThat(snapshot.coverage().get(shared.getId())).containsExactlyInAnyOrder(
-                new com.beautica.booking.dto.SalonServiceMasterRef(annaId, annaShared.getId()),
-                new com.beautica.booking.dto.SalonServiceMasterRef(olhaId, olhaShared.getId()));
+                new com.beautica.booking.dto.SalonServiceMasterRef(annaId, annaShared.getId(), 60),
+                new com.beautica.booking.dto.SalonServiceMasterRef(olhaId, olhaShared.getId(), 60));
         assertThat(snapshot.coverage().get(annaOnly.getId())).containsExactly(
-                new com.beautica.booking.dto.SalonServiceMasterRef(annaId, annaExclusive.getId()));
+                new com.beautica.booking.dto.SalonServiceMasterRef(annaId, annaExclusive.getId(), 60));
         org.mockito.Mockito.verify(masterServiceRepository, org.mockito.Mockito.times(2))
                 .findBookableAssignmentsBySalon(salonId);
         org.mockito.Mockito.verify(slotCalculationService, org.mockito.Mockito.times(2))
