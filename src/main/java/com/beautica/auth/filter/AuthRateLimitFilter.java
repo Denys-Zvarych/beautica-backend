@@ -394,8 +394,17 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     // Why it needed one at all: the endpoint drives resolveEffectiveDay + the booking-overlap query + the
     // full slot walk per distinct `date`, at zero auth cost, and the create gate now calls that same
     // oracle. An attacker rotating `date` could sustain that work unbounded. The cap bounds the RATE (the
-    // ≤180-day horizon in SlotCalculationService already bounds how many distinct dates exist to rotate,
+    // configured horizon (730 days by default) in SlotCalculationService already bounds how many distinct dates exist to rotate,
     // and the available-slots Caffeine cache absorbs repeats of one date).
+    //
+    // 730-day re-check (guest window 60 -> 730): 60/min is still right, and the numbers say why. A cache
+    // MISS costs one resolveEffectiveDay + one single-day booking query + one slot walk (O(1) in the horizon
+    // — the date is a point lookup, not a range fold), so widening the window multiplies the number of
+    // distinct cacheable keys, never the cost per request. At 60/min one IP generates <= 60 misses/min, the
+    // same ceiling as before; sweeping all 731 dates of one master now takes >= 12.2 min of sustained 60/min
+    // instead of 1 min, so the wider window makes a full sweep SLOWER per IP, not cheaper. The
+    // available-slots cache (2500 entries, 60 s TTL, see CacheConfig) holds 40 distinct lookups/s, and one
+    // scanning IP occupies <= 60 of its slots per TTL window.
     //
     // Why 60/min does not throttle legitimate browsing: a real client hits this once per DATE TAP on the
     // public booking page — a human picking a day makes single-digit requests per minute, and even an

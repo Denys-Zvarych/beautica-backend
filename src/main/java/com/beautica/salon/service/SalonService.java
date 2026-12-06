@@ -1175,7 +1175,7 @@ public class SalonService {
      * {@link MasterService#getMastersByPage} — the ONE bookability-gated roster implementation (and
      * its sort whitelist), shared with {@code GET /masters/by-salon/{salonId}} so the two public
      * endpoints cannot drift. Only client-visible masters (≥1 active service AND working hours
-     * within 180 days — the cheap rule search applies) are listed; the management roster
+     * within the booking horizon (730 days by default) — the cheap rule search applies) are listed; the management roster
      * {@link #getSalonStaff} stays deliberately unfiltered.
      */
     @Transactional(readOnly = true)

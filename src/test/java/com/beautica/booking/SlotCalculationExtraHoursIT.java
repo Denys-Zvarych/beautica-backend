@@ -126,7 +126,8 @@ class SlotCalculationExtraHoursIT extends AbstractIntegrationTest {
         return new SlotCalculationService(
                 bookingRepository, masterServiceRepository, masterScheduleService,
                 new ScheduleDateMath(fixed), timeSlotCalculator,
-                new MasterCachePrefixEvictor(slotCacheManager), fixed);
+                new MasterCachePrefixEvictor(slotCacheManager), fixed,
+                new com.beautica.config.BookingSmsProperties());
     }
 
     private static WorkIntervalDto iv(int fromH, int fromM, int toH, int toM) {

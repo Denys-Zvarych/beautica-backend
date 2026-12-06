@@ -77,7 +77,7 @@ class BookingAvailabilityAgreementIT extends AbstractIntegrationTest {
 
     private static final BigDecimal PRICE = new BigDecimal("100.00");
 
-    /** 2026-06-15 is inside Kyiv summer time (EEST, UTC+3); the horizon [today, today+180] is DST-stable. */
+    /** 2026-06-15 is inside Kyiv summer time (EEST, UTC+3); the horizon [today, today+730] is DST-stable. */
     private static final LocalDate TODAY = LocalDate.of(2026, 6, 15);
     private static final LocalTime NOW_LOCAL = LocalTime.of(17, 20); // cutoff = 17:35 Kyiv
 
@@ -267,11 +267,11 @@ class BookingAvailabilityAgreementIT extends AbstractIntegrationTest {
         // accept the 18:00 it did offer — all keyed off BookingWindow.bookableCutoff(kyivClock).
         OffsetDateTime subCutoff = TODAY.atTime(17, 30).atZone(TimeZones.KYIV).toOffsetDateTime();
         OffsetDateTime atCutoff = TODAY.atTime(18, 0).atZone(TimeZones.KYIV).toOffsetDateTime();
-        assertThatThrownBy(() -> BookingStartsAtValidator.validate(subCutoff, kyivClock))
+        assertThatThrownBy(() -> BookingStartsAtValidator.validate(subCutoff, kyivClock, com.beautica.common.BookingWindow.DEFAULT_MAX_DAYS_AHEAD))
                 .as("booking-create rejects the sub-cutoff 17:30 that /slots and the projection also dropped")
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("15 minutes");
-        assertThatCode(() -> BookingStartsAtValidator.validate(atCutoff, kyivClock))
+        assertThatCode(() -> BookingStartsAtValidator.validate(atCutoff, kyivClock, com.beautica.common.BookingWindow.DEFAULT_MAX_DAYS_AHEAD))
                 .as("booking-create accepts the 18:00 start that /slots offered")
                 .doesNotThrowAnyException();
     }
@@ -725,10 +725,10 @@ class BookingAvailabilityAgreementIT extends AbstractIntegrationTest {
     @Test
     @DisplayName("case 10 — on the 2026-10-25 Kyiv DST fall-back day the serviceId-mode day matches /slots (projection ⇔ slots across the transition)")
     void should_agreeAcrossDstFallBackDay() {
-        // 2026-10-25 is the Kyiv autumn fall-back (25-hour civil day) and lies inside [today, today+180].
+        // 2026-10-25 is the Kyiv autumn fall-back (25-hour civil day) and lies inside [today, today+730].
         LocalDate dstDay = LocalDate.of(2026, 10, 25);
-        assertThat(dstDay).as("guard: the DST day is within the 180-day horizon from the frozen today")
-                .isAfterOrEqualTo(TODAY).isBeforeOrEqualTo(TODAY.plusDays(180));
+        assertThat(dstDay).as("guard: the DST day is within the 730-day horizon from the frozen today")
+                .isAfterOrEqualTo(TODAY).isBeforeOrEqualTo(TODAY.plusDays(730));
 
         Master m = seedIndependentMaster();
         UUID svc = addService(m, 60, 0);

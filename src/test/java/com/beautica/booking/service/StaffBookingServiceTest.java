@@ -530,15 +530,15 @@ class StaffBookingServiceTest {
         }
 
         @Test
-        @DisplayName("rejects a start beyond the 180-day horizon, which STAFF shares with every other path")
+        @DisplayName("rejects a start beyond the 730-day horizon, which STAFF shares with every other path")
         void should_reject400_when_startsAtIsBeyondTheHorizon() {
             when(masterRepository.findByIdWithUserAndSalon(masterId))
                     .thenReturn(Optional.of(salonMaster()));
-            OffsetDateTime tooFar = OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC).plusDays(181);
+            OffsetDateTime tooFar = OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC).plusDays(731);
 
             assertThatThrownBy(() -> create(commandAt(tooFar, new StaffBookingScope.InSalon(salonId), guest(RAW_PHONE))))
                     .isInstanceOf(BusinessException.class)
-                    .hasMessageContaining("180 days");
+                    .hasMessageContaining("730 days");
         }
     }
 

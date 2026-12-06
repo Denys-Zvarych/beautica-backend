@@ -396,7 +396,7 @@ class SalonSearchPriceBandIT extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("Case 25 (B1b): a master whose ONLY template starts BEYOND the 180-day booking "
+    @DisplayName("Case 25 (B1b): a master whose ONLY template starts BEYOND the 730-day booking "
             + "window is dropped by the catalogue, so it must not price the salon in search either")
     void should_excludeMasterWhoseOnlyTemplateStartsBeyondTheBookingWindow() {
         UUID salonId = seedSalon();
@@ -419,7 +419,7 @@ class SalonSearchPriceBandIT extends AbstractIntegrationTest {
                 "/api/v1/salons/" + salonId + "/services", String.class), bookableDefId);
 
         assertThat(searchRow.path("priceMin").decimalValue())
-                .as("B1b — the catalogue's own predicate is validFrom <= today+180; a valid_to-only "
+                .as("B1b — the catalogue's own predicate is validFrom <= today+730; a valid_to-only "
                         + "EXISTS lets this master's 90 floor price the salon anyway")
                 .isEqualByComparingTo(new BigDecimal("600.00"));
         assertThat(searchRow.path("priceMin").decimalValue())
@@ -697,12 +697,12 @@ class SalonSearchPriceBandIT extends AbstractIntegrationTest {
     }
 
     /**
-     * A weekly template whose {@code valid_from} sits far BEYOND the 180-day booking window
-     * ({@code BookingWindow#MAX_DAYS_AHEAD}) the catalogue folds over — so the catalogue never
+     * A weekly template whose {@code valid_from} sits far BEYOND the 730-day booking window
+     * ({@code BookingWindow#DEFAULT_MAX_DAYS_AHEAD}) the catalogue folds over — so the catalogue never
      * sees it, even though its {@code valid_to} is open-ended (case 25 / B1b).
      */
     private void seedFarFutureSchedule(UUID masterId) {
-        LocalDate start = LocalDate.now(ZoneId.of("Europe/Kyiv")).plusDays(400);
+        LocalDate start = LocalDate.now(ZoneId.of("Europe/Kyiv")).plusDays(800);
         UUID scheduleId = UUID.randomUUID();
         jdbcTemplate.update(
                 "INSERT INTO weekly_schedules (id, master_id, valid_from, valid_to, created_at, updated_at) "
@@ -717,7 +717,7 @@ class SalonSearchPriceBandIT extends AbstractIntegrationTest {
     }
 
     /**
-     * One {@code DAY_OFF} override for EVERY date the catalogue folds over (today-1 .. today+181,
+     * One {@code DAY_OFF} override for EVERY date the catalogue folds over (today-1 .. today+731,
      * padded a day either side so a UTC/Kyiv civil-date straddle cannot leave an uncovered edge).
      * Seeded as a single {@code generate_series} insert rather than 183 round-trips.
      */
@@ -725,7 +725,7 @@ class SalonSearchPriceBandIT extends AbstractIntegrationTest {
         jdbcTemplate.update(
                 "INSERT INTO schedule_exceptions (id, master_id, date, kind, created_at, updated_at) "
                         + "SELECT gen_random_uuid(), ?, d::date, 'DAY_OFF', NOW(), NOW() "
-                        + "FROM generate_series(CURRENT_DATE - 1, CURRENT_DATE + 181, interval '1 day') d",
+                        + "FROM generate_series(CURRENT_DATE - 1, CURRENT_DATE + 731, interval '1 day') d",
                 masterId);
     }
 

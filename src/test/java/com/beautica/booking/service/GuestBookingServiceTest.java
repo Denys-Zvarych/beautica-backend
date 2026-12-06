@@ -565,7 +565,7 @@ class GuestBookingServiceTest {
 
     // ── REGRESSION PINS (Phase 13.3): startsAt lead-time + max-window parity ──
     // The authenticated BookingService.validateStartsAt enforces MIN_MINUTES_AHEAD (15 min) and
-    // MAX_DAYS_AHEAD (180 d). The guest path once relied ONLY on the DTO's @Future, so a guest could
+    // the booking horizon (730 d). The guest path once relied ONLY on the DTO's @Future, so a guest could
     // book 1 minute from now or 5 years out; these two tests were written RED against that gap.
     //
     // The fix landed in 3afa360 (2026-07-01) — GuestBookingService#createGuestBooking now calls
@@ -604,12 +604,12 @@ class GuestBookingServiceTest {
     }
 
     @Test
-    @DisplayName("guest create — 400 when startsAt is beyond the 180-day availability window (parity "
+    @DisplayName("guest create — 400 when startsAt is beyond the 730-day booking horizon (parity "
             + "with the authenticated path's BookingStartsAtValidator)")
     void should_reject_when_guestStartsAtBeyondAvailabilityWindow() {
         // clock is fixed at 2026-06-01; +400 days is well beyond both the authenticated
-        // 180-day cap and the 60-day availabilityMaxDays the public endpoint serves.
-        OffsetDateTime tooFar = OffsetDateTime.parse("2026-06-01T10:00:00Z").plusDays(400);
+        // 730-day horizon (app.booking.max-days-ahead) every path now shares.
+        OffsetDateTime tooFar = OffsetDateTime.parse("2026-06-01T10:00:00Z").plusDays(800);
         // lenient: the fix may validate startsAt before OR after the master/service lookup.
         lenient().when(guestTokenProvider.validateClaims(anyString())).thenReturn(GUEST_CLAIMS);
         lenient().when(masterRepository.findByBookingSlugWithUser(SLUG)).thenReturn(Optional.of(master()));
@@ -1122,7 +1122,7 @@ class GuestBookingServiceTest {
     @Test
     @DisplayName("bookableDays — from in the past, to past the guest window, or from > to → 400 before any DB read")
     void should_throw400BeforeLookup_when_rangeOutsideGuestWindowOrInverted() {
-        var maxDay = TODAY.plusDays(new BookingSmsProperties().getAvailabilityMaxDays());
+        var maxDay = TODAY.plusDays(new BookingSmsProperties().getMaxDaysAhead());
 
         assertThatThrownBy(() -> service.bookableDays(SLUG, TODAY.minusDays(1), TODAY, List.of(serviceId)))
                 .isInstanceOf(BusinessException.class).hasMessage("date is in the past");
@@ -1136,13 +1136,27 @@ class GuestBookingServiceTest {
     @Test
     @DisplayName("bookableDays — the last day of the guest window is accepted (boundary is inclusive)")
     void should_accept_when_toIsLastDayOfGuestWindow() {
-        var maxDay = TODAY.plusDays(new BookingSmsProperties().getAvailabilityMaxDays());
+        var maxDay = TODAY.plusDays(new BookingSmsProperties().getMaxDaysAhead());
         when(masterRepository.findBookableIdByBookingSlug(SLUG)).thenReturn(Optional.of(masterId));
         when(slotCalculationService.getBookableWorkingDays(masterId, maxDay, maxDay, serviceId)).thenReturn(List.of());
 
         var result = service.bookableDays(SLUG, maxDay, maxDay, List.of(serviceId));
 
         assertThat(result).isEmpty();
+    }
+
+    @Test
+    @DisplayName("bookableDays — the 2-year horizon: today+700 is accepted, today+731 is rejected with 400 (2026-12-06)")
+    void should_acceptDay700AndReject731_when_guestBookableDaysUsesTwoYearHorizon() {
+        var day700 = TODAY.plusDays(700);
+        when(masterRepository.findBookableIdByBookingSlug(SLUG)).thenReturn(Optional.of(masterId));
+        when(slotCalculationService.getBookableWorkingDays(masterId, day700, day700, serviceId)).thenReturn(List.of());
+
+        var accepted = service.bookableDays(SLUG, day700, day700, List.of(serviceId));
+
+        assertThat(accepted).isEmpty();
+        assertThatThrownBy(() -> service.bookableDays(SLUG, TODAY.plusDays(731), TODAY.plusDays(731), List.of(serviceId)))
+                .isInstanceOf(BusinessException.class).hasMessage("date too far ahead");
     }
 
     @Test

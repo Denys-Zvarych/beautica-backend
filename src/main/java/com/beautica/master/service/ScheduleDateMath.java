@@ -58,7 +58,7 @@ public class ScheduleDateMath {
      * 365 caps the materialised list at 366 inclusive dates (a full leap year). Wider spans are rejected
      * so callers cannot trigger unbounded loops or queries.
      */
-    private static final long MAX_EXPANSION_SPAN_DAYS = 365L;
+    public static final long MAX_EXPANSION_SPAN_DAYS = 365L;
 
     /** Clock pinned to the Kyiv zone once at construction — never re-zoned per call. */
     private final Clock kyivClock;
@@ -153,6 +153,17 @@ public class ScheduleDateMath {
      * cannot trigger an oversized scan. Violations surface as a 400 {@link BusinessException}.
      */
     public void assertExpandable(LocalDate from, LocalDate to) {
+        assertExpandable(from, to, MAX_EXPANSION_SPAN_DAYS);
+    }
+
+    /**
+     * {@link #assertExpandable(LocalDate, LocalDate)} with a caller-chosen span ceiling — for the booking-horizon
+     * walks ({@code SlotCalculationService#hasBookableFutureSlot}, the batched salon gate), whose window is
+     * {@code [today, today + app.booking.max-days-ahead]} (730 days by default) and so cannot fit the 366-day
+     * calendar-read cap. Every other guard (null, order, past floor, two-year far-future cap) is identical, and the
+     * no-arg overload delegates here, so the 366-day literal and its message are unchanged for every existing caller.
+     */
+    public void assertExpandable(LocalDate from, LocalDate to, long maxSpanDays) {
         if (from == null || to == null) {
             throw new BusinessException("Both 'from' and 'to' are required");
         }
@@ -165,8 +176,8 @@ public class ScheduleDateMath {
         if (to.isAfter(cap())) {
             throw new BusinessException("Schedule range end exceeds the allowed two-year window");
         }
-        if (ChronoUnit.DAYS.between(from, to) > MAX_EXPANSION_SPAN_DAYS) {
-            throw new BusinessException("Date range exceeds the maximum of 366 days");
+        if (ChronoUnit.DAYS.between(from, to) > maxSpanDays) {
+            throw new BusinessException("Date range exceeds the maximum of " + (maxSpanDays + 1) + " days");
         }
     }
 
@@ -272,14 +283,19 @@ public class ScheduleDateMath {
      * year naturally includes Feb 29.
      */
     public List<LocalDate> expandInclusive(LocalDate from, LocalDate to) {
+        return expandInclusive(from, to, MAX_EXPANSION_SPAN_DAYS);
+    }
+
+    /** {@link #expandInclusive(LocalDate, LocalDate)} with a caller-chosen span ceiling (the booking-horizon walks). */
+    public List<LocalDate> expandInclusive(LocalDate from, LocalDate to, long maxSpanDays) {
         if (from.isAfter(to)) {
             throw new BusinessException("Expansion range start must not be after its end");
         }
         long spanDays = ChronoUnit.DAYS.between(from, to);
-        if (spanDays > MAX_EXPANSION_SPAN_DAYS) {
-            throw new BusinessException("Date expansion exceeds the maximum of 366 days");
+        if (spanDays > maxSpanDays) {
+            throw new BusinessException("Date expansion exceeds the maximum of " + (maxSpanDays + 1) + " days");
         }
-        int size = (int) spanDays + 1; // inclusive of both endpoints; spanDays bounded ≤ 365
+        int size = (int) spanDays + 1; // inclusive of both endpoints; spanDays bounded by the caller's maxSpanDays
         List<LocalDate> dates = new ArrayList<>(size);
         for (int i = 0; i < size; i++) {
             dates.add(from.plusDays(i));

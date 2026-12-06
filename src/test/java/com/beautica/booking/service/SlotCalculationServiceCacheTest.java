@@ -54,6 +54,11 @@ class SlotCalculationServiceCacheTest {
         Clock clock() {
             return Clock.fixed(Instant.parse("2026-05-07T00:00:00Z"), ZoneId.of("Europe/Kyiv"));
         }
+
+        @Bean
+        com.beautica.config.BookingSmsProperties bookingSmsProperties() {
+            return new com.beautica.config.BookingSmsProperties();
+        }
     }
 
     @MockBean BookingRepository bookingRepository;

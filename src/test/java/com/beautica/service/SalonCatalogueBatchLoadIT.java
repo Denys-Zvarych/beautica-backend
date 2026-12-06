@@ -339,9 +339,9 @@ class SalonCatalogueBatchLoadIT extends AbstractIntegrationTest {
         seedUsableSchedule(masterA);
         seedUsableSchedule(masterB);
         UUID clientId = seedClient();
-        // Cover the WHOLE horizon [from, to] = [TODAY, TODAY+180] inclusive — day 0 (TODAY itself)
+        // Cover the WHOLE horizon [from, to] = [TODAY, TODAY+730] inclusive — day 0 (TODAY itself)
         // included, since a free slot later today would otherwise rescue master A's verdict.
-        for (int d = 0; d <= 180; d++) {
+        for (int d = 0; d <= BookingWindow.DEFAULT_MAX_DAYS_AHEAD; d++) {
             LocalDate day = TODAY.plusDays(d);
             OffsetDateTime start = day.atTime(9, 0).atOffset(TimeZones.KYIV.getRules().getOffset(day.atTime(9, 0)));
             OffsetDateTime end = day.atTime(17, 0).atOffset(TimeZones.KYIV.getRules().getOffset(day.atTime(17, 0)));
@@ -886,23 +886,23 @@ class SalonCatalogueBatchLoadIT extends AbstractIntegrationTest {
     // ══════════════════════════════════════════════════════════════════════════════════════
 
     /**
-     * The horizon the gate folds over: {@code today … today + 180}, inclusive — 181 days, which is
+     * The horizon the gate folds over: {@code today … today + 730}, inclusive — 731 dates, which is
      * what a bookable master used to cost regardless of how early the answer was known.
      */
-    private static final int HORIZON_DAYS = BookingWindow.MAX_DAYS_AHEAD + 1;
+    private static final int HORIZON_DAYS = BookingWindow.DEFAULT_MAX_DAYS_AHEAD + 1;
 
     /**
      * Generous ceiling for "the gate stopped almost immediately". The fixture below is bookable on
      * day 0 (frozen 09:00 Kyiv, a 09:00-17:00 interval every weekday, cutoff 09:15), so the true
      * count is 1; the slack absorbs a fixture or lead-time tweak without letting a regression to the
-     * 181-day fold through — any accidental re-materialisation lands two orders of magnitude above.
+     * 731-date fold through — any accidental re-materialisation lands two orders of magnitude above.
      */
     private static final long MAX_FOLDED_DAYS_FOR_AN_EARLY_BOOKABLE_MASTER = 10L;
 
     @Test
     @NotATimedTest(reason = "asserts a FOLD COUNT measured by a counting mapper, not wall-clock time")
     @DisplayName("Case 15: a master bookable on the first day costs a handful of folded days, not "
-            + "the whole 181-day horizon — while the verdict stays bookable")
+            + "the whole 731-date horizon — while the verdict stays bookable")
     void should_foldOnlyTheDaysWalked_when_theMasterIsBookableEarlyInTheHorizon() {
         UUID masterId = seedMaster();
         seedUsableSchedule(masterId);
@@ -936,15 +936,19 @@ class SalonCatalogueBatchLoadIT extends AbstractIntegrationTest {
         });
     }
 
+    /** One hour, so a two-hour service can never fit (bound = 1 h + 1 h DST slack = 2 h, NOT exceeded: walked). */
+    private static final int NEVER_FITS_SERVICE_MINUTES = 120;
+
     @Test
     @NotATimedTest(reason = "asserts a FOLD COUNT measured by a counting mapper, not wall-clock time")
-    @DisplayName("Case 15b: a master bookable on NO day still folds the whole horizon — the bound "
+    @DisplayName("Case 15b: a SCHEDULED master bookable on NO day still folds the whole horizon — the bound "
             + "is an early exit, never a truncated search")
     void should_foldTheWholeHorizon_when_noDayIsBookable() {
         UUID masterId = seedMaster();
-        // No schedule row at all -> every one of the 181 days resolves NO_SCHEDULE, and the gate
-        // can only prove "not bookable" by looking at all of them.
-        MasterServiceAssignment msa = assignment(masterId, 30, 0);
+        // A schedule exists but a 120-minute service never fits its 1-hour window: a negative verdict
+        // the gate can only prove by looking at all 731 dates.
+        seedIntervalSchedule(masterId, TODAY.minusDays(1), null, LocalTime.of(9, 0), LocalTime.of(10, 0));
+        MasterServiceAssignment msa = assignment(masterId, NEVER_FITS_SERVICE_MINUTES, 0);
         foldCounter.arm();
 
         Map<UUID, List<MasterServiceAssignment>> result =
@@ -954,13 +958,125 @@ class SalonCatalogueBatchLoadIT extends AbstractIntegrationTest {
 
         SoftAssertions.assertSoftly(softly -> {
             softly.assertThat(result.get(masterId))
-                    .as("no schedule -> not bookable, exactly as before the bound")
+                    .as("never fits -> not bookable, exactly as before the bound")
                     .isEmpty();
             softly.assertThat(foldedDays)
                     .as("a negative verdict has no shorter proof: every day must be folded, so the "
                             + "count is the full horizon. This is the other half of 'the verdict is "
                             + "unchanged' — the bound never stops the search early on a NEGATIVE")
                     .isEqualTo(HORIZON_DAYS);
+        });
+    }
+
+    @Test
+    @NotATimedTest(reason = "asserts a FOLD COUNT measured by a counting mapper, not wall-clock time")
+    @DisplayName("Case 15d: a master with NO schedule at all is skipped before a single day is folded")
+    void should_foldNoDay_when_theMasterHasNoScheduleInTheHorizon() {
+        UUID masterId = seedMaster();
+        MasterServiceAssignment msa = assignment(masterId, 30, 0);
+        foldCounter.arm();
+
+        Map<UUID, List<MasterServiceAssignment>> result =
+                slotCalculationService.filterBookableAssignmentsBatch(Map.of(masterId, List.of(msa)));
+
+        SoftAssertions.assertSoftly(softly -> {
+            softly.assertThat(result.get(masterId)).as("no schedule -> not bookable").isEmpty();
+            softly.assertThat(foldCounter.totalFolds())
+                    .as("all 731 dates are provably NO_SCHEDULE: the walk must not start (was %s folds)",
+                            HORIZON_DAYS)
+                    .isZero();
+        });
+    }
+
+    /**
+     * Case 15e — the favourites-page shape (GET /favorites/services runs this very batch gate over every
+     * candidate master of every saved salon): 20 day-0-bookable masters + 20 masters with no schedule, in ONE
+     * batch. The ceiling is the arithmetic of the two cheap shapes — 1 fold per bookable master, 0 per
+     * unscheduled one — against the 40 x 731 = 29 240 folds the whole-horizon walk cost.
+     */
+    @Test
+    @NotATimedTest(reason = "asserts a FOLD COUNT measured by a counting mapper, not wall-clock time")
+    @DisplayName("Case 15e: a favourites-sized batch of early-bookable and unscheduled masters folds a few "
+            + "days per master, not 731")
+    void should_foldAFewDaysPerMaster_when_theBatchIsFavouritesSized() {
+        Map<UUID, List<MasterServiceAssignment>> input = new LinkedHashMap<>();
+        List<UUID> bookable = new java.util.ArrayList<>();
+        for (int i = 0; i < FAVOURITES_BATCH_HALF; i++) {
+            UUID early = seedMaster();
+            seedUsableSchedule(early);
+            bookable.add(early);
+            input.put(early, List.of(assignment(early, 30, 0)));
+            UUID unscheduled = seedMaster();
+            input.put(unscheduled, List.of(assignment(unscheduled, 30, 0)));
+        }
+        foldCounter.arm();
+
+        Map<UUID, List<MasterServiceAssignment>> result = slotCalculationService.filterBookableAssignmentsBatch(input);
+
+        long folded = foldCounter.totalFolds();
+        SoftAssertions.assertSoftly(softly -> {
+            softly.assertThat(result.values().stream().filter(list -> !list.isEmpty()).count())
+                    .as("exactly the scheduled masters are bookable").isEqualTo((long) FAVOURITES_BATCH_HALF);
+            softly.assertThat(bookable).allSatisfy(id -> softly.assertThat(result.get(id)).hasSize(1));
+            softly.assertThat(folded)
+                    .as("a few days per bookable master, none for the unscheduled — not 40 x %s", HORIZON_DAYS)
+                    .isLessThanOrEqualTo(FAVOURITES_BATCH_HALF * MAX_FOLDED_DAYS_FOR_AN_EARLY_BOOKABLE_MASTER);
+            softly.assertThat(folded).isGreaterThanOrEqualTo((long) FAVOURITES_BATCH_HALF);
+        });
+    }
+
+    private static final int FAVOURITES_BATCH_HALF = 20;
+
+    /**
+     * Case 15f — the single-master gate behind the booking master-list ({@code hasBookableFutureSlot}) walks
+     * the same lazy view: a master bookable today folds a handful of days of the 731-date horizon, never all.
+     */
+    @Test
+    @NotATimedTest(reason = "asserts a FOLD COUNT measured by a counting mapper, not wall-clock time")
+    @DisplayName("Case 15f: hasBookableFutureSlot for a master bookable today folds a few days, not 731")
+    void should_foldAFewDays_when_hasBookableFutureSlotMasterIsBookableToday() {
+        UUID masterId = seedMaster();
+        seedUsableSchedule(masterId);
+        MasterServiceAssignment msa = assignment(masterId, 30, 0);
+        foldCounter.arm();
+
+        boolean bookable = slotCalculationService.hasBookableFutureSlot(
+                masterId, msa.getId(), msa, TODAY, TODAY.plusDays(BookingWindow.DEFAULT_MAX_DAYS_AHEAD));
+
+        long folded = foldCounter.totalFolds();
+        SoftAssertions.assertSoftly(softly -> {
+            softly.assertThat(bookable).as("verdict unchanged: free 09:00-17:00 today").isTrue();
+            softly.assertThat(folded)
+                    .as("early exit: folded %s of %s dates", folded, HORIZON_DAYS)
+                    .isBetween(1L, MAX_FOLDED_DAYS_FOR_AN_EARLY_BOOKABLE_MASTER);
+        });
+    }
+
+    @Test
+    @NotATimedTest(reason = "asserts a FOLD COUNT measured by a counting mapper, not wall-clock time")
+    @DisplayName("Case 15g: hasBookableFutureSlot for a master whose schedule starts on day 90 jumps to it "
+            + "(1 fold) and a master with no schedule folds nothing")
+    void should_jumpToTheFirstScheduledDay_when_hasBookableFutureSlotScheduleStartsLate() {
+        UUID late = seedMaster();
+        seedIntervalSchedule(late, TODAY.plusDays(FIRST_BOOKABLE_DAY_OF_THE_LATE_MASTER), null,
+                LocalTime.of(9, 0), LocalTime.of(17, 0));
+        MasterServiceAssignment lateMsa = assignment(late, 30, 0);
+        UUID unscheduled = seedMaster();
+        MasterServiceAssignment noneMsa = assignment(unscheduled, 30, 0);
+        LocalDate to = TODAY.plusDays(BookingWindow.DEFAULT_MAX_DAYS_AHEAD);
+        foldCounter.arm();
+
+        boolean lateBookable = slotCalculationService.hasBookableFutureSlot(late, lateMsa.getId(), lateMsa, TODAY, to);
+        long lateFolds = foldCounter.totalFolds();
+        boolean noneBookable = slotCalculationService.hasBookableFutureSlot(
+                unscheduled, noneMsa.getId(), noneMsa, TODAY, to);
+        long noneFolds = foldCounter.totalFolds() - lateFolds;
+
+        SoftAssertions.assertSoftly(softly -> {
+            softly.assertThat(lateBookable).isTrue();
+            softly.assertThat(lateFolds).as("the 90 leading NO_SCHEDULE dates are jumped, not stepped").isEqualTo(1L);
+            softly.assertThat(noneBookable).isFalse();
+            softly.assertThat(noneFolds).as("no schedule: nothing folded").isZero();
         });
     }
 
@@ -975,32 +1091,34 @@ class SalonCatalogueBatchLoadIT extends AbstractIntegrationTest {
      * blind-spot class the statement-count ledger had before it was widened.
      *
      * <p><b>Per-master attribution, from a mapper that never sees a master id.</b> The counting
-     * mapper tallies folds BY DATE. All three masters walk PREFIXES of the same 181-date list, so the
+     * mapper tallies folds BY DATE. All three masters walk PREFIXES of the same 731-date list, so the
      * histogram is a step function whose steps are the walk lengths:
      *
      * <pre>
      *   master          fixture                                   first bookable   days walked
      *   A  seedUsableSchedule (valid from today-1, 09:00-17:00)    day 0            1
-     *   B  interval schedule valid from today+90, 09:00-17:00      day 90           91
-     *   C  no weekly_schedules row at all                          never            181 (whole horizon)
+     *   B  interval schedule valid from today+90, 09:00-17:00      day 90           1 (jumps the 90 leading
+     *                                                                               NO_SCHEDULE dates)
+     *   C  1-hour schedule, 120-minute service: never fits          never            731 (whole horizon)
      *
-     *   folds on today+0            = A + B + C = 3
-     *   folds on today+1 … today+90 = B + C     = 2   (90 dates)
-     *   folds on today+91 … +180    = C         = 1   (90 dates)
-     *   total                       = 3 + 180 + 90   = 273 = 1 + 91 + 181
+     *   folds on today+0            = A + C = 2
+     *   folds on today+1 … today+89 = C     = 1   (89 dates)
+     *   folds on today+90           = B + C = 2
+     *   folds on today+91 … +730    = C     = 1   (640 dates)
+     *   total                       = 2 + 89 + 2 + 640 = 733 = 1 + 1 + 731
      * </pre>
      *
-     * The step positions are the walk lengths, so asserting the three bands IS asserting 1 / 91 / 181
-     * per master — exactly, not as a range. A shared memo would collapse every band to 1 (total 181);
-     * a leaked early exit would truncate C's band; a lost early exit would flatten every band to 3
-     * (total 543).
+     * The step positions are the walk lengths, so asserting the bands IS asserting 1 / 1 / 731
+     * per master — exactly, not as a range. A shared memo would collapse every band to 1 (total 731);
+     * a leaked early exit would truncate C's band; a lost early exit would flatten every band to 3;
+     * a lost jump would show B on dates 1…89 (total 822).
      *
      * <p>Day 90 is {@code 2026-12-13}, a Sunday, and the fixture seeds all seven ISO weekdays, so
      * B's first covered date really is its {@code valid_from} and not some later weekday.
      */
     @Test
     @NotATimedTest(reason = "asserts a FOLD COUNT measured by a counting mapper, not wall-clock time")
-    @DisplayName("Case 15c: three masters in ONE batch fold exactly 1 / 91 / 181 days — each early "
+    @DisplayName("Case 15c: three masters in ONE batch fold exactly 1 / 1 / 731 days — each early "
             + "exit is private to its own master, and all three verdicts are correct")
     void should_boundTheFoldPerMaster_when_theBatchHoldsThreeMastersWithDifferentFirstBookableDays() {
         UUID bookableOnDayZero = seedMaster();
@@ -1009,10 +1127,11 @@ class SalonCatalogueBatchLoadIT extends AbstractIntegrationTest {
         seedIntervalSchedule(bookableOnDayNinety, TODAY.plusDays(FIRST_BOOKABLE_DAY_OF_THE_LATE_MASTER),
                 null, LocalTime.of(9, 0), LocalTime.of(17, 0));
         UUID neverBookable = seedMaster();
+        seedIntervalSchedule(neverBookable, TODAY.minusDays(1), null, LocalTime.of(9, 0), LocalTime.of(10, 0));
 
         MasterServiceAssignment earlyMsa = assignment(bookableOnDayZero, 30, 0);
         MasterServiceAssignment lateMsa = assignment(bookableOnDayNinety, 30, 0);
-        MasterServiceAssignment neverMsa = assignment(neverBookable, 30, 0);
+        MasterServiceAssignment neverMsa = assignment(neverBookable, NEVER_FITS_SERVICE_MINUTES, 0);
         Map<UUID, List<MasterServiceAssignment>> input = new LinkedHashMap<>();
         input.put(bookableOnDayZero, List.of(earlyMsa));
         input.put(bookableOnDayNinety, List.of(lateMsa));
@@ -1025,7 +1144,7 @@ class SalonCatalogueBatchLoadIT extends AbstractIntegrationTest {
 
         log.info("Case 15c total folded days across three masters: {} (expected {} = 1 + {} + {})",
                 foldCounter.totalFolds(), EXPECTED_TOTAL_FOLDS_FOR_THE_THREE_MASTERS,
-                FIRST_BOOKABLE_DAY_OF_THE_LATE_MASTER + 1, HORIZON_DAYS);
+                1, HORIZON_DAYS);
 
         SoftAssertions.assertSoftly(softly -> {
             softly.assertThat(result.get(bookableOnDayZero))
@@ -1037,20 +1156,23 @@ class SalonCatalogueBatchLoadIT extends AbstractIntegrationTest {
                             FIRST_BOOKABLE_DAY_OF_THE_LATE_MASTER)
                     .containsExactly(lateMsa);
             softly.assertThat(result.get(neverBookable))
-                    .as("a master with no schedule at all is not bookable, and neither neighbour's "
+                    .as("a master whose service never fits is not bookable, and neither neighbour's "
                             + "early exit may make it look bookable")
                     .isEmpty();
 
             softly.assertThat(foldCounter.foldsOn(TODAY))
-                    .as("day 0 is walked by ALL THREE masters — one fold each, never one shared "
+                    .as("day 0 is walked by A and C (B jumped past it) — one fold each, never one shared "
                             + "fold reused across masters (a hoisted memo would read 1 here)")
-                    .isEqualTo(3L);
-            for (int i = 1; i <= FIRST_BOOKABLE_DAY_OF_THE_LATE_MASTER; i++) {
+                    .isEqualTo(2L);
+            for (int i = 1; i < FIRST_BOOKABLE_DAY_OF_THE_LATE_MASTER; i++) {
                 LocalDate date = TODAY.plusDays(i);
                 softly.assertThat(foldCounter.foldsOn(date))
-                        .as("day %s: master A exited at day 0, so only B and C reach here", i)
-                        .isEqualTo(2L);
+                        .as("day %s: A exited at day 0 and B jumped over it, so only C walks", i)
+                        .isEqualTo(1L);
             }
+            softly.assertThat(foldCounter.foldsOn(TODAY.plusDays(FIRST_BOOKABLE_DAY_OF_THE_LATE_MASTER)))
+                    .as("day 90: B's first scheduled date (its one fold) plus C's")
+                    .isEqualTo(2L);
             for (int i = FIRST_BOOKABLE_DAY_OF_THE_LATE_MASTER + 1; i < HORIZON_DAYS; i++) {
                 LocalDate date = TODAY.plusDays(i);
                 softly.assertThat(foldCounter.foldsOn(date))
@@ -1062,7 +1184,7 @@ class SalonCatalogueBatchLoadIT extends AbstractIntegrationTest {
                     .as("nothing is folded past the horizon's last day")
                     .isZero();
             softly.assertThat(foldCounter.totalFolds())
-                    .as("the three bands sum to 1 + 91 + 181; before the bound existed this batch "
+                    .as("the bands sum to 1 + 1 + 731; before the bound existed this batch "
                             + "cost 3 x %s = %s folds", HORIZON_DAYS, 3L * HORIZON_DAYS)
                     .isEqualTo(EXPECTED_TOTAL_FOLDS_FOR_THE_THREE_MASTERS);
         });
@@ -1071,9 +1193,8 @@ class SalonCatalogueBatchLoadIT extends AbstractIntegrationTest {
     /** Case 15c's middle master: its template's {@code valid_from} is {@code today + 90}. */
     private static final int FIRST_BOOKABLE_DAY_OF_THE_LATE_MASTER = 90;
 
-    /** 1 (day-0 master) + 91 (day-90 master) + 181 (never-bookable master) — see case 15c. */
-    private static final long EXPECTED_TOTAL_FOLDS_FOR_THE_THREE_MASTERS =
-            1L + (FIRST_BOOKABLE_DAY_OF_THE_LATE_MASTER + 1) + HORIZON_DAYS;
+    /** 1 (day-0 master) + 1 (day-90 master, jump) + 731 (never-bookable master) — see case 15c. */
+    private static final long EXPECTED_TOTAL_FOLDS_FOR_THE_THREE_MASTERS = 1L + 1L + HORIZON_DAYS;
 
     /** The counting mapper is a context singleton; leaving it armed would leak into the next test. */
     @AfterEach

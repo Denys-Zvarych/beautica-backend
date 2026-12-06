@@ -9,7 +9,7 @@ import java.util.concurrent.ThreadLocalRandom;
  * Write-based Caffeine expiry with a random per-entry reduction: each created or updated entry lives
  * {@code ttl - U[0, jitter)}, so a bulk fill (one cold search resolve writes up to 2 000
  * {@code master-bookable-assignments} entries in the same millisecond) does not expire as one block
- * and re-trigger the full 180-day walk for every master at once. Reads do not extend the lifetime
+ * and re-trigger the full horizon walk for every master at once. Reads do not extend the lifetime
  * (the {@code expireAfterWrite} semantics it replaces); the upper bound stays {@code ttl}, so every
  * documented staleness bound still holds.
  */

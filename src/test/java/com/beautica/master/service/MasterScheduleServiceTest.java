@@ -202,6 +202,32 @@ class MasterScheduleServiceTest {
     }
 
     /**
+     * A master with no template, override or extra hours in the horizon: the view reports an exact zero span and
+     * a first-scheduled index past the end, so the free-slot gate skips it without folding a single date.
+     */
+    @Test
+    @DisplayName("should_reportZeroSpanAndSkipEveryDay_when_theMasterHasNoScheduleRows")
+    void should_reportZeroSpanAndSkipEveryDay_when_theMasterHasNoScheduleRows() {
+        LocalDate to = DATE.plusDays(HORIZON_DAYS - 1);
+        when(dateMath.expandInclusive(DATE, to, ScheduleDateMath.MAX_EXPANSION_SPAN_DAYS)).thenReturn(horizon());
+        when(scheduleExceptionRepository.findByMasterIdsAndDateBetweenWithIntervals(
+                List.of(MASTER_ID), DATE, to)).thenReturn(List.of());
+        when(weeklyScheduleRepository.findTemplateIntervalRowsByMasterIds(
+                aryEq(new UUID[] {MASTER_ID}), eq(DATE), eq(to))).thenReturn(List.of());
+        MasterScheduleService service = spyService();
+
+        Map<UUID, int[]> probe = service.reduceEffectiveRangeBatch(
+                List.of(MASTER_ID), DATE, DATE.plusDays(HORIZON_DAYS - 1),
+                (masterId, days) -> {
+                    SpanBoundedDays bounded = (SpanBoundedDays) days;
+                    return new int[] {bounded.longestPossibleSpan().isZero() ? 1 : 0, bounded.firstScheduledIndex()};
+                });
+
+        assertThat(probe.get(MASTER_ID)).containsExactly(1, HORIZON_DAYS);
+        verify(scheduleMapper, times(0)).toEffectiveDay(any(), any(), anyList());
+    }
+
+    /**
      * The other half of the same claim: a reducer that walks EVERY day still sees the whole range,
      * in order, with one fold per date — laziness is a materialisation strategy, never a truncated
      * search. {@link MasterScheduleService#resolveEffectiveRangeBatch} is exactly that reducer, which
@@ -411,7 +437,7 @@ class MasterScheduleServiceTest {
      */
     private MasterScheduleService stubbedHorizon() {
         LocalDate to = DATE.plusDays(HORIZON_DAYS - 1);
-        when(dateMath.expandInclusive(DATE, to)).thenReturn(horizon());
+        when(dateMath.expandInclusive(DATE, to, ScheduleDateMath.MAX_EXPANSION_SPAN_DAYS)).thenReturn(horizon());
         when(scheduleExceptionRepository.findByMasterIdsAndDateBetweenWithIntervals(
                 List.of(MASTER_ID), DATE, to)).thenReturn(List.of());
         when(weeklyScheduleRepository.findTemplateIntervalRowsByMasterIds(

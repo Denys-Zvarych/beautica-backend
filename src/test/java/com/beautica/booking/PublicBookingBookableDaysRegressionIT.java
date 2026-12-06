@@ -59,6 +59,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class PublicBookingBookableDaysRegressionIT extends AbstractIntegrationTest {
 
     private static final ZoneId KYIV = ZoneId.of("Europe/Kyiv");
+    /** Span of the full-window probe (the per-request cap is 62 days, unchanged; the guest horizon is 730). */
     private static final int GUEST_WINDOW_DAYS = 60;
     /** Production capacity of guestAvailabilityBuckets (not overridable — built inside the filter). */
     private static final int BUCKET_CAPACITY = 60;

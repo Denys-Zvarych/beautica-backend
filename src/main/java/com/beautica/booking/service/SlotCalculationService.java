@@ -10,6 +10,7 @@ import com.beautica.common.exception.BusinessException;
 import com.beautica.common.exception.NotFoundException;
 import com.beautica.common.util.TimeSlotCalculator;
 import com.beautica.common.util.TimeSlotCalculator.TimeRange;
+import com.beautica.config.BookingSmsProperties;
 import com.beautica.booking.repository.BookingRepository;
 import com.beautica.booking.repository.BookingMasterTimeRange;
 import com.beautica.booking.repository.BookingTimeRange;
@@ -103,6 +104,9 @@ public class SlotCalculationService {
      */
     private static final long MAX_BOOKABLE_SPAN_DAYS = 62L;
 
+    /** First booking-load window of the single-master horizon walk; each further chunk doubles. */
+    private static final long FIRST_BOOKING_CHUNK_DAYS = 31;
+
     private final BookingRepository bookingRepository;
     private final MasterServiceRepository masterServiceRepository;
     private final MasterScheduleService masterScheduleService;
@@ -110,6 +114,8 @@ public class SlotCalculationService {
     private final TimeSlotCalculator timeSlotCalculator;
     private final MasterCachePrefixEvictor cacheEvictor;
     private final Clock kyivClock;
+    /** Source of THE booking horizon ({@code app.booking.max-days-ahead}). */
+    private final BookingSmsProperties bookingProperties;
 
     public SlotCalculationService(
             BookingRepository bookingRepository,
@@ -118,7 +124,9 @@ public class SlotCalculationService {
             ScheduleDateMath dateMath,
             TimeSlotCalculator timeSlotCalculator,
             MasterCachePrefixEvictor cacheEvictor,
-            Clock clock) {
+            Clock clock,
+            BookingSmsProperties bookingProperties) {
+        this.bookingProperties = bookingProperties;
         this.bookingRepository = bookingRepository;
         this.masterServiceRepository = masterServiceRepository;
         this.masterScheduleService = masterScheduleService;
@@ -518,7 +526,7 @@ public class SlotCalculationService {
         if (date.isBefore(today)) {
             throw new BusinessException("date is in the past");
         }
-        if (date.isAfter(today.plusDays(BookingWindow.MAX_DAYS_AHEAD))) {
+        if (date.isAfter(today.plusDays(bookingProperties.getMaxDaysAhead()))) {
             throw new BusinessException("date too far ahead");
         }
 
@@ -676,7 +684,7 @@ public class SlotCalculationService {
      * <p><b>N+1.</b> Bookings for the WHOLE window are loaded in ONE query and bucketed by Kyiv-civil date
      * ({@link #loadOccupiedByDay}), so a 31-day calendar month costs one booking query, not 31.
      *
-     * <p><b>Horizon &amp; past dates.</b> Dates past {@code today + }{@link BookingWindow#MAX_DAYS_AHEAD}
+     * <p><b>Horizon &amp; past dates.</b> Dates past {@code today + }{@code app.booking.max-days-ahead}
      * and dates before today report {@code working = false} rather than throwing: the caller may
      * legitimately request a window that straddles either edge (the mobile calendar renders whole months),
      * and a booking there would be rejected on create anyway. Both are answered by pure date comparison
@@ -792,7 +800,7 @@ public class SlotCalculationService {
         Instant now = kyivClock.instant();
         Instant cutoff = BookingWindow.bookableCutoff(now);
         LocalDate today = LocalDate.ofInstant(now, TimeZones.KYIV);
-        LocalDate horizonEnd = today.plusDays(BookingWindow.MAX_DAYS_AHEAD);
+        LocalDate horizonEnd = today.plusDays(bookingProperties.getMaxDaysAhead());
 
         return days.stream()
                 .map(day -> new MasterWorkingDayResponse(
@@ -897,15 +905,52 @@ public class SlotCalculationService {
             return false;
         }
         UUID masterId = msa.getMaster().getId();
-        List<EffectiveDayResponse> days = masterScheduleService.resolveEffectiveRange(masterId, from, to);
-        Map<LocalDate, List<TimeRange>> occupiedByDay = loadOccupiedByDay(masterId, from, to);
-        return hasFreeFutureSlot(days, effectiveDuration(msa), occupiedByDay, bookableCutoff());
+        Duration duration = effectiveDuration(msa);
+        Instant cutoff = bookableCutoff();
+        // Horizon-wide walk, but LAZY and early-stopping: the day view folds on access (the same
+        // reduceEffectiveRangeBatch fold the batched gate uses, singleton batch) and the master's CONFIRMED
+        // bookings are loaded in doubling chunks only as far as the walk reaches, so a master bookable near
+        // today costs a few folded days and one small booking load, not 731 days and two years of bookings.
+        return masterScheduleService.reduceEffectiveRangeBatch(List.of(masterId), from, to,
+                        bookingProperties.getMaxDaysAhead(),
+                        (id, days) -> hasFreeFutureSlotChunked(id, days, duration, to, cutoff))
+                .getOrDefault(masterId, false);
+    }
+
+    /**
+     * Same verdict as {@link #hasFreeFutureSlot} over the same per-day predicate, but the master's CONFIRMED
+     * bookings are loaded per window chunk (first {@link #FIRST_BOOKING_CHUNK_DAYS} days, doubling) the first
+     * time the ascending walk reaches a day outside the loaded window — never for days the walk does not reach.
+     * A booking overlapping a chunk is returned whole ({@code startsAt < windowEnd AND endsAt > windowStart}),
+     * so every day inside the chunk sees exactly the bookings the whole-window load would give it.
+     */
+    private boolean hasFreeFutureSlotChunked(
+            UUID masterId, List<EffectiveDayResponse> days, Duration totalDuration, LocalDate to, Instant cutoff) {
+        if (exceedsEveryWindow(List.of(totalDuration), days)) {
+            return false;
+        }
+        Map<LocalDate, List<TimeRange>> occupiedByDay = Map.of();
+        LocalDate loadedThrough = null;
+        long chunkDays = FIRST_BOOKING_CHUNK_DAYS;
+        for (int i = firstScheduledIndex(days); i < days.size(); i++) {
+            EffectiveDayResponse day = days.get(i);
+            if (loadedThrough == null || day.date().isAfter(loadedThrough)) {
+                LocalDate chunkEnd = day.date().plusDays(chunkDays - 1);
+                loadedThrough = chunkEnd.isAfter(to) ? to : chunkEnd;
+                occupiedByDay = loadOccupiedByDay(masterId, day.date(), loadedThrough);
+                chunkDays *= 2;
+            }
+            if (isDayBookable(day, totalDuration, occupiedByDay, cutoff)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
      * Batched catalogue gate (Phase 315): given a WHOLE salon's candidates pre-grouped by master (each
      * assignment with {@code serviceDefinition} initialised), returns each master's bookable subset
-     * within the standard booking horizon (today … today + {@code MAX_DAYS_AHEAD}, computed internally
+     * within the standard booking horizon (today … today + {@code app.booking.max-days-ahead}, computed internally
      * so the horizon lives in the booking package). Resolves EVERY master's schedule range in ONE
      * statement and EVERY master's window bookings in ONE statement — total, not per master — then
      * tests each assignment's effective duration against the shared in-memory free-slot walk. This
@@ -919,14 +964,18 @@ public class SlotCalculationService {
      *
      * <p><b>Bounded fold (2026-09-15 perf MEDIUM-3 / security MEDIUM).</b> This gate answers a
      * BOOLEAN per (master, duration), and {@link #hasFreeFutureSlot} has always returned at the first
-     * bookable day — but it used to be handed a fully materialised 181-day projection per master
-     * first, so a page of the wish list spanning 100 salons (≈2 000 candidate masters) built ≈360 000
-     * {@code EffectiveDayResponse}s to produce a page of booleans, on an unthrottled route. The
+     * bookable day — but it used to be handed a fully materialised whole-horizon projection per master
+     * first, so a page of the wish list spanning 100 salons (≈2 000 candidate masters) built one
+     * {@code EffectiveDayResponse} per day per master (≈1.46 M at the 731-date horizon) to produce a page of
+     * booleans, on an unthrottled route. The
      * schedule rows are still loaded in the same two batched statements; only the FOLD is now
      * deferred per day ({@code MasterScheduleService#reduceEffectiveRangeBatch}), so a master
-     * bookable on day 0 folds one day, not 181. A master who is bookable on no day still folds all
-     * 181 — that case has no shorter proof — which is why the bound is on the common path, not the
-     * worst case. The verdict is untouched in every case: the same fold, the same per-day predicate,
+     * bookable on day 0 folds one day, not 731. A master with NO schedule row, override or extra hours
+     * in the horizon is skipped before any day is folded (its span bound is zero, see
+     * {@link #exceedsEveryWindow}). A master with a schedule who is bookable on no day still folds all
+     * 731 — that case has no shorter proof — which is why the bound is on the common path, not the
+     * worst case (the per-user favourites bucket bounds how often it can be asked for). The verdict is
+     * untouched in every case: the same fold, the same per-day predicate,
      * the same order, merely stopped as soon as the answer is known.
      *
      * <p><b>Statement order.</b> The window's bookings are now loaded BEFORE the schedule rows (they
@@ -1003,7 +1052,7 @@ public class SlotCalculationService {
             gated = Map.of();
         } else {
             LocalDate from = LocalDate.now(kyivClock);
-            LocalDate to = from.plusDays(BookingWindow.MAX_DAYS_AHEAD);
+            LocalDate to = from.plusDays(bookingProperties.getMaxDaysAhead());
             Map<UUID, Map<LocalDate, List<TimeRange>>> occupiedByMaster =
                     loadOccupiedByDayBatch(loadedMasterIds, from, to);
             // The reducer runs INSIDE MasterScheduleService's transaction, once per loaded master,
@@ -1011,6 +1060,7 @@ public class SlotCalculationService {
             // actually walks. Nothing about the gate's rule moved: the body below is the pre-existing
             // per-master loop verbatim, only relocated into the callback.
             gated = masterScheduleService.reduceEffectiveRangeBatch(loadedMasterIds, from, to,
+                    bookingProperties.getMaxDaysAhead(),
                     (masterId, days) -> gateByDuration(
                             candidatesByMaster.get(masterId), durationOf, days,
                             occupiedByMaster.getOrDefault(masterId, Map.of()), cutoff));
@@ -1078,7 +1128,7 @@ public class SlotCalculationService {
     /**
      * The longest of {@code ascending} (distinct, sorted) durations that {@code fits}, or {@code null}
      * when none does — found with O(log k) walks instead of one walk per distinct duration (B523 perf
-     * fix: a master with no free day used to walk the whole 181-day horizon once PER service).
+     * fix: a master with no free day used to walk the whole 731-date horizon once PER service).
      *
      * <p><b>Why this is the same verdict, not an approximation.</b> {@link #hasFreeFutureSlot} is
      * monotone in the duration: a start {@code t} that fits {@code d} — {@code t + d} inside the
@@ -1401,25 +1451,34 @@ public class SlotCalculationService {
      *
      * <p><b>The early return is now load-bearing, not merely tidy.</b> {@code days} may be the lazily
      * folding view {@code MasterScheduleService#reduceEffectiveRangeBatch} hands the batched gate, in
-     * which case the for-each below folds exactly the prefix it walks. Keep the loop element-at-a-time
+     * which case the loop below folds exactly the prefix it walks. Keep the loop element-at-a-time
      * and ascending: a rewrite to {@code days.stream().anyMatch(...)} stays correct, but anything that
      * materialises or reorders the list first (a {@code copyOf}, a sort, a {@code parallelStream})
-     * silently reinstates the full 181-day fold this shape exists to avoid.
+     * silently reinstates the full whole-horizon fold this shape exists to avoid.
      *
      * <p><b>Perf #3.</b> {@code occupiedByDay} is the master's window bookings pre-bucketed by Kyiv-civil
      * date ({@link #loadOccupiedByDay}) so each walked day indexes its slice in O(1) instead of re-scanning
-     * the whole ≤180-day booking list per day (the previous O(days × bookings), worst for a fully-booked
+     * the whole horizon's booking list per day (the previous O(days × bookings), worst for a fully-booked
      * master's whole-horizon walk and repeated per assignment in the catalogue).
      */
     private boolean hasFreeFutureSlot(
             List<EffectiveDayResponse> days, Duration totalDuration,
             Map<LocalDate, List<TimeRange>> occupiedByDay, Instant cutoff) {
-        for (EffectiveDayResponse day : days) {
-            if (isDayBookable(day, totalDuration, occupiedByDay, cutoff)) {
+        for (int i = firstScheduledIndex(days); i < days.size(); i++) {
+            if (isDayBookable(days.get(i), totalDuration, occupiedByDay, cutoff)) {
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * Where the ascending walk may start: a day view that knows (the lazy batch view) skips the leading dates
+     * that provably resolve to NO_SCHEDULE — a schedule starting a year out costs one jump, not ~365 folds. Any
+     * other list is walked from its first element.
+     */
+    private static int firstScheduledIndex(List<EffectiveDayResponse> days) {
+        return days instanceof SpanBoundedDays bounded ? bounded.firstScheduledIndex() : 0;
     }
 
     /**
@@ -1468,7 +1527,7 @@ public class SlotCalculationService {
     /**
      * Loads the master's CONFIRMED bookings across {@code [from, to]} in ONE query and buckets
      * them by Kyiv-civil date (Perf #3) so the day-walk indexes each day's slice directly. Window bounded
-     * by the caller's ≤180-day booking horizon (§E-3). A booking is added to every civil day it overlaps
+     * by the caller's booking horizon ({@code app.booking.max-days-ahead}, §E-3; the single-master gate passes chunks). A booking is added to every civil day it overlaps
      * ({@code [dateOf(start) .. dateOf(end − ε)]}), reproducing the previous per-day overlap test
      * ({@code o.start < dayEnd && o.end > dayStart}) exactly — {@code end} is exclusive, so a booking that
      * ends precisely at midnight does not occupy the next day.

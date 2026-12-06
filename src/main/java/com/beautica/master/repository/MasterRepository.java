@@ -128,8 +128,8 @@ public interface MasterRepository extends JpaRepository<Master, UUID> {
     /**
      * Ids of {@code salonId}'s active masters that pass the CHEAP structural client-visibility rule
      * ({@link MasterBookabilitySql#BOOKABLE_MASTER_M}: ≥1 active, correctly-owned service AND working
-     * hours within the 180-day horizon) — the same predicate discovery search lists masters by; a
-     * fully booked master passes. The public salon roster's gate, fed into
+     * hours within the booking horizon ({@code app.booking.max-days-ahead}, 730)) — the same predicate
+     * discovery search lists masters by; a fully booked master passes. The public salon roster's gate, fed into
      * {@link #findBySalonIdAndIdInAndIsActiveTrueWithUser}. A native id query because the predicate
      * is native SQL while the roster page is a JPQL {@code JOIN FETCH} with an entity-property sort
      * whitelist. Bounded by one salon's headcount. {@code today} is the Europe/Kyiv civil date from
@@ -709,8 +709,8 @@ public interface MasterRepository extends JpaRepository<Master, UUID> {
     /**
      * Phase 380 D2 — the public booking page's {@code bookable} verdict for ONE master: active AND the
      * shared structural predicate ({@link MasterBookabilitySql#BOOKABLE_MASTER_M}: ≥1 active
-     * correctly-owned service and a schedule within the 180-day horizon). One statement; {@code today}
-     * is the Europe/Kyiv civil date from the app clock, never the DB clock.
+     * correctly-owned service and a schedule within the booking horizon ({@code app.booking.max-days-ahead}, 730)). One statement;
+     * {@code today} is the Europe/Kyiv civil date from the app clock, never the DB clock.
      */
     @Query(value = "SELECT (m.is_active = true AND " + MasterBookabilitySql.BOOKABLE_MASTER_M
             + ") FROM masters m WHERE m.id = :masterId",

@@ -415,9 +415,11 @@ app:
       send-with-attachments-read-timeout: 30s
       sender-name: Beautica
   booking:
-    # Phase 13.3 — guest booking. How many days ahead the public availability
-    # endpoint (GET /book/{slug}/availability) will serve slots.
-    availability-max-days: ${BOOKING_AVAILABILITY_MAX_DAYS:60}
+    # THE booking horizon, days (default 730 = 2 years, 2026-12-06): the furthest a booking may start and the
+    # furthest every availability / bookable-days / slots read serves — guest link, registered client and staff
+    # alike. Replaces availability-max-days (guest, 60) and BookingWindow.MAX_DAYS_AHEAD (180). 1..730; the
+    # MasterBookabilitySql schedule-horizon literal is 730, so the value can be lowered but not raised.
+    max-days-ahead: ${BOOKING_MAX_DAYS_AHEAD:730}
     # Phase 13.4 — guest cancel by link. Minimum lead time (hours) before the
     # appointment during which a guest may still cancel via the cancel link.
     # A cancel request inside this window returns 422.

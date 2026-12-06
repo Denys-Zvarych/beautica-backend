@@ -35,7 +35,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class PublicBookingBookableDaysIT extends AbstractIntegrationTest {
 
     private static final ZoneId KYIV = ZoneId.of("Europe/Kyiv");
-    private static final int GUEST_WINDOW_DAYS = 60;
+    private static final int GUEST_WINDOW_DAYS = 730;
 
     @Autowired private TestRestTemplate restTemplate;
     @Autowired private ObjectMapper objectMapper;
@@ -165,7 +165,9 @@ class PublicBookingBookableDaysIT extends AbstractIntegrationTest {
         UUID svc = masterServiceIdOf(master.masterId());
 
         ResponseEntity<String> past = get(master.slug(), today.minusDays(1), today.plusDays(1), svc);
-        ResponseEntity<String> tooFar = get(master.slug(), today, today.plusDays(GUEST_WINDOW_DAYS + 1), svc);
+        ResponseEntity<String> tooFar = get(master.slug(), today.plusDays(GUEST_WINDOW_DAYS + 1),
+                today.plusDays(GUEST_WINDOW_DAYS + 1), svc);
+        ResponseEntity<String> day700 = get(master.slug(), today.plusDays(700), today.plusDays(700), svc);
         ResponseEntity<String> inverted = get(master.slug(), today.plusDays(2), today.plusDays(1), svc);
         ResponseEntity<String> lastDay = get(master.slug(), today.plusDays(GUEST_WINDOW_DAYS),
                 today.plusDays(GUEST_WINDOW_DAYS), svc);
@@ -174,6 +176,29 @@ class PublicBookingBookableDaysIT extends AbstractIntegrationTest {
         assertThat(tooFar.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(inverted.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(lastDay.getStatusCode()).as("the guest window's last day is inclusive").isEqualTo(HttpStatus.OK);
+        assertThat(day700.getStatusCode()).as("today+700 is inside the 2-year horizon").isEqualTo(HttpStatus.OK);
+    }
+
+    @Test
+    @DisplayName("a month around today+400 (inside the 730-day horizon) → Mon–Fri working, Sat/Sun not")
+    void should_returnWorkingDays_when_monthAroundDay400() throws Exception {
+        var master = pages.independentMaster(false);
+        UUID svc = pages.assignService(master.masterId());
+        UUID scheduleId = BookableMasterSeeder.seedWeeklyTemplate(jdbcTemplate, master.masterId(), today, null, false);
+        LocalDate from = today.plusDays(385);
+        LocalDate to = today.plusDays(414);
+        for (LocalDate d = from; d.isBefore(from.plusDays(7)); d = d.plusDays(1)) {
+            if (d.getDayOfWeek().getValue() <= 5) {
+                pages.addInterval(scheduleId, d, LocalTime.of(9, 0), LocalTime.of(17, 0));
+            }
+        }
+
+        Map<LocalDate, Boolean> days = bookableDays(master.slug(), from, to, svc);
+
+        assertThat(days).hasSize(30);
+        days.forEach((date, working) -> assertThat(working)
+                .as("date %s (%s), +%d days", date, date.getDayOfWeek(), date.toEpochDay() - today.toEpochDay())
+                .isEqualTo(date.getDayOfWeek().getValue() <= 5));
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────────────────────

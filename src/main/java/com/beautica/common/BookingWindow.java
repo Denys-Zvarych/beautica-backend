@@ -8,7 +8,7 @@ import java.time.Instant;
  * The single source of truth for the bookable time window.
  *
  * <p>A booking may only start at least {@link #MIN_MINUTES_AHEAD} minutes from now and no more than
- * {@link #MAX_DAYS_AHEAD} days ahead. Three call sites must agree on that floor or the API contradicts
+ * {@code app.booking.max-days-ahead} days ahead (default {@link #DEFAULT_MAX_DAYS_AHEAD}). Three call sites must agree on that floor or the API contradicts
  * itself:
  *
  * <ol>
@@ -33,8 +33,15 @@ public final class BookingWindow {
     /** Minimum lead time: a booking cannot start sooner than this many minutes from now. */
     public static final int MIN_MINUTES_AHEAD = 15;
 
-    /** Booking horizon: a booking cannot start more than this many days from now. */
-    public static final int MAX_DAYS_AHEAD = 180;
+    /**
+     * Default booking horizon (2 years, product decision 2026-12-06): a booking cannot start more than this
+     * many days from now. This is ONLY the default and the upper bound of the config property
+     * {@code app.booking.max-days-ahead} (env {@code BOOKING_MAX_DAYS_AHEAD}); every enforcement site reads
+     * the bound value from {@code BookingSmsProperties#getMaxDaysAhead()}, so the guest link, the registered
+     * client and the staff paths — and every availability read — share ONE number. It is also the horizon
+     * literal baked into {@code MasterBookabilitySql}, which is why the property is capped at it.
+     */
+    public static final int DEFAULT_MAX_DAYS_AHEAD = 730;
 
     /**
      * {@link #MIN_MINUTES_AHEAD} as a {@link Duration}, hoisted to a constant (Perf LOW-3).
