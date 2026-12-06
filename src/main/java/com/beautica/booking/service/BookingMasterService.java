@@ -1,5 +1,6 @@
 package com.beautica.booking.service;
 
+import com.beautica.config.BookingSmsProperties;
 import com.beautica.booking.dto.BookableMasterResponse;
 import com.beautica.common.BookingWindow;
 import com.beautica.common.TimeZones;
@@ -60,11 +61,11 @@ import java.util.stream.Collectors;
  * salon and service ids needed are already discoverable through other {@code permitAll} catalog
  * reads, so this grants no new enumeration capability; (3) the short-circuit means the common case
  * (a master with near-term free slots) resolves in a handful of date-folds rather than the full
- * 181-day walk; and (4) the {@code master-service-bookable} cache gives repeated probing of the same
+ * horizon walk; and (4) the {@code master-service-bookable} cache gives repeated probing of the same
  * master within the 60s TTL a cache hit, not a repeated DB resolution. No additional rate limiting
  * was added — Bucket4j is reserved for {@code /auth/*}.
  *
- * <p>The horizon mirrors {@link BookingWindow#MAX_DAYS_AHEAD} (180 days) — the maximum
+ * <p>The horizon mirrors {@code app.booking.max-days-ahead} (default 730 days) — the maximum
  * lead time a booking can ever be created for, so checking bookability further out would find slots a
  * client could never actually book against.
  */
@@ -83,13 +84,16 @@ public class BookingMasterService {
     private final MasterServiceRepository masterServiceRepository;
     private final SlotCalculationService slotCalculationService;
     private final Clock kyivClock;
+    private final BookingSmsProperties bookingProperties;
 
     public BookingMasterService(
             SalonRepository salonRepository,
             ServiceRepository serviceRepository,
             MasterServiceRepository masterServiceRepository,
             SlotCalculationService slotCalculationService,
-            Clock clock) {
+            Clock clock,
+            BookingSmsProperties bookingProperties) {
+        this.bookingProperties = bookingProperties;
         this.salonRepository = salonRepository;
         this.serviceRepository = serviceRepository;
         this.masterServiceRepository = masterServiceRepository;
@@ -106,7 +110,7 @@ public class BookingMasterService {
      * (the duration-row overload of the same gate).
      *
      * <p><b>Cached (perf + security audit 2026-10-05, finding 2).</b> The caller backs a
-     * {@code permitAll} read, and the batch walks up to the 180-day horizon for a master with no
+     * {@code permitAll} read, and the batch walks up to the booking horizon (730 days by default) for a master with no
      * free day — uncached, a crawler sweeping master ids drove that walk once per request. Cached in
      * {@value #BOOKABLE_ASSIGNMENTS_CACHE} keyed {@code [masterId]} (60-sec TTL, {@code sync=true} —
      * §F-7). The key is a one-element SpEL list on purpose: every per-master slot cache is keyed by a
@@ -200,7 +204,7 @@ public class BookingMasterService {
         }
 
         LocalDate from = LocalDate.now(kyivClock);
-        LocalDate to = from.plusDays(BookingWindow.MAX_DAYS_AHEAD);
+        LocalDate to = from.plusDays(bookingProperties.getMaxDaysAhead());
 
         return candidates.stream()
                 // Pass the already JOIN-FETCHed assignment as `preloaded` so a cache MISS reuses it

@@ -163,7 +163,7 @@ public class GuestBookingService {
     /**
      * Public available-slot lookup for the guest booking page. Resolves the master
      * from the slug, validates the requested {@code date} is within
-     * {@code [today, today + availabilityMaxDays]} in Kyiv time, then delegates to
+     * {@code [today, today + maxDaysAhead]} in Kyiv time, then delegates to
      * the cached {@link SlotCalculationService}. No auth required.
      *
      * @throws NotFoundException when the slug is unknown / master inactive (→ 404)
@@ -207,7 +207,7 @@ public class GuestBookingService {
 
     /**
      * Shared date-window guard + slug→active-master resolution for both availability overloads. Validates
-     * the requested {@code date} is within {@code [today, today + availabilityMaxDays]} in Kyiv time.
+     * the requested {@code date} is within {@code [today, today + maxDaysAhead]} in Kyiv time.
      *
      * @throws NotFoundException when the slug is unknown / master inactive (→ 404)
      * @throws BusinessException with 400 when the date is in the past or too far ahead
@@ -226,7 +226,7 @@ public class GuestBookingService {
      *
      * <p>Guards, all BEFORE the slug lookup (a malformed range never costs a DB hit): both ends must sit in
      * the same guest window {@link #availableSlots} enforces per date ({@code [today, today +
-     * availabilityMaxDays]}, Kyiv), and {@code from <= to}. That also bounds the cache key space of the
+     * maxDaysAhead]}, Kyiv), and {@code from <= to}. That also bounds the cache key space of the
      * reused {@code master-bookable-days} cache to that window; the core's own 63-date span cap still
      * applies on top. Unknown slug / inactive master or salon, and an unknown, foreign or inactive
      * service, are the same indistinguishable 404s as {@link #availableSlots}.
@@ -273,7 +273,7 @@ public class GuestBookingService {
         if (date.isBefore(today)) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "date is in the past");
         }
-        if (date.isAfter(today.plusDays(smsProperties.getAvailabilityMaxDays()))) {
+        if (date.isAfter(today.plusDays(smsProperties.getMaxDaysAhead()))) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "date too far ahead");
         }
     }
@@ -388,7 +388,7 @@ public class GuestBookingService {
         // authenticated BookingService path. The DTO's @Future alone permitted a CONFIRMED
         // guest booking for now+1min or now+5y. Fail-fast before any DB lookup or SMS.
         // kyivClock and the injected clock share an Instant, so the zone is irrelevant here.
-        BookingStartsAtValidator.validate(req.startsAt(), kyivClock);
+        BookingStartsAtValidator.validate(req.startsAt(), kyivClock, smsProperties.getMaxDaysAhead());
 
         Master master = masterResolver.get();
         // B590 (GST-90) — a review provider's booking link is dead for everyone. The in-memory registry that hides the

@@ -13,11 +13,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class MasterBookabilitySqlTest {
 
     @Test
-    @DisplayName("the schedule horizon equals BookingWindow.MAX_DAYS_AHEAD (the literal cannot drift)")
+    @DisplayName("the schedule horizon equals BookingWindow.DEFAULT_MAX_DAYS_AHEAD (the literal cannot drift)")
     void should_matchBookingWindowHorizon_when_comparedToBookingWindow() {
         int horizon = MasterBookabilitySql.HORIZON_DAYS;
 
-        assertThat(horizon).isEqualTo(BookingWindow.MAX_DAYS_AHEAD);
+        assertThat(horizon).isEqualTo(BookingWindow.DEFAULT_MAX_DAYS_AHEAD);
     }
 
     @Test
@@ -45,10 +45,10 @@ class MasterBookabilitySqlTest {
                 .doesNotContain("<> 'DAY_OFF'")
                 .contains("ws.master_id = x.id")
                 .contains("se.master_id = x.id")
-                .contains("ws.valid_from - 180 <= :" + MasterBookabilitySql.TODAY_PARAM)
+                .contains("ws.valid_from - 730 <= :" + MasterBookabilitySql.TODAY_PARAM)
                 .contains("ws.valid_to >= :" + MasterBookabilitySql.TODAY_PARAM)
                 .contains("se.date >= :" + MasterBookabilitySql.TODAY_PARAM)
-                .contains("se.date - 180 <= :" + MasterBookabilitySql.TODAY_PARAM)
+                .contains("se.date - 730 <= :" + MasterBookabilitySql.TODAY_PARAM)
                 .doesNotContain("CAST(:")
                 .doesNotContainIgnoringCase("CURRENT_DATE")
                 .doesNotContainIgnoringCase("CURRENT_TIMESTAMP")

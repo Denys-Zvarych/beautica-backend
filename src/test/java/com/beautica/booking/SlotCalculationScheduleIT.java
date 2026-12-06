@@ -160,7 +160,8 @@ class SlotCalculationScheduleIT extends AbstractIntegrationTest {
         return new SlotCalculationService(
                 bookingRepository, masterServiceRepository, masterScheduleService,
                 new ScheduleDateMath(fixed), timeSlotCalculator,
-                new MasterCachePrefixEvictor(slotCacheManager), fixed);
+                new MasterCachePrefixEvictor(slotCacheManager), fixed,
+                new com.beautica.config.BookingSmsProperties());
     }
 
     private static WeeklyScheduleRequest weekly(LocalDate from, LocalDate to, WeeklyScheduleDayRequest... days) {

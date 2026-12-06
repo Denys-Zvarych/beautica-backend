@@ -1,5 +1,6 @@
 package com.beautica.booking.service;
 
+import com.beautica.config.BookingSmsProperties;
 import com.beautica.auth.Role;
 import com.beautica.booking.domain.BookingClosureRule;
 import com.beautica.booking.domain.MasterBookability;
@@ -144,6 +145,8 @@ public class BookingService {
     /** B546 (REV-D04, REV-41) — the one rateable-client predicate the write path also uses (flag + guest phone). */
     private final com.beautica.review.service.ClientRatingEligibility clientRatingEligibility;
     private final ReviewAccountWall reviewAccountWall;
+    /** The booking horizon ({@code app.booking.max-days-ahead}) every create/reschedule start is checked against. */
+    private final BookingSmsProperties bookingProperties;
 
     /**
      * Creates a booking (or replays an idempotent one) and returns the <b>enriched</b> detail view.
@@ -3670,7 +3673,7 @@ public class BookingService {
      * Moves a client's own {@code CONFIRMED} booking to a new future time.
      *
      * <p>Reuses the create-path validation: {@link #validateStartsAt(OffsetDateTime)}
-     * (≥15 min ahead, ≤180 days), the same working-hours / effective-day check via
+     * (≥15 min ahead, ≤ app.booking.max-days-ahead (730 by default)), the same working-hours / effective-day check via
      * {@link #assertStartsOnAvailableSlot} (the master must actually work the requested slot),
      * the per-master advisory lock, and the overlap check — here excluding the booking's own row
      * ({@link BookingRepository#existsOverlapExcluding}). Also reuses the create-path
@@ -4150,7 +4153,7 @@ public class BookingService {
         }
 
         // SCHEDULE-FIT GATE (2026-08-11 HIGH). validateStartsAt above enforces only the lead-time floor
-        // and the 180-day horizon; assertNoClientConflict enforces only the CLIENT's own calendar; the
+        // and the booking horizon; assertNoClientConflict enforces only the CLIENT's own calendar; the
         // existsOverlap check below (and the GIST EXCLUDE behind it) enforces only collision with an
         // existing booking. None of them asks whether the master actually WORKS this time, so until this
         // line a client could POST a start on a day-off override, inside a lunch-break gap, or on an
@@ -4301,7 +4304,7 @@ public class BookingService {
         //
         // initiatedByProvider == true selects the STAFF floor (minimum lead 0) that walk-in CREATE
         // already uses — gated on the ACTOR, never on booking.getSource(). CREATE callers pass false.
-        BookingStartsAtValidator.validate(startsAt, clock, initiatedByProvider);
+        BookingStartsAtValidator.validate(startsAt, clock, initiatedByProvider, bookingProperties.getMaxDaysAhead());
     }
 
     /**

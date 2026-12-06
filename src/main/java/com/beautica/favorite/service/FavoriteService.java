@@ -224,10 +224,10 @@ public class FavoriteService {
      *       the statement count is flat in page size and in the number of distinct salons (see
      *       "Statement cost" above), the route is CLIENT-only and page size is globally capped at
      *       {@code spring.data.web.pageable.max-page-size} = 100, and the in-memory portion — the
-     *       dominant term before the 2026-09-15 fold bound — is now ~180x shorter because the
+     *       dominant term before the 2026-09-15 fold bound — is now typically orders of magnitude shorter because the
      *       bookability gate stops at each master's first bookable day
-     *       ({@code MasterScheduleService#reduceEffectiveRangeBatch}) instead of materialising 181
-     *       days per candidate master.</li>
+     *       ({@code MasterScheduleService#reduceEffectiveRangeBatch}) instead of materialising every
+     *       day of the horizon per candidate master.</li>
      *   <li><b>What would make it NOT acceptable.</b> Pool pressure showing up in
      *       {@code hikaricp_connections_pending} (Actuator/Micrometer) against the 10-connection
      *       HikariCP ceiling — the pool ceiling set in {@code application.yml}. That is

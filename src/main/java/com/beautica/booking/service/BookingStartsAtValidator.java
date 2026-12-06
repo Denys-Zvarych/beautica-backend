@@ -14,7 +14,7 @@ import java.time.OffsetDateTime;
  * <p>Both the authenticated {@link BookingService} and the public
  * {@link GuestBookingService} must enforce the same window — a booking has to start
  * at least {@link BookingWindow#MIN_MINUTES_AHEAD} minutes from now and no more than
- * {@link BookingWindow#MAX_DAYS_AHEAD} days ahead. Extracted (DRY) so the two paths cannot drift:
+ * {@code maxDaysAhead} (app.booking.max-days-ahead) days ahead. Extracted (DRY) so the two paths cannot drift:
  * before this existed, the guest path relied only on the DTO's {@code @Future} and
  * could persist a CONFIRMED booking for {@code now + 1 min} or {@code now + 5 y}.
  *
@@ -31,18 +31,18 @@ final class BookingStartsAtValidator {
     private BookingStartsAtValidator() {
     }
 
-    static void validate(OffsetDateTime startsAt, Clock clock) {
+    static void validate(OffsetDateTime startsAt, Clock clock, int maxDaysAhead) {
         if (startsAt.toInstant().isBefore(BookingWindow.bookableCutoff(clock))) {
             throw new BusinessException(HttpStatus.BAD_REQUEST,
                     "Booking must start at least " + BookingWindow.MIN_MINUTES_AHEAD
                             + " minutes from now");
         }
-        assertWithinHorizon(startsAt, clock);
+        assertWithinHorizon(startsAt, clock, maxDaysAhead);
     }
 
     /**
      * The STAFF variant (Phase 22.2) — <b>minimum lead 0</b>: {@code startsAt >= now} is accepted,
-     * anything strictly before now is rejected, and the {@link BookingWindow#MAX_DAYS_AHEAD} ceiling
+     * anything strictly before now is rejected, and the configured horizon ({@code app.booking.max-days-ahead}) ceiling
      * is unchanged.
      *
      * <p><b>Why staff differ (locked product decision, confirmed 2026-07-08).</b> A staff booking
@@ -61,11 +61,11 @@ final class BookingStartsAtValidator {
      * <p>Its counterpart in the slot layer is {@code SlotCalculationService#getStaffAvailableSlots}
      * — see {@link BookingWindow#minLead()} for why both floors must move together.
      */
-    static void validateStaff(OffsetDateTime startsAt, Clock clock) {
+    static void validateStaff(OffsetDateTime startsAt, Clock clock, int maxDaysAhead) {
         if (startsAt.toInstant().isBefore(clock.instant())) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "Booking cannot start in the past");
         }
-        assertWithinHorizon(startsAt, clock);
+        assertWithinHorizon(startsAt, clock, maxDaysAhead);
     }
 
     /**
@@ -91,23 +91,23 @@ final class BookingStartsAtValidator {
      * {@code BookingSlotAvailabilityGuard#assertStartsOnAvailableSlot(..., boolean)} — both layers must
      * move together or the request merely swaps a {@code 400} for a {@code 409 "Slot not available"}.
      */
-    static void validate(OffsetDateTime startsAt, Clock clock, boolean initiatedByProvider) {
+    static void validate(OffsetDateTime startsAt, Clock clock, boolean initiatedByProvider, int maxDaysAhead) {
         if (initiatedByProvider) {
-            validateStaff(startsAt, clock);
+            validateStaff(startsAt, clock, maxDaysAhead);
         } else {
-            validate(startsAt, clock);
+            validate(startsAt, clock, maxDaysAhead);
         }
     }
 
     /**
-     * The {@link BookingWindow#MAX_DAYS_AHEAD} ceiling, identical for every create path — extracted
+     * The configured horizon ({@code app.booking.max-days-ahead}) ceiling, identical for every create path — extracted
      * so the client and staff floors are the only thing that differs between them.
      */
-    private static void assertWithinHorizon(OffsetDateTime startsAt, Clock clock) {
+    private static void assertWithinHorizon(OffsetDateTime startsAt, Clock clock, int maxDaysAhead) {
         Duration gap = Duration.between(clock.instant(), startsAt.toInstant());
-        if (gap.toDays() > BookingWindow.MAX_DAYS_AHEAD) {
+        if (gap.toDays() > maxDaysAhead) {
             throw new BusinessException(HttpStatus.BAD_REQUEST,
-                    "Booking cannot be more than " + BookingWindow.MAX_DAYS_AHEAD
+                    "Booking cannot be more than " + maxDaysAhead
                             + " days in the future");
         }
     }

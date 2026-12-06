@@ -1254,7 +1254,7 @@ public class MasterService {
      *
      * <p>Lists only masters a client can actually book (SAL-09, 2026-11-18): the CHEAP structural
      * rule ({@code MasterBookabilitySql}: ≥1 active, correctly-owned service AND working hours within
-     * the 180-day horizon) narrows the candidates
+     * the booking horizon) narrows the candidates
      * ({@link MasterRepository#findBookableIdsBySalonId}, bounded by one salon's headcount), then the
      * strict free-slot verdict search uses ({@code StrictBookableResolver}, SRCH-30 — cached per
      * master, one batched walk for the misses) drops a fully booked master or one whose remaining

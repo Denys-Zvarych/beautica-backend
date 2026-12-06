@@ -17,4 +17,14 @@ public interface SpanBoundedDays {
 
     /** Upper bound on any free span in the range; a duration above it cannot fit any day. */
     Duration longestPossibleSpan();
+
+    /**
+     * Index of the first date that could be anything other than {@code NO_SCHEDULE}: every earlier date has no
+     * covering template, no override and no extra hours, so it folds to a day with nothing to book and a free-slot
+     * walk may start here instead of stepping through them one by one (a schedule that starts a year out would
+     * otherwise cost ~365 folded no-op days). {@code 0} (walk everything) when the capability is absent.
+     */
+    default int firstScheduledIndex() {
+        return 0;
+    }
 }

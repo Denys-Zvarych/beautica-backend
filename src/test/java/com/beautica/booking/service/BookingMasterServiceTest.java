@@ -47,7 +47,8 @@ class BookingMasterServiceTest {
     @BeforeEach
     void setUp() {
         service = new BookingMasterService(salonRepository, serviceRepository, masterServiceRepository,
-                slotCalculationService, Clock.fixed(Instant.parse("2026-10-05T10:00:00Z"), ZoneOffset.UTC));
+                slotCalculationService, Clock.fixed(Instant.parse("2026-10-05T10:00:00Z"), ZoneOffset.UTC),
+                new com.beautica.config.BookingSmsProperties());
     }
 
     @Test

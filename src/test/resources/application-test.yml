@@ -80,6 +80,9 @@ app:
     # bucket: the ProviderClient*IT classes drive many reads as one provider token. The 429 itself
     # is covered by BookingRateLimitFilterTest against a hand-built single-slot cache.
     provider-client-read-capacity: 100000
+    # Same reasoning for the wish-list reads (GET /favorites/**, one per-user bucket): the 429 is covered by
+    # BookingRateLimitFilterTest against a hand-built single-slot cache.
+    favorites-read-capacity: 100000
     # Same reasoning: ITs drive many approve/reject review POSTs from 127.0.0.1 (one shared per-IP
     # bucket in production, 20/hr). The 429 behaviour is covered by ReviewPostRateLimitRegressionTest,
     # which builds the filter by hand.

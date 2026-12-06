@@ -1147,7 +1147,7 @@ public interface BookingRepository extends JpaRepository<Booking, UUID>, Booking
      * boundary is still returned — and the query still rides {@code idx_bookings_master_slot_overlap}
      * ({@code (master_id, starts_at, ends_at) WHERE status = 'CONFIRMED'}, V113:61-64).
      *
-     * <p>Callers must pass a narrow window: a single target day for the slot list, or the ≤180-day booking
+     * <p>Callers must pass a narrow window: a single target day for the slot list, or the ≤730-day booking
      * horizon for the range consumers (Anti-Bug §E-3 — not an unbounded scan).
      */
     @Query("""

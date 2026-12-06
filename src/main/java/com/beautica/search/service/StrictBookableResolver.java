@@ -103,7 +103,7 @@ public class StrictBookableResolver {
      * Single-flight registry (B523 fix pass): master → the in-progress verdict of the resolve that
      * claimed it. Concurrent cold searches over overlapping candidates (a TTL expiry under load,
      * many filter combinations of one city) share ONE {@code computeBookableAssignmentIds} per
-     * master instead of each running the 180-day walk for the same masters. Entries live only for
+     * master instead of each running the horizon (730-day) walk for the same masters. Entries live only for
      * the duration of one compute.
      */
     private final ConcurrentHashMap<UUID, CompletableFuture<Set<UUID>>> inFlight = new ConcurrentHashMap<>();
@@ -252,7 +252,7 @@ public class StrictBookableResolver {
      * <p>A master whose owner <b>failed</b> (e.g. its statement was cancelled by the 5 s
      * {@code statement_timeout}) or is <b>still running past the deadline</b> is resolved by this
      * caller as NOT bookable for this response, with no compute and no cache write (SRCH-E08).
-     * Recomputing instead would start another 180-day walk for the same master on the same slow DB
+     * Recomputing instead would start another horizon (730-day) walk for the same master on the same slow DB
      * from every waiting request, unbounded and outside single-flight — the recompute storm
      * single-flight exists to prevent. Strict-on-doubt is the same trade as {@link #CANDIDATE_CAP}:
      * never show a master that was not verified; the next search recomputes (a failed owner caches

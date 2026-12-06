@@ -47,8 +47,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("BookingMasterServiceIT — bookable-master selection + schedule gate (Testcontainers, no auth)")
 class BookingMasterServiceIT extends AbstractIntegrationTest {
 
-    // The booking horizon mirrors BookingStartsAtValidator.MAX_DAYS_AHEAD (package-private, 180).
-    private static final int HORIZON_DAYS = 180;
+    // The booking horizon mirrors BookingWindow.DEFAULT_MAX_DAYS_AHEAD (730; also the MasterBookabilitySql literal).
+    private static final int HORIZON_DAYS = com.beautica.common.BookingWindow.DEFAULT_MAX_DAYS_AHEAD;
 
     @Autowired
     private TestRestTemplate restTemplate;
@@ -191,7 +191,7 @@ class BookingMasterServiceIT extends AbstractIntegrationTest {
             UUID salonId = seedActiveSalon();
             UUID serviceDefId = seedSalonService(salonId, true);
             Seed s = seedMasterWithAssignment(salonId, serviceDefId, true, true, "Future", "Only");
-            // valid_from = today+181 → no overlap with [today, today+180] → excluded until the horizon reaches it.
+            // valid_from = today+731 → no overlap with [today, today+730] → excluded until the horizon reaches it.
             seedIntervalSchedule(s.masterId(), today().plusDays(HORIZON_DAYS + 1), null,
                     today().getDayOfWeek().getValue(), LocalTime.of(9, 0), LocalTime.of(17, 0));
 
@@ -438,8 +438,15 @@ class BookingMasterServiceIT extends AbstractIntegrationTest {
         }
 
         private boolean hasAnyWorkingDay(UUID masterId, LocalDate from, LocalDate to) {
-            return masterScheduleService.getClientWorkingDays(masterId, from, to).stream()
-                    .anyMatch(MasterWorkingDayResponse::working);
+            // The calendar read caps one request at 366 days; the horizon is 730, so walk it in 300-day windows.
+            for (LocalDate start = from; !start.isAfter(to); start = start.plusDays(301)) {
+                LocalDate end = start.plusDays(300).isAfter(to) ? to : start.plusDays(300);
+                if (masterScheduleService.getClientWorkingDays(masterId, start, end).stream()
+                        .anyMatch(MasterWorkingDayResponse::working)) {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 

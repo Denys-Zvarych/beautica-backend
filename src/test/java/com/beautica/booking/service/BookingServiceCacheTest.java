@@ -77,6 +77,11 @@ class BookingServiceCacheTest {
             return Clock.fixed(Instant.parse("2026-05-08T10:00:00Z"), ZoneId.of("Europe/Kyiv"));
         }
 
+        @Bean
+        com.beautica.config.BookingSmsProperties bookingSmsProperties() {
+            return new com.beautica.config.BookingSmsProperties();
+        }
+
         /**
          * CAFFEINE, deliberately — not ConcurrentMapCache. The production evictions scan the native
          * Caffeine keyset and match each key's first element; against a non-Caffeine cache the

@@ -45,8 +45,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("Public salon roster — only masters with services + hours are listed (full HTTP + real Postgres)")
 class SalonPublicRosterVisibilityIT extends AbstractIntegrationTest {
 
-    /** {@code BookingWindow.MAX_DAYS_AHEAD} — the schedule horizon the cheap rule looks across. */
-    private static final int HORIZON_DAYS = 180;
+    /** {@code BookingWindow.DEFAULT_MAX_DAYS_AHEAD} — the schedule horizon the cheap rule looks across. */
+    private static final int HORIZON_DAYS = com.beautica.common.BookingWindow.DEFAULT_MAX_DAYS_AHEAD;
 
     @Autowired
     private TestRestTemplate restTemplate;

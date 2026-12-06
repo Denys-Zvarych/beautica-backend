@@ -179,7 +179,7 @@ class BookabilityCacheEvictionIT extends AbstractIntegrationTest {
         jdbcTemplate.update("INSERT INTO schedule_extra_hours_intervals (extra_id, start_time, end_time) "
                 + "VALUES (?, '10:00', '12:00')", extraId);
         Indep far = independentMasterWithServiceOnly();
-        addExtraWindow(far, kyivToday().plusDays(181));
+        addExtraWindow(far, kyivToday().plusDays(731));
 
         assertThat(inMasterSearch(past)).isFalse();
         assertThat(inMasterSearch(far)).isFalse();

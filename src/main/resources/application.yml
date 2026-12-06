@@ -415,9 +415,8 @@ app:
       send-with-attachments-read-timeout: 30s
       sender-name: Beautica
   booking:
-    # Phase 13.3 — guest booking. How many days ahead the public availability
-    # endpoint (GET /book/{slug}/availability) will serve slots.
-    availability-max-days: ${BOOKING_AVAILABILITY_MAX_DAYS:60}
+    # The booking horizon (app.booking.max-days-ahead) is deliberately NOT set here: it is code-only
+    # (BookingWindow.DEFAULT_MAX_DAYS_AHEAD = 730, 2 years) and has no env override.
     # Phase 13.4 — guest cancel by link. Minimum lead time (hours) before the
     # appointment during which a guest may still cancel via the cancel link.
     # A cancel request inside this window returns 422.

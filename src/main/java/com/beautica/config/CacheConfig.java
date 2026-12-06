@@ -115,7 +115,7 @@ public class CacheConfig {
      *   service-type-by-id  — single service type by ID — 60 min TTL, max 500 entries
      *   ownerSalons         — salon list per owner, high-frequency read — 5 min TTL, max 1000 entries
      *   masterServices      — service list per master, public endpoint — 10 min TTL, max 500 entries
-     *   available-slots     — slot availability per master/date/service — 60 sec TTL, max 500 entries
+     *   available-slots     — slot availability per master/date/service — 60 sec TTL, max 2500 entries
      *   master-calendar     — paginated booking calendar per master/date range — 30 sec TTL, max 500 entries
      *   master-working-days — CLIENT-safe boolean working-day gating per master/from/to (Phase 15.11
      *                         GET /masters/{masterId}/working-days) — 60 sec TTL, max 500 entries; evicted
@@ -128,7 +128,7 @@ public class CacheConfig {
      *   master-service-bookable — shared per-(master, service) "≥1 free future slot in [from,to]"
      *                         bookability verdict (Phase 23.x, SlotCalculationService#hasBookableFutureSlot)
      *                         gating both the booking master-list and the salon catalogue — 60 sec TTL,
-     *                         max 500; evicted by master prefix on every schedule AND booking write
+     *                         max 2000; evicted by master prefix on every schedule AND booking write
      *   master-bookable-days — availability-aware per-date bookability projection, two key variants
      *                         sharing one cache: {masterId,from,to,masterServiceId} (single-service
      *                         overload) and {masterId,from,to,List&lt;UUID&gt;} (multi-service visit overload,
@@ -136,7 +136,7 @@ public class CacheConfig {
      *                         list; a List never equals a bare UUID, so the variants cannot collide)
      *                         (SlotCalculationService#getBookableWorkingDays, backs
      *                         GET /masters/{masterId}/working-days?serviceId=… AND the public
-     *                         GET /book/{slug}/bookable-days) — 60 sec TTL, max 2000, sync=true on the
+     *                         GET /book/{slug}/bookable-days) — 60 sec TTL, max 4000, sync=true on the
      *                         multi-service variant; evicted by master prefix on every schedule AND
      *                         booking write (masterId is the first key element in both variants)
      *   master-by-user      — stable userId→Master entity mapping; TTL-only eviction — 10 min TTL, max 500 entries
@@ -292,9 +292,21 @@ public class CacheConfig {
         // read + write-evict paths. The CaffeineCacheMetrics gauge surfaces hit-rate / eviction-count
         // so a churn regression (500-cap too small for live master×date×service fan-out) is observable
         // before it degrades latency, rather than raising the cap blind.
+        //
+        // SIZING (730-day horizon, guest window 60 -> 730 days). The key {masterId, date, masterServiceId}
+        // space grew ~12x with the guest window, but the LIVE working set did not: an entry lives at most
+        // 60 s, so the entries alive at once <= distinct (master, date, service) lookups per minute across
+        // ALL callers. One IP is capped at 60 req/min (AuthRateLimitFilter GUEST_AVAILABILITY_CAPACITY), so
+        // a single scanner sweeping dates adds <= 60 entries per TTL window (2.4% of the cap); human use is
+        // single-digit taps/min/IP. 2500 entries therefore holds ~40 distinct lookups/s system-wide.
+        // Bounded heap: an entry is a List<AvailableSlotResponse> (2 ZonedDateTime ~ 350 B/slot incl. the
+        // record). A 24 h day at the 30-min step is 48 slots ~ 17 KB (absolute ceiling); a realistic day
+        // (<= 24 slots) ~ 8 KB. Worst-case retained heap ~ 2500 x 17 KB ~ 43 MB, realistic ~ 20 MB —
+        // acceptable on the Railway container; the CaffeineCacheMetrics eviction gauge makes any further
+        // tuning data-driven.
         registerMetered(manager, meterRegistry, "available-slots",
                 Caffeine.newBuilder()
-                        .maximumSize(500)
+                        .maximumSize(2500)
                         .expireAfterWrite(60, TimeUnit.SECONDS));
         manager.registerCustomCache("master-calendar",
                 Caffeine.newBuilder()
@@ -333,6 +345,9 @@ public class CacheConfig {
         // catalogue mix churned entries within the 60-sec TTL, defeating the cache. Raised to 2000 to
         // hold the working set for current scale; the CaffeineCacheMetrics gauge makes further tuning
         // data-driven rather than guessed.
+        // 730-day horizon check: the key's from/to are the fixed [today, today + horizon] window, so ONE entry
+        // per (master, service) per day regardless of how wide the horizon is — the key space did NOT grow
+        // with the horizon and 2000 stays right. Entry = Boolean + 4-element key ~ 250 B -> <= 0.5 MB total.
         registerMetered(manager, meterRegistry, "master-service-bookable",
                 Caffeine.newBuilder()
                         .maximumSize(2000)
@@ -358,9 +373,13 @@ public class CacheConfig {
         // order of magnitude below the 40-60 MB the uncapped 366-day window allowed. A maximumWeight +
         // weigher is therefore NOT needed: the window cap subsumes it, and it keeps the sizing directly
         // comparable to the sibling caches. If the span cap is ever raised, revisit BOTH numbers together.
+        //
+        // 730-day horizon: the calendar can now page ~24 months instead of ~6, so the distinct windows per
+        // (master, service) quadrupled (the 63-date entry bound is unchanged). Raised 2000 -> 4000; worst-case
+        // retained heap ≈ 4 000 × 3 KB ≈ 12 MB.
         registerMetered(manager, meterRegistry, "master-bookable-days",
                 Caffeine.newBuilder()
-                        .maximumSize(2000)
+                        .maximumSize(4000)
                         .expireAfterWrite(60, TimeUnit.SECONDS));
         manager.registerCustomCache("master-by-user",
                 Caffeine.newBuilder()

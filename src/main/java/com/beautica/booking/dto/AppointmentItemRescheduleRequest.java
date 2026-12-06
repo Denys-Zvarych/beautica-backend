@@ -14,7 +14,7 @@ import java.time.OffsetDateTime;
  *
  * <p>Field-for-field identical to
  * {@link RescheduleBookingRequest} otherwise: the {@code @Future} guard rejects past instants at
- * the controller boundary; the stricter lead-time floor (&ge;15 min ahead) and the &le;180-day cap
+ * the controller boundary; the stricter lead-time floor (&ge;15 min ahead) and the booking-horizon cap ({@code app.booking.max-days-ahead})
  * are enforced in {@code AppointmentTransitionService.rescheduleAppointmentItem} via the shared
  * {@code BookingStartsAtValidator} path — identical bounds to every other reschedule route.
  *

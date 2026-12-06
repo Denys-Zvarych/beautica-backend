@@ -17,9 +17,17 @@ import java.util.regex.Pattern;
  * the salon catalogue's batch gate). Every strictly bookable master also passes this predicate, so
  * the pre-filter can never hide a bookable master.
  *
+ * <p><b>Wider horizon, still a cheap pre-filter (730 days).</b> The pre-filter now passes a schedule that starts
+ * up to two years out, so the strict resolver can meet a master whose first {@code NO_SCHEDULE}-free date is far
+ * from today. That costs nothing per day: the batched gate's lazy day view jumps to the first dated row
+ * ({@code SpanBoundedDays#firstScheduledIndex}: earliest template {@code valid_from}, override or extra-hours
+ * date) instead of folding the ~700 leading {@code NO_SCHEDULE} dates, and a master with no row at all in the
+ * horizon is skipped before any fold ({@code SpanBoundedDays#longestPossibleSpan} is exactly zero). Pinned by
+ * {@code SalonCatalogueBatchLoadIT} cases 15c/15d/15g.
+ *
  * <h3>What counts as a schedule</h3>
  * Override beats template beats gap ({@code MasterScheduleService#foldDates}), so both sources are
- * represented, each over the booking horizon {@code [today, today + MAX_DAYS_AHEAD]}:
+ * represented, each over the booking horizon {@code [today, today + 730]}:
  * <ul>
  *   <li><b>Template arm</b> — a {@code weekly_schedules} row whose validity range overlaps the
  *       horizon AND that carries at least one working hour: a {@code working_intervals} row
@@ -77,7 +85,7 @@ public final class MasterBookabilitySql {
      * the parameter from the column whatever the binder sends (Hibernate binds a {@code LocalDate} as
      * an untyped JDBC date), and keeps the fragments free of the {@code CAST(:p …)} idiom the dynamic
      * builders forbid. The horizon arithmetic therefore sits on the COLUMN side
-     * ({@code col - 180 <= today} ⇔ {@code col <= today + 180}).
+     * ({@code col - 730 <= today} ⇔ {@code col <= today + 730}).
      */
     private static final String KYIV_TODAY = ":" + TODAY_PARAM;
 
@@ -88,10 +96,11 @@ public final class MasterBookabilitySql {
      */
     private static final Pattern ALIAS = Pattern.compile("^[a-z][a-z0-9_]{0,15}$");
 
-    /** Horizon in days — {@code BookingWindow.MAX_DAYS_AHEAD}, spelled as a literal so every form
-     *  below stays a compile-time constant usable in a {@code @Query}. Pinned equal by
-     *  {@code MasterBookabilitySqlTest}. */
-    static final int HORIZON_DAYS = 180;
+    /** Horizon in days — {@code BookingWindow.DEFAULT_MAX_DAYS_AHEAD} (730 = 2 years), spelled as a literal so
+     *  every form below stays a compile-time constant usable in a {@code @Query}. It is the CEILING of
+     *  {@code app.booking.max-days-ahead} (validated {@code @Max}), so this pre-filter is always a superset of
+     *  the strict verdict that reads the configured value. Pinned equal by {@code MasterBookabilitySqlTest}. */
+    static final int HORIZON_DAYS = 730;
 
     // Plain strings, not text blocks: a text block strips the trailing space before its closing
     // delimiter, and every chunk here is spliced mid-line. Each public form starts with a space so
@@ -117,8 +126,8 @@ public final class MasterBookabilitySql {
             + "                         WHERE seh.master_id = ";
     private static final String SCHEDULE_EXTRAS_TAIL = ".id\n"
             + "                           AND seh.date >= " + KYIV_TODAY + "\n"
-            // Horizon on the COLUMN side, like every other arm: `seh.date <= :today + 180` does not type-check
-            // (the bare bind is untyped, Postgres reads `$1 + 180` as integer: "date <= integer"), and the
+            // Horizon on the COLUMN side, like every other arm: `seh.date <= :today + 730` does not type-check
+            // (the bare bind is untyped, Postgres reads `$1 + 730` as integer: "date <= integer"), and the
             // CAST(:p AS date) fix is forbidden in these fragments (SearchServiceTest). The predicate stays
             // index-assisted on the leading master_id of uq_schedule_extra_hours_master_date.
             + "                           AND seh.date - " + HORIZON_DAYS + " <= " + KYIV_TODAY + "\n"

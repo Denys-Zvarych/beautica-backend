@@ -48,6 +48,7 @@ class BookingStartsAtValidatorTest {
 
     private static final boolean PROVIDER = true;
     private static final boolean CLIENT = false;
+    private static final int HORIZON = BookingWindow.DEFAULT_MAX_DAYS_AHEAD;
 
     /** Inside the 15-minute CLIENT floor, comfortably outside the 0-minute STAFF floor. */
     private static OffsetDateTime inFiveMinutes() {
@@ -68,7 +69,7 @@ class BookingStartsAtValidatorTest {
         @DisplayName("accepts a start 5 minutes out — the very start the CLIENT floor rejects "
                 + "(the whole point of the dispatch)")
         void should_acceptFiveMinutesFromNow_when_initiatedByProvider() {
-            assertThatCode(() -> BookingStartsAtValidator.validate(inFiveMinutes(), CLOCK, PROVIDER))
+            assertThatCode(() -> BookingStartsAtValidator.validate(inFiveMinutes(), CLOCK, PROVIDER, HORIZON))
                     .as("a master moving a booking to 'in 5 minutes' is a start the same master "
                             + "could have CREATED through the walk-in path — it must not 400")
                     .doesNotThrowAnyException();
@@ -77,7 +78,7 @@ class BookingStartsAtValidatorTest {
         @Test
         @DisplayName("accepts a start of exactly now — the 0-minute floor's inclusive boundary")
         void should_acceptExactlyNow_when_initiatedByProvider() {
-            assertThatCode(() -> BookingStartsAtValidator.validate(at(NOW), CLOCK, PROVIDER))
+            assertThatCode(() -> BookingStartsAtValidator.validate(at(NOW), CLOCK, PROVIDER, HORIZON))
                     .doesNotThrowAnyException();
         }
 
@@ -87,7 +88,7 @@ class BookingStartsAtValidatorTest {
         void should_rejectPastStart_when_initiatedByProvider() {
             OffsetDateTime aSecondAgo = at(NOW.minusSeconds(1));
 
-            assertThatThrownBy(() -> BookingStartsAtValidator.validate(aSecondAgo, CLOCK, PROVIDER))
+            assertThatThrownBy(() -> BookingStartsAtValidator.validate(aSecondAgo, CLOCK, PROVIDER, HORIZON))
                     .as("removing the floor entirely (rather than relaxing it to 0) would let a "
                             + "provider back-date a booking into a state that is born needing closure")
                     .isInstanceOf(BusinessException.class)
@@ -97,14 +98,14 @@ class BookingStartsAtValidatorTest {
         }
 
         @Test
-        @DisplayName("still enforces the MAX_DAYS_AHEAD horizon — the relaxed floor moves the LOWER "
+        @DisplayName("still enforces the horizon horizon — the relaxed floor moves the LOWER "
                 + "bound only")
         void should_rejectBeyondHorizon_when_initiatedByProvider() {
-            OffsetDateTime pastHorizon = at(NOW.plusSeconds((BookingWindow.MAX_DAYS_AHEAD + 1) * 86_400L));
+            OffsetDateTime pastHorizon = at(NOW.plusSeconds((HORIZON + 1) * 86_400L));
 
-            assertThatThrownBy(() -> BookingStartsAtValidator.validate(pastHorizon, CLOCK, PROVIDER))
+            assertThatThrownBy(() -> BookingStartsAtValidator.validate(pastHorizon, CLOCK, PROVIDER, HORIZON))
                     .isInstanceOf(BusinessException.class)
-                    .hasMessage("Booking cannot be more than " + BookingWindow.MAX_DAYS_AHEAD
+                    .hasMessage("Booking cannot be more than " + HORIZON
                             + " days in the future")
                     .extracting(ex -> ((BusinessException) ex).getStatus())
                     .isEqualTo(HttpStatus.BAD_REQUEST);
@@ -121,7 +122,7 @@ class BookingStartsAtValidatorTest {
         @DisplayName("rejects a start 5 minutes out with the 15-minute message — non-vacuity for the "
                 + "provider arm above, and the guard against a blanket relaxation")
         void should_rejectFiveMinutesFromNow_when_initiatedByClient() {
-            assertThatThrownBy(() -> BookingStartsAtValidator.validate(inFiveMinutes(), CLOCK, CLIENT))
+            assertThatThrownBy(() -> BookingStartsAtValidator.validate(inFiveMinutes(), CLOCK, CLIENT, HORIZON))
                     .isInstanceOf(BusinessException.class)
                     .hasMessage("Booking must start at least " + BookingWindow.MIN_MINUTES_AHEAD
                             + " minutes from now")
@@ -134,7 +135,7 @@ class BookingStartsAtValidatorTest {
         void should_acceptExactlyAtCutoff_when_initiatedByClient() {
             OffsetDateTime atCutoff = at(NOW.plusSeconds(BookingWindow.MIN_MINUTES_AHEAD * 60L));
 
-            assertThatCode(() -> BookingStartsAtValidator.validate(atCutoff, CLOCK, CLIENT))
+            assertThatCode(() -> BookingStartsAtValidator.validate(atCutoff, CLOCK, CLIENT, HORIZON))
                     .doesNotThrowAnyException();
         }
 
@@ -144,7 +145,7 @@ class BookingStartsAtValidatorTest {
         void should_rejectOneSecondBelowCutoff_when_initiatedByClient() {
             OffsetDateTime justBelow = at(NOW.plusSeconds(BookingWindow.MIN_MINUTES_AHEAD * 60L - 1));
 
-            assertThatThrownBy(() -> BookingStartsAtValidator.validate(justBelow, CLOCK, CLIENT))
+            assertThatThrownBy(() -> BookingStartsAtValidator.validate(justBelow, CLOCK, CLIENT, HORIZON))
                     .isInstanceOf(BusinessException.class)
                     .hasMessageContaining(String.valueOf(BookingWindow.MIN_MINUTES_AHEAD));
         }
@@ -162,7 +163,7 @@ class BookingStartsAtValidatorTest {
      * future fixture written in civil days is told why it is wrong.
      */
     @Nested
-    @DisplayName("MAX_DAYS_AHEAD horizon across a Kyiv DST transition — elapsed time, not civil days")
+    @DisplayName("HORIZON horizon across a Kyiv DST transition — elapsed time, not civil days")
     class HorizonAcrossDst {
 
         private static final ZoneId KYIV = ZoneId.of("Europe/Kyiv");
@@ -171,39 +172,80 @@ class BookingStartsAtValidatorTest {
                 Clock.fixed(Instant.parse("2026-10-27T10:00:00Z"), KYIV);
 
         @Test
-        @DisplayName("rejects exactly MAX_DAYS_AHEAD + 1 days of elapsed time with 400")
+        @DisplayName("rejects exactly HORIZON + 1 days of elapsed time with 400")
         void should_rejectElapsedDaysBeyondHorizon_when_spanCrossesSpringForward() {
             OffsetDateTime beyond = OffsetDateTime.ofInstant(KYIV_WINTER_CLOCK.instant()
-                    .plus(Duration.ofDays(BookingWindow.MAX_DAYS_AHEAD + 1L)), KYIV);
+                    .plus(Duration.ofDays(HORIZON + 1L)), KYIV);
 
-            assertThatThrownBy(() -> BookingStartsAtValidator.validate(beyond, KYIV_WINTER_CLOCK, CLIENT))
+            assertThatThrownBy(() -> BookingStartsAtValidator.validate(beyond, KYIV_WINTER_CLOCK, CLIENT, HORIZON))
                     .isInstanceOf(BusinessException.class)
                     .extracting(ex -> ((BusinessException) ex).getStatus())
                     .isEqualTo(HttpStatus.BAD_REQUEST);
         }
 
         @Test
-        @DisplayName("accepts exactly MAX_DAYS_AHEAD days of elapsed time (inclusive upper bound)")
+        @DisplayName("accepts exactly HORIZON days of elapsed time (inclusive upper bound)")
         void should_acceptElapsedDaysAtHorizon_when_spanCrossesSpringForward() {
             OffsetDateTime atHorizon = OffsetDateTime.ofInstant(KYIV_WINTER_CLOCK.instant()
-                    .plus(Duration.ofDays(BookingWindow.MAX_DAYS_AHEAD)), KYIV);
+                    .plus(Duration.ofDays(HORIZON)), KYIV);
 
-            assertThatCode(() -> BookingStartsAtValidator.validate(atHorizon, KYIV_WINTER_CLOCK, CLIENT))
+            assertThatCode(() -> BookingStartsAtValidator.validate(atHorizon, KYIV_WINTER_CLOCK, CLIENT, HORIZON))
                     .doesNotThrowAnyException();
         }
 
         @Test
-        @DisplayName("fixture trap: MAX_DAYS_AHEAD + 1 Kyiv CIVIL days is one hour short of that many "
+        @DisplayName("fixture trap: HORIZON + 1 Kyiv CIVIL days is one hour short of that many "
                 + "elapsed days here — never build a horizon fixture with ZonedDateTime.plusDays")
         void should_beOneHourShort_when_civilDaysCrossSpringForward() {
             ZonedDateTime now = ZonedDateTime.now(KYIV_WINTER_CLOCK);
 
-            Duration civilSpan = Duration.between(now, now.plusDays(BookingWindow.MAX_DAYS_AHEAD + 1L));
+            Duration civilSpan = Duration.between(now, now.plusDays(HORIZON + 1L));
 
             assertThat(civilSpan)
                     .as("181 civil days across one spring-forward = 181 d − 1 h; toDays() truncates "
                             + "that to 180, which the horizon guard ACCEPTS")
-                    .isEqualTo(Duration.ofDays(BookingWindow.MAX_DAYS_AHEAD + 1L).minusHours(1));
+                    .isEqualTo(Duration.ofDays(HORIZON + 1L).minusHours(1));
+        }
+    }
+
+    @Nested
+    @DisplayName("the 2-year horizon (730 days, 2026-12-06) — one client path, one staff path")
+    class TwoYearHorizon {
+
+        @Test
+        @DisplayName("CLIENT path: a start 729 days out is accepted, 731 days out is rejected with 400")
+        void should_acceptDay729AndRejectDay731_when_clientPath() {
+            OffsetDateTime day729 = at(NOW.plus(Duration.ofDays(729)));
+            OffsetDateTime day731 = at(NOW.plus(Duration.ofDays(731)));
+
+            assertThatCode(() -> BookingStartsAtValidator.validate(day729, CLOCK, HORIZON))
+                    .doesNotThrowAnyException();
+            assertThatThrownBy(() -> BookingStartsAtValidator.validate(day731, CLOCK, HORIZON))
+                    .isInstanceOf(BusinessException.class)
+                    .hasMessage("Booking cannot be more than 730 days in the future");
+        }
+
+        @Test
+        @DisplayName("STAFF path: a start 729 days out is accepted, 731 days out is rejected with 400")
+        void should_acceptDay729AndRejectDay731_when_staffPath() {
+            OffsetDateTime day729 = at(NOW.plus(Duration.ofDays(729)));
+            OffsetDateTime day731 = at(NOW.plus(Duration.ofDays(731)));
+
+            assertThatCode(() -> BookingStartsAtValidator.validateStaff(day729, CLOCK, HORIZON))
+                    .doesNotThrowAnyException();
+            assertThatThrownBy(() -> BookingStartsAtValidator.validateStaff(day731, CLOCK, HORIZON))
+                    .isInstanceOf(BusinessException.class)
+                    .hasMessage("Booking cannot be more than 730 days in the future");
+        }
+
+        @Test
+        @DisplayName("a lowered configured horizon is honoured: with 30 days, day 31 is rejected")
+        void should_rejectBeyondConfiguredHorizon_when_propertyLowered() {
+            OffsetDateTime day31 = at(NOW.plus(Duration.ofDays(31)));
+
+            assertThatThrownBy(() -> BookingStartsAtValidator.validate(day31, CLOCK, 30))
+                    .isInstanceOf(BusinessException.class)
+                    .hasMessage("Booking cannot be more than 30 days in the future");
         }
     }
 
@@ -215,9 +257,9 @@ class BookingStartsAtValidatorTest {
     void should_produceOppositeVerdictsForTheSameInstant_when_onlyTheActorFlagDiffers() {
         OffsetDateTime sameInstant = inFiveMinutes();
 
-        assertThatCode(() -> BookingStartsAtValidator.validate(sameInstant, CLOCK, PROVIDER))
+        assertThatCode(() -> BookingStartsAtValidator.validate(sameInstant, CLOCK, PROVIDER, HORIZON))
                 .doesNotThrowAnyException();
-        assertThatThrownBy(() -> BookingStartsAtValidator.validate(sameInstant, CLOCK, CLIENT))
+        assertThatThrownBy(() -> BookingStartsAtValidator.validate(sameInstant, CLOCK, CLIENT, HORIZON))
                 .isInstanceOf(BusinessException.class);
 
         assertThat(BookingWindow.MIN_MINUTES_AHEAD)
