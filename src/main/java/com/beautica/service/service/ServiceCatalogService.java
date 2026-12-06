@@ -1862,12 +1862,13 @@ public class ServiceCatalogService {
         return new SalonCatalogSnapshot(toSalonCatalog(bookableByDefinition), coverageOf(bookableByDefinition));
     }
 
-    /** Definition id → its bookable {@code (masterId, masterServiceId)} pairs — pure in-memory, zero statements. */
+    /** Definition id → its bookable {@code (masterId, masterServiceId, durationMinutes)} refs — pure in-memory, zero statements. */
     private static Map<UUID, List<SalonServiceMasterRef>> coverageOf(
             Map<UUID, List<MasterServiceAssignment>> bookableByDefinition) {
         Map<UUID, List<SalonServiceMasterRef>> coverage = new LinkedHashMap<>();
         bookableByDefinition.forEach((definitionId, assignments) -> coverage.put(definitionId, assignments.stream()
-                .map(msa -> new SalonServiceMasterRef(msa.getMaster().getId(), msa.getId()))
+                .map(msa -> new SalonServiceMasterRef(msa.getMaster().getId(), msa.getId(),
+                        msa.effectiveDurationMinutes()))
                 .toList()));
         return coverage;
     }

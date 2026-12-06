@@ -415,6 +415,28 @@ class PublicSalonBookingInfoIT extends AbstractIntegrationTest {
         }
     }
 
+    @Test
+    @DisplayName("phase 609: serviceCoverage refs carry each master's effective durationMinutes — override vs base")
+    void should_exposeEffectiveDurationPerMaster_when_overrideSetForOneMaster() throws Exception {
+        PublicBookingPageFixtures.SalonPage salon = pages.salon("Duration Salon");
+        UUID anna = pages.salonMaster(salon.salonId(), "Anna", "Bila");
+        UUID olha = pages.salonMaster(salon.salonId(), "Olha", "Chorna");
+        BookableMasterSeeder.seedUsableSchedule(jdbcTemplate, anna);
+        BookableMasterSeeder.seedUsableSchedule(jdbcTemplate, olha);
+        UUID def = BookableMasterSeeder.assignNewSalonService(jdbcTemplate, salon.salonId(), anna);
+        UUID olhaAssignment = assignExisting(olha, def);
+        pages.categorise(def);
+        jdbcTemplate.update("UPDATE master_services SET duration_override_minutes = 45 WHERE id = ?", olhaAssignment);
+
+        JsonNode coverage = page(salon.slug()).path("serviceCoverage");
+
+        java.util.Map<String, Integer> durationByMaster = new java.util.HashMap<>();
+        coverage.forEach(entry -> entry.path("masters").forEach(
+                ref -> durationByMaster.put(ref.path("masterId").asText(), ref.path("durationMinutes").asInt())));
+        assertThat(durationByMaster).containsOnlyKeys(anna.toString(), olha.toString())
+                .containsEntry(anna.toString(), 60).containsEntry(olha.toString(), 45);
+    }
+
     // ── phase 384: tabs ──────────────────────────────────────────────────────────────────────
 
     private record RichSalon(PublicBookingPageFixtures.SalonPage salon, UUID masterId, UUID client) {
@@ -476,7 +498,7 @@ class PublicSalonBookingInfoIT extends AbstractIntegrationTest {
                 "masterSlug", "name", "avatarUrl", "professionalTitle", "avgRating", "reviewCount", "masterId"));
         assertThat(keySet(page.path("serviceCoverage").get(0))).isEqualTo(java.util.Set.of("serviceId", "masters"));
         assertThat(keySet(page.path("serviceCoverage").get(0).path("masters").get(0)))
-                .isEqualTo(java.util.Set.of("masterId", "masterServiceId"));
+                .isEqualTo(java.util.Set.of("masterId", "masterServiceId", "durationMinutes"));
         assertThat(keySet(page.path("portfolio").get(0)))
                 .isEqualTo(java.util.Set.of("id", "entityType", "entityId", "mediaType", "url", "createdAt"));
         JsonNode group = page.path("serviceCategories").get(0);

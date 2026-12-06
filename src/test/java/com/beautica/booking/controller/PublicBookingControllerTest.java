@@ -716,7 +716,7 @@ class PublicBookingControllerTest {
                 "Вінницька область", "вул. Соборна", "12", java.time.Instant.parse("2026-10-15T08:00:00Z"),
                 null, null, List.of(), List.of(), List.of(), List.of(),
                 List.of(new com.beautica.booking.dto.SalonServiceCoverage(SALON_PAGE_SERVICE_ID, List.of(
-                        new com.beautica.booking.dto.SalonServiceMasterRef(SALON_PAGE_MASTER_ID, SALON_PAGE_MSA_ID)))));
+                        new com.beautica.booking.dto.SalonServiceMasterRef(SALON_PAGE_MASTER_ID, SALON_PAGE_MSA_ID, 45)))));
     }
 
     @Test
@@ -743,6 +743,7 @@ class PublicBookingControllerTest {
                 .andExpect(jsonPath("$.serviceCoverage[0].serviceId").value(SALON_PAGE_SERVICE_ID.toString()))
                 .andExpect(jsonPath("$.serviceCoverage[0].masters[0].masterId").value(SALON_PAGE_MASTER_ID.toString()))
                 .andExpect(jsonPath("$.serviceCoverage[0].masters[0].masterServiceId").value(SALON_PAGE_MSA_ID.toString()))
+                .andExpect(jsonPath("$.serviceCoverage[0].masters[0].durationMinutes").value(45))
                 .andExpect(jsonPath("$.masters[0].userId").doesNotExist());
         verifyNoInteractions(bookingSlugService);
     }

@@ -86,7 +86,7 @@ public class PublicSalonBookingController {
 
     /**
      * Phase 392 — per-date bookability of master {@code masterId} of the salon over {@code [from, to]}; the twin
-     * of {@code GET /book/{slug}/bookable-days} (same window {@code [today, today + 60]} Kyiv, same core).
+     * of {@code GET /book/{slug}/bookable-days} (same window {@code [today, today + BookingWindow.MAX_DAYS_AHEAD]} Kyiv, same core).
      */
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Per-date bookability"),
