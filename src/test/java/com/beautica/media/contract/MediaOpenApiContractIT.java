@@ -89,7 +89,7 @@ class MediaOpenApiContractIT extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("Phase 362: salon portfolio DELETE is documented; /media/portfolio is documented as INDEPENDENT_MASTER only")
+    @DisplayName("Phase 362: salon portfolio DELETE is documented; /media/portfolio is documented for INDEPENDENT_MASTER or SALON_MASTER")
     void should_documentPortfolioContract_when_specGenerated() {
         JsonNode salonItem = spec.path("paths").path("/api/v1/salons/{salonId}/portfolio/{mediaId}");
         JsonNode mediaPortfolioPost = spec.path("paths").path("/api/v1/media/portfolio").path("post");
@@ -97,7 +97,7 @@ class MediaOpenApiContractIT extends AbstractIntegrationTest {
         assertThat(salonItem.has("delete")).as("DELETE /salons/{salonId}/portfolio/{mediaId} present").isTrue();
         assertThat(spec.path("paths").path("/api/v1/salons/{salonId}/portfolio").path("post")
                 .path("responses").has("409")).as("salon upload documents the 409 cap").isTrue();
-        assertThat(mediaPortfolioPost.path("summary").asText()).contains("INDEPENDENT_MASTER only");
+        assertThat(mediaPortfolioPost.path("summary").asText()).contains("INDEPENDENT_MASTER or SALON_MASTER");
         assertThat(mediaPortfolioPost.path("responses").has("409")).as("master upload documents the 409 cap").isTrue();
     }
 
@@ -118,7 +118,7 @@ class MediaOpenApiContractIT extends AbstractIntegrationTest {
 
     @Test
     @DisplayName("Phase 362: salon portfolio path keeps the public GET beside POST (201) and DELETE (204/403/404); "
-            + "master DELETE documented as INDEPENDENT_MASTER only")
+            + "master DELETE documented for INDEPENDENT_MASTER or SALON_MASTER")
     void should_documentSalonPortfolioStatusesAndPublicGet_when_specGenerated() {
         JsonNode collection = spec.path("paths").path("/api/v1/salons/{salonId}/portfolio");
         JsonNode itemDelete = spec.path("paths").path("/api/v1/salons/{salonId}/portfolio/{mediaId}").path("delete");
@@ -130,7 +130,7 @@ class MediaOpenApiContractIT extends AbstractIntegrationTest {
         assertThat(itemDelete.path("responses").has("204")).as("DELETE documents 204").isTrue();
         assertThat(itemDelete.path("responses").has("403")).as("DELETE documents 403").isTrue();
         assertThat(itemDelete.path("responses").has("404")).as("DELETE documents 404").isTrue();
-        assertThat(masterDelete.path("summary").asText()).contains("INDEPENDENT_MASTER only");
+        assertThat(masterDelete.path("summary").asText()).contains("INDEPENDENT_MASTER or SALON_MASTER");
         // H3 (2026-10-12): another master's photo is a 404, not a 403 — 403 is the role gate only.
         assertThat(masterDelete.path("responses").path("403").path("description").asText())
                 .as("master DELETE 403 documents the role gate, never another master's photo")

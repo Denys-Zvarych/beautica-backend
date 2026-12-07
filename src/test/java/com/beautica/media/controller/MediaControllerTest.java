@@ -212,26 +212,26 @@ class MediaControllerTest {
                         .with(csrf()))
                 .andExpect(status().isForbidden());
 
-        verify(mediaService, never()).uploadPortfolioPhoto(any(), any(), any());
+        verify(mediaService, never()).uploadPortfolioPhoto(any(), any());
     }
 
-    @ParameterizedTest(name = "POST /media/portfolio — 403 for {0} (Phase 362 D4: INDEPENDENT_MASTER only)")
-    @EnumSource(value = Role.class, names = {"SALON_OWNER", "SALON_ADMIN", "SALON_MASTER"})
-    void should_return403_when_nonIndependentMasterUploadsPortfolio(Role role) throws Exception {
+    @ParameterizedTest(name = "POST /media/portfolio — 403 for {0} (phase 614: masters only)")
+    @EnumSource(value = Role.class, names = {"SALON_OWNER", "SALON_ADMIN"})
+    void should_return403_when_nonMasterUploadsPortfolio(Role role) throws Exception {
         mockMvc.perform(multipart(PORTFOLIO_URL)
                         .file(validJpegPart())
                         .with(authenticatedAs(UUID.randomUUID(), role))
                         .with(csrf()))
                 .andExpect(status().isForbidden());
 
-        verify(mediaService, never()).uploadPortfolioPhoto(any(), any(), any());
+        verify(mediaService, never()).uploadPortfolioPhoto(any(), any());
     }
 
     @Test
     @DisplayName("POST /media/portfolio — the 30-photo cap maps to 409 with data.code PORTFOLIO_LIMIT_REACHED")
     void should_return409_when_masterPortfolioCapReached() throws Exception {
         var actorId = UUID.randomUUID();
-        when(mediaService.uploadPortfolioPhoto(eq(actorId), eq(Role.INDEPENDENT_MASTER), any()))
+        when(mediaService.uploadPortfolioPhoto(eq(actorId), any()))
                 .thenThrow(new com.beautica.common.exception.PortfolioLimitReachedException());
 
         mockMvc.perform(multipart(PORTFOLIO_URL)
@@ -246,7 +246,7 @@ class MediaControllerTest {
     @DisplayName("POST /media/portfolio — portfolio lock contention maps to 503 + Retry-After, never 409")
     void should_return503WithRetryAfter_when_masterPortfolioBusy() throws Exception {
         var actorId = UUID.randomUUID();
-        when(mediaService.uploadPortfolioPhoto(eq(actorId), eq(Role.INDEPENDENT_MASTER), any()))
+        when(mediaService.uploadPortfolioPhoto(eq(actorId), any()))
                 .thenThrow(new com.beautica.common.exception.PortfolioBusyException());
 
         mockMvc.perform(multipart(PORTFOLIO_URL)
@@ -267,7 +267,7 @@ class MediaControllerTest {
                         .with(csrf()))
                 .andExpect(status().isUnsupportedMediaType());
 
-        verify(mediaService, never()).uploadPortfolioPhoto(any(), any(), any());
+        verify(mediaService, never()).uploadPortfolioPhoto(any(), any());
     }
 
     // ── DELETE /api/v1/media/avatar ───────────────────────────────────────────
@@ -284,6 +284,39 @@ class MediaControllerTest {
                 .andExpect(status().isNoContent());
 
         verify(mediaService).deleteAvatar(eq(userId));
+    }
+
+    @Test
+    @DisplayName("POST /media/portfolio — 201 when a SALON_MASTER uploads to their own master portfolio (phase 614)")
+    void should_return201_when_salonMasterUploadsPortfolio() throws Exception {
+        UUID actorId = UUID.randomUUID();
+        when(mediaService.uploadPortfolioPhoto(eq(actorId), any(MultipartFile.class)))
+                .thenReturn(new MediaFileResponse(
+                        UUID.randomUUID(), EntityType.MASTER, UUID.randomUUID(),
+                        com.beautica.media.entity.MediaType.PORTFOLIO,
+                        "https://cdn.example/portfolio.jpg", Instant.parse("2026-12-07T10:00:00Z")));
+
+        mockMvc.perform(multipart(PORTFOLIO_URL)
+                        .file(validJpegPart())
+                        .with(authenticatedAs(actorId, Role.SALON_MASTER))
+                        .with(csrf()))
+                .andExpect(status().isCreated());
+
+        verify(mediaService).uploadPortfolioPhoto(eq(actorId), any(MultipartFile.class));
+    }
+
+    @Test
+    @DisplayName("DELETE /media/portfolio/{id} — 204 when a SALON_MASTER deletes a photo of their own portfolio (phase 614)")
+    void should_return204_when_salonMasterDeletesPortfolioPhoto() throws Exception {
+        var userId = UUID.randomUUID();
+        var mediaId = UUID.randomUUID();
+
+        mockMvc.perform(delete(PORTFOLIO_URL + "/" + mediaId)
+                        .with(authenticatedAs(userId, Role.SALON_MASTER))
+                        .with(csrf()))
+                .andExpect(status().isNoContent());
+
+        verify(mediaService).deletePortfolioPhoto(eq(userId), eq(mediaId));
     }
 
     // ── DELETE /api/v1/media/portfolio/{mediaId} ─────────────────────────────
@@ -321,8 +354,8 @@ class MediaControllerTest {
     }
 
     @ParameterizedTest(name = "DELETE /media/portfolio/:id — 403 for {0} (role gate, service never reached)")
-    @EnumSource(value = Role.class, names = {"SALON_OWNER", "SALON_ADMIN", "SALON_MASTER", "CLIENT"})
-    void should_return403_when_nonIndependentMasterDeletesViaMediaPortfolio(Role role) throws Exception {
+    @EnumSource(value = Role.class, names = {"SALON_OWNER", "SALON_ADMIN", "CLIENT"})
+    void should_return403_when_nonMasterDeletesViaMediaPortfolio(Role role) throws Exception {
         mockMvc.perform(delete(PORTFOLIO_URL + "/" + UUID.randomUUID())
                         .with(authenticatedAs(UUID.randomUUID(), role))
                         .with(csrf()))
@@ -409,7 +442,7 @@ class MediaControllerTest {
         UUID entityId = UUID.randomUUID();
         Instant now = Instant.parse("2026-05-11T10:00:00Z");
 
-        when(mediaService.uploadPortfolioPhoto(eq(actorId), eq(Role.INDEPENDENT_MASTER), any(MultipartFile.class)))
+        when(mediaService.uploadPortfolioPhoto(eq(actorId), any(MultipartFile.class)))
                 .thenReturn(new MediaFileResponse(
                         mediaId, EntityType.MASTER, entityId,
                         com.beautica.media.entity.MediaType.PORTFOLIO,
@@ -431,20 +464,6 @@ class MediaControllerTest {
     // the failure paths inside extractRole / extractUserId are unreachable via
     // MockMvc. Constructing the controller directly exercises the defensive
     // ForbiddenException branches (Anti-Bug Playbook § B).
-
-    @Test
-    @DisplayName("uploadPortfolioPhoto — throws ForbiddenException when principal has no ROLE_* authority")
-    void should_return403_when_principalHasNoRoleAuthority() {
-        var controller = new MediaController(mock(MediaService.class));
-        var auth = new UsernamePasswordAuthenticationToken(
-                "user", null, List.of(new SimpleGrantedAuthority("OTHER_AUTHORITY")));
-        auth.setDetails(UUID.randomUUID());
-
-        assertThatThrownBy(() -> controller.uploadPortfolioPhoto(
-                new MockMultipartFile("file", JPEG_HEADER), auth))
-                .isInstanceOf(ForbiddenException.class)
-                .hasMessageContaining("role");
-    }
 
     @Test
     @DisplayName("uploadPortfolioPhoto — throws ForbiddenException when authentication has no UUID details")

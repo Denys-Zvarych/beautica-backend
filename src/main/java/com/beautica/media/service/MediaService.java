@@ -142,6 +142,7 @@ public class MediaService {
     private static final String SALON_IMAGE_KEY_ROOT = "salons/";
     /** Portfolio key roots built by {@link #portfolioKeyPrefix} — used by {@link #storePortfolioPhoto}, the ONLY {@code media_files} writer. */
     private static final String SALON_PORTFOLIO_KEY_ROOT = "portfolio/salons/";
+    /** Phase 614 D2: the {@code independent} root is kept for SALON_MASTER photos too — renaming breaks the SEC-N1 own-prefix check for existing rows. */
     private static final String MASTER_PORTFOLIO_KEY_ROOT = "portfolio/independent/";
 
     private final R2StorageService r2;
@@ -683,17 +684,17 @@ public class MediaService {
     // --------------------------------------------------------------- portfolio
 
     /**
-     * Independent-master portfolio upload ({@code POST /media/portfolio}). Phase 362 D4: INDEPENDENT_MASTER
-     * only — the target is resolved server-side from the principal (SEC-1); salon portfolios go through
+     * Personal master portfolio upload ({@code POST /media/portfolio}). Phase 362 D4 + phase 614: the controller
+     * admits INDEPENDENT_MASTER and SALON_MASTER (the role gate is the controller's, B614 L2) — the target is resolved server-side from the principal (SEC-1); salon portfolios go through
      * {@link #uploadSalonPortfolioPhoto}.
      */
-    public MediaFileResponse uploadPortfolioPhoto(UUID actorId, Role actorRole, MultipartFile file) {
+    public MediaFileResponse uploadPortfolioPhoto(UUID actorId, MultipartFile file) {
         requireStorageEnabled();
         try (SniffedUpload upload = openAndSniff(file)) {
             // SEC-1: never trust a UUID from the request — the master is resolved from the principal.
             // F2: the unlocked cap fast-fail rides the same read transaction — no R2 PUT at the cap.
             PortfolioTarget target = txRead(() -> {
-                PortfolioTarget resolved = resolvePortfolioTarget(actorId, actorRole);
+                PortfolioTarget resolved = resolvePortfolioTarget(actorId);
                 requireBelowPortfolioCap(mediaRepo.countByEntityTypeAndEntityIdAndMediaType(
                         EntityType.MASTER, resolved.entityId(), MediaType.PORTFOLIO));
                 return resolved;
@@ -835,7 +836,7 @@ public class MediaService {
     }
 
     /**
-     * Removes one independent-master portfolio photo ({@code DELETE /media/portfolio/{mediaId}}). Phase 362 D4:
+     * Removes one master portfolio photo (INDEPENDENT_MASTER or SALON_MASTER, phase 614) ({@code DELETE /media/portfolio/{mediaId}}). Phase 362 D4:
      * MASTER rows only — a SALON row answers 404 (it is managed through
      * {@link #deleteSalonPortfolioPhoto}). Authorized by the row's OWNING ENTITY ({@code entity_id} = the
      * actor's own master id), never by who uploaded it. Phase 362 audit cycle 3 (H3, 2026-10-12): ONE query
@@ -977,6 +978,12 @@ public class MediaService {
                 pageable.getPageSize(),
                 PORTFOLIO_SORT
         );
+        // B614 L1b: a deactivated master's photos are not public and the master can no longer delete them. Matches
+        // MasterService#getMasterDetail's "profile is served" only for attached masters; the portfolio of an inactive
+        // (or unknown) master is an empty page, never a 404. The cache key is unchanged.
+        if (entityType == EntityType.MASTER && !masterRepo.existsByIdAndIsActiveTrue(entityId)) {
+            return Page.empty(sortedPageable);
+        }
         return mediaRepo.findByEntityTypeAndEntityId(entityType, entityId, sortedPageable)
                 .map(MediaFileResponse::from);
     }
@@ -1287,14 +1294,13 @@ public class MediaService {
 
     /**
      * Resolve the master a {@code /media/portfolio} upload belongs to from the authenticated actor. Phase 362
-     * D4: INDEPENDENT_MASTER only — the former SALON_OWNER branch (oldest active salon) is gone; salon portfolios
+     * D4 + phase 614: INDEPENDENT_MASTER and SALON_MASTER (own master row only) — the former SALON_OWNER branch (oldest active salon) is gone; salon portfolios
      * take an explicit salon id via {@link #uploadSalonPortfolioPhoto}.
      */
-    private PortfolioTarget resolvePortfolioTarget(UUID actorId, Role actorRole) {
-        if (actorRole != Role.INDEPENDENT_MASTER) {
-            throw new ForbiddenException("Role not allowed to upload portfolio photos");
-        }
-        UUID masterId = masterRepo.findIdByUserId(actorId)
+    private PortfolioTarget resolvePortfolioTarget(UUID actorId) {
+        // B614 L2: the role gate lives on the controller (@PreAuthorize); the service enforces ownership only —
+        // an ACTIVE master row of the actor must exist (L1: a deactivated master is 403 before any R2 PUT).
+        UUID masterId = masterRepo.findActiveIdByUserId(actorId)
                 .orElseThrow(() -> new ForbiddenException("No master profile found for user"));
         return new PortfolioTarget(EntityType.MASTER, masterId, portfolioKeyPrefix(EntityType.MASTER, masterId));
     }

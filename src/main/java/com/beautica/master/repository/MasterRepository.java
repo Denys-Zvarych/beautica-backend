@@ -31,6 +31,16 @@ public interface MasterRepository extends JpaRepository<Master, UUID> {
     @Query("SELECT m.id FROM Master m WHERE m.user.id = :userId")
     Optional<UUID> findIdByUserId(@Param("userId") UUID userId);
 
+    /** Whether {@code masterId} is an ACTIVE master row (B614 L1b: public portfolio read hides a deactivated master). */
+    boolean existsByIdAndIsActiveTrue(UUID masterId);
+
+    /**
+     * Like {@link #findIdByUserId} but only for an ACTIVE master (B614 L1): a deactivated master (owner removal)
+     * resolves to empty, so write paths that must not serve a deactivated master (portfolio upload) fail closed.
+     */
+    @Query("SELECT m.id FROM Master m WHERE m.user.id = :userId AND m.isActive = true")
+    Optional<UUID> findActiveIdByUserId(@Param("userId") UUID userId);
+
     /**
      * The {@code master-detail} / {@code booking-slug-info} cache keys of the {@code masters} row
      * owned by a user, without loading the entity — for {@code users}-row writers whose field is
@@ -959,7 +969,7 @@ public interface MasterRepository extends JpaRepository<Master, UUID> {
     @Query(value = """
             SELECT m.id FROM masters m
             CROSS JOIN (SELECT set_config('lock_timeout', '3s', true)) lock_cfg
-            WHERE m.id = :masterId
+            WHERE m.id = :masterId AND m.is_active = true
             FOR NO KEY UPDATE OF m
             """, nativeQuery = true)
     Optional<UUID> lockIdForUpdate(@Param("masterId") UUID masterId);

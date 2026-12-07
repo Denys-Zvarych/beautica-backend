@@ -514,6 +514,24 @@ class PublicSalonBookingInfoIT extends AbstractIntegrationTest {
     }
 
     @Test
+    @DisplayName("614 MED-38 pin: a salon master's personal photos never appear in the salon booking page portfolio")
+    void should_excludeSalonMasterPhotos_when_salonPageRendered() throws Exception {
+        RichSalon rich = richSalon("Med38 Salon");
+        UUID masterUser = userIdOf(rich.masterId());
+        UUID masterPhotoId = UUID.randomUUID();
+        String key = "portfolio/independent/" + rich.masterId() + "/seed-" + masterPhotoId + ".jpg";
+        jdbcTemplate.update("INSERT INTO media_files (id, uploader_id, entity_type, entity_id, media_type, r2_key, "
+                + "r2_url, created_at, updated_at) VALUES (?, ?, 'MASTER', ?, 'PORTFOLIO', ?, ?, NOW(), NOW())",
+                masterPhotoId, masterUser, rich.masterId(), key, "https://cdn.example/" + key);
+
+        JsonNode portfolio = page(rich.salon().slug()).path("portfolio");
+
+        assertThat(portfolio).hasSize(1);
+        assertThat(portfolio.get(0).path("entityType").asText()).isEqualTo("SALON");
+        assertThat(portfolio.toString()).doesNotContain(masterPhotoId.toString());
+    }
+
+    @Test
     @DisplayName("parity: serviceCategories, portfolio and ratingDistribution equal the app's public salon endpoints")
     void should_matchAppPublicEndpoints_when_salonPageRendered() throws Exception {
         RichSalon rich = richSalon("Parity Salon");
