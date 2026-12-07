@@ -56,7 +56,7 @@ class ServicePhotoStorageDisabledIT extends AbstractIntegrationTest {
         UUID salonId = fixtures.createSalon(ownerToken, "Photo Off Salon " + System.nanoTime());
         UUID serviceDefId = fixtures.createServiceDefinition(ownerToken, salonId, "Педикюр");
         MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
-        body.add("file", new ByteArrayResource(new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 0}) {
+        body.add("file", new ByteArrayResource(com.beautica.media.ImageFixtures.jpeg()) {
             @Override
             public String getFilename() {
                 return "a.jpg";

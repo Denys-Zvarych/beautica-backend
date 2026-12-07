@@ -17,7 +17,6 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 
-import java.util.Arrays;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -36,7 +35,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 abstract class AbstractMediaIntegrationTest extends AbstractIntegrationTest {
 
     static final String TEST_PASSWORD = "Str0ngP@ss1!";
-    static final byte[] JPEG_HEADER = new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0x00};
+    /** A real, structurally complete JPEG (phase 615: the upload path validates structure). */
+    static final byte[] JPEG_HEADER = ImageFixtures.jpeg();
 
     // Declared abstract so subclasses resolve the correct @MockBean-scoped context beans.
     protected abstract TestRestTemplate restTemplate();
@@ -109,11 +109,9 @@ abstract class AbstractMediaIntegrationTest extends AbstractIntegrationTest {
     /** The 5 MB per-file cap ({@code spring.servlet.multipart.max-file-size} = {@code MediaService.MAX_FILE_BYTES}). */
     static final int FIVE_MB = 5 * 1024 * 1024;
 
-    /** A {@code size}-byte JPEG part: real JPEG magic bytes, space-padded. Used to probe the multipart size caps. */
+    /** A {@code size}-byte structurally valid JPEG part (padding inside the scan data). Used to probe the multipart size caps. */
     protected static MultiValueMap<String, Object> jpegMultipartBodyOfSize(int size) {
-        byte[] bytes = new byte[size];
-        Arrays.fill(bytes, (byte) 0x20);
-        System.arraycopy(JPEG_HEADER, 0, bytes, 0, JPEG_HEADER.length);
+        byte[] bytes = ImageFixtures.jpegOfSize(size);
         MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
         body.add("file", new ByteArrayResource(bytes) {
             @Override

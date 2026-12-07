@@ -72,7 +72,7 @@ class AvatarBlobLifecycleIT extends AbstractMediaIntegrationTest {
             String url = inv.getArgument(0);
             return url.startsWith(CDN) ? Optional.of(url.substring(CDN.length())) : Optional.empty();
         });
-        doNothing().when(r2).uploadFile(anyString(), any(), anyLong(), anyString());
+        doNothing().when(r2).uploadFile(anyString(), any(byte[].class), anyString());
         doNothing().when(r2).deleteFile(anyString());
     }
 
@@ -162,7 +162,7 @@ class AvatarBlobLifecycleIT extends AbstractMediaIntegrationTest {
     @DisplayName("M1: R2 upload fails -> old avatar intact and the old object is NOT deleted")
     void should_keepOldAvatarAndObject_when_r2UploadFails() throws Exception {
         Seeded u = seededUser("m1-upload");
-        doThrow(new RuntimeException("r2 down")).when(r2).uploadFile(anyString(), any(), anyLong(), anyString());
+        doThrow(new RuntimeException("r2 down")).when(r2).uploadFile(anyString(), any(byte[].class), anyString());
 
         ResponseEntity<String> resp = post(u.token());
 
@@ -227,7 +227,7 @@ class AvatarBlobLifecycleIT extends AbstractMediaIntegrationTest {
             bothUploading.countDown();
             assertThat(bothUploading.await(20, TimeUnit.SECONDS)).isTrue();
             return null;
-        }).when(r2).uploadFile(anyString(), any(), anyLong(), anyString());
+        }).when(r2).uploadFile(anyString(), any(byte[].class), anyString());
         ExecutorService pool = Executors.newFixedThreadPool(2);
 
         List<Future<ResponseEntity<String>>> results;

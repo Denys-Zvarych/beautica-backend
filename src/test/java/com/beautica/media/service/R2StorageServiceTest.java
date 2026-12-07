@@ -239,6 +239,33 @@ class R2StorageServiceTest {
     }
 
     @Test
+    @DisplayName("phase 615: the bytes overload sends bucket/key/contentType/length and the immutable Cache-Control")
+    void should_putBytesWithImmutableCacheControl_when_bytesOverloadCalledWithR2Enabled() {
+        R2StorageService service = new R2StorageService(Optional.of(s3Client), BUCKET, PUBLIC_URL, purger);
+        ArgumentCaptor<PutObjectRequest> requestCaptor = ArgumentCaptor.forClass(PutObjectRequest.class);
+
+        service.uploadFile(KEY, PAYLOAD, CONTENT_TYPE);
+
+        verify(s3Client).putObject(requestCaptor.capture(), any(RequestBody.class));
+        PutObjectRequest request = requestCaptor.getValue();
+        assertThat(request.bucket()).isEqualTo(BUCKET);
+        assertThat(request.key()).isEqualTo(KEY);
+        assertThat(request.contentType()).isEqualTo(CONTENT_TYPE);
+        assertThat(request.contentLength()).isEqualTo(PAYLOAD.length);
+        assertThat(request.cacheControl()).isEqualTo("public, max-age=86400, s-maxage=604800, immutable");
+    }
+
+    @Test
+    @DisplayName("phase 615: the bytes overload is a no-op without S3 interaction when R2 is disabled")
+    void should_returnEarly_when_bytesOverloadCalledWithR2Disabled() {
+        R2StorageService service = new R2StorageService(Optional.empty(), BUCKET, PUBLIC_URL, purger);
+
+        service.uploadFile(KEY, PAYLOAD, CONTENT_TYPE);
+
+        verifyNoInteractions(s3Client);
+    }
+
+    @Test
     @DisplayName("B539: uploadFile with an explicit Cache-Control (category icons: 1 year, immutable) sends exactly it")
     void should_sendExplicitCacheControl_when_uploadFileCalledWithCacheControl() {
         R2StorageService service = new R2StorageService(Optional.of(s3Client), BUCKET, PUBLIC_URL, purger);

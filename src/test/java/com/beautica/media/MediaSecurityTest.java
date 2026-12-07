@@ -115,7 +115,7 @@ class MediaSecurityTest extends AbstractMediaIntegrationTest {
         // returns a deterministic URL so MediaFileResponse.url has a value.
         when(r2StorageService.buildPublicUrl(anyString()))
                 .thenAnswer(inv -> "https://cdn.example/" + inv.getArgument(0));
-        doNothing().when(r2StorageService).uploadFile(anyString(), any(), anyLong(), anyString());
+        doNothing().when(r2StorageService).uploadFile(anyString(), any(byte[].class), anyString());
         doNothing().when(r2StorageService).deleteFile(anyString());
     }
 
@@ -259,7 +259,7 @@ class MediaSecurityTest extends AbstractMediaIntegrationTest {
                 .as("owner A must be denied an upload into salon B's portfolio")
                 .isEqualTo(HttpStatus.FORBIDDEN);
         assertThat(portfolioCount(salonBId)).as("no row lands in salon B").isZero();
-        verify(r2StorageService, never()).uploadFile(anyString(), any(), anyLong(), anyString());
+        verify(r2StorageService, never()).uploadFile(anyString(), any(byte[].class), anyString());
     }
 
     @Test
