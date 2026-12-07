@@ -1403,6 +1403,67 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    @DisplayName("handleFieldValidation — 400 carrying the per-field errors map, generic message")
+    void should_return400WithErrorsMap_when_fieldValidationException() {
+        var ex = new FieldValidationException(java.util.Map.of("endsAt", "Must be in the future"));
+
+        ResponseEntity<ApiResponse<Void>> response = handler.handleFieldValidation(ex);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody().errors()).containsEntry("endsAt", "Must be in the future");
+        assertThat(response.getBody().message()).isEqualTo("Validation failed — check request parameters");
+    }
+
+    @Test
+    @DisplayName("handleTimeBlockBookingConflict — 409 with the code and the conflicting bookings")
+    void should_return409WithConflicts_when_timeBlockBookingConflict() {
+        var conflict = new TimeBlockBookingConflictException.Conflict(java.util.UUID.randomUUID(),
+                java.time.OffsetDateTime.parse("2026-12-08T10:00:00Z"),
+                java.time.OffsetDateTime.parse("2026-12-08T11:00:00Z"), "Манікюр", "Оксана");
+
+        ResponseEntity<ApiResponse<TimeBlockConflictResponse>> response =
+                handler.handleTimeBlockBookingConflict(new TimeBlockBookingConflictException(java.util.List.of(conflict)));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(response.getBody().data().code()).isEqualTo("TIME_BLOCK_BOOKING_CONFLICT");
+        assertThat(response.getBody().data().conflicts()).containsExactly(conflict);
+    }
+
+    @Test
+    @DisplayName("handleTimeBlockLimitReached — 409 with the fixed TIME_BLOCK_LIMIT_REACHED code and constant message")
+    void should_return409WithLimitCode_when_timeBlockLimitReached() {
+        ResponseEntity<ApiResponse<TimeBlockLimitReachedResponse>> response =
+                handler.handleTimeBlockLimitReached(new TimeBlockLimitReachedException());
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(response.getBody().success()).isFalse();
+        assertThat(response.getBody().data().code()).isEqualTo("TIME_BLOCK_LIMIT_REACHED");
+        assertThat(response.getBody().message()).isEqualTo(TimeBlockLimitReachedException.MESSAGE);
+    }
+
+    @Test
+    @DisplayName("handleTimeBlockBookingConflict — success=false, fixed message, every conflict field carried through")
+    void should_carryEveryConflictField_when_timeBlockBookingConflict() {
+        var bookingId = java.util.UUID.randomUUID();
+        var starts = java.time.OffsetDateTime.parse("2026-12-08T10:00:00Z");
+        var ends = java.time.OffsetDateTime.parse("2026-12-08T11:00:00Z");
+        var conflict = new TimeBlockBookingConflictException.Conflict(bookingId, starts, ends, "Манікюр", "Оксана");
+
+        ResponseEntity<ApiResponse<TimeBlockConflictResponse>> response =
+                handler.handleTimeBlockBookingConflict(new TimeBlockBookingConflictException(java.util.List.of(conflict)));
+
+        assertThat(response.getBody().success()).isFalse();
+        assertThat(response.getBody().message()).isEqualTo("Time block overlaps an existing booking");
+        assertThat(response.getBody().data().conflicts())
+                .extracting(TimeBlockBookingConflictException.Conflict::bookingId,
+                        TimeBlockBookingConflictException.Conflict::startsAt,
+                        TimeBlockBookingConflictException.Conflict::endsAt,
+                        TimeBlockBookingConflictException.Conflict::serviceName,
+                        TimeBlockBookingConflictException.Conflict::clientDisplayName)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(bookingId, starts, ends, "Манікюр", "Оксана"));
+    }
+
+    @Test
     @DisplayName("handlePortfolioBusy — 503 + Retry-After, allow-listed message, no data")
     void should_return503WithRetryAfter_when_portfolioBusy() {
         var ex = new PortfolioBusyException();

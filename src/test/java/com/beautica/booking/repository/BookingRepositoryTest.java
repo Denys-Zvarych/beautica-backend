@@ -890,6 +890,31 @@ class BookingRepositoryTest extends AbstractDataJpaTest {
                 .containsExactly(due.getId());
     }
 
+    // ── findConfirmedOverlappingForTimeBlock (phase 611) — the guest row must survive the client LEFT JOIN ──────
+
+    @Test
+    @DisplayName("should_listGuestAndRegisteredBookings_when_findConfirmedOverlappingForTimeBlock")
+    void should_listGuestAndRegisteredBookings_when_findConfirmedOverlappingForTimeBlock() {
+        OffsetDateTime registeredStart = OffsetDateTime.of(2026, 6, 2, 10, 0, 0, 0, ZoneOffset.UTC);
+        Booking registered = buildBooking(BookingStatus.CONFIRMED, registeredStart, registeredStart.plusHours(1));
+        em.persist(registered);
+        OffsetDateTime guestStart = registeredStart.plusHours(3);
+        Booking guest = Booking.guestBooking(
+                master, masterService, null, guestStart, guestStart.plusHours(1),
+                new BigDecimal("450.00"), null, 60, 0, "Олена", "Коваль", "+380501234567", null);
+        em.persist(guest);
+        em.flush();
+        em.clear();
+
+        List<OverrideConflictCandidate> result = bookingRepository.findConfirmedOverlappingForTimeBlock(
+                master.getId(), registeredStart.minusHours(1), guestStart.plusHours(2), PageRequest.of(0, 50));
+
+        assertThat(result).extracting(OverrideConflictCandidate::bookingId)
+                .containsExactly(registered.getId(), guest.getId());
+        assertThat(result).extracting(OverrideConflictCandidate::clientDisplayName)
+                .containsExactly("Client User", "Олена Коваль");
+    }
+
     // ── findFirstConflictingClientBookingId[Excluding] (Phase 19.4, real DB) ──────
     //
     // The service-layer tests (BookingServiceTest) exercise these methods only via

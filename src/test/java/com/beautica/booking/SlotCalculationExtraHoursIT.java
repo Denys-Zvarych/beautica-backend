@@ -79,6 +79,9 @@ class SlotCalculationExtraHoursIT extends AbstractIntegrationTest {
     private MasterServiceRepository masterServiceRepository;
 
     @Autowired
+    private com.beautica.master.timeblock.repository.MasterTimeBlockRepository timeBlockRepository;
+
+    @Autowired
     private org.springframework.cache.CacheManager slotCacheManager;
 
     @Autowired
@@ -127,7 +130,7 @@ class SlotCalculationExtraHoursIT extends AbstractIntegrationTest {
                 bookingRepository, masterServiceRepository, masterScheduleService,
                 new ScheduleDateMath(fixed), timeSlotCalculator,
                 new MasterCachePrefixEvictor(slotCacheManager), fixed,
-                new com.beautica.config.BookingSmsProperties());
+                new com.beautica.config.BookingSmsProperties(), timeBlockRepository);
     }
 
     private static WorkIntervalDto iv(int fromH, int fromM, int toH, int toM) {

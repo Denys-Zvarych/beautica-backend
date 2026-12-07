@@ -20,6 +20,10 @@ import com.beautica.master.dto.WorkIntervalDto;
 import com.beautica.master.service.MasterScheduleService;
 import com.beautica.master.service.SpanBoundedDays;
 import com.beautica.master.service.ScheduleDateMath;
+import com.beautica.master.timeblock.TimeBlockDayClipper;
+import com.beautica.master.timeblock.repository.MasterTimeBlockRepository;
+import com.beautica.master.timeblock.repository.TimeBlockMasterRange;
+import com.beautica.master.timeblock.repository.TimeBlockRange;
 import com.beautica.service.entity.MasterServiceAssignment;
 import com.beautica.service.repository.BookableAssignmentDurationRow;
 import com.beautica.service.repository.MasterServiceRepository;
@@ -116,6 +120,7 @@ public class SlotCalculationService {
     private final Clock kyivClock;
     /** Source of THE booking horizon ({@code app.booking.max-days-ahead}). */
     private final BookingSmsProperties bookingProperties;
+    private final MasterTimeBlockRepository timeBlockRepository;
 
     public SlotCalculationService(
             BookingRepository bookingRepository,
@@ -125,8 +130,10 @@ public class SlotCalculationService {
             TimeSlotCalculator timeSlotCalculator,
             MasterCachePrefixEvictor cacheEvictor,
             Clock clock,
-            BookingSmsProperties bookingProperties) {
+            BookingSmsProperties bookingProperties,
+            MasterTimeBlockRepository timeBlockRepository) {
         this.bookingProperties = bookingProperties;
+        this.timeBlockRepository = timeBlockRepository;
         this.bookingRepository = bookingRepository;
         this.masterServiceRepository = masterServiceRepository;
         this.masterScheduleService = masterScheduleService;
@@ -625,11 +632,16 @@ public class SlotCalculationService {
         // every one of those 20+-column managed Bookings (guest PII and cancel tokens included) joined the
         // create transaction's persistence context and got dirty-checked at flush. A master with 15
         // bookings that day added 15 managed entities to every create's flush for two getters.
-        List<TimeRange> occupied = bookingRepository
+        List<TimeRange> occupied = new ArrayList<>(bookingRepository
                 .findActiveTimeRangesByMasterInRange(masterId, dayStart, dayEnd)
                 .stream()
                 .map(b -> new TimeRange(b.startsAt().toInstant(), b.endsAt().toInstant()))
-                .toList();
+                .toList());
+        // Phase 611 (SCH-70): a master calendar note is a second source of busy intervals — merged here, where the
+        // bookings are gathered, so every caller (public/guest/salon link, free hours, staff walk-in, reschedule)
+        // picks it up with no second slot path. Unclipped, like the bookings above: the calculator does instant math.
+        timeBlockRepository.findRangesOverlapping(masterId, dayStart.toInstant(), dayEnd.toInstant())
+                .forEach(t -> occupied.add(new TimeRange(t.startsAt(), t.endsAt())));
 
         // Step 8 belongs to the CALLER: it generates candidate slots per resolved interval and unions
         // the results (shared with the free-slot bookability gate — see computeDayFreeRanges). Calling
@@ -930,6 +942,9 @@ public class SlotCalculationService {
             return false;
         }
         Map<LocalDate, List<TimeRange>> occupiedByDay = Map.of();
+        // Calendar notes (phase 611) are loaded ONCE for [first reached day .. to] on the first chunk and reused, so
+        // chunking adds one SELECT per call, not one per chunk.
+        Map<LocalDate, List<TimeRange>> notesByDay = null;
         LocalDate loadedThrough = null;
         long chunkDays = FIRST_BOOKING_CHUNK_DAYS;
         for (int i = firstScheduledIndex(days); i < days.size(); i++) {
@@ -937,7 +952,11 @@ public class SlotCalculationService {
             if (loadedThrough == null || day.date().isAfter(loadedThrough)) {
                 LocalDate chunkEnd = day.date().plusDays(chunkDays - 1);
                 loadedThrough = chunkEnd.isAfter(to) ? to : chunkEnd;
-                occupiedByDay = loadOccupiedByDay(masterId, day.date(), loadedThrough);
+                if (notesByDay == null) {
+                    notesByDay = loadNotesByDay(masterId, day.date(), to);
+                }
+                occupiedByDay = loadBookingsByDay(masterId, day.date(), loadedThrough);
+                mergeInto(occupiedByDay, notesByDay, day.date(), loadedThrough);
                 chunkDays *= 2;
             }
             if (isDayBookable(day, totalDuration, occupiedByDay, cutoff)) {
@@ -1533,6 +1552,13 @@ public class SlotCalculationService {
      * ends precisely at midnight does not occupy the next day.
      */
     private Map<LocalDate, List<TimeRange>> loadOccupiedByDay(UUID masterId, LocalDate from, LocalDate to) {
+        Map<LocalDate, List<TimeRange>> byDay = loadBookingsByDay(masterId, from, to);
+        mergeInto(byDay, loadNotesByDay(masterId, from, to), from, to);
+        return byDay;
+    }
+
+    /** Bookings only — the per-chunk half of {@link #hasFreeFutureSlotChunked}. */
+    private Map<LocalDate, List<TimeRange>> loadBookingsByDay(UUID masterId, LocalDate from, LocalDate to) {
         OffsetDateTime windowStart = from.atStartOfDay(TimeZones.KYIV).toOffsetDateTime();
         OffsetDateTime windowEnd = to.plusDays(1).atStartOfDay(TimeZones.KYIV).toOffsetDateTime();
         Map<LocalDate, List<TimeRange>> byDay = new HashMap<>();
@@ -1548,6 +1574,46 @@ public class SlotCalculationService {
             }
         }
         return byDay;
+    }
+
+    /**
+     * Phase 611 (SCH-70): the master's calendar notes over {@code [from, to]}, one statement, clipped per Kyiv day
+     * (a multi-day note = one range per covered day, bounded to the window).
+     */
+    private Map<LocalDate, List<TimeRange>> loadNotesByDay(UUID masterId, LocalDate from, LocalDate to) {
+        Instant windowStart = from.atStartOfDay(TimeZones.KYIV).toInstant();
+        Instant windowEnd = to.plusDays(1).atStartOfDay(TimeZones.KYIV).toInstant();
+        Map<LocalDate, List<TimeRange>> notes = new HashMap<>();
+        for (TimeBlockRange t : timeBlockRepository.findRangesOverlapping(masterId, windowStart, windowEnd)) {
+            addClippedBlock(notes, new TimeRange(t.startsAt(), t.endsAt()), from, to);
+        }
+        return notes;
+    }
+
+    private static void mergeInto(Map<LocalDate, List<TimeRange>> target, Map<LocalDate, List<TimeRange>> notes,
+                                  LocalDate from, LocalDate to) {
+        notes.forEach((day, ranges) -> {
+            if (!day.isBefore(from) && !day.isAfter(to)) {
+                target.computeIfAbsent(day, k -> new ArrayList<>()).addAll(ranges);
+            }
+        });
+    }
+
+    /**
+     * Adds {@code block} to every Kyiv civil day it covers, clipped to that day ({@link TimeBlockDayClipper}) and
+     * bounded to the read window {@code [windowFrom, windowTo]} — a note years long allocates nothing outside it.
+     */
+    private static void addClippedBlock(Map<LocalDate, List<TimeRange>> byDay, TimeRange block,
+                                        LocalDate windowFrom, LocalDate windowTo) {
+        LocalDate noteFirst = LocalDate.ofInstant(block.start(), TimeZones.KYIV);
+        LocalDate noteLast = LocalDate.ofInstant(block.end().minusNanos(1), TimeZones.KYIV);
+        LocalDate firstDay = noteFirst.isBefore(windowFrom) ? windowFrom : noteFirst;
+        LocalDate lastDay = noteLast.isAfter(windowTo) ? windowTo : noteLast;
+        for (LocalDate d = firstDay; !d.isAfter(lastDay); d = d.plusDays(1)) {
+            LocalDate day = d;
+            TimeBlockDayClipper.clip(block, day, TimeZones.KYIV)
+                    .ifPresent(r -> byDay.computeIfAbsent(day, k -> new ArrayList<>()).add(r));
+        }
     }
 
     /**
@@ -1580,6 +1646,14 @@ public class SlotCalculationService {
             Map<LocalDate, List<TimeRange>> byDay = byMaster.computeIfAbsent(b.getMasterId(), k -> new HashMap<>());
             for (LocalDate d = firstDay; !d.isAfter(lastDay); d = d.plusDays(1)) {
                 byDay.computeIfAbsent(d, k -> new ArrayList<>()).add(range);
+            }
+        }
+        // Phase 611 (SCH-70): calendar notes for the same masters and window, one statement, clipped per Kyiv day.
+        if (ids.length > 0) {
+            for (TimeBlockMasterRange t : timeBlockRepository
+                    .findRangesOverlappingForMasters(ids, windowStart.toInstant(), windowEnd.toInstant())) {
+                addClippedBlock(byMaster.computeIfAbsent(t.getMasterId(), k -> new HashMap<>()),
+                        new TimeRange(t.getStartsAt(), t.getEndsAt()), from, to);
             }
         }
         return byMaster;

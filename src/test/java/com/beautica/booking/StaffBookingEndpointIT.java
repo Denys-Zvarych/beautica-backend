@@ -351,8 +351,11 @@ class StaffBookingEndpointIT extends AbstractStaffBookingIT {
          *
          * <p>Re-baselined (B589) 22 -&gt; 23: the review wall reads the acting account's and the master's review flags in ONE
          * fixed SELECT ({@code MasterRepository#findReviewSides}) before the service planner.
+         *
+         * <p>Re-baselined (B611) 23 -&gt; 24 together with {@code CREATE_FIXED_STATEMENTS} (17 -&gt; 18): the slot busy-interval
+         * merge reads the master's calendar notes ({@code MasterTimeBlockRepository#findRangesOverlapping}), one fixed SELECT.
          */
-        private static final long WALK_IN_CREATE_DIFFERENT_ACTOR_STATEMENTS = 23L;
+        private static final long WALK_IN_CREATE_DIFFERENT_ACTOR_STATEMENTS = 24L;
 
         @Test
         @DisplayName("STATEMENT-COUNT GATE: admin creates a walk-in for a DIFFERENT performing master "

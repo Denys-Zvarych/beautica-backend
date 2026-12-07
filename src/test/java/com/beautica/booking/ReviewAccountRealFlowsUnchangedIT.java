@@ -347,7 +347,7 @@ class ReviewAccountRealFlowsUnchangedIT extends AbstractWalkInBookingSmsIT {
      * with-wall count: the wall adds zero statements to this path, so any added per-request probe turns this red. The salon-master twin (21) is pinned in
      * {@link ReviewAccountBookingWallIT}.
      */
-    private static final long INDEPENDENT_MASTER_CREATE_STATEMENTS = 19L;
+    private static final long INDEPENDENT_MASTER_CREATE_STATEMENTS = 20L; // B611: 19 -> 20, the calendar-notes read (one fixed SELECT)
 
     @Test
     @DisplayName("independent-master POST /bookings keeps the pre-wall statement count for real accounts")

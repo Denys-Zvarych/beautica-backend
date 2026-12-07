@@ -575,7 +575,7 @@ class SalonCatalogueBatchLoadIT extends AbstractIntegrationTest {
      * {@code ceil(rows / 50) + 4}; a salon past 50 masters is untested by case 9 and must not be
      * assumed to hold this same fixed constant.
      */
-    private static final long ONE_MASTER_STATEMENT_COUNT = 6L;
+    private static final long ONE_MASTER_STATEMENT_COUNT = 7L; // B611: +1 batched calendar-notes SELECT in the busy-interval merge
 
     @Test
     @NotATimedTest(reason = "Sweeps 1, 3, 5, 10 and 20 masters — 39 masters across 5 salons, each "

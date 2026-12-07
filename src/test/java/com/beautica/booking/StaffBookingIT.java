@@ -789,7 +789,7 @@ class StaffBookingIT extends AbstractIntegrationTest {
         //
         // Re-baselined (B589, review wall), 16 -> 17: one fixed SELECT reads the acting account's and the master's review
         // flags together ({@code MasterRepository#findReviewSides}), before the planner -- per visit, never per item.
-        private static final long CREATE_FIXED_STATEMENTS = 17L;
+        private static final long CREATE_FIXED_STATEMENTS = 18L; // B611: +1 calendar-notes SELECT in the slot busy-interval merge
 
         /**
          * Per-CHAINED-ITEM cost: <b>ZERO</b>. Adding a service to the visit must not add a single
@@ -871,7 +871,7 @@ class StaffBookingIT extends AbstractIntegrationTest {
          * <p>Measured 2026-11-21, re-baselined B562, B589: 20 = {@link #CREATE_FIXED_STATEMENTS} (17) + 2 (the attached account's own in-app
          * path, measured as the no-email sibling's 17) + 1 (the receipt row).
          */
-        private static final long CREATE_ATTACHED_WITH_RECEIPT_STATEMENTS = 20L;
+        private static final long CREATE_ATTACHED_WITH_RECEIPT_STATEMENTS = 21L; // B611: +1 calendar-notes SELECT
 
         @Test
         @DisplayName("attached walk-in, confirmed email: the pinned cost, one statement more than without an email")

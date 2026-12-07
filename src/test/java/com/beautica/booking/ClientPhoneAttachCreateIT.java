@@ -201,8 +201,9 @@ class ClientPhoneAttachCreateIT extends AbstractIntegrationTest {
      * a query joined the create path, a fall means one was removed. Re-baselined (B562) 15 -> 16 / 16 -> 17: the
      * schedule-fit gate's extra-hours read ({@code ScheduleExtraHoursRepository#findByMasterIdAndDate}), one fixed SELECT.
      */
-    private static final long LINK_CREATE_PLAIN_STATEMENTS = 16L;
-    private static final long LINK_CREATE_ATTACHED_STATEMENTS = 17L;
+    // B611: 16 -> 17 / 17 -> 18 — the master's calendar-notes read (MasterTimeBlockRepository#findRangesOverlapping), one fixed SELECT.
+    private static final long LINK_CREATE_PLAIN_STATEMENTS = 17L;
+    private static final long LINK_CREATE_ATTACHED_STATEMENTS = 18L;
 
     private long linkCreateStatements(IndependentMaster master, String phone) throws Exception {
         created(linkBook(master, phone, slot(3, 10)));

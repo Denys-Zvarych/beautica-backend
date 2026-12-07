@@ -1,6 +1,7 @@
 package com.beautica.booking.service;
 
 import com.beautica.booking.repository.BookingRepository;
+import com.beautica.master.timeblock.repository.MasterTimeBlockRepository;
 import com.beautica.common.cache.MasterCachePrefixEvictor;
 import com.beautica.common.util.TimeSlotCalculator;
 import com.beautica.config.CacheConfig;
@@ -65,6 +66,7 @@ class SlotCalculationServiceCacheTest {
     @MockBean MasterServiceRepository masterServiceRepository;
     @MockBean MasterScheduleService masterScheduleService;
     @MockBean TimeSlotCalculator timeSlotCalculator;
+    @MockBean MasterTimeBlockRepository timeBlockRepository;
 
     @Autowired SlotCalculationService slotCalculationService;
     @Autowired CacheManager cacheManager;

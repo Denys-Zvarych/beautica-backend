@@ -268,6 +268,11 @@ class BookingRateLimitFilterTest {
                 "DELETE", "/api/v1/masters/" + masterId + "/overrides/" + date);
     }
 
+    private static MockHttpServletRequest timeBlockRequest(String method, UUID masterId, boolean withId) {
+        return new MockHttpServletRequest(
+                method, "/api/v1/masters/" + masterId + "/time-blocks" + (withId ? "/" + UUID.randomUUID() : ""));
+    }
+
     /** Phase 22.4 — the staff walk-in create, {@code POST /masters/{masterId}/bookings}. */
     private static MockHttpServletRequest postStaffBooking(UUID masterId) {
         return new MockHttpServletRequest("POST", "/api/v1/masters/" + masterId + "/bookings");
@@ -959,6 +964,42 @@ class BookingRateLimitFilterTest {
         filter.doFilterInternal(deleteScheduleOverride(masterId, date), secondResponse, new MockFilterChain());
 
         assertThat(secondResponse.getStatus()).isEqualTo(429);
+    }
+
+    @Test
+    @DisplayName("should_return429_when_timeBlockWritesExceedSharedOverrideBucket")
+    void should_return429_when_timeBlockWritesExceedSharedOverrideBucket() throws Exception {
+        BookingRateLimitFilter filter = filterWithOverrideBuckets(singleSlotBuckets());
+        authenticateAs(UUID.randomUUID());
+        UUID masterId = UUID.randomUUID();
+
+        filter.doFilterInternal(timeBlockRequest("POST", masterId, false), new MockHttpServletResponse(), new MockFilterChain());
+
+        for (MockHttpServletRequest next : List.of(timeBlockRequest("POST", masterId, false),
+                timeBlockRequest("PUT", masterId, true), timeBlockRequest("DELETE", masterId, true),
+                putScheduleOverride(masterId, LocalDate.now().plusDays(1)))) {
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            MockFilterChain chain = new MockFilterChain();
+            filter.doFilterInternal(next, response, chain);
+            assertThat(response.getStatus()).as(next.getMethod() + " " + next.getRequestURI()).isEqualTo(429);
+            assertThat(chain.getRequest()).isNull();
+        }
+    }
+
+    @Test
+    @DisplayName("should_notThrottle_when_timeBlocksListed")
+    void should_notThrottle_when_timeBlocksListed() throws Exception {
+        BookingRateLimitFilter filter = filterWithOverrideBuckets(singleSlotBuckets());
+        authenticateAs(UUID.randomUUID());
+        UUID masterId = UUID.randomUUID();
+        filter.doFilterInternal(timeBlockRequest("POST", masterId, false), new MockHttpServletResponse(), new MockFilterChain());
+
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+        filter.doFilterInternal(timeBlockRequest("GET", masterId, false), response, chain);
+
+        assertThat(response.getStatus()).isNotEqualTo(429);
+        assertThat(chain.getRequest()).isNotNull();
     }
 
     @Test

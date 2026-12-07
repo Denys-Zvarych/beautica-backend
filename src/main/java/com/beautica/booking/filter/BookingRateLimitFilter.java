@@ -177,6 +177,7 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
     private static final String WEEKLY_SCHEDULES_SEGMENT = "/weekly-schedules";
     /** B561: {@code /masters/{masterId}/extra-hours/{date}} — the extras PUT/DELETE share the override write budget. */
     private static final String EXTRA_HOURS_SEGMENT = "/extra-hours/";
+    private static final String TIME_BLOCKS_SEGMENT = "/time-blocks";
     private static final String EXTRA_HOURS_ADD_SUFFIX = "/add";
     /**
      * Suffix of {@code POST /api/v1/masters/&#123;masterId&#125;/bookings} — Phase 22.4's staff
@@ -607,6 +608,13 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
         // bucket. GET (list) stays unthrottled; DELETE takes no lock and is not routed.
         if ((HttpMethod.POST.matches(method) || HttpMethod.PUT.matches(method))
                 && path.startsWith(MASTERS_PATH_PREFIX) && path.contains(WEEKLY_SCHEDULES_SEGMENT)) {
+            return new BucketRoute(scheduleOverrideWriteBuckets, SCHEDULE_OVERRIDE_RETRY_AFTER_SECONDS);
+        }
+        // POST/PUT/DELETE /masters/{masterId}/time-blocks[/{id}] (phase 611): every note write takes the per-master
+        // advisory lock and runs the held-booking overlap query, so it shares the override write bucket. GET stays free.
+        if ((HttpMethod.POST.matches(method) || HttpMethod.PUT.matches(method) || HttpMethod.DELETE.matches(method))
+                && path.startsWith(MASTERS_PATH_PREFIX)
+                && (path.endsWith(TIME_BLOCKS_SEGMENT) || path.contains(TIME_BLOCKS_SEGMENT + "/"))) {
             return new BucketRoute(scheduleOverrideWriteBuckets, SCHEDULE_OVERRIDE_RETRY_AFTER_SECONDS);
         }
         if (!HttpMethod.PATCH.matches(method)) {

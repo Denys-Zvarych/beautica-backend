@@ -287,16 +287,16 @@ class FavoriteListProjectionTest extends AbstractIntegrationTest {
                         + "aggregation this seam exists to avoid", atTwo, atFive)
                 .isEqualTo(atFive);
         assertThat(atFive)
-                .as("EXACTLY seven, every one of them named: %s; got %s", SEVEN_STATEMENTS, atFive)
+                .as("EXACTLY eight, every one of them named: %s; got %s", EIGHT_STATEMENTS, atFive)
                 .isEqualTo(SALON_SERVICE_WISH_LIST_STATEMENTS);
     }
 
     /**
-     * The seven statements one page of SALON wish-list rows costs, enumerated so the constant below is
+     * The eight statements one page of SALON wish-list rows costs, enumerated so the constant below is
      * not an unexplained number. #5 is the one the 2026-09-15 perf audit could not account for from
      * source: nothing calls it, it is a LAZY collection fetch Hibernate issues on its own.
      */
-    private static final String SEVEN_STATEMENTS = """
+    private static final String EIGHT_STATEMENTS = """
             1 the wish-list content query (FavoriteRepository#findFavoriteServiceRows; the count \
             query is skipped on a short page) | \
             2 the candidate load for every definition on the page \
@@ -309,9 +309,11 @@ class FavoriteListProjectionTest extends AbstractIntegrationTest {
             is one statement at every master count, NOT ceil(rows / 50) and NOT one per master | \
             6 the batched booking load (BookingRepository#findActiveTimeRangesByMasterIdsInRange) | \
             7 the batched extra-hours load (ScheduleExtraHoursRepository#findByMasterIdsAndDateBetween) — ONE \
-            statement for every master of the batch (B562), never per master""";
+            statement for every master of the batch (B562), never per master | \
+            8 the batched calendar-notes load (MasterTimeBlockRepository#findRangesOverlappingForMasters) — ONE \
+            statement for every master of the batch (B611), never per master""";
 
-    private static final int SALON_SERVICE_WISH_LIST_STATEMENTS = 7;
+    private static final int SALON_SERVICE_WISH_LIST_STATEMENTS = 8;
 
     /**
      * {@code hibernate.default_batch_fetch_size}, {@code application.yml} — statement #5's divisor
@@ -341,8 +343,8 @@ class FavoriteListProjectionTest extends AbstractIntegrationTest {
                         + "would show up here as a 40-statement gap; got %s and %s", atTen, atFifty)
                 .isEqualTo(atFifty);
         assertThat(atFifty)
-                .as("the master count does not change WHICH statements run: the same seven as the "
-                        + "salon-dimension arms — %s; got %s", SEVEN_STATEMENTS, atFifty)
+                .as("the master count does not change WHICH statements run: the same eight as the "
+                        + "salon-dimension arms — %s; got %s", EIGHT_STATEMENTS, atFifty)
                 .isEqualTo(SALON_SERVICE_WISH_LIST_STATEMENTS);
         assertThat(atSixty)
                 .as("60 schedule rows cross the former batch_fetch_size=50 ceiling, yet statement #5 "
@@ -454,7 +456,7 @@ class FavoriteListProjectionTest extends AbstractIntegrationTest {
                         + "measurement proves nothing")
                 .allMatch(row -> "777 \u20b4".equals(row.priceDisplay()));
         assertThat(stats.getCollectionStatistics(DISCRETE_TIMES_COLLECTION).getFetchCount())
-                .as("SEVEN_STATEMENTS #5 is the discrete-times PROJECTION (B523): the batched gate "
+                .as("EIGHT_STATEMENTS #5 is the discrete-times PROJECTION (B523): the batched gate "
                         + "hydrates no WeeklySchedule.discreteTimes entity collection")
                 .isZero();
         return statementCount;

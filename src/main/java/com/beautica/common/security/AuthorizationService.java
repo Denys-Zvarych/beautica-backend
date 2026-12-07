@@ -671,6 +671,19 @@ public class AuthorizationService {
         }
     }
 
+    /**
+     * Service-layer twin of {@link #canReadMasterSchedule}: the owning master (incl. a SALON_MASTER reading his own
+     * schedule) or the master's salon owner/admin. Everyone else, including a CLIENT, gets 403.
+     */
+    public void enforceCanReadMasterSchedule(UUID actorId, Master master) {
+        boolean owner = master.getUser() != null && master.getUser().getId().equals(actorId);
+        boolean allowed = owner
+                || (master.getSalon() != null && hasManagementAccess(master.getSalon().getId(), actorId));
+        if (!allowed) {
+            throw new ForbiddenException("Access denied");
+        }
+    }
+
     public void enforceCanManageMasterSchedule(UUID actorId, Master master) {
         boolean allowed;
         if (master.getMasterType() == MasterType.INDEPENDENT_MASTER) {
