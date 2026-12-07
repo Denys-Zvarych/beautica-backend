@@ -29,6 +29,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -195,6 +196,188 @@ class MasterPortfolioIT extends AbstractMediaIntegrationTest {
         assertThat(rowCount(ownRow)).isZero();
     }
 
+    // ── phase 614: SALON_MASTER personal portfolio ───────────────────────────
+
+    @Test
+    @DisplayName("614: a salon master uploads (201, row on THEIR master, independent key root) and "
+            + "GET /masters/{id}/portfolio lists it")
+    void should_uploadAndList_when_salonMasterUploads() throws Exception {
+        // Arrange
+        MasterFixture sm = salonWithMaster("s1");
+
+        // Act
+        ResponseEntity<String> resp = upload(sm.token());
+        ResponseEntity<String> list = restTemplate.getForEntity(
+                "/api/v1/masters/" + sm.masterId() + "/portfolio", String.class);
+
+        // Assert
+        assertThat(resp.getStatusCode()).as("body=%s", resp.getBody()).isEqualTo(HttpStatus.CREATED);
+        assertThat(objectMapper.readTree(resp.getBody()).path("data").path("entityId").asText())
+                .isEqualTo(sm.masterId().toString());
+        assertThat(masterCount(sm.masterId())).isEqualTo(1);
+        assertThat(list.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(objectMapper.readTree(list.getBody()).path("data").path("content")).hasSize(1);
+        ArgumentCaptor<String> uploaded = ArgumentCaptor.forClass(String.class);
+        verify(r2).uploadFile(uploaded.capture(), any(), anyLong(), anyString());
+        assertThat(uploaded.getValue()).startsWith("portfolio/independent/" + sm.masterId() + "/");
+    }
+
+    @Test
+    @DisplayName("614: a salon master at 30 photos → 31st upload 409 PORTFOLIO_LIMIT_REACHED, no R2 PUT")
+    void should_return409_when_salonMasterPortfolioAtCap() throws Exception {
+        // Arrange
+        MasterFixture sm = salonWithMaster("s2");
+        for (int i = 0; i < MediaService.MAX_PORTFOLIO_PHOTOS; i++) {
+            insertMasterRow(sm.userId(), sm.masterId());
+        }
+
+        // Act
+        ResponseEntity<String> resp = upload(sm.token());
+
+        // Assert
+        assertThat(resp.getStatusCode()).as("body=%s", resp.getBody()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(objectMapper.readTree(resp.getBody()).path("data").path("code").asText())
+                .isEqualTo("PORTFOLIO_LIMIT_REACHED");
+        verify(r2, never()).uploadFile(anyString(), any(), anyLong(), anyString());
+    }
+
+    @Test
+    @DisplayName("614: a salon master deletes their OWN photo → 204; another salon master's photo → 404, row kept")
+    void should_deleteOwnAndRejectOthers_when_salonMasterDeletes() throws Exception {
+        // Arrange
+        UUID salonId = newSalon("3").salonId();
+        MasterFixture sm = salonMaster("s3", salonId);
+        MasterFixture colleague = salonMaster("s4", salonId);
+        UUID own = insertMasterRow(sm.userId(), sm.masterId());
+        UUID colleagueRow = insertMasterRow(colleague.userId(), colleague.masterId());
+
+        // Act
+        ResponseEntity<String> foreign = delete(colleagueRow, sm.token());
+        ResponseEntity<String> mine = delete(own, sm.token());
+
+        // Assert
+        assertThat(foreign.getStatusCode()).as("body=%s", foreign.getBody()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(rowCount(colleagueRow)).isEqualTo(1);
+        assertThat(mine.getStatusCode()).as("body=%s", mine.getBody()).isEqualTo(HttpStatus.NO_CONTENT);
+        assertThat(rowCount(own)).isZero();
+    }
+
+    @Test
+    @DisplayName("614: a salon master cannot delete the SALON's portfolio row via /media/portfolio → 404, row kept")
+    void should_return404_when_salonMasterDeletesSalonRow() throws Exception {
+        // Arrange
+        Salon salon = newSalon("5");
+        UUID ownerId = salon.ownerId();
+        UUID salonId = salon.salonId();
+        MasterFixture sm = salonMaster("s5", salonId);
+        UUID salonRow = insertRow(ownerId, "SALON", salonId, "portfolio/salons/");
+
+        // Act
+        ResponseEntity<String> resp = delete(salonRow, sm.token());
+
+        // Assert
+        assertThat(resp.getStatusCode()).as("body=%s", resp.getBody()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(rowCount(salonRow)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("614: a SALON_MASTER user with no masters row → 403 on upload, nothing stored")
+    void should_return403_when_salonMasterHasNoMasterRow() throws Exception {
+        // Arrange
+        UUID salonId = newSalon("6").salonId();
+        String email = "p614-nomaster-" + System.nanoTime() + "@beautica.test";
+        insertUser(email, "SALON_MASTER", salonId);
+        String token = loginAndGetToken(email);
+
+        // Act
+        ResponseEntity<String> resp = upload(token);
+
+        // Assert
+        assertThat(resp.getStatusCode()).as("body=%s", resp.getBody()).isEqualTo(HttpStatus.FORBIDDEN);
+        verify(r2, never()).uploadFile(anyString(), any(), anyLong(), anyString());
+    }
+
+    @Test
+    @DisplayName("B614 L1: a DEACTIVATED salon master → upload 403 with no R2 PUT; delete of their own photo 404 "
+            + "(uniform not-yours 404); public GET /masters/{id}/portfolio → 200 with an EMPTY page (B614 L1b)")
+    void should_denyWrites_when_salonMasterDeactivated() throws Exception {
+        // Arrange
+        UUID salonId = newSalon("8").salonId();
+        MasterFixture sm = salonMaster("s8", salonId);
+        UUID own = insertMasterRow(sm.userId(), sm.masterId());
+        jdbcTemplate.update("UPDATE masters SET is_active = false WHERE id = ?", sm.masterId());
+
+        // Act
+        ResponseEntity<String> up = upload(sm.token());
+        ResponseEntity<String> del = delete(own, sm.token());
+        ResponseEntity<String> list = restTemplate.getForEntity(
+                "/api/v1/masters/" + sm.masterId() + "/portfolio", String.class);
+
+        // Assert
+        assertThat(up.getStatusCode()).as("body=%s", up.getBody()).isEqualTo(HttpStatus.FORBIDDEN);
+        verify(r2, never()).uploadFile(anyString(), any(), anyLong(), anyString());
+        assertThat(del.getStatusCode()).as("body=%s", del.getBody()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(rowCount(own)).isEqualTo(1);
+        verify(r2, never()).deleteFile(anyString());
+        assertThat(list.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(objectMapper.readTree(list.getBody()).path("data").path("content")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("614: removing a salon master from the salon (DELETE /salons/{S}/masters/{M}) deletes their personal "
+            + "portfolio rows and their R2 blob; the public list is empty")
+    void should_deletePortfolioRows_when_salonMasterRemovedFromSalon() throws Exception {
+        // Arrange
+        Salon salon = newSalon("rm");
+        String ownerEmail = jdbcTemplate.queryForObject(
+                "SELECT email FROM users WHERE id = ?", String.class, salon.ownerId());
+        String ownerToken = loginAndGetToken(ownerEmail);
+        MasterFixture sm = salonMaster("rm", salon.salonId());
+        assertThat(upload(sm.token()).getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(masterCount(sm.masterId())).as("fixture: the photo exists before removal").isEqualTo(1);
+        ArgumentCaptor<String> uploadedKey = ArgumentCaptor.forClass(String.class);
+        verify(r2).uploadFile(uploadedKey.capture(), any(), anyLong(), anyString());
+
+        // Act
+        ResponseEntity<String> removal = restTemplate.exchange(
+                "/api/v1/salons/" + salon.salonId() + "/masters/" + sm.masterId(), HttpMethod.DELETE,
+                new HttpEntity<>(authHeaders(ownerToken)), String.class);
+        ResponseEntity<String> list = restTemplate.getForEntity(
+                "/api/v1/masters/" + sm.masterId() + "/portfolio", String.class);
+
+        // Assert
+        assertThat(removal.getStatusCode()).as("body=%s", removal.getBody()).isEqualTo(HttpStatus.NO_CONTENT);
+        assertThat(masterCount(sm.masterId())).isZero();
+        assertThat(objectMapper.readTree(list.getBody()).path("data").path("content")).isEmpty();
+        // The blob purge runs after commit on the purge executor — Mockito's timeout() polls, no sleep.
+        ArgumentCaptor<java.util.Collection<String>> purged = ArgumentCaptor.forClass(java.util.Collection.class);
+        verify(r2, timeout(5000).atLeastOnce()).deleteFiles(purged.capture());
+        assertThat(purged.getAllValues()).anyMatch(keys -> keys.contains(uploadedKey.getValue()));
+    }
+
+    @Test
+    @DisplayName("614 MED-38 pin: GET /salons/{S}/portfolio lists the salon's own photo and never a salon master's")
+    void should_excludeSalonMasterPhotos_when_salonPortfolioRead() throws Exception {
+        // Sibling pin for the booking page: PublicSalonBookingInfoIT.should_excludeSalonMasterPhotos_when_salonPageRendered.
+        // Arrange
+        Salon salon = newSalon("7");
+        UUID ownerId = salon.ownerId();
+        UUID salonId = salon.salonId();
+        MasterFixture sm = salonMaster("s7", salonId);
+        UUID masterRow = insertMasterRow(sm.userId(), sm.masterId());
+        UUID salonRow = insertRow(ownerId, "SALON", salonId, "portfolio/salons/");
+
+        // Act
+        ResponseEntity<String> resp = restTemplate.getForEntity("/api/v1/salons/" + salonId + "/portfolio", String.class);
+
+        // Assert
+        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.OK);
+        var content = objectMapper.readTree(resp.getBody()).path("data").path("content");
+        assertThat(content).hasSize(1);
+        assertThat(content.get(0).path("id").asText()).isEqualTo(salonRow.toString());
+        assertThat(resp.getBody()).doesNotContain(masterRow.toString());
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────────
 
     private MasterFixture independentMaster(String tag) throws Exception {
@@ -204,6 +387,28 @@ class MasterPortfolioIT extends AbstractMediaIntegrationTest {
         jdbcTemplate.update("INSERT INTO masters (id, user_id, salon_id, master_type, avg_rating, review_count, "
                         + "is_active, created_at, updated_at) VALUES (?, ?, NULL, 'INDEPENDENT_MASTER', 0, 0, true, NOW(), NOW())",
                 masterId, userId);
+        return new MasterFixture(userId, masterId, loginAndGetToken(email));
+    }
+
+    private record Salon(UUID ownerId, UUID salonId) {}
+
+    private Salon newSalon(String tag) {
+        UUID ownerId = insertSalonOwner("p614-o" + tag + "-" + System.nanoTime() + "@beautica.test");
+        return new Salon(ownerId, insertSalon(ownerId, "P614 S" + tag));
+    }
+
+    /** A fresh salon with one logged-in salon master. */
+    private MasterFixture salonWithMaster(String tag) throws Exception {
+        return salonMaster(tag, newSalon(tag).salonId());
+    }
+
+    private MasterFixture salonMaster(String tag, UUID salonId) throws Exception {
+        String email = "p614-sm-" + tag + "-" + System.nanoTime() + "@beautica.test";
+        UUID userId = insertUser(email, "SALON_MASTER", salonId);
+        UUID masterId = UUID.randomUUID();
+        jdbcTemplate.update("INSERT INTO masters (id, user_id, salon_id, master_type, avg_rating, review_count, "
+                        + "is_active, created_at, updated_at) VALUES (?, ?, ?, 'SALON_MASTER', 0, 0, true, NOW(), NOW())",
+                masterId, userId, salonId);
         return new MasterFixture(userId, masterId, loginAndGetToken(email));
     }
 

@@ -224,7 +224,7 @@ class MediaServiceTest {
     void uploadPortfolioPhoto_whenStorageDisabled_throws503_andDoesNotTouchRows() {
         when(r2.isEnabled()).thenReturn(false);
 
-        assertThatThrownBy(() -> service.uploadPortfolioPhoto(UUID.randomUUID(), Role.INDEPENDENT_MASTER, jpegFile()))
+        assertThatThrownBy(() -> service.uploadPortfolioPhoto(UUID.randomUUID(), jpegFile()))
                 .isInstanceOfSatisfying(BusinessException.class,
                         ex -> assertThat(ex.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
 
@@ -309,7 +309,7 @@ class MediaServiceTest {
         MultipartFile file = org.mockito.Mockito.spy(
                 new MockMultipartFile("file", "a.svg", "image/svg+xml", "<svg xmlns='x'/>".getBytes()));
 
-        assertThatThrownBy(() -> service.uploadPortfolioPhoto(UUID.randomUUID(), Role.INDEPENDENT_MASTER, file))
+        assertThatThrownBy(() -> service.uploadPortfolioPhoto(UUID.randomUUID(), file))
                 .isInstanceOf(BusinessException.class);
 
         verify(file, times(1)).getInputStream();
@@ -770,7 +770,7 @@ class MediaServiceTest {
         UUID masterId = UUID.randomUUID();
         stubMasterUploadHappyPath(actorId, masterId, 0L);
 
-        MediaFileResponse response = service.uploadPortfolioPhoto(actorId, Role.INDEPENDENT_MASTER, jpegFile());
+        MediaFileResponse response = service.uploadPortfolioPhoto(actorId, jpegFile());
 
         ArgumentCaptor<String> keyCaptor = ArgumentCaptor.forClass(String.class);
         verify(r2).uploadFile(keyCaptor.capture(), any(), anyLong(), eq("image/jpeg"));
@@ -791,12 +791,12 @@ class MediaServiceTest {
     void should_throwConflict_andPurgeBlob_when_masterPortfolioAtCap() {
         UUID actorId = UUID.randomUUID();
         UUID masterId = UUID.randomUUID();
-        when(masterRepo.findIdByUserId(actorId)).thenReturn(Optional.of(masterId));
+        when(masterRepo.findActiveIdByUserId(actorId)).thenReturn(Optional.of(masterId));
         when(masterRepo.lockIdForUpdate(masterId)).thenReturn(Optional.of(masterId));
         when(mediaRepo.countByEntityTypeAndEntityIdAndMediaType(EntityType.MASTER, masterId, MediaType.PORTFOLIO))
                 .thenReturn(MediaService.MAX_PORTFOLIO_PHOTOS - 1L, (long) MediaService.MAX_PORTFOLIO_PHOTOS);
 
-        assertThatThrownBy(() -> service.uploadPortfolioPhoto(actorId, Role.INDEPENDENT_MASTER, jpegFile()))
+        assertThatThrownBy(() -> service.uploadPortfolioPhoto(actorId, jpegFile()))
                 .isInstanceOfSatisfying(PortfolioLimitReachedException.class,
                         ex -> assertThat(ex.getStatus()).isEqualTo(HttpStatus.CONFLICT));
 
@@ -812,11 +812,11 @@ class MediaServiceTest {
     void should_notTouchR2_when_portfolioAlreadyAtCap() {
         UUID actorId = UUID.randomUUID();
         UUID masterId = UUID.randomUUID();
-        when(masterRepo.findIdByUserId(actorId)).thenReturn(Optional.of(masterId));
+        when(masterRepo.findActiveIdByUserId(actorId)).thenReturn(Optional.of(masterId));
         when(mediaRepo.countByEntityTypeAndEntityIdAndMediaType(EntityType.MASTER, masterId, MediaType.PORTFOLIO))
                 .thenReturn((long) MediaService.MAX_PORTFOLIO_PHOTOS);
 
-        assertThatThrownBy(() -> service.uploadPortfolioPhoto(actorId, Role.INDEPENDENT_MASTER, jpegFile()))
+        assertThatThrownBy(() -> service.uploadPortfolioPhoto(actorId, jpegFile()))
                 .isInstanceOf(PortfolioLimitReachedException.class);
 
         verify(r2, never()).uploadFile(anyString(), any(), anyLong(), anyString());
@@ -831,14 +831,14 @@ class MediaServiceTest {
     void should_throwBusy_andDiscardBlob_when_masterLockTimesOut() {
         UUID actorId = UUID.randomUUID();
         UUID masterId = UUID.randomUUID();
-        when(masterRepo.findIdByUserId(actorId)).thenReturn(Optional.of(masterId));
+        when(masterRepo.findActiveIdByUserId(actorId)).thenReturn(Optional.of(masterId));
         when(mediaRepo.countByEntityTypeAndEntityIdAndMediaType(EntityType.MASTER, masterId, MediaType.PORTFOLIO))
                 .thenReturn(0L);
         when(r2.buildPublicUrl(anyString())).thenReturn("https://r2/p.jpg");
         when(masterRepo.lockIdForUpdate(masterId))
                 .thenThrow(new org.springframework.dao.CannotAcquireLockException("55P03"));
 
-        assertThatThrownBy(() -> service.uploadPortfolioPhoto(actorId, Role.INDEPENDENT_MASTER, jpegFile()))
+        assertThatThrownBy(() -> service.uploadPortfolioPhoto(actorId, jpegFile()))
                 .isInstanceOfSatisfying(PortfolioBusyException.class,
                         ex -> assertThat(ex.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
 
@@ -849,12 +849,64 @@ class MediaServiceTest {
     }
 
     @Test
+    @DisplayName("B614 L1 race: master deactivated between the read gate and the row lock → 404, "
+            + "the uploaded blob is purged, no row saved, cache untouched")
+    void should_throwNotFound_andPurgeBlob_when_masterDeactivatedUnderLock() {
+        UUID actorId = UUID.randomUUID();
+        UUID masterId = UUID.randomUUID();
+        when(masterRepo.findActiveIdByUserId(actorId)).thenReturn(Optional.of(masterId));
+        when(mediaRepo.countByEntityTypeAndEntityIdAndMediaType(EntityType.MASTER, masterId, MediaType.PORTFOLIO))
+                .thenReturn(0L);
+        when(r2.buildPublicUrl(anyString())).thenReturn("https://r2/p.jpg");
+        when(masterRepo.lockIdForUpdate(masterId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.uploadPortfolioPhoto(actorId, jpegFile()))
+                .isInstanceOf(NotFoundException.class)
+                .hasMessage("Master not found: " + masterId);
+
+        String uploadedKey = capturedUploadKey();
+        verify(r2).deleteFile(uploadedKey);
+        verify(mediaRepo, never()).save(any(MediaFile.class));
+        verify(mediaRepo, never()).existsByEntityTypeAndEntityIdAndR2Key(any(), any(), anyString());
+        verify(portfolioCache, never()).evictIfPresent(any());
+    }
+
+    @Test
+    @DisplayName("phase 614: SALON_MASTER uploads to their OWN master portfolio under the independent key root")
+    void should_uploadPortfolioForOwnMaster_when_salonMasterUploads() {
+        UUID actorId = UUID.randomUUID();
+        UUID masterId = UUID.randomUUID();
+        stubMasterUploadHappyPath(actorId, masterId, 0L);
+
+        MediaFileResponse response = service.uploadPortfolioPhoto(actorId, jpegFile());
+
+        ArgumentCaptor<String> keyCaptor = ArgumentCaptor.forClass(String.class);
+        verify(r2).uploadFile(keyCaptor.capture(), any(), anyLong(), eq("image/jpeg"));
+        assertThat(keyCaptor.getValue()).startsWith("portfolio/independent/" + masterId + "/");
+        assertThat(response.entityType()).isEqualTo(EntityType.MASTER);
+        assertThat(response.entityId()).isEqualTo(masterId);
+    }
+
+    @Test
+    @DisplayName("phase 614: SALON_MASTER without a master row → 403, nothing stored")
+    void should_throwForbidden_when_salonMasterHasNoProfile() {
+        UUID actorId = UUID.randomUUID();
+        when(masterRepo.findActiveIdByUserId(any(UUID.class))).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.uploadPortfolioPhoto(actorId, jpegFile()))
+                .isInstanceOf(ForbiddenException.class)
+                .hasMessageContaining("No master profile found");
+
+        verify(r2, never()).uploadFile(anyString(), any(), anyLong(), anyString());
+    }
+
+    @Test
     @DisplayName("throws ForbiddenException when INDEPENDENT_MASTER has no master profile on uploadPortfolioPhoto")
     void should_throwForbidden_when_independentMasterHasNoProfile() {
         UUID actorId = UUID.randomUUID();
-        when(masterRepo.findIdByUserId(any(UUID.class))).thenReturn(Optional.empty());
+        when(masterRepo.findActiveIdByUserId(any(UUID.class))).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.uploadPortfolioPhoto(actorId, Role.INDEPENDENT_MASTER, jpegFile()))
+        assertThatThrownBy(() -> service.uploadPortfolioPhoto(actorId, jpegFile()))
                 .isInstanceOf(ForbiddenException.class)
                 .hasMessageContaining("No master profile found");
 
@@ -864,22 +916,17 @@ class MediaServiceTest {
     }
 
     @Test
-    @DisplayName("D4: /media/portfolio as SALON_OWNER → 403 — no salon write path remains on it")
-    void should_throwForbidden_when_salonOwnerUploadsViaMediaPortfolio() {
-        assertThatThrownBy(() -> service.uploadPortfolioPhoto(UUID.randomUUID(), Role.SALON_OWNER, jpegFile()))
+    @DisplayName("B614 L1/L2: no ACTIVE master row for the actor (deactivated or absent) → 403 from the ownership "
+            + "check alone (role gate is the controller's) — before any R2 PUT; only the active-only lookup is used")
+    void should_throwForbidden_when_noActiveMasterRowForActor() {
+        UUID actorId = UUID.randomUUID();
+        when(masterRepo.findActiveIdByUserId(actorId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.uploadPortfolioPhoto(actorId, jpegFile()))
                 .isInstanceOf(ForbiddenException.class);
 
         verifyNoStorageWrites();
-        verifyNoInteractions(mediaRepo, salonRepo, masterRepo);
-    }
-
-    @Test
-    @DisplayName("throws 403 when a CLIENT uploads a portfolio photo")
-    void should_throwForbidden_when_clientUploadsPortfolio() {
-        assertThatThrownBy(() -> service.uploadPortfolioPhoto(UUID.randomUUID(), Role.CLIENT, jpegFile()))
-                .isInstanceOf(ForbiddenException.class);
-
-        verifyNoStorageWrites();
+        verify(masterRepo, never()).findIdByUserId(any());
         verifyNoInteractions(mediaRepo);
     }
 
@@ -1174,7 +1221,7 @@ class MediaServiceTest {
         UUID masterId = UUID.randomUUID();
         stubMasterUploadHappyPath(actorId, masterId, 0L);
 
-        service.uploadPortfolioPhoto(actorId, Role.INDEPENDENT_MASTER, jpegFile());
+        service.uploadPortfolioPhoto(actorId, jpegFile());
 
         InOrder order = inOrder(txWrite, cacheManager, portfolioCache);
         order.verify(txWrite).execute(any());
@@ -1366,7 +1413,7 @@ class MediaServiceTest {
     }
 
     private void stubMasterUploadHappyPath(UUID actorId, UUID masterId, long existingCount) {
-        when(masterRepo.findIdByUserId(actorId)).thenReturn(Optional.of(masterId));
+        when(masterRepo.findActiveIdByUserId(actorId)).thenReturn(Optional.of(masterId));
         when(masterRepo.lockIdForUpdate(masterId)).thenReturn(Optional.of(masterId));
         stubPortfolioInsert(EntityType.MASTER, masterId, existingCount);
     }
@@ -1531,11 +1578,24 @@ class MediaServiceTest {
     // ------------------------------------------------ paginated getPortfolio — sort override
 
     @Test
+    @DisplayName("B614 L1b: public master portfolio of an INACTIVE master is an empty page — media table never read")
+    void should_returnEmptyPage_when_masterPortfolioReadForInactiveMaster() {
+        UUID masterId = UUID.randomUUID();
+        when(masterRepo.existsByIdAndIsActiveTrue(masterId)).thenReturn(false);
+
+        var page = service.getPortfolio(EntityType.MASTER, masterId, PageRequest.of(0, 50));
+
+        assertThat(page.getContent()).isEmpty();
+        verify(mediaRepo, never()).findByEntityTypeAndEntityId(any(), any(), any(Pageable.class));
+    }
+
+    @Test
     @DisplayName("enforces createdAt DESC sort regardless of the PageRequest sort supplied by the caller")
     void should_enforceCreatedAtDescSort_when_callerSuppliesArbitrarySort() {
         UUID entityId = UUID.randomUUID();
         // Caller-supplied sort that is deliberately different from the expected createdAt DESC.
         PageRequest callerPageRequest = PageRequest.of(0, 10, Sort.by(Direction.ASC, "r2Key"));
+        when(masterRepo.existsByIdAndIsActiveTrue(entityId)).thenReturn(true);
         when(mediaRepo.findByEntityTypeAndEntityId(eq(EntityType.MASTER), eq(entityId), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of()));
 
