@@ -170,11 +170,11 @@ class ReviewAccountPublicProfileIT extends AbstractIntegrationTest {
 
         // Absolute pins: prepared-statement counts of the SAME reads measured on the pre-B590 commit 0a8109cc (B589,
         // no hiding code at all) with an identical fixture, warm-up call, cleared caches and Hibernate Statistics:
-        // master profile 2, salon profile 3, slots 6. A real viewer must still cost exactly this, with nothing flagged
+        // master profile 2, salon profile 3, slots 6 (+1 since B611: the master's calendar-notes read, one fixed SELECT, so 7). A real viewer must still cost exactly this, with nothing flagged
         // AND with review providers flagged elsewhere (the registry is memory-only: zero extra statements).
         assertThat(statementsOf("/api/v1/masters/" + master.masterId(), null, statistics)).isEqualTo(2);
         assertThat(statementsOf("/api/v1/salons/" + salon.salonId(), null, statistics)).isEqualTo(3);
-        assertThat(statementsOf(slotsUrl(master.masterId(), master.serviceId()), realClient, statistics)).isEqualTo(6);
+        assertThat(statementsOf(slotsUrl(master.masterId(), master.serviceId()), realClient, statistics)).isEqualTo(7);
         assertThat(get("/api/v1/masters/" + master.masterId(), null).getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(get("/api/v1/salons/" + salon.salonId(), null).getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(get(daysUrl(master.masterId(), master.serviceId()), realClient).getStatusCode()).isEqualTo(HttpStatus.OK);
@@ -185,7 +185,7 @@ class ReviewAccountPublicProfileIT extends AbstractIntegrationTest {
 
         assertThat(statementsOf("/api/v1/masters/" + master.masterId(), null, statistics)).isEqualTo(2);
         assertThat(statementsOf("/api/v1/salons/" + salon.salonId(), null, statistics)).isEqualTo(3);
-        assertThat(statementsOf(slotsUrl(master.masterId(), master.serviceId()), realClient, statistics)).isEqualTo(6);
+        assertThat(statementsOf(slotsUrl(master.masterId(), master.serviceId()), realClient, statistics)).isEqualTo(7);
     }
 
     // ── audit-fix cycle 1 (S1/S2): HEAD, every public pattern carrying an id, /reviews/{reviewId} ────

@@ -281,7 +281,7 @@ class ReviewAccountBookingWallIT extends AbstractIntegrationTest {
      * Pre-wall baseline: also 21 - the wall only moves the client load ahead of planning, it adds no statement to
      * {@code POST /bookings}. Any added per-request probe turns this red.
      */
-    private static final long SALON_MASTER_CREATE_STATEMENTS = 21L;
+    private static final long SALON_MASTER_CREATE_STATEMENTS = 22L; // B611: 21 -> 22, the calendar-notes read (one fixed SELECT)
 
     @Test
     @DisplayName("salon-master POST /bookings keeps its statement count with the review wall")

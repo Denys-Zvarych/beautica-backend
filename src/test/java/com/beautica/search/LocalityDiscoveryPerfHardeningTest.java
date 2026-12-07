@@ -218,7 +218,8 @@ class LocalityDiscoveryPerfHardeningTest extends AbstractIntegrationTest {
      * constant in the candidate count — is what this pins.
      */
     // B562: 5 -> 6 — the batched fold loads every master's extra hours in ONE more statement (count-independent).
-    private static final long STRICT_RESOLVE_BATCH_STATEMENTS = 6L;
+    // B611: 6 -> 7 — the batched fold loads every master's calendar notes in ONE more statement (count-independent).
+    private static final long STRICT_RESOLVE_BATCH_STATEMENTS = 7L;
 
     /** Extra-hours rows seeded per bulk master — the count gates must stay constant with them present. */
     private static final int EXTRA_ROWS_PER_MASTER = 3;
@@ -504,7 +505,7 @@ class LocalityDiscoveryPerfHardeningTest extends AbstractIntegrationTest {
     @Test
     @NotATimedTest(reason = "seeding 2 000 masters dominates the wall clock; the assertion is a statement count")
     @DisplayName("SRCH-30 perf gate — a cold resolve over masters with custom-hours overrides (explicit times) "
-            + "and partly booked days issues the same 7 batch statements for 20 or 2 000 candidates, a warm "
+            + "and partly booked days issues the same 8 batch statements for 20 or 2 000 candidates, a warm "
             + "one none; a cold master search adds only the candidate and main query")
     void should_issueConstantStatements_when_resolvingAnyCandidateCount() {
         List<UUID> bookable =
@@ -527,7 +528,7 @@ class LocalityDiscoveryPerfHardeningTest extends AbstractIntegrationTest {
         assertThat(small).as("cold resolve, 20 candidates").hasSize(batch);
         assertThat(capped).as("cold resolve, CANDIDATE_CAP candidates (%s)", capped).hasSize(batch);
         assertThat(warm).as("warm resolve — every verdict cached").isZero();
-        // candidate query + the 7 batch statements + the main paged query (COUNT(*) OVER() rides
+        // candidate query + the 8 batch statements + the main paged query (COUNT(*) OVER() rides
         // on it, so the "count" of the phase-doc formula costs no statement of its own).
         assertThat(search).as("cold GET /search/masters").hasSize(1 + batch + 1);
         assertThat(statistics.getPrepareStatementCount()).as("inspector and statistics agree")

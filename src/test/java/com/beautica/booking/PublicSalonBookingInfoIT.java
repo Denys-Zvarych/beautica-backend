@@ -73,9 +73,10 @@ class PublicSalonBookingInfoIT extends AbstractIntegrationTest {
      * the SAME candidate load + batch, so the gate never runs twice (it was 15 = 5 + 6 + a second 4-statement
      * coverage batch). Cached under salon-catalog-snapshot, so the warm figure is
      * {@link #WARM_CATALOGUE_STATEMENT_BUDGET}. B562 adds one more on the miss path:
-     * {@code ScheduleExtraHoursRepository#findByMasterIdsAndDateBetween} (11 -> 12).
+     * {@code ScheduleExtraHoursRepository#findByMasterIdsAndDateBetween} (11 -> 12). B611 adds one more: the batched calendar-notes load
+     * ({@code MasterTimeBlockRepository#findRangesOverlappingForMasters}), ONE statement for every master (12 -> 13).
      */
-    private static final int MISS_STATEMENT_BUDGET = 12;
+    private static final int MISS_STATEMENT_BUDGET = 13;
     private static final int WARM_CATALOGUE_STATEMENT_BUDGET = 5;
     private static final String SLUG_CHECK = "^[a-z0-9][a-z0-9\\-]*[a-z0-9]$";
 
