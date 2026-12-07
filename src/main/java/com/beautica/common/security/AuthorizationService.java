@@ -715,6 +715,10 @@ public class AuthorizationService {
         boolean allowed;
         if (master.getMasterType() == MasterType.INDEPENDENT_MASTER) {
             allowed = master.getUser() != null && master.getUser().getId().equals(actorId);
+        } else if (master.getMasterType() == MasterType.SALON_OWNER && isOwnerOfSalonOwnerRow(master, actorId)) {
+            // Owner writing on their own row: answered from the already-loaded salon, zero queries
+            // (same cost as enforceCanManageMasterSchedule). Anyone else falls through to the admin path.
+            allowed = true;
         } else {
             allowed = master.getSalon() != null && hasManagementAccess(master.getSalon().getId(), actorId);
         }
