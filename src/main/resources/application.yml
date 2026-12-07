@@ -713,6 +713,11 @@ app:
     # POST/DELETE /api/v1/media/* — 10/min per IP; balances upload retries
     # (after a 400 on wrong MIME / oversize) with abuse prevention.
     media-upload-capacity: 10
+    # Portfolio add/delete (MED-52, phase 618): per-USER 45 burst + per-IP backstop 120 burst, greedy refill
+    # over 15 min (one token per 20 s / 7.5 s). Off the media bucket above, so a 30-photo batch passes.
+    portfolio-upload-user-capacity: 45
+    portfolio-upload-ip-capacity: 120
+    portfolio-upload-refill-minutes: 15
     # POST /api/v1/auth/forgot-password — 3/hr per IP (60-min window).
     # Email-bomb surface; kept low. Decoupled from reset-password so a NAT-shared
     # client spamming forgot-password cannot lock out their own reset-confirm.

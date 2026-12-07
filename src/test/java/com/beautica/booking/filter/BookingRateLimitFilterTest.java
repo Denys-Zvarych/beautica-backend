@@ -1,5 +1,7 @@
 package com.beautica.booking.filter;
 
+import com.beautica.booking.filter.BookingRateLimitFilterTestFactory.Slot;
+import com.beautica.config.RateLimitConfig;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.benmanes.caffeine.cache.Caffeine;
@@ -80,8 +82,7 @@ class BookingRateLimitFilterTest {
      * and must not be affected by either sibling bucket's capacity at all.
      */
     private BookingRateLimitFilter filterWith(LoadingCache<String, Bucket> writeBuckets) {
-        return new BookingRateLimitFilter(
-                writeBuckets, generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), OBJECT_MAPPER);
+        return BookingRateLimitFilterTestFactory.builder().with(Slot.WRITE, writeBuckets).build(OBJECT_MAPPER);
     }
 
     /**
@@ -90,8 +91,7 @@ class BookingRateLimitFilterTest {
      * {@link #filterWith(LoadingCache)} for tests that only exercise the decline path.
      */
     private BookingRateLimitFilter filterWithDeclineBuckets(LoadingCache<String, Bucket> declineBuckets) {
-        return new BookingRateLimitFilter(
-                generousBuckets(), declineBuckets, generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), OBJECT_MAPPER);
+        return BookingRateLimitFilterTestFactory.builder().with(Slot.DECLINE, declineBuckets).build(OBJECT_MAPPER);
     }
 
     /**
@@ -100,8 +100,7 @@ class BookingRateLimitFilterTest {
      * tests that only exercise {@code PUT /masters/{masterId}/overrides/{date}}.
      */
     private BookingRateLimitFilter filterWithOverrideBuckets(LoadingCache<String, Bucket> overrideBuckets) {
-        return new BookingRateLimitFilter(
-                generousBuckets(), generousBuckets(), overrideBuckets, generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), OBJECT_MAPPER);
+        return BookingRateLimitFilterTestFactory.builder().with(Slot.SCHEDULE_OVERRIDE, overrideBuckets).build(OBJECT_MAPPER);
     }
 
     /**
@@ -112,8 +111,7 @@ class BookingRateLimitFilterTest {
      * its throttle must now size THIS bucket; sizing the write bucket would assert nothing.
      */
     private BookingRateLimitFilter filterWithStaffSmsBuckets(LoadingCache<String, Bucket> staffSmsBuckets) {
-        return new BookingRateLimitFilter(
-                generousBuckets(), generousBuckets(), generousBuckets(), staffSmsBuckets, generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), OBJECT_MAPPER);
+        return BookingRateLimitFilterTestFactory.builder().with(Slot.STAFF_SMS, staffSmsBuckets).build(OBJECT_MAPPER);
     }
 
     /**
@@ -122,9 +120,7 @@ class BookingRateLimitFilterTest {
      * {@code DELETE /api/v1/users/me} (Phase 300 perf finding 2).
      */
     private BookingRateLimitFilter filterWithSelfDeleteBuckets(LoadingCache<String, Bucket> selfDeleteBuckets) {
-        return new BookingRateLimitFilter(
-                generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), selfDeleteBuckets,
-                generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), OBJECT_MAPPER);
+        return BookingRateLimitFilterTestFactory.builder().with(Slot.SELF_DELETE, selfDeleteBuckets).build(OBJECT_MAPPER);
     }
 
     /**
@@ -135,9 +131,7 @@ class BookingRateLimitFilterTest {
      */
     private BookingRateLimitFilter filterWithSalonMasterServicesReadBuckets(
             LoadingCache<String, Bucket> readBuckets) {
-        return new BookingRateLimitFilter(
-                generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(),
-                generousBuckets(), readBuckets, generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), OBJECT_MAPPER);
+        return BookingRateLimitFilterTestFactory.builder().with(Slot.SALON_MASTER_SERVICES_READ, readBuckets).build(OBJECT_MAPPER);
     }
 
     private static MockHttpServletRequest getSalonMasterServices(UUID salonId, UUID masterId) {
@@ -153,9 +147,7 @@ class BookingRateLimitFilterTest {
      */
     private BookingRateLimitFilter filterWithSalonBoardReadBuckets(
             LoadingCache<String, Bucket> boardBuckets) {
-        return new BookingRateLimitFilter(
-                generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(),
-                generousBuckets(), generousBuckets(), boardBuckets, generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), OBJECT_MAPPER);
+        return BookingRateLimitFilterTestFactory.builder().with(Slot.SALON_BOARD_READ, boardBuckets).build(OBJECT_MAPPER);
     }
 
     /**
@@ -165,9 +157,7 @@ class BookingRateLimitFilterTest {
      */
     private BookingRateLimitFilter filterWithNotificationFeedBuckets(
             LoadingCache<String, Bucket> feedBuckets) {
-        return new BookingRateLimitFilter(
-                generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(),
-                generousBuckets(), generousBuckets(), generousBuckets(), feedBuckets, generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), OBJECT_MAPPER);
+        return BookingRateLimitFilterTestFactory.builder().with(Slot.NOTIFICATION_FEED, feedBuckets).build(OBJECT_MAPPER);
     }
 
     private static MockHttpServletRequest getNotificationFeed() {
@@ -197,13 +187,6 @@ class BookingRateLimitFilterTest {
 
     private static MockHttpServletRequest getSalonBookedDays(UUID salonId) {
         return new MockHttpServletRequest("GET", "/api/v1/bookings/salon/" + salonId + "/booked-days");
-    }
-
-    /** A bucket cache with effectively unlimited capacity — for the "other" bucket in a test. */
-    private static LoadingCache<String, Bucket> generousBuckets() {
-        return Caffeine.newBuilder().build(key -> Bucket.builder()
-                .addLimit(bandwidth(100_000))
-                .build());
     }
 
     private static void authenticateAs(UUID userId) {
@@ -511,8 +494,7 @@ class BookingRateLimitFilterTest {
         LoadingCache<String, Bucket> writeBuckets = singleSlotBuckets();
         LoadingCache<String, Bucket> declineBuckets = singleSlotBuckets();
         BookingRateLimitFilter filter =
-                new BookingRateLimitFilter(
-                        writeBuckets, declineBuckets, generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), OBJECT_MAPPER);
+                BookingRateLimitFilterTestFactory.builder().with(Slot.WRITE, writeBuckets).with(Slot.DECLINE, declineBuckets).build(OBJECT_MAPPER);
         authenticateAs(UUID.randomUUID());
 
         // Exhaust the create/reschedule bucket.
@@ -750,10 +732,7 @@ class BookingRateLimitFilterTest {
         // Phase 475 dropped the matchers for the removed whole-visit and not-complete routes: the
         // request reaches Spring's 404 without consuming any bucket. Both buckets are single-slot,
         // so a second call would 429 if either were still consumed.
-        BookingRateLimitFilter filter = new BookingRateLimitFilter(
-                singleSlotBuckets(), singleSlotBuckets(), generousBuckets(), generousBuckets(), generousBuckets(),
-                generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(),
-                generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), OBJECT_MAPPER);
+        BookingRateLimitFilter filter = BookingRateLimitFilterTestFactory.builder().with(Slot.WRITE, singleSlotBuckets()).with(Slot.DECLINE, singleSlotBuckets()).build(OBJECT_MAPPER);
         authenticateAs(UUID.randomUUID());
         String path = pathTemplate.formatted(UUID.randomUUID());
 
@@ -1026,8 +1005,7 @@ class BookingRateLimitFilterTest {
         LoadingCache<String, Bucket> declineBuckets = singleSlotBuckets();
         LoadingCache<String, Bucket> overrideBuckets = singleSlotBuckets();
         BookingRateLimitFilter filter =
-                new BookingRateLimitFilter(
-                        generousBuckets(), declineBuckets, overrideBuckets, generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), OBJECT_MAPPER);
+                BookingRateLimitFilterTestFactory.builder().with(Slot.DECLINE, declineBuckets).with(Slot.SCHEDULE_OVERRIDE, overrideBuckets).build(OBJECT_MAPPER);
         authenticateAs(UUID.randomUUID());
 
         // Exhaust the decline bucket.
@@ -1286,8 +1264,7 @@ class BookingRateLimitFilterTest {
     @Test
     @DisplayName("should_notShareBudgets_when_sameStaffAlternatesClientCreateAndStaffCreate")
     void should_notShareBudgets_when_sameStaffAlternatesClientCreateAndStaffCreate() throws Exception {
-        BookingRateLimitFilter filter = new BookingRateLimitFilter(
-                singleSlotBuckets(), generousBuckets(), generousBuckets(), singleSlotBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), OBJECT_MAPPER);
+        BookingRateLimitFilter filter = BookingRateLimitFilterTestFactory.builder().with(Slot.WRITE, singleSlotBuckets()).with(Slot.STAFF_SMS, singleSlotBuckets()).build(OBJECT_MAPPER);
         authenticateAs(UUID.randomUUID());
 
         // Spend the whole client-create budget.
@@ -1744,9 +1721,7 @@ class BookingRateLimitFilterTest {
         // Exhausting the create/reschedule bucket must NOT throttle self-delete, and vice-versa.
         LoadingCache<String, Bucket> writeBuckets = singleSlotBuckets();
         LoadingCache<String, Bucket> selfDeleteBuckets = singleSlotBuckets();
-        BookingRateLimitFilter filter = new BookingRateLimitFilter(
-                writeBuckets, generousBuckets(), generousBuckets(), generousBuckets(), selfDeleteBuckets,
-                        generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), OBJECT_MAPPER);
+        BookingRateLimitFilter filter = BookingRateLimitFilterTestFactory.builder().with(Slot.WRITE, writeBuckets).with(Slot.SELF_DELETE, selfDeleteBuckets).build(OBJECT_MAPPER);
         authenticateAs(UUID.randomUUID());
 
         filter.doFilterInternal(postCreate(), new MockHttpServletResponse(), new MockFilterChain());
@@ -2198,10 +2173,7 @@ class BookingRateLimitFilterTest {
     // ── phase 378 D10 — booking-link mutations share ONE per-user bucket ─────────────────────
 
     private BookingRateLimitFilter filterWithBookingLinkMutationBuckets(LoadingCache<String, Bucket> buckets) {
-        return new BookingRateLimitFilter(
-                generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(),
-                generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(),
-                generousBuckets(), buckets, generousBuckets(), generousBuckets(), OBJECT_MAPPER);
+        return BookingRateLimitFilterTestFactory.builder().with(Slot.BOOKING_LINK_MUTATION, buckets).build(OBJECT_MAPPER);
     }
 
     @org.junit.jupiter.params.ParameterizedTest
@@ -2265,10 +2237,7 @@ class BookingRateLimitFilterTest {
     // ── provider client reads (B507/B508/B526) ──────────────────────────────────────────────
 
     private BookingRateLimitFilter filterWithProviderClientReadBuckets(LoadingCache<String, Bucket> buckets) {
-        return new BookingRateLimitFilter(
-                generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(),
-                generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(),
-                generousBuckets(), generousBuckets(), buckets, generousBuckets(), OBJECT_MAPPER);
+        return BookingRateLimitFilterTestFactory.builder().with(Slot.PROVIDER_CLIENT_READ, buckets).build(OBJECT_MAPPER);
     }
 
     @org.junit.jupiter.params.ParameterizedTest
@@ -2304,10 +2273,7 @@ class BookingRateLimitFilterTest {
     }
 
     private BookingRateLimitFilter filterWithFavoritesReadBuckets(LoadingCache<String, Bucket> favoritesBuckets) {
-        return new BookingRateLimitFilter(
-                generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(),
-                generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(), generousBuckets(),
-                generousBuckets(), generousBuckets(), generousBuckets(), favoritesBuckets, OBJECT_MAPPER);
+        return BookingRateLimitFilterTestFactory.builder().with(Slot.FAVORITES_READ, favoritesBuckets).build(OBJECT_MAPPER);
     }
 
     /** Spring routes HEAD to @GetMapping handlers, so HEAD must spend the same bucket as GET (no bypass). */
@@ -2417,5 +2383,125 @@ class BookingRateLimitFilterTest {
         filter.doFilterInternal(new MockHttpServletRequest(method, path), second, new MockFilterChain());
 
         assertThat(second.getStatus()).isNotEqualTo(429);
+    }
+
+    // ---- Phase 618 (MED-52/MED-53): portfolio per-user bucket ----
+
+    private static final String MEDIA_PORTFOLIO_PATH = "/api/v1/media/portfolio";
+    private static final int PORTFOLIO_USER_BURST = 45;
+
+    /** Hand-built 16-arg filter: only the portfolio bucket is under test, every sibling is generous. */
+    private BookingRateLimitFilter filterWithPortfolioBuckets(LoadingCache<String, Bucket> portfolioBuckets) {
+        return BookingRateLimitFilterTestFactory.builder().with(Slot.PORTFOLIO_UPLOAD, portfolioBuckets).build(OBJECT_MAPPER);
+    }
+
+    private MockHttpServletResponse sendPortfolioPost(BookingRateLimitFilter filter, MockFilterChain chain)
+            throws Exception {
+        var response = new MockHttpServletResponse();
+        filter.doFilterInternal(new MockHttpServletRequest("POST", MEDIA_PORTFOLIO_PATH), response, chain);
+        return response;
+    }
+
+    @Test
+    @DisplayName("portfolio upload: 46th request by one user is 429 with Retry-After <= 20 s (production defaults)")
+    void should_return429WithRetryAfter_when_userSends46thPortfolioWrite() throws Exception {
+        BookingRateLimitFilter filter = filterWithPortfolioBuckets(RateLimitConfig.portfolioBuckets(
+                RateLimitConfig.PORTFOLIO_UPLOAD_USER_DEFAULT_CAPACITY,
+                Duration.ofMinutes(RateLimitConfig.PORTFOLIO_UPLOAD_DEFAULT_REFILL_MINUTES)));
+        authenticateAs(UUID.randomUUID());
+        for (int i = 0; i < PORTFOLIO_USER_BURST; i++) {
+            var allowed = sendPortfolioPost(filter, new MockFilterChain());
+            assertThat(allowed.getStatus()).as("request #%d must pass", i + 1).isEqualTo(200);
+        }
+        var chain = new MockFilterChain();
+
+        var blocked = sendPortfolioPost(filter, chain);
+
+        assertThat(blocked.getStatus()).isEqualTo(429);
+        assertThat(chain.getRequest()).as("chain must not be reached on 429").isNull();
+        assertThat(Integer.parseInt(blocked.getHeader("Retry-After")))
+                .as("greedy refill: Retry-After is one token's wait (~20 s), never a whole window")
+                .isBetween(1, 20);
+    }
+
+    @Test
+    @DisplayName("portfolio upload: DELETE on a portfolio item is charged on the same per-user bucket")
+    void should_chargePortfolioBucket_when_deleteOnPortfolioItem() throws Exception {
+        BookingRateLimitFilter filter = filterWithPortfolioBuckets(singleSlotBuckets());
+        authenticateAs(UUID.randomUUID());
+        String itemPath = MEDIA_PORTFOLIO_PATH + "/" + UUID.randomUUID();
+        filter.doFilterInternal(new MockHttpServletRequest("DELETE", itemPath), new MockHttpServletResponse(),
+                new MockFilterChain());
+
+        var second = new MockHttpServletResponse();
+        filter.doFilterInternal(new MockHttpServletRequest("POST", MEDIA_PORTFOLIO_PATH), second,
+                new MockFilterChain());
+
+        assertThat(second.getStatus()).isEqualTo(429);
+    }
+
+    @Test
+    @DisplayName("portfolio upload: a non-portfolio path does not consume the portfolio bucket")
+    void should_notConsumePortfolioBucket_when_nonPortfolioPath() throws Exception {
+        BookingRateLimitFilter filter = filterWithPortfolioBuckets(singleSlotBuckets());
+        authenticateAs(UUID.randomUUID());
+        for (String path : List.of("/api/v1/media/avatar", "/api/v1/media/portfolio/a/b", "/api/v1/users/me")) {
+            filter.doFilterInternal(new MockHttpServletRequest("POST", path), new MockHttpServletResponse(),
+                    new MockFilterChain());
+        }
+        var chain = new MockFilterChain();
+
+        var firstPortfolio = sendPortfolioPost(filter, chain);
+
+        assertThat(firstPortfolio.getStatus()).isEqualTo(200);
+        assertThat(chain.getRequest()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("portfolio upload: a GET on the portfolio path is not charged")
+    void should_notConsumePortfolioBucket_when_getOnPortfolioPath() throws Exception {
+        BookingRateLimitFilter filter = filterWithPortfolioBuckets(singleSlotBuckets());
+        authenticateAs(UUID.randomUUID());
+        filter.doFilterInternal(new MockHttpServletRequest("GET", MEDIA_PORTFOLIO_PATH),
+                new MockHttpServletResponse(), new MockFilterChain());
+
+        var firstPost = sendPortfolioPost(filter, new MockFilterChain());
+
+        assertThat(firstPost.getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("portfolio upload: each user has a separate bucket")
+    void should_giveSeparateBuckets_when_differentUsersUploadPortfolio() throws Exception {
+        BookingRateLimitFilter filter = filterWithPortfolioBuckets(singleSlotBuckets());
+        authenticateAs(UUID.randomUUID());
+        sendPortfolioPost(filter, new MockFilterChain());
+        var sameUserAgain = sendPortfolioPost(filter, new MockFilterChain());
+        authenticateAs(UUID.randomUUID());
+
+        var otherUser = sendPortfolioPost(filter, new MockFilterChain());
+
+        assertThat(sameUserAgain.getStatus()).isEqualTo(429);
+        assertThat(otherUser.getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("portfolio upload: an unauthenticated request skips the bucket and reaches the chain")
+    void should_skipPortfolioBucket_when_unauthenticated() throws Exception {
+        BookingRateLimitFilter filter = filterWithPortfolioBuckets(singleSlotBuckets());
+        SecurityContextHolder.clearContext();
+        for (int i = 0; i < 3; i++) {
+            var chain = new MockFilterChain();
+
+            var response = sendPortfolioPost(filter, chain);
+
+            assertThat(response.getStatus()).as("unauthenticated request #%d", i + 1).isEqualTo(200);
+            assertThat(chain.getRequest()).isNotNull();
+        }
+        authenticateAs(UUID.randomUUID());
+
+        var firstAuthenticated = sendPortfolioPost(filter, new MockFilterChain());
+
+        assertThat(firstAuthenticated.getStatus()).as("anonymous calls must not have drained any bucket").isEqualTo(200);
     }
 }

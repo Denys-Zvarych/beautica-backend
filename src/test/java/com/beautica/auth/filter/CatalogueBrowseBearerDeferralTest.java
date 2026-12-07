@@ -7,6 +7,8 @@ import com.beautica.auth.Role;
 import com.beautica.auth.TokenValidityState;
 import com.beautica.auth.TokensValidAfterCache;
 import com.beautica.booking.filter.BookingRateLimitFilter;
+import com.beautica.booking.filter.BookingRateLimitFilterTestFactory;
+import com.beautica.booking.filter.BookingRateLimitFilterTestFactory.Slot;
 import com.beautica.config.JwtConfig;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.benmanes.caffeine.cache.LoadingCache;
@@ -87,9 +89,11 @@ class CatalogueBrowseBearerDeferralTest {
                 jwtTokenProvider, accessTokenDenylist, tokensValidAfterCache);
 
         LoadingCache<String, Bucket> generous = AuthRateLimitFilterTestFactory.bucketsOf(1_000_000);
-        bookingRateLimitFilter = new BookingRateLimitFilter(
-                generous, generous, generous, generous, generous, generous, generous, generous,
-                perPrincipalBuckets, perIpBuckets, authenticatedIpBuckets, generous, generous, generous, new ObjectMapper());
+        bookingRateLimitFilter = BookingRateLimitFilterTestFactory.builder()
+                .with(Slot.CATALOGUE_BROWSE_PRINCIPAL, perPrincipalBuckets)
+                .with(Slot.CATALOGUE_BROWSE, perIpBuckets)
+                .with(Slot.CATALOGUE_BROWSE_AUTHENTICATED_IP, authenticatedIpBuckets)
+                .build(new ObjectMapper());
     }
 
     @AfterEach

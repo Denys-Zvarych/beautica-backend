@@ -222,14 +222,33 @@ class MediaServiceTest {
     @Test
     @DisplayName("uploadPortfolioPhoto throws 503 and never touches repositories or R2 when storage is disabled")
     void uploadPortfolioPhoto_whenStorageDisabled_throws503_andDoesNotTouchRows() {
+        UUID actorId = UUID.randomUUID();
+        when(masterRepo.findActiveIdByUserId(actorId)).thenReturn(Optional.of(UUID.randomUUID()));
         when(r2.isEnabled()).thenReturn(false);
 
-        assertThatThrownBy(() -> service.uploadPortfolioPhoto(UUID.randomUUID(), jpegFile()))
+        assertThatThrownBy(() -> service.uploadPortfolioPhoto(actorId, jpegFile()))
                 .isInstanceOfSatisfying(BusinessException.class,
                         ex -> assertThat(ex.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
 
-        verifyNoInteractions(userRepo, mediaRepo, salonRepo, masterRepo);
+        verifyNoInteractions(userRepo, mediaRepo, salonRepo);
         verify(r2, never()).deleteFile(any());
+        verify(r2, never()).uploadFile(any(), any(byte[].class), any());
+    }
+
+    @Test
+    @DisplayName("uploadPortfolioPhoto is 403 before the storage probe and the sniff when the caller has no active master row")
+    void should_throw403_andNeverSniff_when_noActiveMasterRowAndStorageOff() throws Exception {
+        UUID actorId = UUID.randomUUID();
+        MultipartFile file = org.mockito.Mockito.spy(
+                new MockMultipartFile("file", "a.jpg", "image/jpeg", new byte[]{1, 2, 3, 4, 5}));
+        when(masterRepo.findActiveIdByUserId(actorId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.uploadPortfolioPhoto(actorId, file))
+                .isInstanceOf(ForbiddenException.class);
+
+        verify(file, never()).getInputStream();
+        verify(file, never()).getBytes();
+        verify(r2, never()).isEnabled();
         verify(r2, never()).uploadFile(any(), any(byte[].class), any());
     }
 
@@ -305,7 +324,10 @@ class MediaServiceTest {
         MultipartFile file = org.mockito.Mockito.spy(
                 new MockMultipartFile("file", "a.svg", "image/svg+xml", "<svg xmlns='x'/>".getBytes()));
 
-        assertThatThrownBy(() -> service.uploadPortfolioPhoto(UUID.randomUUID(), file))
+        UUID actorId = UUID.randomUUID();
+        when(masterRepo.findActiveIdByUserId(actorId)).thenReturn(Optional.of(UUID.randomUUID()));
+
+        assertThatThrownBy(() -> service.uploadPortfolioPhoto(actorId, file))
                 .isInstanceOf(BusinessException.class);
 
         verify(file, times(1)).getInputStream();

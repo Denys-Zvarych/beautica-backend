@@ -685,15 +685,17 @@ public class MediaService {
      * {@link #uploadSalonPortfolioPhoto}.
      */
     public MediaFileResponse uploadPortfolioPhoto(UUID actorId, MultipartFile file) {
+        // SEC-1: never trust a UUID from the request — the master is resolved from the principal. Resolved FIRST
+        // (like the salon route's authz gate): a caller without an active master row is 403 before the storage
+        // probe or the body is opened, so a forbidden caller never learns whether storage is on.
+        PortfolioTarget target = txRead(() -> resolvePortfolioTarget(actorId));
         requireStorageEnabled();
         SniffedUpload upload = openAndSniff(file);
-        // SEC-1: never trust a UUID from the request — the master is resolved from the principal.
-        // F2: the unlocked cap fast-fail rides the same read transaction — no R2 PUT at the cap.
-        PortfolioTarget target = txRead(() -> {
-            PortfolioTarget resolved = resolvePortfolioTarget(actorId);
+        // F2: the unlocked cap fast-fail — no R2 PUT at the cap.
+        txRead(() -> {
             requireBelowPortfolioCap(mediaRepo.countByEntityTypeAndEntityIdAndMediaType(
-                    EntityType.MASTER, resolved.entityId(), MediaType.PORTFOLIO));
-            return resolved;
+                    EntityType.MASTER, target.entityId(), MediaType.PORTFOLIO));
+            return null;
         });
         return storePortfolioPhoto(actorId, target, file, upload);
     }

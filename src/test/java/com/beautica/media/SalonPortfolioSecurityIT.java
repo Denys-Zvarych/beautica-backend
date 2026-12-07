@@ -236,11 +236,12 @@ class SalonPortfolioSecurityIT extends AbstractMediaIntegrationTest {
     }
 
     @Test
-    @DisplayName("SALON_OWNER on POST /media/portfolio and DELETE /media/portfolio/{id} → 403 (master-only routes); "
-            + "no salon row written or removed")
-    void should_return403_when_salonOwnerUsesMasterPortfolioRoutes() throws Exception {
+    @DisplayName("SALON_OWNER without an active master row: POST /media/portfolio → 403 (MED-E14), DELETE of a salon "
+            + "photo via /media/portfolio/{id} → 404 (phase 620); no salon row written or removed")
+    void should_notTouchSalonRows_when_salonOwnerUsesMasterPortfolioRoutes() throws Exception {
         // Arrange
         String token = loginAndGetToken(ownerEmail);
+        when(r2.isEnabled()).thenReturn(true);
 
         // Act
         ResponseEntity<String> post = restTemplate.exchange("/api/v1/media/portfolio", HttpMethod.POST,
@@ -250,12 +251,13 @@ class SalonPortfolioSecurityIT extends AbstractMediaIntegrationTest {
 
         // Assert
         assertThat(post.getStatusCode()).as("POST body=%s", post.getBody()).isEqualTo(HttpStatus.FORBIDDEN);
-        assertThat(delete.getStatusCode()).as("DELETE body=%s", delete.getBody()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(delete.getStatusCode()).as("DELETE body=%s", delete.getBody()).isEqualTo(HttpStatus.NOT_FOUND);
         assertPhotoKept();
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM media_files WHERE uploader_id = ?", Integer.class, ownerId))
                 .as("no new row from the owner").isEqualTo(1);
-        verifyNoInteractions(r2);
+        verify(r2, never()).uploadFile(anyString(), any(byte[].class), anyString());
+        verify(r2, never()).deleteFile(anyString());
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────

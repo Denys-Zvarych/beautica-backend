@@ -125,6 +125,26 @@ class AuthRateLimitFilterTest {
                 new ClientIpResolver(new ClientIpProperties(trustForwardedHeaders)));
     }
 
+    /**
+     * Real filter (full Spring-shaped constructor) whose per-IP portfolio backstop is {@code portfolioIpBuckets}
+     * and whose media bucket is the {@code mediaUploadBuckets} mock; every other bucket is permissive.
+     */
+    private AuthRateLimitFilter filterWithPortfolioIpBuckets(LoadingCache<String, Bucket> portfolioIpBuckets) {
+        long open = 1_000_000;
+        return new AuthRateLimitFilter(
+                realBuckets(open), realBuckets(open), realBuckets(open), realBuckets(open),
+                realBuckets(open), realBuckets(open), mediaUploadBuckets, realBuckets(open),
+                realBuckets(open), realBuckets(open), realBuckets(open), realBuckets(open),
+                realBuckets(open), realBuckets(open), realBuckets(open), realBuckets(open),
+                realBuckets(open), realBuckets(open), realBuckets(open), realBuckets(open),
+                realBuckets(open), realBuckets(open), realBuckets(open), realBuckets(open), realBuckets(open),
+                realBuckets(open), realBuckets(open), realBuckets(open), realBuckets(open),
+                new BookingInfoWorkerProperties(),
+                new ClientIpResolver(new ClientIpProperties(true)),
+                com.beautica.config.AuthLimitsProperties.defaults(),
+                portfolioIpBuckets);
+    }
+
     private MockHttpServletRequest postRequest(String uri) {
         var req = new MockHttpServletRequest("POST", uri);
         req.setRemoteAddr(REMOTE_ADDR);
@@ -345,28 +365,85 @@ class AuthRateLimitFilterTest {
         }
 
         @Test
-        @DisplayName("DELETE /api/v1/media/portfolio/{id} routes to mediaUploadBuckets and not the other 4 buckets")
-        void should_routeToMediaUploadBuckets_when_deleteMediaPortfolio() throws Exception {
-            log.debug("Arrange: mediaUploadBuckets returns bucket that allows consumption");
+        @DisplayName("Phase 618: the four portfolio routes (POST + DELETE) hit portfolioUploadIpBuckets and never mediaUploadBuckets")
+        void should_routeToPortfolioIpBuckets_when_portfolioPostOrDelete() throws Exception {
+            var portfolioIp = realBuckets(1_000);
+            AuthRateLimitFilter portfolioFilter = filterWithPortfolioIpBuckets(portfolioIp);
+            String salon = "/api/v1/salons/" + java.util.UUID.randomUUID() + "/portfolio";
+            String[] paths = {
+                    "/api/v1/media/portfolio", "/api/v1/media/portfolio/" + java.util.UUID.randomUUID(),
+                    salon, salon + "/" + java.util.UUID.randomUUID()};
+
+            for (String path : paths) {
+                var postResponse = new MockHttpServletResponse();
+                var deleteResponse = new MockHttpServletResponse();
+                portfolioFilter.doFilter(postRequest(path), postResponse, new MockFilterChain());
+                portfolioFilter.doFilter(deleteRequest(path), deleteResponse, new MockFilterChain());
+
+                assertThat(postResponse.getStatus()).as("POST " + path).isEqualTo(200);
+                assertThat(deleteResponse.getStatus()).as("DELETE " + path).isEqualTo(200);
+            }
+
+            assertThat(portfolioIp.get(REMOTE_ADDR).getAvailableTokens())
+                    .as("8 requests drained the portfolio IP bucket")
+                    .isEqualTo(1_000 - 8);
+            verifyNoInteractions(mediaUploadBuckets);
+        }
+
+        @Test
+        @DisplayName("Phase 618: portfolio IP backstop 429 carries an integer Retry-After >= 1 and the JSON body")
+        void should_return429WithRetryAfter_when_portfolioIpBackstopExhausted() throws Exception {
+            AuthRateLimitFilter portfolioFilter = filterWithPortfolioIpBuckets(realBuckets(1));
+            portfolioFilter.doFilter(postRequest("/api/v1/media/portfolio"), new MockHttpServletResponse(),
+                    new MockFilterChain());
+            var denied = new MockHttpServletResponse();
+
+            portfolioFilter.doFilter(deleteRequest("/api/v1/media/portfolio/" + java.util.UUID.randomUUID()),
+                    denied, new MockFilterChain());
+
+            assertThat(denied.getStatus()).isEqualTo(429);
+            assertThat(Integer.parseInt(denied.getHeader("Retry-After"))).isGreaterThanOrEqualTo(1);
+            assertThat(denied.getContentAsString()).isEqualTo("{\"error\":\"Too many requests\"}");
+            verifyNoInteractions(mediaUploadBuckets);
+        }
+
+        @Test
+        @DisplayName("Phase 618 audit: two addresses in one IPv6 /64 share one portfolio IP bucket")
+        void should_shareOneBucket_when_portfolioCallersShareIpv6Prefix() throws Exception {
+            AuthRateLimitFilter portfolioFilter = filterWithPortfolioIpBuckets(realBuckets(1));
+            var first = new MockHttpServletRequest("POST", "/api/v1/media/portfolio");
+            first.setRemoteAddr("2001:db8:1:2::a");
+            var second = new MockHttpServletRequest("POST", "/api/v1/media/portfolio");
+            second.setRemoteAddr("2001:db8:1:2:ffff:ffff:ffff:fffe");
+            var firstResponse = new MockHttpServletResponse();
+            var secondResponse = new MockHttpServletResponse();
+
+            portfolioFilter.doFilter(first, firstResponse, new MockFilterChain());
+            portfolioFilter.doFilter(second, secondResponse, new MockFilterChain());
+
+            assertThat(firstResponse.getStatus()).isNotEqualTo(429);
+            assertThat(secondResponse.getStatus()).as("same /64 -> same bucket").isEqualTo(429);
+        }
+
+        @Test
+        @DisplayName("Phase 618: GET portfolio listings and avatar/service-photo routes keep their old buckets")
+        void should_keepOldBuckets_when_nonPortfolioMediaRoutes() throws Exception {
+            var portfolioIp = realBuckets(1_000);
+            AuthRateLimitFilter portfolioFilter = filterWithPortfolioIpBuckets(portfolioIp);
             when(mediaUploadBuckets.get(REMOTE_ADDR)).thenReturn(bucket);
             when(bucket.tryConsumeAndReturnRemaining(1)).thenReturn(ALLOW);
 
-            var request  = deleteRequest("/api/v1/media/portfolio/" + java.util.UUID.randomUUID());
-            var response = new MockHttpServletResponse();
-            var chain    = new MockFilterChain();
+            portfolioFilter.doFilter(postRequest("/api/v1/media/avatar"), new MockHttpServletResponse(), new MockFilterChain());
+            portfolioFilter.doFilter(deleteRequest("/api/v1/media/avatar"), new MockHttpServletResponse(), new MockFilterChain());
+            portfolioFilter.doFilter(postRequest("/api/v1/services/" + java.util.UUID.randomUUID() + "/photo"),
+                    new MockHttpServletResponse(), new MockFilterChain());
+            portfolioFilter.doFilter(postRequest("/api/v1/salons/" + java.util.UUID.randomUUID() + "/media/logo"),
+                    new MockHttpServletResponse(), new MockFilterChain());
+            portfolioFilter.doFilter(getRequest("/api/v1/salons/" + java.util.UUID.randomUUID() + "/portfolio"),
+                    new MockHttpServletResponse(), new MockFilterChain());
 
-            log.debug("Act: doFilterInternal for DELETE /api/v1/media/portfolio/{id} when mediaUpload bucket allows consumption");
-            doFilter(request, response, chain);
-
-            assertThat(response.getStatus())
-                    .as("status must be 200 when mediaUpload bucket allows the DELETE request")
-                    .isEqualTo(200);
-            assertThat(chain.getRequest()).isNotNull();
-            verify(mediaUploadBuckets).get(REMOTE_ADDR);
-            verifyNoInteractions(loginBuckets);
-            verifyNoInteractions(refreshBuckets);
-            verifyNoInteractions(slotsBuckets);
-            verifyNoInteractions(deviceTokenBuckets);
+            verify(mediaUploadBuckets, times(4)).get(REMOTE_ADDR);
+            assertThat(portfolioIp.asMap()).as("portfolio IP bucket untouched").isEmpty();
         }
 
         @Test
@@ -378,22 +455,6 @@ class AuthRateLimitFilterTest {
 
             doFilter(postRequest(path), new MockHttpServletResponse(), new MockFilterChain());
             doFilter(deleteRequest(path), new MockHttpServletResponse(), new MockFilterChain());
-
-            verify(mediaUploadBuckets, org.mockito.Mockito.times(2)).get(REMOTE_ADDR);
-            verifyNoInteractions(loginBuckets);
-            verifyNoInteractions(slotsBuckets);
-        }
-
-        @Test
-        @DisplayName("Phase 362: POST /salons/{id}/portfolio and DELETE /salons/{id}/portfolio/{mediaId} route to mediaUploadBuckets")
-        void should_routeToMediaUploadBuckets_when_salonPortfolioPostOrDelete() throws Exception {
-            when(mediaUploadBuckets.get(REMOTE_ADDR)).thenReturn(bucket);
-            when(bucket.tryConsumeAndReturnRemaining(1)).thenReturn(ALLOW);
-            String base = "/api/v1/salons/" + java.util.UUID.randomUUID() + "/portfolio";
-
-            doFilter(postRequest(base), new MockHttpServletResponse(), new MockFilterChain());
-            doFilter(deleteRequest(base + "/" + java.util.UUID.randomUUID()),
-                    new MockHttpServletResponse(), new MockFilterChain());
 
             verify(mediaUploadBuckets, org.mockito.Mockito.times(2)).get(REMOTE_ADDR);
             verifyNoInteractions(loginBuckets);
@@ -1723,7 +1784,7 @@ class AuthRateLimitFilterTest {
             when(mediaUploadBuckets.get(REMOTE_ADDR)).thenReturn(bucket);
             when(bucket.tryConsumeAndReturnRemaining(1)).thenReturn(DENY);
 
-            var request  = deleteRequest("/api/v1/media/portfolio/" + java.util.UUID.randomUUID());
+            var request  = deleteRequest("/api/v1/media/avatar");
             var response = new MockHttpServletResponse();
             var chain    = new MockFilterChain();
 

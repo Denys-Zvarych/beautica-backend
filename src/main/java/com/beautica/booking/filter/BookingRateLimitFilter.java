@@ -5,6 +5,7 @@ import com.beautica.common.ApiResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.benmanes.caffeine.cache.LoadingCache;
 import io.github.bucket4j.Bucket;
+import io.github.bucket4j.ConsumptionProbe;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -105,6 +106,10 @@ import java.util.UUID;
  *   cascade, which opens a real row lock on the caller's OWN {@code users} row for up to
  *   30s per attempt; a legitimate CLIENT self-deletes once, so the budget is small and
  *   hourly rather than shaped like the other, more frequent booking-write buckets above.</li>
+ *   <li><b>{@code portfolioUploadUserBuckets}:</b> portfolio add/delete (POST/DELETE
+ *   {@code /api/v1/media/portfolio[/{id}]} and {@code /api/v1/salons/{salonId}/portfolio[/{id}]}), phase 618
+ *   (MED-52): 45 burst per user id, greedy refill one per 20 s; the per-IP backstop is in
+ *   {@code AuthRateLimitFilter}. 429 body/headers come from that filter's shared writer (MED-53).</li>
  *   <li><b>{@code catalogueBrowsePrincipalBuckets}:</b> the {@code permitAll} catalogue-browse and
  *   public-profile GETs ({@code /salons/{id}}, {@code /salons/{id}/masters},
  *   {@code /salons/{id}/services}, {@code /masters/{id}}, {@code /masters/by-salon/{id}},
@@ -347,6 +352,9 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
     private static final String REGENERATE_SEGMENT = "regenerate";
     private static final int BOOKING_LINK_MUTATION_RETRY_AFTER_SECONDS = 3600;
 
+    /** Defensive fallback only; the real Retry-After comes from the greedy bucket's probe (at most ~20 s). */
+    private static final int PORTFOLIO_RETRY_AFTER_FALLBACK_SECONDS = 20;
+
     private final LoadingCache<String, Bucket> bookingWriteBuckets;
     private final LoadingCache<String, Bucket> bookingDeclineBuckets;
     private final LoadingCache<String, Bucket> scheduleOverrideWriteBuckets;
@@ -361,6 +369,7 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
     private final LoadingCache<String, Bucket> bookingLinkMutationBuckets;
     private final LoadingCache<String, Bucket> providerClientReadBuckets;
     private final LoadingCache<String, Bucket> favoritesReadBuckets;
+    private final LoadingCache<String, Bucket> portfolioUploadUserBuckets;
     private final ObjectMapper objectMapper;
 
     public BookingRateLimitFilter(
@@ -378,7 +387,9 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
             LoadingCache<String, Bucket> bookingLinkMutationBuckets,
             LoadingCache<String, Bucket> providerClientReadBuckets,
             LoadingCache<String, Bucket> favoritesReadBuckets,
+            LoadingCache<String, Bucket> portfolioUploadUserBuckets,
             ObjectMapper objectMapper) {
+        this.portfolioUploadUserBuckets = portfolioUploadUserBuckets;
         this.bookingWriteBuckets = bookingWriteBuckets;
         this.bookingDeclineBuckets = bookingDeclineBuckets;
         this.scheduleOverrideWriteBuckets = scheduleOverrideWriteBuckets;
@@ -405,6 +416,10 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
             applyDeferredCatalogueBrowseLimit(request, response, filterChain, deferredIpKey);
             return;
         }
+        if (isPortfolioWrite(request)) {
+            applyPortfolioUserLimit(request, response, filterChain);
+            return;
+        }
         BucketRoute route = selectRoute(request);
         if (route == null) {
             filterChain.doFilter(request, response);
@@ -422,6 +437,36 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
             filterChain.doFilter(request, response);
         } else {
             writeTooManyRequests(response, route.retryAfterSeconds());
+        }
+    }
+
+    private boolean isPortfolioWrite(HttpServletRequest request) {
+        String method = request.getMethod();
+        return (HttpMethod.POST.matches(method) || HttpMethod.DELETE.matches(method))
+                && AuthRateLimitFilter.isPortfolioWritePath(resolveMatchPath(request));
+    }
+
+    /**
+     * Phase 618 (MED-52): portfolio add/delete charged on the caller's own {@code portfolioUploadUserBuckets}
+     * entry (45 burst, greedy refill of one per 20 s). No principal -> pass through (security answers 401; the
+     * per-IP backstop in {@code AuthRateLimitFilter} already counted the request). The 429 reuses
+     * {@code AuthRateLimitFilter}'s writer and probe-based Retry-After so header and body match every other
+     * media 429 (MED-53).
+     */
+    private void applyPortfolioUserLimit(
+            HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
+            throws ServletException, IOException {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (!(auth != null && auth.getDetails() instanceof UUID userId)) {
+            filterChain.doFilter(request, response);
+            return;
+        }
+        ConsumptionProbe probe = portfolioUploadUserBuckets.get(userId.toString()).tryConsumeAndReturnRemaining(1L);
+        if (probe.isConsumed()) {
+            filterChain.doFilter(request, response);
+        } else {
+            AuthRateLimitFilter.writeTooManyRequests(
+                    response, AuthRateLimitFilter.computeRetryAfterSeconds(probe, PORTFOLIO_RETRY_AFTER_FALLBACK_SECONDS));
         }
     }
 

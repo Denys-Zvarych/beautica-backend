@@ -692,6 +692,9 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     // Same IP-keyed rationale applies to media uploads — JwtAuthenticationFilter
     // runs after this one, so the rate limiter sees only the network identity.
     private final LoadingCache<String, Bucket> mediaUploadBuckets;
+    // Phase 618 (MED-52): per-IP backstop for portfolio add/delete (the per-USER bucket lives in
+    // BookingRateLimitFilter, after JWT). These routes are NOT charged to mediaUploadBuckets.
+    private final LoadingCache<String, Bucket> portfolioUploadIpBuckets;
     // Per-IP bucket for PATCH /api/v1/independent-masters/me/profile — prevents
     // unbounded DB writes and cache churn from a token-holding client (10/min).
     private final LoadingCache<String, Bucket> profileUpdateBuckets;
@@ -1054,7 +1057,9 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
                 telegramLinkReadBuckets,
                 bookingInfoWorker,
                 clientIpResolver,
-                AuthLimitsProperties.defaults());
+                AuthLimitsProperties.defaults(),
+                RateLimitConfig.portfolioBuckets(RateLimitConfig.PORTFOLIO_UPLOAD_IP_DEFAULT_CAPACITY,
+                        Duration.ofMinutes(RateLimitConfig.PORTFOLIO_UPLOAD_DEFAULT_REFILL_MINUTES)));
     }
 
     /**
@@ -1095,7 +1100,9 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             @Qualifier("telegramLinkReadBuckets") LoadingCache<String, Bucket> telegramLinkReadBuckets,
             BookingInfoWorkerProperties bookingInfoWorker,
             ClientIpResolver clientIpResolver,
-            AuthLimitsProperties authLimits) {
+            AuthLimitsProperties authLimits,
+            @Qualifier("portfolioUploadIpBuckets") LoadingCache<String, Bucket> portfolioUploadIpBuckets) {
+        this.portfolioUploadIpBuckets = portfolioUploadIpBuckets;
         this.registerBuckets = registerBuckets;
         this.loginBuckets = loginBuckets;
         this.refreshBuckets = refreshBuckets;
@@ -1402,6 +1409,31 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
                 .build();
     }
 
+    private static final String MEDIA_PORTFOLIO_PATH = "/api/v1/media/portfolio";
+    /** Defensive fallback only: the real Retry-After comes from the greedy bucket's probe (at most ~20 s). */
+    private static final int PORTFOLIO_UPLOAD_RETRY_AFTER_FALLBACK_SECONDS = 20;
+
+    /**
+     * True for the four portfolio add/delete routes of phase 618 (D5): {@code /api/v1/media/portfolio},
+     * {@code /api/v1/media/portfolio/{mediaId}}, {@code /api/v1/salons/{salonId}/portfolio} and
+     * {@code /api/v1/salons/{salonId}/portfolio/{mediaId}}. Method-agnostic; callers pair it with POST/DELETE.
+     * Shared with {@code BookingRateLimitFilter} so both filters agree on the route set.
+     */
+    public static boolean isPortfolioWritePath(String path) {
+        if (path == null) {
+            return false;
+        }
+        if (path.equals(MEDIA_PORTFOLIO_PATH)) {
+            return true;
+        }
+        String itemPrefix = MEDIA_PORTFOLIO_PATH + "/";
+        if (path.startsWith(itemPrefix)) {
+            String id = path.substring(itemPrefix.length());
+            return !id.isEmpty() && id.indexOf('/') < 0;
+        }
+        return isSalonPortfolioPath(path);
+    }
+
     /**
      * True for exactly {@code /api/v1/salons/{salonId}/portfolio} or
      * {@code /api/v1/salons/{salonId}/portfolio/{mediaId}} — one non-empty {@code {salonId}} segment, the literal
@@ -1505,9 +1537,17 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         // POST uploads up to 6 MB to R2 and DELETE removes the R2 object, mirroring avatar POST/DELETE.
         // Matched here, before the service-write PATCH/DELETE prefix branch, so DELETE .../photo is
         // charged to the media bucket rather than serviceWriteBuckets.
+        // Phase 618 (MED-52): portfolio add/delete leave the 10/min media bucket — per-IP backstop here,
+        // per-user bucket in BookingRateLimitFilter. Checked FIRST so the media branch below never sees them.
+        if ((HttpMethod.POST.matches(method) || HttpMethod.DELETE.matches(method))
+                && isPortfolioWritePath(path)) {
+            applyRateLimit(request, response, filterChain, portfolioUploadIpBuckets,
+                    PORTFOLIO_UPLOAD_RETRY_AFTER_FALLBACK_SECONDS, 1L, perIpv6Prefix(resolveBucketKey(request)));
+            return;
+        }
         if ((HttpMethod.POST.matches(method) || HttpMethod.DELETE.matches(method))
                 && (path.startsWith(MEDIA_PATH_PREFIX) || isSalonImagePath(path)
-                        || isSalonPortfolioPath(path) || isServicePhotoPath(path))) {
+                        || isServicePhotoPath(path))) {
             applyRateLimit(request, response, filterChain, mediaUploadBuckets, RETRY_AFTER_SECONDS);
             return;
         }
@@ -2199,7 +2239,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         response.getOutputStream().write(TOO_MANY_REQUESTS_HTML);
     }
 
-    static int computeRetryAfterSeconds(ConsumptionProbe probe, int fallbackSeconds) {
+    public static int computeRetryAfterSeconds(ConsumptionProbe probe, int fallbackSeconds) {
         long nanos = probe.getNanosToWaitForRefill();
         // Bucket4j reports Long.MAX_VALUE for "never refills"; guard before any arithmetic (overflow).
         if (nanos <= 0 || nanos == Long.MAX_VALUE) {
@@ -2210,7 +2250,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         return (int) Math.min(Math.max(seconds, 1L), cap);
     }
 
-    private static void writeTooManyRequests(HttpServletResponse response, int retryAfterSeconds)
+    public static void writeTooManyRequests(HttpServletResponse response, int retryAfterSeconds)
             throws IOException {
         response.setStatus(429);
         response.setContentType("application/json");
