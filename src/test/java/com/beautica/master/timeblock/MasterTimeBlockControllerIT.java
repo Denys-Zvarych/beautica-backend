@@ -27,6 +27,7 @@ import org.springframework.http.ResponseEntity;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -124,6 +125,110 @@ class MasterTimeBlockControllerIT extends AbstractIntegrationTest {
         assertThat(post(master.masterId(), salon.admin()).getStatusCode()).isEqualTo(HttpStatus.CREATED);
         assertThat(post(master.masterId(), foreign.owner()).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
         assertThat(post(master.masterId(), foreign.admin()).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
+    @DisplayName("SCH-71: salon admin creates, edits and deletes notes on the owner's own master row")
+    void should_allowAdminFullCrud_when_ownerOwnMasterRow() {
+        SeededSalon salon = fixtures.seedSalon();
+        SeededMaster ownerRow = fixtures.seedSalonMaster(salon, Role.SALON_OWNER, "SALON_OWNER", salon.owner());
+        UUID noteId = seedNote(ownerRow.masterId());
+        String path = "/api/v1/masters/" + ownerRow.masterId() + "/time-blocks/" + noteId;
+
+        ResponseEntity<String> create = post(ownerRow.masterId(), salon.admin());
+        ResponseEntity<String> update = restTemplate.exchange(path, HttpMethod.PUT,
+                new HttpEntity<>(body(), auth(salon.admin())), String.class);
+        ResponseEntity<String> delete = restTemplate.exchange(path, HttpMethod.DELETE,
+                new HttpEntity<>(auth(salon.admin())), String.class);
+
+        assertThat(create.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(update.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(delete.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+    }
+
+    @Test
+    @DisplayName("SCH-71: salon admin edits then deletes a note the OWNER created on the owner's own row")
+    void should_letAdminEditAndDelete_when_noteCreatedByOwnerOnOwnRow() throws Exception {
+        SeededSalon salon = fixtures.seedSalon();
+        SeededMaster ownerRow = fixtures.seedSalonMaster(salon, Role.SALON_OWNER, "SALON_OWNER", salon.owner());
+        ResponseEntity<String> created = post(ownerRow.masterId(), salon.owner());
+        assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        String noteId = objectMapper.readTree(created.getBody()).path("data").path("id").asText();
+        String path = "/api/v1/masters/" + ownerRow.masterId() + "/time-blocks/" + noteId;
+        Instant from = Instant.now().plus(5, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS);
+
+        ResponseEntity<String> update = restTemplate.exchange(path, HttpMethod.PUT,
+                new HttpEntity<>(json(from, from.plus(2, ChronoUnit.HOURS), "Змінено адміном"), auth(salon.admin())),
+                String.class);
+
+        assertThat(update.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(timeBlockRepository.findById(UUID.fromString(noteId)))
+                .hasValueSatisfying(n -> assertThat(n.getDescription()).isEqualTo("Змінено адміном"));
+
+        ResponseEntity<String> delete = restTemplate.exchange(path, HttpMethod.DELETE,
+                new HttpEntity<>(auth(salon.admin())), String.class);
+
+        assertThat(delete.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+        assertThat(timeBlockRepository.findById(UUID.fromString(noteId))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("SCH-71: owner keeps own row; another salon's admin and owner get 403 on it")
+    void should_forbidForeignAdminAndOwner_when_ownerOwnMasterRow() {
+        SeededSalon salon = fixtures.seedSalon();
+        SeededSalon foreign = fixtures.seedSalon();
+        SeededMaster ownerRow = fixtures.seedSalonMaster(salon, Role.SALON_OWNER, "SALON_OWNER", salon.owner());
+
+        assertThat(post(ownerRow.masterId(), salon.owner()).getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(post(ownerRow.masterId(), foreign.admin()).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(post(ownerRow.masterId(), foreign.owner()).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
+    @DisplayName("SCH-71: another salon's admin and owner get 403 on PUT and DELETE; the owner-row note stays unchanged")
+    void should_forbidEditAndDelete_when_foreignAdminAndOwnerTargetOwnerRowNote() throws Exception {
+        SeededSalon salon = fixtures.seedSalon();
+        SeededSalon foreign = fixtures.seedSalon();
+        SeededMaster ownerRow = fixtures.seedSalonMaster(salon, Role.SALON_OWNER, "SALON_OWNER", salon.owner());
+        UUID noteId = seedNote(ownerRow.masterId());
+        String path = "/api/v1/masters/" + ownerRow.masterId() + "/time-blocks/" + noteId;
+        Instant from = Instant.now().plus(5, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS);
+        String changed = json(from, from.plus(2, ChronoUnit.HOURS), "Чужа зміна");
+
+        ResponseEntity<String> adminPut = restTemplate.exchange(path, HttpMethod.PUT,
+                new HttpEntity<>(changed, auth(foreign.admin())), String.class);
+        ResponseEntity<String> ownerPut = restTemplate.exchange(path, HttpMethod.PUT,
+                new HttpEntity<>(changed, auth(foreign.owner())), String.class);
+        ResponseEntity<String> adminDelete = restTemplate.exchange(path, HttpMethod.DELETE,
+                new HttpEntity<>(auth(foreign.admin())), String.class);
+        ResponseEntity<String> ownerDelete = restTemplate.exchange(path, HttpMethod.DELETE,
+                new HttpEntity<>(auth(foreign.owner())), String.class);
+
+        assertThat(List.of(adminPut, ownerPut, adminDelete, ownerDelete))
+                .extracting(ResponseEntity::getStatusCode)
+                .containsOnly(HttpStatus.FORBIDDEN);
+        assertThat(timeBlockRepository.findById(noteId))
+                .hasValueSatisfying(n -> assertThat(n.getDescription()).isEqualTo(SECRET_DESCRIPTION));
+    }
+
+    @Test
+    @DisplayName("SCH-71: a salon master gets 403 on every write against the owner's own master row")
+    void should_forbidSalonMaster_when_ownerOwnMasterRow() {
+        SeededSalon salon = fixtures.seedSalon();
+        SeededMaster ownerRow = fixtures.seedSalonMaster(salon, Role.SALON_OWNER, "SALON_OWNER", salon.owner());
+        SeededMaster staff = fixtures.seedSalonMaster(salon);
+        UUID noteId = seedNote(ownerRow.masterId());
+        String path = "/api/v1/masters/" + ownerRow.masterId() + "/time-blocks/" + noteId;
+
+        ResponseEntity<String> create = post(ownerRow.masterId(), staff.user());
+        ResponseEntity<String> update = restTemplate.exchange(path, HttpMethod.PUT,
+                new HttpEntity<>(body(), auth(staff.user())), String.class);
+        ResponseEntity<String> delete = restTemplate.exchange(path, HttpMethod.DELETE,
+                new HttpEntity<>(auth(staff.user())), String.class);
+
+        assertThat(create.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(update.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(delete.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
     }
 
     @Test

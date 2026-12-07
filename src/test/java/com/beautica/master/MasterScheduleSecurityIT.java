@@ -248,6 +248,24 @@ class MasterScheduleSecurityIT extends AbstractIntegrationTest {
         }
 
         @Test
+        @DisplayName("SCH-71 guard: a SALON_ADMIN creating a weekly template on the owner's own master row -> 403")
+        void should_forbidSalonAdmin_onOwnerRowScheduleWrite() throws Exception {
+            SeededSalonMaster salon = seedSalonInvitedMaster();
+            Actor admin = seedSalonAdmin(salon.salonId());
+            UUID ownerRowId = UUID.randomUUID();
+            jdbcTemplate.update("INSERT INTO masters (id, user_id, salon_id, master_type, review_count, is_active, "
+                    + "created_at, updated_at) VALUES (?, ?, ?, 'SALON_OWNER', 0, true, NOW(), NOW())",
+                    ownerRowId, salon.salonOwner().userId(), salon.salonId());
+
+            ResponseEntity<String> resp = restTemplate.exchange(
+                    BASE + "/" + ownerRowId + "/weekly-schedules", HttpMethod.POST,
+                    new HttpEntity<>(weeklyBody(), auth(admin)), String.class);
+
+            assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+            assertThat(scheduleService.listWeeklySchedules(ownerRowId)).isEmpty();
+        }
+
+        @Test
         @DisplayName("write: CLIENT creating a weekly template → 403 (fast-path role denial)")
         void should_forbidClient_onWrite() throws Exception {
             SeededMaster m = seedIndependentMaster();
