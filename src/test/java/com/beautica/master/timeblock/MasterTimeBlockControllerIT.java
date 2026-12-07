@@ -27,6 +27,7 @@ import org.springframework.http.ResponseEntity;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -181,6 +182,33 @@ class MasterTimeBlockControllerIT extends AbstractIntegrationTest {
         assertThat(post(ownerRow.masterId(), salon.owner()).getStatusCode()).isEqualTo(HttpStatus.CREATED);
         assertThat(post(ownerRow.masterId(), foreign.admin()).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
         assertThat(post(ownerRow.masterId(), foreign.owner()).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
+    @DisplayName("SCH-71: another salon's admin and owner get 403 on PUT and DELETE; the owner-row note stays unchanged")
+    void should_forbidEditAndDelete_when_foreignAdminAndOwnerTargetOwnerRowNote() throws Exception {
+        SeededSalon salon = fixtures.seedSalon();
+        SeededSalon foreign = fixtures.seedSalon();
+        SeededMaster ownerRow = fixtures.seedSalonMaster(salon, Role.SALON_OWNER, "SALON_OWNER", salon.owner());
+        UUID noteId = seedNote(ownerRow.masterId());
+        String path = "/api/v1/masters/" + ownerRow.masterId() + "/time-blocks/" + noteId;
+        Instant from = Instant.now().plus(5, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS);
+        String changed = json(from, from.plus(2, ChronoUnit.HOURS), "Чужа зміна");
+
+        ResponseEntity<String> adminPut = restTemplate.exchange(path, HttpMethod.PUT,
+                new HttpEntity<>(changed, auth(foreign.admin())), String.class);
+        ResponseEntity<String> ownerPut = restTemplate.exchange(path, HttpMethod.PUT,
+                new HttpEntity<>(changed, auth(foreign.owner())), String.class);
+        ResponseEntity<String> adminDelete = restTemplate.exchange(path, HttpMethod.DELETE,
+                new HttpEntity<>(auth(foreign.admin())), String.class);
+        ResponseEntity<String> ownerDelete = restTemplate.exchange(path, HttpMethod.DELETE,
+                new HttpEntity<>(auth(foreign.owner())), String.class);
+
+        assertThat(List.of(adminPut, ownerPut, adminDelete, ownerDelete))
+                .extracting(ResponseEntity::getStatusCode)
+                .containsOnly(HttpStatus.FORBIDDEN);
+        assertThat(timeBlockRepository.findById(noteId))
+                .hasValueSatisfying(n -> assertThat(n.getDescription()).isEqualTo(SECRET_DESCRIPTION));
     }
 
     @Test
