@@ -146,6 +146,32 @@ class MasterTimeBlockControllerIT extends AbstractIntegrationTest {
     }
 
     @Test
+    @DisplayName("SCH-71: salon admin edits then deletes a note the OWNER created on the owner's own row")
+    void should_letAdminEditAndDelete_when_noteCreatedByOwnerOnOwnRow() throws Exception {
+        SeededSalon salon = fixtures.seedSalon();
+        SeededMaster ownerRow = fixtures.seedSalonMaster(salon, Role.SALON_OWNER, "SALON_OWNER", salon.owner());
+        ResponseEntity<String> created = post(ownerRow.masterId(), salon.owner());
+        assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        String noteId = objectMapper.readTree(created.getBody()).path("data").path("id").asText();
+        String path = "/api/v1/masters/" + ownerRow.masterId() + "/time-blocks/" + noteId;
+        Instant from = Instant.now().plus(5, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS);
+
+        ResponseEntity<String> update = restTemplate.exchange(path, HttpMethod.PUT,
+                new HttpEntity<>(json(from, from.plus(2, ChronoUnit.HOURS), "Змінено адміном"), auth(salon.admin())),
+                String.class);
+
+        assertThat(update.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(timeBlockRepository.findById(UUID.fromString(noteId)))
+                .hasValueSatisfying(n -> assertThat(n.getDescription()).isEqualTo("Змінено адміном"));
+
+        ResponseEntity<String> delete = restTemplate.exchange(path, HttpMethod.DELETE,
+                new HttpEntity<>(auth(salon.admin())), String.class);
+
+        assertThat(delete.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+        assertThat(timeBlockRepository.findById(UUID.fromString(noteId))).isEmpty();
+    }
+
+    @Test
     @DisplayName("SCH-71: owner keeps own row; another salon's admin and owner get 403 on it")
     void should_forbidForeignAdminAndOwner_when_ownerOwnMasterRow() {
         SeededSalon salon = fixtures.seedSalon();

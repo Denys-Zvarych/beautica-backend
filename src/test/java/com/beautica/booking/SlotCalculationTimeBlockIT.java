@@ -272,4 +272,23 @@ class SlotCalculationTimeBlockIT extends AbstractStaffBookingIT {
         assertThat(deleted.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM master_time_blocks", Integer.class)).isZero();
     }
+
+    @Test
+    @DisplayName("SCH-72: a note a SALON_ADMIN creates on the owner's own row hides that row's slots")
+    void should_hideOwnerRowSlots_when_noteCreatedBySalonAdmin() throws Exception {
+        String adminToken = tokenFor(insertUser("SALON_ADMIN", salon.salonId()).email());
+        LocalDate day = LocalDate.now(TimeZones.KYIV).plusDays(3);
+        String body = """
+                {"startsAt":"%s","endsAt":"%s","description":"Адмін"}
+                """.formatted(kyiv(day, LocalTime.of(10, 0)).toInstant(), kyiv(day, LocalTime.of(12, 0)).toInstant());
+
+        ResponseEntity<String> created = restTemplate.exchange("/api/v1/masters/" + salon.masterId() + "/time-blocks",
+                HttpMethod.POST, new HttpEntity<>(body, bearerHeaders(adminToken)), String.class);
+
+        assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(slotCalculationService.getAvailableSlots(salon.masterId(), day, salon.masterServiceId()))
+                .extracting(SlotCalculationTimeBlockIT::startOf)
+                .contains(LocalTime.of(9, 0))
+                .doesNotContain(LocalTime.of(10, 0), LocalTime.of(11, 0));
+    }
 }
