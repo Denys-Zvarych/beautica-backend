@@ -46,6 +46,7 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.NoHandlerFoundException;
@@ -106,6 +107,8 @@ import java.util.stream.Collectors;
 public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+    private static final String MALFORMED_MULTIPART_CODE = "MALFORMED_MULTIPART";
 
     /** The generic 409 text ({@link #handleBusiness}, {@link #handlePessimisticLockingFailure}); byte-stable. */
     public static final String GENERIC_CONFLICT_MESSAGE = "Request could not be completed due to a conflict";
@@ -432,6 +435,35 @@ public class GlobalExceptionHandler {
                 .body(new ApiResponse<>(false,
                         new CategoryIconInvalidResponse(CategoryIconInvalidException.ERROR_CODE, ex.getReason().name()),
                         "Invalid category icon"));
+    }
+
+    /**
+     * Phase 615 (MED-41) — an uploaded image over the header pixel cap (4096 px per side, 16 777 216 px): 400 with
+     * {@code data = {"code":"IMAGE_DIMENSIONS_TOO_LARGE"}}, which {@link #handleBusiness}'s genericised BAD_REQUEST
+     * branch would drop. Fixed message, no dimensions echoed.
+     */
+    @ExceptionHandler(ImageDimensionsTooLargeException.class)
+    public ResponseEntity<ApiResponse<ErrorCodeResponse>> handleImageDimensionsTooLarge(
+            ImageDimensionsTooLargeException ex) {
+        logBusiness(ex);
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body(new ApiResponse<>(false,
+                        new ErrorCodeResponse(ImageDimensionsTooLargeException.ERROR_CODE),
+                        "Invalid request"));
+    }
+
+    /**
+     * Phase 615 (MED-43) — a malformed multipart body (bad boundary, truncated stream): 400
+     * {@code data.code = MALFORMED_MULTIPART}, fixed message, DEBUG line without a stack trace. The more specific
+     * {@link #handleMaxUploadSize} (413) still wins for {@code MaxUploadSizeExceededException}.
+     */
+    @ExceptionHandler(MultipartException.class)
+    public ResponseEntity<ApiResponse<ErrorCodeResponse>> handleMalformedMultipart(MultipartException ex) {
+        log.debug("Malformed multipart request: {}", ex.getClass().getSimpleName());
+        return ResponseEntity
+                .badRequest()
+                .body(new ApiResponse<>(false, new ErrorCodeResponse(MALFORMED_MULTIPART_CODE), "Malformed multipart request"));
     }
 
     /**

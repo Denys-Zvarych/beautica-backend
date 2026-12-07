@@ -94,7 +94,7 @@ class PublicMasterSlugInfoEnrichedIT extends AbstractIntegrationTest {
         reset(r2);
         when(r2.isEnabled()).thenReturn(true);
         when(r2.buildPublicUrl(anyString())).thenAnswer(inv -> "https://cdn.example/" + inv.getArgument(0));
-        doNothing().when(r2).uploadFile(anyString(), any(), anyLong(), anyString());
+        doNothing().when(r2).uploadFile(anyString(), any(byte[].class), anyString());
         for (String cache : List.of("booking-slug-info", "portfolio", "reviews-by-master")) {
             cacheManager.getCache(cache).clear();
         }
@@ -616,7 +616,7 @@ class PublicMasterSlugInfoEnrichedIT extends AbstractIntegrationTest {
 
     private static MultiValueMap<String, Object> jpegBody() {
         MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
-        body.add("file", new ByteArrayResource(new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0x00}) {
+        body.add("file", new ByteArrayResource(com.beautica.media.ImageFixtures.jpeg()) {
             @Override
             public String getFilename() {
                 return "a.jpg";

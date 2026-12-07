@@ -36,6 +36,7 @@ import java.util.stream.Stream;
 import static com.beautica.support.R2DeleteLedger.purgedKeys;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -58,8 +59,7 @@ class SalonImageContractIT extends AbstractMediaIntegrationTest {
 
     private static final String CDN = "https://cdn.example/";
     /** PNG signature + IHDR chunk start — what {@code seed-demo-fleet.sh} sends ({@code type=image/png}). */
-    private static final byte[] PNG = new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
-            0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52};
+    private static final byte[] PNG = ImageFixtures.png();
     private static final String SEEDED_LOGO = "https://cdn.example/salons/seed/logo/l.jpg";
     private static final String SEEDED_COVER = "https://cdn.example/salons/seed/cover/c.jpg";
 
@@ -82,7 +82,7 @@ class SalonImageContractIT extends AbstractMediaIntegrationTest {
             String url = inv.getArgument(0);
             return url.startsWith(CDN) ? Optional.of(url.substring(CDN.length())) : Optional.empty();
         });
-        doNothing().when(r2).uploadFile(anyString(), any(), anyLong(), anyString());
+        doNothing().when(r2).uploadFile(anyString(), any(byte[].class), anyString());
     }
 
     // ── seed-script contract ─────────────────────────────────────────────────────────────────
@@ -102,9 +102,9 @@ class SalonImageContractIT extends AbstractMediaIntegrationTest {
                 .startsWith(CDN + "salons/" + o.salonId() + "/cover/").endsWith(".png");
         assertThat(data(logo).path("avatarUrl").asText())
                 .startsWith(CDN + "salons/" + o.salonId() + "/logo/").endsWith(".png");
-        verify(r2).uploadFile(startsWith("salons/" + o.salonId() + "/cover/"), any(), eq((long) PNG.length),
+        verify(r2).uploadFile(startsWith("salons/" + o.salonId() + "/cover/"), argThat((byte[] b) -> b.length == PNG.length),
                 eq("image/png"));
-        verify(r2).uploadFile(startsWith("salons/" + o.salonId() + "/logo/"), any(), eq((long) PNG.length),
+        verify(r2).uploadFile(startsWith("salons/" + o.salonId() + "/logo/"), argThat((byte[] b) -> b.length == PNG.length),
                 eq("image/png"));
     }
 
@@ -119,7 +119,7 @@ class SalonImageContractIT extends AbstractMediaIntegrationTest {
         assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(objectMapper.readTree(resp.getBody()).path("message").asText())
                 .isEqualTo("Required file part is missing");
-        verify(r2, never()).uploadFile(anyString(), any(), anyLong(), anyString());
+        verify(r2, never()).uploadFile(anyString(), any(byte[].class), anyString());
     }
 
     // ── public visibility ────────────────────────────────────────────────────────────────────
@@ -168,7 +168,7 @@ class SalonImageContractIT extends AbstractMediaIntegrationTest {
 
         assertThat(resp.getStatusCode()).as("body=%s", resp.getBody()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(resp.getBody()).doesNotContain("LOGO").doesNotContain("COVER");
-        verify(r2, never()).uploadFile(anyString(), any(), anyLong(), anyString());
+        verify(r2, never()).uploadFile(anyString(), any(byte[].class), anyString());
         assertThat(purgedKeys(r2)).isEmpty();
         Map<String, Object> cols = columns(o.salonId());
         assertThat(cols.get("avatar_url")).isEqualTo(SEEDED_LOGO);
@@ -226,7 +226,7 @@ class SalonImageContractIT extends AbstractMediaIntegrationTest {
         ResponseEntity<String> resp = post(o.salonId(), "cover", o.token(), jpegMultipartBodyOfSize(FIVE_MB));
 
         assertThat(resp.getStatusCode()).as("body=%s", resp.getBody()).isEqualTo(HttpStatus.OK);
-        verify(r2).uploadFile(startsWith("salons/" + o.salonId() + "/cover/"), any(), eq((long) FIVE_MB), anyString());
+        verify(r2).uploadFile(startsWith("salons/" + o.salonId() + "/cover/"), argThat((byte[] b) -> b.length == FIVE_MB), anyString());
         assertThat(columns(o.salonId()).get("cover_r2_key")).isNotNull();
     }
 
@@ -299,7 +299,7 @@ class SalonImageContractIT extends AbstractMediaIntegrationTest {
     }
 
     private void assertImageRejectedUntouched(Owner o) {
-        verify(r2, never()).uploadFile(anyString(), any(), anyLong(), anyString());
+        verify(r2, never()).uploadFile(anyString(), any(byte[].class), anyString());
         assertThat(columns(o.salonId()).values()).as("no pointer written").containsOnlyNulls();
     }
 

@@ -101,7 +101,7 @@ class MediaServiceKeyUniquenessTest {
         service.uploadAvatar(userId, new MockMultipartFile("file", "a.jpg", "image/jpeg", sameBytes));
         service.uploadAvatar(userId, new MockMultipartFile("file", "a.jpg", "image/jpeg", sameBytes));
 
-        verify(r2, times(2)).uploadFile(keys.capture(), any(), anyLong(), anyString());
+        verify(r2, times(2)).uploadFile(keys.capture(), any(byte[].class), anyString());
         List<String> uploaded = keys.getAllValues();
         assertThat(uploaded).hasSize(2).doesNotHaveDuplicates();
         Pattern shape = Pattern.compile(
@@ -110,10 +110,7 @@ class MediaServiceKeyUniquenessTest {
     }
 
     private static byte[] jpegBytes() {
-        byte[] bytes = new byte[12];
-        bytes[0] = (byte) 0xFF;
-        bytes[1] = (byte) 0xD8;
-        bytes[2] = (byte) 0xFF;
+        byte[] bytes = com.beautica.media.ImageFixtures.jpeg();
         return bytes;
     }
 

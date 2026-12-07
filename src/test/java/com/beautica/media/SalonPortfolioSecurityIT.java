@@ -208,7 +208,7 @@ class SalonPortfolioSecurityIT extends AbstractMediaIntegrationTest {
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM media_files WHERE entity_type = 'SALON' AND entity_id = ?", Integer.class, salonId))
                 .as("no row added to the inactive salon").isEqualTo(1);
-        verify(r2, never()).uploadFile(anyString(), any(), anyLong(), anyString());
+        verify(r2, never()).uploadFile(anyString(), any(byte[].class), anyString());
     }
 
     @Test

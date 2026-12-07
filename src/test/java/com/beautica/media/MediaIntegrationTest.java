@@ -36,6 +36,7 @@ import org.springframework.data.domain.Pageable;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -108,7 +109,7 @@ class MediaIntegrationTest extends AbstractMediaIntegrationTest {
         when(r2StorageService.isEnabled()).thenReturn(true);
         when(r2StorageService.buildPublicUrl(anyString()))
                 .thenAnswer(inv -> "https://cdn.example/" + inv.getArgument(0));
-        doNothing().when(r2StorageService).uploadFile(anyString(), any(), anyLong(), anyString());
+        doNothing().when(r2StorageService).uploadFile(anyString(), any(byte[].class), anyString());
         doNothing().when(r2StorageService).deleteFile(anyString());
     }
 
@@ -355,7 +356,7 @@ class MediaIntegrationTest extends AbstractMediaIntegrationTest {
 
         // Assert
         assertThat(resp.getStatusCode().value()).as("body=%s", resp.getBody()).isEqualTo(expectedStatus);
-        verify(r2StorageService).uploadFile(anyString(), any(), eq((long) FIVE_MB), anyString());
+        verify(r2StorageService).uploadFile(anyString(), argThat((byte[] b) -> b.length == FIVE_MB), anyString());
     }
 
     @ParameterizedTest(name = "{0} with a 5 MB + 1 byte JPEG → 413")
@@ -372,7 +373,7 @@ class MediaIntegrationTest extends AbstractMediaIntegrationTest {
 
         // Assert
         assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
-        verify(r2StorageService, never()).uploadFile(anyString(), any(), anyLong(), anyString());
+        verify(r2StorageService, never()).uploadFile(anyString(), any(byte[].class), anyString());
     }
 
     private record OwnerFixture(String token, UUID salonId) {}

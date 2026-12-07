@@ -596,7 +596,7 @@ class PublicSalonBookingInfoIT extends AbstractIntegrationTest {
 
         org.springframework.util.LinkedMultiValueMap<String, Object> body = new org.springframework.util.LinkedMultiValueMap<>();
         body.add("file", new org.springframework.core.io.ByteArrayResource(
-                new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0x00}) {
+                com.beautica.media.ImageFixtures.jpeg()) {
             @Override
             public String getFilename() {
                 return "a.jpg";

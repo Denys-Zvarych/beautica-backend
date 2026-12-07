@@ -83,7 +83,7 @@ class UserProfileAvatarIT extends AbstractMediaIntegrationTest {
     void stubStorage() {
         when(r2StorageService.isEnabled()).thenReturn(true);
         when(r2StorageService.buildPublicUrl(anyString())).thenAnswer(inv -> CDN + inv.getArgument(0));
-        doNothing().when(r2StorageService).uploadFile(anyString(), any(), anyLong(), anyString());
+        doNothing().when(r2StorageService).uploadFile(anyString(), any(byte[].class), anyString());
     }
 
     @ParameterizedTest(name = "{0}")
