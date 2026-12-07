@@ -117,7 +117,7 @@ class MasterTimeBlockServiceTest {
         service.create(ACTOR, MASTER_ID, valid());
 
         InOrder order = inOrder(authz, bookingGate, repository);
-        order.verify(authz).enforceCanManageMasterSchedule(ACTOR, master);
+        order.verify(authz).enforceCanManageMasterTimeBlocks(ACTOR, master);
         order.verify(bookingGate).lockMaster(MASTER_ID);
         order.verify(bookingGate).assertNoHeldBooking(eq(MASTER_ID), any(Instant.class), any(Instant.class));
         order.verify(repository).save(any(MasterTimeBlock.class));
@@ -227,7 +227,7 @@ class MasterTimeBlockServiceTest {
     @Test
     void should_throwForbidden_when_actorCannotManageMaster() {
         masterExists();
-        doThrow(new ForbiddenException("Access denied")).when(authz).enforceCanManageMasterSchedule(ACTOR, master);
+        doThrow(new ForbiddenException("Access denied")).when(authz).enforceCanManageMasterTimeBlocks(ACTOR, master);
 
         assertThatThrownBy(() -> service.create(ACTOR, MASTER_ID, valid())).isInstanceOf(ForbiddenException.class);
 

@@ -134,7 +134,7 @@ public class MasterTimeBlockService {
     }
 
     private void loadManageable(UUID actorId, UUID masterId) {
-        authz.enforceCanManageMasterSchedule(actorId, loadMaster(masterId));
+        authz.enforceCanManageMasterTimeBlocks(actorId, loadMaster(masterId));
     }
 
     private Master loadMaster(UUID masterId) {

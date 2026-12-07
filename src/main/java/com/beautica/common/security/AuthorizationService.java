@@ -706,6 +706,24 @@ public class AuthorizationService {
     }
 
     /**
+     * SCH-71 note-write gate (master calendar notes). Unlike {@link #enforceCanManageMasterSchedule}, the
+     * SALON_OWNER's own master row is ALSO manageable by the salon's admin: management access on the row's salon
+     * covers every salon-bound row. INDEPENDENT_MASTER rows stay self-only; a SALON_MASTER never has management
+     * access. Deliberately separate so the schedule-edit owner-row rule is unchanged.
+     */
+    public void enforceCanManageMasterTimeBlocks(UUID actorId, Master master) {
+        boolean allowed;
+        if (master.getMasterType() == MasterType.INDEPENDENT_MASTER) {
+            allowed = master.getUser() != null && master.getUser().getId().equals(actorId);
+        } else {
+            allowed = master.getSalon() != null && hasManagementAccess(master.getSalon().getId(), actorId);
+        }
+        if (!allowed) {
+            throw new ForbiddenException("Access denied");
+        }
+    }
+
+    /**
      * SpEL {@code @PreAuthorize} predicate for {@code POST /masters/&#123;masterId&#125;/bookings} —
      * the staff walk-in create (Phase 22.4, amendment A3). ONE predicate replaces the pair the
      * original phase body proposed, because amendment A2 removed {@code &#123;salonId&#125;} from the
