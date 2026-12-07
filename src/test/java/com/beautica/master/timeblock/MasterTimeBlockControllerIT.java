@@ -263,6 +263,25 @@ class MasterTimeBlockControllerIT extends AbstractIntegrationTest {
         }
     }
 
+    @ParameterizedTest(name = "200 chars padded with 2 spaces each side -> {0}; 201 trimmed -> 400")
+    @CsvSource({"200,201", "201,400"})
+    @DisplayName("description length is validated on the trimmed value and stored trimmed")
+    void should_validateTrimmedLength_when_descriptionHasSurroundingSpaces(int trimmedLength, int expected) throws Exception {
+        SeededMaster master = fixtures.seedIndependentMaster();
+        Instant from = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS);
+        String trimmed = "x".repeat(trimmedLength);
+
+        ResponseEntity<String> resp = postJson(master.masterId(), master.user(),
+                json(from, from.plus(1, ChronoUnit.HOURS), "  " + trimmed + "  "));
+
+        assertThat(resp.getStatusCode().value()).as("body=%s", resp.getBody()).isEqualTo(expected);
+        if (expected == 201) {
+            assertThat(objectMapper.readTree(resp.getBody()).path("data").path("description").asText()).isEqualTo(trimmed);
+        } else {
+            assertThat(objectMapper.readTree(resp.getBody()).path("errors").has("description")).isTrue();
+        }
+    }
+
     @Test
     @DisplayName("a whitespace-only description is 400 with a description field error")
     void should_return400_when_descriptionIsWhitespaceOnly() throws Exception {
