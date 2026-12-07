@@ -8,7 +8,9 @@ import com.github.benmanes.caffeine.cache.LoadingCache;
 import io.github.bucket4j.Bandwidth;
 import io.github.bucket4j.BandwidthBuilder;
 import io.github.bucket4j.Bucket;
+import io.github.bucket4j.TimeMeter;
 import jakarta.annotation.PostConstruct;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
@@ -300,6 +302,23 @@ public class RateLimitConfig {
     // while still blocking sustained abuse.
     @Value("${app.rate-limit.media-upload-capacity:10}")
     private long mediaUploadCapacity;
+
+    /** Phase 618 (MED-52) defaults: per-user portfolio burst, per-IP backstop burst, shared refill period. */
+    public static final long PORTFOLIO_UPLOAD_USER_DEFAULT_CAPACITY = 45;
+    public static final long PORTFOLIO_UPLOAD_IP_DEFAULT_CAPACITY = 120;
+    public static final long PORTFOLIO_UPLOAD_DEFAULT_REFILL_MINUTES = 15;
+
+    // Portfolio add/delete (POST/DELETE /media/portfolio[/{id}], /salons/{id}/portfolio[/{id}]) — MED-52.
+    // Per-user bucket (BookingRateLimitFilter, after JWT): 45 burst, greedy refill (one token per 20 s).
+    @Value("${app.rate-limit.portfolio-upload-user-capacity:" + PORTFOLIO_UPLOAD_USER_DEFAULT_CAPACITY + "}")
+    private long portfolioUploadUserCapacity;
+
+    // Per-IP backstop (AuthRateLimitFilter, before JWT): 120 burst, same refill period.
+    @Value("${app.rate-limit.portfolio-upload-ip-capacity:" + PORTFOLIO_UPLOAD_IP_DEFAULT_CAPACITY + "}")
+    private long portfolioUploadIpCapacity;
+
+    @Value("${app.rate-limit.portfolio-upload-refill-minutes:" + PORTFOLIO_UPLOAD_DEFAULT_REFILL_MINUTES + "}")
+    private long portfolioUploadRefillMinutes;
 
     // Per-IP cap for POST /api/v1/auth/verify-email (15-minute window).
     // 10 attempts per window is generous for legitimate users while still
@@ -977,6 +996,43 @@ public class RateLimitConfig {
         return bucketCache(DEFAULT_BUCKET_CACHE_SIZE, STANDARD_EVICTION, mediaUploadCapacity, ONE_MINUTE);
     }
 
+    /** Phase 618 (MED-52): per-USER portfolio add/delete bucket, consumed by {@link BookingRateLimitFilter}. */
+    @Bean
+    public LoadingCache<String, Bucket> portfolioUploadUserBuckets(ObjectProvider<TimeMeter> timeMeter) {
+        return portfolioBuckets(portfolioUploadUserCapacity, Duration.ofMinutes(portfolioUploadRefillMinutes),
+                timeMeter.getIfAvailable(() -> TimeMeter.SYSTEM_NANOTIME));
+    }
+
+    /** Phase 618 (MED-52): per-IP backstop for portfolio add/delete, consumed by {@code AuthRateLimitFilter}. */
+    @Bean
+    public LoadingCache<String, Bucket> portfolioUploadIpBuckets(ObjectProvider<TimeMeter> timeMeter) {
+        return portfolioBuckets(portfolioUploadIpCapacity, Duration.ofMinutes(portfolioUploadRefillMinutes),
+                timeMeter.getIfAvailable(() -> TimeMeter.SYSTEM_NANOTIME));
+    }
+
+    /**
+     * Greedy-refill bucket cache for the portfolio limits (one token per {@code period / capacity}, so a 429's
+     * Retry-After is a few seconds, never a whole window). Static so the filters' non-Spring constructors build
+     * the identical shape.
+     */
+    public static LoadingCache<String, Bucket> portfolioBuckets(long capacity, Duration period) {
+        return portfolioBuckets(capacity, period, TimeMeter.SYSTEM_NANOTIME);
+    }
+
+    /**
+     * Same as {@link #portfolioBuckets(long, Duration)} with an injectable {@link TimeMeter}: production uses the
+     * system nano clock (the default); tests register a {@code TimeMeter} bean to freeze or advance refill time.
+     */
+    public static LoadingCache<String, Bucket> portfolioBuckets(long capacity, Duration period, TimeMeter timeMeter) {
+        return Caffeine.newBuilder()
+                .maximumSize(DEFAULT_BUCKET_CACHE_SIZE)
+                .expireAfterAccess(period.plusMinutes(5))
+                .build(key -> Bucket.builder()
+                        .withCustomTimePrecision(timeMeter)
+                        .addLimit(bandwidthGreedyOf(capacity, period))
+                        .build());
+    }
+
     @Bean
     public LoadingCache<String, Bucket> verifyEmailBuckets() {
         return bucketCache(
@@ -1499,7 +1555,8 @@ public class RateLimitConfig {
      * slice loads none of them and refreshes cleanly, with no per-test mock or import needed.
      */
     @Bean
-    public BookingRateLimitFilter bookingRateLimitFilter(ObjectMapper objectMapper) {
+    public BookingRateLimitFilter bookingRateLimitFilter(ObjectMapper objectMapper,
+                                                        ObjectProvider<TimeMeter> portfolioTimeMeter) {
         // Direct call (not a LoadingCache<String, Bucket> parameter): this class declares many
         // beans of that exact generic type, so injecting by type would be ambiguous and resolve
         // only by lucky parameter-name matching. @Configuration is CGLIB-proxied, so this returns
@@ -1510,7 +1567,7 @@ public class RateLimitConfig {
                 staffBookingSmsBuckets(), selfDeleteBuckets(), salonMasterServicesReadBuckets(),
                 salonBoardReadBuckets(), notificationFeedBuckets(), catalogueBrowsePrincipalBuckets(),
                 catalogueBrowseBuckets(), catalogueBrowseAuthenticatedIpBuckets(), bookingLinkMutationBuckets(),
-                providerClientReadBuckets(), favoritesReadBuckets(), objectMapper);
+                providerClientReadBuckets(), favoritesReadBuckets(), portfolioUploadUserBuckets(portfolioTimeMeter), objectMapper);
     }
 
     /**
@@ -1527,6 +1584,14 @@ public class RateLimitConfig {
                 .build(key -> Bucket.builder()
                         .addLimit(bandwidthOf(capacity, refillPeriod))
                         .build());
+    }
+
+    /** Greedy twin of {@link #bandwidthOf}: tokens trickle back continuously instead of all at once per period. */
+    static Bandwidth bandwidthGreedyOf(long capacity, Duration period) {
+        return BandwidthBuilder.builder()
+                .capacity(capacity)
+                .refillGreedy(capacity, period)
+                .build();
     }
 
     private Bandwidth bandwidthOf(long capacity, Duration period) {

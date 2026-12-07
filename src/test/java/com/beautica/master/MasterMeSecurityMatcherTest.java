@@ -8,6 +8,7 @@ import com.beautica.auth.JwtTokenProvider;
 import com.beautica.auth.Role;
 import com.beautica.auth.TokensValidAfterCache;
 import com.beautica.booking.filter.BookingRateLimitFilter;
+import com.beautica.booking.filter.BookingRateLimitFilterTestFactory;
 import com.beautica.booking.service.SlotCalculationService;
 import com.beautica.common.security.AuthorizationService;
 import com.beautica.config.WebMvcTestSupport;
@@ -19,10 +20,6 @@ import com.beautica.user.UserService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.benmanes.caffeine.cache.LoadingCache;
 import io.github.bucket4j.Bucket;
-import jakarta.servlet.FilterChain;
-import jakarta.servlet.ServletException;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -41,7 +38,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
-import java.io.IOException;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
@@ -142,20 +138,7 @@ class MasterMeSecurityMatcherTest {
         @SuppressWarnings("unchecked")
         BookingRateLimitFilter bookingRateLimitFilter(ObjectMapper objectMapper) {
             LoadingCache<String, Bucket> dummy = Mockito.mock(LoadingCache.class);
-            return new BookingRateLimitFilter(dummy, dummy, dummy, dummy, dummy, dummy, dummy, dummy, dummy, dummy, dummy, dummy, dummy, dummy, objectMapper) {
-                @Override
-                protected void doFilterInternal(HttpServletRequest req,
-                                                HttpServletResponse res,
-                                                FilterChain chain)
-                        throws ServletException, IOException {
-                    chain.doFilter(req, res);
-                }
-
-                @Override
-                public boolean shouldNotFilter(HttpServletRequest request) {
-                    return true;
-                }
-            };
+            return BookingRateLimitFilterTestFactory.builder().withAll(dummy).buildPassThrough(objectMapper);
         }
     }
 

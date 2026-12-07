@@ -95,6 +95,8 @@ app:
     moderation-action-decision-capacity: 100000
     device-token-capacity: 100000
     media-upload-capacity: 100000
+    portfolio-upload-user-capacity: 100000
+    portfolio-upload-ip-capacity: 100000
     verify-email-capacity: 100000
     resend-verification-capacity: 100000
     forgot-password-capacity: 100000

@@ -215,8 +215,23 @@ class MediaControllerTest {
         verify(mediaService, never()).uploadPortfolioPhoto(any(), any());
     }
 
-    @ParameterizedTest(name = "POST /media/portfolio — 403 for {0} (phase 614: masters only)")
-    @EnumSource(value = Role.class, names = {"SALON_OWNER", "SALON_ADMIN"})
+    @ParameterizedTest(name = "POST /media/portfolio — role gate lets {0} through (phase 620: owner-as-master)")
+    @EnumSource(value = Role.class, names = {"SALON_OWNER", "INDEPENDENT_MASTER", "SALON_MASTER"})
+    void should_return201_when_masterOrOwnerUploadsPortfolio(Role role) throws Exception {
+        var actorId = UUID.randomUUID();
+        when(mediaService.uploadPortfolioPhoto(eq(actorId), any())).thenReturn(new MediaFileResponse(
+                UUID.randomUUID(), EntityType.MASTER, UUID.randomUUID(),
+                com.beautica.media.entity.MediaType.PORTFOLIO, "https://cdn.example/p.jpg", Instant.now()));
+
+        mockMvc.perform(multipart(PORTFOLIO_URL)
+                        .file(validJpegPart())
+                        .with(authenticatedAs(actorId, role))
+                        .with(csrf()))
+                .andExpect(status().isCreated());
+    }
+
+    @ParameterizedTest(name = "POST /media/portfolio — 403 for {0} (admin has no portfolio)")
+    @EnumSource(value = Role.class, names = {"SALON_ADMIN"})
     void should_return403_when_nonMasterUploadsPortfolio(Role role) throws Exception {
         mockMvc.perform(multipart(PORTFOLIO_URL)
                         .file(validJpegPart())
@@ -353,8 +368,22 @@ class MediaControllerTest {
                 .andExpect(status().isNotFound());
     }
 
+    @Test
+    @DisplayName("DELETE /media/portfolio/:id — SALON_OWNER passes the role gate (phase 620: owner-as-master) → 204")
+    void should_return204_when_ownerDeletesOwnMasterPortfolioPhoto() throws Exception {
+        var ownerId = UUID.randomUUID();
+        var mediaId = UUID.randomUUID();
+
+        mockMvc.perform(delete(PORTFOLIO_URL + "/" + mediaId)
+                        .with(authenticatedAs(ownerId, Role.SALON_OWNER))
+                        .with(csrf()))
+                .andExpect(status().isNoContent());
+
+        verify(mediaService).deletePortfolioPhoto(eq(ownerId), eq(mediaId));
+    }
+
     @ParameterizedTest(name = "DELETE /media/portfolio/:id — 403 for {0} (role gate, service never reached)")
-    @EnumSource(value = Role.class, names = {"SALON_OWNER", "SALON_ADMIN", "CLIENT"})
+    @EnumSource(value = Role.class, names = {"SALON_ADMIN", "CLIENT"})
     void should_return403_when_nonMasterDeletesViaMediaPortfolio(Role role) throws Exception {
         mockMvc.perform(delete(PORTFOLIO_URL + "/" + UUID.randomUUID())
                         .with(authenticatedAs(UUID.randomUUID(), role))
