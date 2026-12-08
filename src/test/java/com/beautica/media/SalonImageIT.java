@@ -76,7 +76,7 @@ class SalonImageIT extends AbstractMediaIntegrationTest {
             String url = inv.getArgument(0);
             return url.startsWith(CDN) ? Optional.of(url.substring(CDN.length())) : Optional.empty();
         });
-        doNothing().when(r2).uploadFile(anyString(), any(byte[].class), anyString());
+        doNothing().when(r2).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
     }
 
     // ── TC-1 / TC-2 ──────────────────────────────────────────────────────────────────────────
@@ -210,7 +210,7 @@ class SalonImageIT extends AbstractMediaIntegrationTest {
 
         assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(resp.getBody()).doesNotContain("LOGO").doesNotContain("COVER");
-        verify(r2, never()).uploadFile(anyString(), any(byte[].class), anyString());
+        verify(r2, never()).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
     }
 
     @Test
@@ -221,7 +221,7 @@ class SalonImageIT extends AbstractMediaIntegrationTest {
 
         assertThat(upload(o, "logo").getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(delete(o, "cover").getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-        verify(r2, never()).uploadFile(anyString(), any(byte[].class), anyString());
+        verify(r2, never()).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
     }
 
     @Test
@@ -237,7 +237,7 @@ class SalonImageIT extends AbstractMediaIntegrationTest {
                 new HttpEntity<>(body, bearerMultipartHeaders(o.token())), String.class);
 
         assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-        verify(r2, never()).uploadFile(anyString(), any(byte[].class), anyString());
+        verify(r2, never()).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
     }
 
     // ── row lock: strength + lock_timeout (perf audit cycle 1) ─────────────────────────────────

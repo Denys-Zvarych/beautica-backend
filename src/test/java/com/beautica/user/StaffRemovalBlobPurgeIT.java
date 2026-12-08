@@ -202,7 +202,7 @@ class StaffRemovalBlobPurgeIT extends AbstractIntegrationTest {
         when(r2.isEnabled()).thenReturn(true);
         when(r2.buildPublicUrl(anyString())).thenAnswer(inv -> "https://cdn.example/" + inv.getArgument(0));
         List<String> uploaded = new CopyOnWriteArrayList<>();
-        doAnswer(inv -> uploaded.add(inv.getArgument(0))).when(r2).uploadFile(anyString(), any(byte[].class), anyString());
+        doAnswer(inv -> uploaded.add(inv.getArgument(0))).when(r2).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         CountDownLatch disposalParked = new CountDownLatch(1);
         CountDownLatch resumeDisposal = new CountDownLatch(1);
         String disposalThread = "race-disposal";

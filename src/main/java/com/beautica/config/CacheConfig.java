@@ -13,6 +13,7 @@ import com.beautica.search.service.SearchSuggestionActivePlaces;
 import com.beautica.search.service.SearchSuggestionAvailability;
 import com.beautica.search.service.SearchSuggestionCatalogue;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.github.benmanes.caffeine.cache.Weigher;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.binder.cache.CaffeineCacheMetrics;
 import org.springframework.beans.factory.ObjectProvider;
@@ -24,6 +25,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 
 import java.time.Duration;
+import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
@@ -104,6 +106,21 @@ public class CacheConfig {
     public static final long SALON_BOOKING_SLUG_INFO_TTL_SECONDS = 30;
 
     /**
+     * Weight-bounded sizing for the two list-valued slot caches (perf audit LOW): weight = {@link #ENTRY_BASE_WEIGHT}
+     * + list size, so the retained heap is bounded by the cached ELEMENTS, not by an entry count that hides a
+     * 48-slot day behind a 1-slot one. {@code available-slots}: 80 000 units = the previous 2 500 entries x a
+     * realistic 24-slot day (+base), ~350 B/slot, so worst-case heap ~ 28 MB (was ~43 MB at 2 500 x 48 slots).
+     * {@code master-bookable-days}: 156 000 units = the previous 4 000 entries x a 31-date month page (+base),
+     * ~48 B/record, so worst-case heap ~ 7.5 MB (was ~12 MB). The 60 s TTL stays; hit behaviour is unchanged for
+     * realistic entries (the previous entry counts still fit), only pathological full-day lists evict earlier.
+     */
+    private static final int ENTRY_BASE_WEIGHT = 8;
+    private static final long AVAILABLE_SLOTS_MAX_WEIGHT = 80_000;
+    private static final long BOOKABLE_DAYS_MAX_WEIGHT = 156_000;
+    private static final Weigher<Object, Object> LIST_SIZE_WEIGHER =
+            (key, value) -> ENTRY_BASE_WEIGHT + (value instanceof Collection<?> c ? c.size() : 0);
+
+    /**
      * Per-cache TTL configuration using individual Caffeine caches.
      *
      * Cache inventory:
@@ -115,7 +132,7 @@ public class CacheConfig {
      *   service-type-by-id  — single service type by ID — 60 min TTL, max 500 entries
      *   ownerSalons         — salon list per owner, high-frequency read — 5 min TTL, max 1000 entries
      *   masterServices      — service list per master, public endpoint — 10 min TTL, max 500 entries
-     *   available-slots     — slot availability per master/date/service — 60 sec TTL, max 2500 entries
+     *   available-slots     — slot availability per master/date/service — 60 sec TTL, max weight 80 000 (8 + slots per entry)
      *   master-calendar     — paginated booking calendar per master/date range — 30 sec TTL, max 500 entries
      *   master-working-days — CLIENT-safe boolean working-day gating per master/from/to (Phase 15.11
      *                         GET /masters/{masterId}/working-days) — 60 sec TTL, max 500 entries; evicted
@@ -136,7 +153,7 @@ public class CacheConfig {
      *                         list; a List never equals a bare UUID, so the variants cannot collide)
      *                         (SlotCalculationService#getBookableWorkingDays, backs
      *                         GET /masters/{masterId}/working-days?serviceId=… AND the public
-     *                         GET /book/{slug}/bookable-days) — 60 sec TTL, max 4000, sync=true on the
+     *                         GET /book/{slug}/bookable-days) — 60 sec TTL, max weight 156 000 (8 + records per entry), sync=true on the
      *                         multi-service variant; evicted by master prefix on every schedule AND
      *                         booking write (masterId is the first key element in both variants)
      *   master-by-user      — stable userId→Master entity mapping; TTL-only eviction — 10 min TTL, max 500 entries
@@ -298,15 +315,17 @@ public class CacheConfig {
         // 60 s, so the entries alive at once <= distinct (master, date, service) lookups per minute across
         // ALL callers. One IP is capped at 60 req/min (AuthRateLimitFilter GUEST_AVAILABILITY_CAPACITY), so
         // a single scanner sweeping dates adds <= 60 entries per TTL window (2.4% of the cap); human use is
-        // single-digit taps/min/IP. 2500 entries therefore holds ~40 distinct lookups/s system-wide.
+        // single-digit taps/min/IP. The bound is by WEIGHT (AVAILABLE_SLOTS_MAX_WEIGHT = 80 000 units, weight =
+        // 8 + slots per entry), i.e. the previous 2 500 entries x a realistic 24-slot day, so ~40 distinct
+        // lookups/s system-wide still fit.
         // Bounded heap: an entry is a List<AvailableSlotResponse> (2 ZonedDateTime ~ 350 B/slot incl. the
-        // record). A 24 h day at the 30-min step is 48 slots ~ 17 KB (absolute ceiling); a realistic day
-        // (<= 24 slots) ~ 8 KB. Worst-case retained heap ~ 2500 x 17 KB ~ 43 MB, realistic ~ 20 MB —
-        // acceptable on the Railway container; the CaffeineCacheMetrics eviction gauge makes any further
-        // tuning data-driven.
+        // record). Worst-case retained heap = 80 000 units x ~350 B ~ 28 MB whatever the entry mix (a 48-slot day
+        // simply evicts earlier; it can no longer push 2 500 x 17 KB ~ 43 MB). The CaffeineCacheMetrics eviction
+        // gauge makes any further tuning data-driven.
         registerMetered(manager, meterRegistry, "available-slots",
                 Caffeine.newBuilder()
-                        .maximumSize(2500)
+                        .maximumWeight(AVAILABLE_SLOTS_MAX_WEIGHT)
+                        .weigher(LIST_SIZE_WEIGHER)
                         .expireAfterWrite(60, TimeUnit.SECONDS));
         manager.registerCustomCache("master-calendar",
                 Caffeine.newBuilder()
@@ -364,22 +383,20 @@ public class CacheConfig {
         // the window can flip a day from bookable to full. Cardinality is master × service × calendar
         // window (the mobile calendar pages by month), so it is sized like master-service-bookable.
         //
-        // SIZING (Perf MEDIUM-2). maximumSize counts ENTRIES, not weight, and unlike its neighbours (whose
-        // entry is a Boolean) an entry here is a List<MasterWorkingDayResponse>. That only makes 2 000
-        // entries a safe cap because the ENTRY SIZE is itself now bounded: SlotCalculationService
-        // #assertBookableSpan rejects a serviceId-mode span wider than 63 inclusive dates, so no entry can
-        // exceed 63 records (record of LocalDate + boolean ≈ 40 B, + list/array overhead ≈ 3 KB/entry).
-        // Worst-case retained heap ≈ 2 000 × 3 KB ≈ 6 MB — comfortable on the Railway container, and an
-        // order of magnitude below the 40-60 MB the uncapped 366-day window allowed. A maximumWeight +
-        // weigher is therefore NOT needed: the window cap subsumes it, and it keeps the sizing directly
-        // comparable to the sibling caches. If the span cap is ever raised, revisit BOTH numbers together.
+        // SIZING (Perf MEDIUM-2, re-bounded by weight in the release perf audit). Unlike its neighbours (whose
+        // entry is a Boolean) an entry here is a List<MasterWorkingDayResponse>, so the cache is bounded by
+        // WEIGHT (BOOKABLE_DAYS_MAX_WEIGHT = 156 000 units, weight = 8 + records per entry), not entry count.
+        // SlotCalculationService#assertBookableSpan additionally rejects a serviceId-mode span wider than 63
+        // inclusive dates, so no entry exceeds 63 records (record of LocalDate + boolean ≈ 48 B).
+        // Worst-case retained heap = 156 000 units x ~48 B ≈ 7.5 MB whatever the entry mix.
         //
         // 730-day horizon: the calendar can now page ~24 months instead of ~6, so the distinct windows per
-        // (master, service) quadrupled (the 63-date entry bound is unchanged). Raised 2000 -> 4000; worst-case
-        // retained heap ≈ 4 000 × 3 KB ≈ 12 MB.
+        // (master, service) quadrupled (the 63-date entry bound is unchanged). The weight cap equals the former
+        // 4 000 entries x a 31-date month page (+ base); if the span cap is ever raised, revisit it together.
         registerMetered(manager, meterRegistry, "master-bookable-days",
                 Caffeine.newBuilder()
-                        .maximumSize(4000)
+                        .maximumWeight(BOOKABLE_DAYS_MAX_WEIGHT)
+                        .weigher(LIST_SIZE_WEIGHER)
                         .expireAfterWrite(60, TimeUnit.SECONDS));
         manager.registerCustomCache("master-by-user",
                 Caffeine.newBuilder()

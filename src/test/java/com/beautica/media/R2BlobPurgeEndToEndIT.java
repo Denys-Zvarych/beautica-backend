@@ -118,7 +118,7 @@ class R2BlobPurgeEndToEndIT extends AbstractMediaIntegrationTest {
             String url = inv.getArgument(0);
             return url.startsWith(CDN) ? Optional.of(url.substring(CDN.length())) : Optional.empty();
         });
-        doNothing().when(r2).uploadFile(anyString(), any(byte[].class), anyString());
+        doNothing().when(r2).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         doNothing().when(r2).deleteFile(anyString());
         when(r2.deleteFiles(any())).thenReturn(Set.of());
     }

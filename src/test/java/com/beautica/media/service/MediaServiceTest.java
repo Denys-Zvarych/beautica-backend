@@ -182,7 +182,7 @@ class MediaServiceTest {
 
     /** The storage-enabled probe ({@code isEnabled}) is allowed; any blob write/delete is not. */
     private void verifyNoStorageWrites() {
-        verify(r2, never()).uploadFile(any(), any(byte[].class), any());
+        verify(r2, never()).uploadFile(any(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), any());
         verify(r2, never()).deleteFile(any());
         verify(r2, never()).deleteFiles(any());
         verify(r2, never()).buildPublicUrl(any());
@@ -216,7 +216,7 @@ class MediaServiceTest {
 
         verifyNoInteractions(userRepo, mediaRepo);
         verify(r2, never()).deleteFile(any());
-        verify(r2, never()).uploadFile(any(), any(byte[].class), any());
+        verify(r2, never()).uploadFile(any(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), any());
     }
 
     @Test
@@ -232,7 +232,7 @@ class MediaServiceTest {
 
         verifyNoInteractions(userRepo, mediaRepo, salonRepo);
         verify(r2, never()).deleteFile(any());
-        verify(r2, never()).uploadFile(any(), any(byte[].class), any());
+        verify(r2, never()).uploadFile(any(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), any());
     }
 
     @Test
@@ -249,7 +249,7 @@ class MediaServiceTest {
         verify(file, never()).getInputStream();
         verify(file, never()).getBytes();
         verify(r2, never()).isEnabled();
-        verify(r2, never()).uploadFile(any(), any(byte[].class), any());
+        verify(r2, never()).uploadFile(any(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), any());
     }
 
     // ---------------------------------------------------------------- magic bytes
@@ -265,7 +265,7 @@ class MediaServiceTest {
 
         service.uploadAvatar(userId, jpegFile());
 
-        verify(r2).uploadFile(anyString(), any(byte[].class), eq("image/jpeg"));
+        verify(r2).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), eq("image/jpeg"));
     }
 
     @Test
@@ -279,7 +279,7 @@ class MediaServiceTest {
 
         service.uploadAvatar(userId, pngFile());
 
-        verify(r2).uploadFile(anyString(), any(byte[].class), eq("image/png"));
+        verify(r2).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), eq("image/png"));
     }
 
     @Test
@@ -293,7 +293,7 @@ class MediaServiceTest {
 
         service.uploadAvatar(userId, webpFile());
 
-        verify(r2).uploadFile(anyString(), any(byte[].class), eq("image/webp"));
+        verify(r2).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), eq("image/webp"));
     }
 
     @Test
@@ -310,7 +310,7 @@ class MediaServiceTest {
         org.mockito.Mockito.doAnswer(inv -> {
             uploaded.set(inv.getArgument(1));
             return null;
-        }).when(r2).uploadFile(anyString(), any(byte[].class), eq("image/jpeg"));
+        }).when(r2).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), eq("image/jpeg"));
 
         service.uploadAvatar(userId, file);
 
@@ -331,7 +331,7 @@ class MediaServiceTest {
                 .isInstanceOf(BusinessException.class);
 
         verify(file, times(1)).getInputStream();
-        verify(r2, never()).uploadFile(any(), any(byte[].class), any());
+        verify(r2, never()).uploadFile(any(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), any());
     }
 
     @Test
@@ -432,7 +432,7 @@ class MediaServiceTest {
 
         // Detected MIME — not the client header — is passed downstream.
         ArgumentCaptor<String> keyCaptor = ArgumentCaptor.forClass(String.class);
-        verify(r2).uploadFile(keyCaptor.capture(), any(byte[].class), eq("image/jpeg"));
+        verify(r2).uploadFile(keyCaptor.capture(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), eq("image/jpeg"));
         assertThat(keyCaptor.getValue())
                 .startsWith("avatars/" + userId + "/")
                 .endsWith(".jpg");
@@ -456,7 +456,7 @@ class MediaServiceTest {
         // The locked write step (findByIdForUpdate on the MANAGED user — no save(), dirty checking flushes it)
         // runs after the upload; the superseded blob is purged only after that write commits.
         InOrder inOrder = inOrder(r2, userRepo);
-        inOrder.verify(r2).uploadFile(anyString(), any(byte[].class), eq("image/jpeg"));
+        inOrder.verify(r2).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), eq("image/jpeg"));
         inOrder.verify(userRepo).findByIdForUpdate(userId);
         inOrder.verify(r2).deleteFiles(List.of("avatars/" + userId + "/old.jpg"));
         assertThat(user.getAvatarR2Key()).startsWith("avatars/" + userId + "/").isNotEqualTo("avatars/" + userId + "/old.jpg");
@@ -819,7 +819,7 @@ class MediaServiceTest {
         MediaFileResponse response = service.uploadPortfolioPhoto(actorId, jpegFile());
 
         ArgumentCaptor<String> keyCaptor = ArgumentCaptor.forClass(String.class);
-        verify(r2).uploadFile(keyCaptor.capture(), any(byte[].class), eq("image/jpeg"));
+        verify(r2).uploadFile(keyCaptor.capture(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), eq("image/jpeg"));
         assertThat(keyCaptor.getValue())
                 .startsWith("portfolio/independent/" + masterId + "/")
                 .endsWith(".jpg");
@@ -865,7 +865,7 @@ class MediaServiceTest {
         assertThatThrownBy(() -> service.uploadPortfolioPhoto(actorId, jpegFile()))
                 .isInstanceOf(PortfolioLimitReachedException.class);
 
-        verify(r2, never()).uploadFile(anyString(), any(byte[].class), anyString());
+        verify(r2, never()).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         verify(r2, never()).deleteFile(anyString());
         verify(masterRepo, never()).lockIdForUpdate(any());
         verify(txWrite, never()).execute(any());
@@ -927,7 +927,7 @@ class MediaServiceTest {
         MediaFileResponse response = service.uploadPortfolioPhoto(actorId, jpegFile());
 
         ArgumentCaptor<String> keyCaptor = ArgumentCaptor.forClass(String.class);
-        verify(r2).uploadFile(keyCaptor.capture(), any(byte[].class), eq("image/jpeg"));
+        verify(r2).uploadFile(keyCaptor.capture(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), eq("image/jpeg"));
         assertThat(keyCaptor.getValue()).startsWith("portfolio/independent/" + masterId + "/");
         assertThat(response.entityType()).isEqualTo(EntityType.MASTER);
         assertThat(response.entityId()).isEqualTo(masterId);
@@ -943,7 +943,7 @@ class MediaServiceTest {
                 .isInstanceOf(ForbiddenException.class)
                 .hasMessageContaining("No master profile found");
 
-        verify(r2, never()).uploadFile(anyString(), any(byte[].class), anyString());
+        verify(r2, never()).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
     }
 
     @Test
@@ -957,7 +957,7 @@ class MediaServiceTest {
                 .hasMessageContaining("No master profile found");
 
         // The R2 upload runs only AFTER the target resolves — it must never be reached.
-        verify(r2, never()).uploadFile(anyString(), any(byte[].class), anyString());
+        verify(r2, never()).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         verifyNoInteractions(mediaRepo);
     }
 
@@ -1075,7 +1075,7 @@ class MediaServiceTest {
         InOrder order = inOrder(authz, salonRepo, r2, mediaRepo);
         order.verify(authz).enforceCanManageSalon(actorId, salonId);
         order.verify(mediaRepo).countPortfolioOfActiveSalon(salonId);
-        order.verify(r2).uploadFile(anyString(), any(byte[].class), eq("image/jpeg"));
+        order.verify(r2).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), eq("image/jpeg"));
         order.verify(salonRepo).lockIsActiveForUpdate(salonId);
         order.verify(mediaRepo).countByEntityTypeAndEntityIdAndMediaType(EntityType.SALON, salonId, MediaType.PORTFOLIO);
         order.verify(mediaRepo).save(any(MediaFile.class));
@@ -1171,7 +1171,7 @@ class MediaServiceTest {
         assertThatThrownBy(() -> service.uploadSalonPortfolioPhoto(UUID.randomUUID(), salonId, jpegFile()))
                 .isInstanceOf(PortfolioLimitReachedException.class);
 
-        verify(r2, never()).uploadFile(anyString(), any(byte[].class), anyString());
+        verify(r2, never()).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         verify(r2, never()).deleteFile(anyString());
         verify(salonRepo, never()).lockIsActiveForUpdate(any());
         verify(txWrite, never()).execute(any());
@@ -1479,7 +1479,7 @@ class MediaServiceTest {
     /** The single key the upload sent to R2. */
     private String capturedUploadKey() {
         ArgumentCaptor<String> keyCaptor = ArgumentCaptor.forClass(String.class);
-        verify(r2).uploadFile(keyCaptor.capture(), any(byte[].class), eq("image/jpeg"));
+        verify(r2).uploadFile(keyCaptor.capture(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), eq("image/jpeg"));
         return keyCaptor.getValue();
     }
 
@@ -1502,7 +1502,7 @@ class MediaServiceTest {
         service.uploadAvatar(userId, attack);
 
         ArgumentCaptor<String> keyCaptor = ArgumentCaptor.forClass(String.class);
-        verify(r2).uploadFile(keyCaptor.capture(), any(byte[].class), eq("image/jpeg"));
+        verify(r2).uploadFile(keyCaptor.capture(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), eq("image/jpeg"));
         String key = keyCaptor.getValue();
         assertThat(key).doesNotContain("..");
         assertThat(key).doesNotContain("passwd");
@@ -1585,7 +1585,7 @@ class MediaServiceTest {
         user.setAvatarUrl("https://r2/old.jpg");
         lenient().when(userRepo.findById(userId)).thenReturn(Optional.of(user));
         doThrow(new BusinessException(HttpStatus.BAD_GATEWAY, "R2 upload failed"))
-                .when(r2).uploadFile(anyString(), any(byte[].class), anyString());
+                .when(r2).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
 
         assertThatThrownBy(() -> service.uploadAvatar(userId, jpegFile()))
                 .isInstanceOf(BusinessException.class);
@@ -1616,7 +1616,7 @@ class MediaServiceTest {
                 .isInstanceOf(IllegalStateException.class);
 
         ArgumentCaptor<String> uploaded = ArgumentCaptor.forClass(String.class);
-        verify(r2).uploadFile(uploaded.capture(), any(byte[].class), anyString());
+        verify(r2).uploadFile(uploaded.capture(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         verify(r2).deleteFile(uploaded.getValue());
         verify(r2, never()).deleteFile(oldKey);
     }
@@ -2064,7 +2064,7 @@ class MediaServiceTest {
 
     private String capturedUploadedKey() {
         ArgumentCaptor<String> key = ArgumentCaptor.forClass(String.class);
-        verify(r2).uploadFile(key.capture(), any(byte[].class), anyString());
+        verify(r2).uploadFile(key.capture(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         return key.getValue();
     }
 
@@ -2096,7 +2096,7 @@ class MediaServiceTest {
         service.uploadServicePhoto(ACTOR_ID, id, jpegFile());
 
         var order = inOrder(r2, serviceRepo, servicePhotoBlobPurger);
-        order.verify(r2).uploadFile(anyString(), any(byte[].class), eq("image/jpeg"));
+        order.verify(r2).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), eq("image/jpeg"));
         order.verify(serviceRepo).findByIdForUpdate(id);
         order.verify(servicePhotoBlobPurger).purgeAfterCommit(id, oldKey);
         verify(r2, never()).deleteFile(any());
@@ -2114,7 +2114,7 @@ class MediaServiceTest {
 
         verify(r2, never()).deleteFile(any());
         verify(servicePhotoBlobPurger).purgeAfterCommit(id, null);
-        verify(r2).uploadFile(anyString(), any(byte[].class), anyString());
+        verify(r2).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
     }
 
     @Test
@@ -2125,7 +2125,7 @@ class MediaServiceTest {
         String oldUrl = "https://cdn.test/" + oldKey;
         var def = definition(id, oldUrl, oldKey);
         givenActiveLockedDefinition(id, def);
-        doThrow(new IllegalStateException("r2 down")).when(r2).uploadFile(anyString(), any(byte[].class), anyString());
+        doThrow(new IllegalStateException("r2 down")).when(r2).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
 
         assertThatThrownBy(() -> service.uploadServicePhoto(ACTOR_ID, id, jpegFile()))
                 .isInstanceOf(IllegalStateException.class);
@@ -2436,5 +2436,21 @@ class MediaServiceTest {
         } finally {
             TransactionSynchronizationManager.clearSynchronization();
         }
+    }
+
+    @Test
+    @DisplayName("SniffedUpload and ValidatedImage reject a length outside 0 < length <= array.length")
+    void should_rejectLength_when_outsideTheArray() {
+        byte[] array = new byte[8];
+
+        assertThatThrownBy(() -> new MediaService.SniffedUpload("image/jpeg", array, 9))
+                .isInstanceOf(IndexOutOfBoundsException.class);
+        assertThatThrownBy(() -> new MediaService.SniffedUpload("image/jpeg", array, 0))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new com.beautica.media.validation.ValidatedImage(array, 9, 1, 1, "image/jpeg"))
+                .isInstanceOf(IndexOutOfBoundsException.class);
+        assertThatThrownBy(() -> new com.beautica.media.validation.ValidatedImage(array, -1, 1, 1, "image/jpeg"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(new MediaService.SniffedUpload("image/jpeg", array, 8).length()).isEqualTo(8);
     }
 }

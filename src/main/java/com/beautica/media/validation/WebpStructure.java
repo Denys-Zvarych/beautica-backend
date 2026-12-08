@@ -88,15 +88,15 @@ final class WebpStructure {
         if (bitstream == null || (vp8x && (canvas[0] != bitstream[0] || canvas[1] != bitstream[1]))) {
             throw ImageRejection.malformed();
         }
-        byte[] out = spans.result();
+        int length = spans.compact();
         if (spans.anyDropped()) {
-            rewriteHeader(out, vp8x);
+            rewriteHeader(b, length, vp8x);
         }
-        return new ValidatedImage(out, bitstream[0], bitstream[1], "image/webp");
+        return new ValidatedImage(b, length, bitstream[0], bitstream[1], "image/webp");
     }
 
-    private static void rewriteHeader(byte[] out, boolean vp8x) {
-        long riffSize = out.length - 8L;
+    private static void rewriteHeader(byte[] out, int length, boolean vp8x) {
+        long riffSize = length - 8L;
         for (int i = 0; i < 4; i++) {
             out[4 + i] = (byte) (riffSize >>> (8 * i));
         }

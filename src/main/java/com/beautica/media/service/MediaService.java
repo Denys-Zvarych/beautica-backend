@@ -82,7 +82,7 @@ import java.util.function.Supplier;
  * what gets passed to {@link R2StorageService#uploadFile} and stored as the extension.
  *
  * <p><b>Upload bytes.</b> The part is read ONCE into an exactly-sized array (≤ 5 MB); R2 receives the validated
- * bytes through {@link R2StorageService#uploadFile(String, byte[], String)}.
+ * bytes through {@link R2StorageService#uploadFile(String, byte[], int, String)}.
  *
  * <p><b>Transaction scoping (Perf MEDIUM #1 + #2).</b> There is no class-level
  * {@link Transactional} annotation — R2 HTTP calls (which can block up to the 30 s
@@ -306,7 +306,7 @@ public class MediaService {
         // blob is untouched, so a failed upload leaves the old avatar fully intact (same flow as the
         // service photo — see uploadServicePhoto).
         String newKey = buildKey(avatarPrefix(userId), detectedMime);
-        r2.uploadFile(newKey, upload.bytes(), detectedMime);
+        r2.uploadFile(newKey, upload.array(), upload.length(), detectedMime);
         String newUrl = r2.buildPublicUrl(newKey);
 
         // Step 3 — short write tx: row-lock the user, read the CURRENT pointers (whatever a concurrent
@@ -463,7 +463,7 @@ public class MediaService {
         requireActiveServiceDefinition(serviceDefId);
 
         String newKey = buildKey("services/" + serviceDefId + "/", upload.mime());
-        r2.uploadFile(newKey, upload.bytes(), upload.mime());
+        r2.uploadFile(newKey, upload.array(), upload.length(), upload.mime());
         String newUrl = r2.buildPublicUrl(newKey);
 
         PhotoResult result;
@@ -618,7 +618,7 @@ public class MediaService {
         salonService.get().requireOwnedActiveSalon(actorId, salonId);
 
         String newKey = buildKey(slot.keyPrefix(salonId), upload.mime());
-        r2.uploadFile(newKey, upload.bytes(), upload.mime());
+        r2.uploadFile(newKey, upload.array(), upload.length(), upload.mime());
         String newUrl = r2.buildPublicUrl(newKey);
 
         try {
@@ -737,7 +737,7 @@ public class MediaService {
     private MediaFileResponse storePortfolioPhoto(
             UUID actorId, PortfolioTarget target, MultipartFile file, SniffedUpload upload) {
         String key = buildKey(target.prefix(), upload.mime());
-        r2.uploadFile(key, upload.bytes(), upload.mime());
+        r2.uploadFile(key, upload.array(), upload.length(), upload.mime());
         String publicUrl = r2.buildPublicUrl(key);
 
         MediaFile saved;
@@ -1304,8 +1304,16 @@ public class MediaService {
     /** Resolved owning entity for a portfolio upload — value object, no identity. */
     private record PortfolioTarget(EntityType entityType, UUID entityId, String prefix) {}
 
-    /** The validated, metadata-stripped upload bytes (what R2 receives) with the detected MIME. */
-    private record SniffedUpload(String mime, byte[] bytes) {}
+    /** The validated, metadata-stripped upload (what R2 receives): {@code bytes[0, length)} with the detected MIME. */
+    record SniffedUpload(String mime, byte[] array, int length) {
+        /** {@code array} may hold stripped leftovers past {@code length}; only {@code array[0, length)} may be stored. */
+        SniffedUpload {
+            if (length <= 0) {
+                throw new IllegalArgumentException("length must be positive");
+            }
+            java.util.Objects.checkFromIndexSize(0, length, array.length);
+        }
+    }
 
     /**
      * The single validation choke point of all 5 upload endpoints (phase 615): reads the (5 MB-capped) part once,
@@ -1328,7 +1336,7 @@ public class MediaService {
         // Phase 615: the one structural gate for all 5 upload endpoints (MED-40..42); the validated bytes are
         // what reaches R2, never the raw part.
         ValidatedImage image = ImageStructureValidator.validate(raw, mime);
-        return new SniffedUpload(image.mime(), image.bytes());
+        return new SniffedUpload(image.mime(), image.array(), image.length());
     }
 
     /**
