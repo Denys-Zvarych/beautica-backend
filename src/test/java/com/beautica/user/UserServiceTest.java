@@ -694,6 +694,21 @@ class UserServiceTest {
         assertThat(user.getLocationNote()).isEqualTo("yellow building");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"", "   "})
+    @DisplayName("updateProfile (CLIENT) — a blank locationNote clears the stored note to null")
+    void should_clearLocationNote_when_blankLocationNoteSent(String blank) {
+        UUID userId = UUID.randomUUID();
+        User user = buildUser(userId, "c-clear@example.com", Role.CLIENT, "Test", "Client", "+380501111112");
+        user.setLocationNote("old note");
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+
+        userService.updateProfile(userId, new UpdateProfileRequest(null, null, null,
+                null, null, null, null, blank, null, null));
+
+        assertThat(user.getLocationNote()).isNull();
+    }
+
     @Test
     @DisplayName("updateProfile (CLIENT) — a null cityId in the PATCH RETAINS the pre-existing city/district FK and denorm strings (regression: writeLocalityFields FK-wipe bug)")
     void should_retainCityId_when_clientPatchesWithNullCityId() {
