@@ -148,22 +148,31 @@ public class R2StorageService {
      * {@link #uploadFile(String, InputStream, long, String)}.
      */
     public void uploadFile(String key, byte[] bytes, String contentType) {
+        uploadFile(key, bytes, bytes.length, contentType);
+    }
+
+    /**
+     * The single implementation behind the byte-array uploads: uploads {@code bytes[0, length)} without copying (the
+     * array may carry trailing slack after in-place metadata stripping).
+     */
+    public void uploadFile(String key, byte[] bytes, int length, String contentType) {
+        java.util.Objects.checkFromIndexSize(0, length, bytes.length);
         if (!r2Enabled) {
-            log.warn("uploadFile(key=[key omitted], size={}B){}", bytes.length, DISABLED_SUFFIX);
+            log.warn("uploadFile(key=[key omitted], size={}B){}", length, DISABLED_SUFFIX);
             return;
         }
         PutObjectRequest request = PutObjectRequest.builder()
                 .bucket(bucketName)
                 .key(key)
                 .contentType(contentType)
-                .contentLength((long) bytes.length)
+                .contentLength((long) length)
                 .cacheControl(IMMUTABLE_CACHE_CONTROL)
                 .build();
         try {
             // No defensive copy (RequestBody.fromBytes clones; fromBytesDirect is private in SDK 2.44.4): the
             // validated array is request-private and never mutated, so a provider over it is safe and re-readable.
             s3Client.get().putObject(request, RequestBody.fromContentProvider(
-                    () -> new java.io.ByteArrayInputStream(bytes), bytes.length, contentType));
+                    () -> new java.io.ByteArrayInputStream(bytes, 0, length), length, contentType));
         } catch (S3Exception | SdkClientException ex) {
             r2Failure("upload", ex);
             throw new BusinessException(HttpStatus.BAD_GATEWAY, UPLOAD_FAILED_MESSAGE);

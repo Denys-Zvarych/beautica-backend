@@ -101,7 +101,7 @@ class MediaServiceKeyUniquenessTest {
         service.uploadAvatar(userId, new MockMultipartFile("file", "a.jpg", "image/jpeg", sameBytes));
         service.uploadAvatar(userId, new MockMultipartFile("file", "a.jpg", "image/jpeg", sameBytes));
 
-        verify(r2, times(2)).uploadFile(keys.capture(), any(byte[].class), anyString());
+        verify(r2, times(2)).uploadFile(keys.capture(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         List<String> uploaded = keys.getAllValues();
         assertThat(uploaded).hasSize(2).doesNotHaveDuplicates();
         Pattern shape = Pattern.compile(

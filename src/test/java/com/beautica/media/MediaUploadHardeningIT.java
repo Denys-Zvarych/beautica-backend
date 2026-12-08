@@ -70,7 +70,8 @@ class MediaUploadHardeningIT extends AbstractMediaIntegrationTest {
     @Override protected ObjectMapper objectMapper() { return objectMapper; }
     @Override protected PasswordEncoder passwordEncoder() { return passwordEncoder; }
 
-    private record Put(String key, byte[] bytes, long length, String contentType) {}
+    /** {@code bytes} = the first {@code length} bytes of what R2 was handed; {@code arrayLength} = the backing array's size. */
+    private record Put(String key, byte[] bytes, long length, String contentType, int arrayLength) {}
 
     private final List<Put> puts = new CopyOnWriteArrayList<>();
     private String ownerToken;
@@ -86,10 +87,12 @@ class MediaUploadHardeningIT extends AbstractMediaIntegrationTest {
         when(r2.isEnabled()).thenReturn(true);
         when(r2.buildPublicUrl(anyString())).thenAnswer(inv -> "https://cdn.example/" + inv.getArgument(0));
         doAnswer(inv -> {
-            byte[] stored = inv.getArgument(1);
-            puts.add(new Put(inv.getArgument(0), stored, stored.length, inv.getArgument(2)));
+            byte[] array = inv.getArgument(1);
+            int length = inv.getArgument(2);
+            puts.add(new Put(inv.getArgument(0), java.util.Arrays.copyOf(array, length), length,
+                    inv.getArgument(3), array.length));
             return null;
-        }).when(r2).uploadFile(anyString(), any(byte[].class), anyString());
+        }).when(r2).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
 
         ServiceTestFixtures fixtures = new ServiceTestFixtures(restTemplate, jdbcTemplate, objectMapper, passwordEncoder);
         ownerToken = fixtures.createSalonOwnerAndGetToken("p615-owner-" + System.nanoTime() + "@beautica.test");
@@ -226,8 +229,10 @@ class MediaUploadHardeningIT extends AbstractMediaIntegrationTest {
         String stored = new String(put.bytes(), StandardCharsets.ISO_8859_1);
         assertThat(stored).doesNotContain("Exif").doesNotContain("GPS").doesNotContain("xmpmeta")
                 .contains("JFIF").contains("ICC_PROFILE");
-        assertThat(put.length()).isEqualTo(put.bytes().length);
-        assertThat(put.bytes()).isEqualTo(ImageFixtures.jpegWithSegments(64, 64, 0xC0, ImageFixtures.iccSegment()));
+        byte[] expectedStripped = ImageFixtures.jpegWithSegments(64, 64, 0xC0, ImageFixtures.iccSegment());
+        assertThat(put.length()).as("uploaded length == stripped length").isEqualTo(expectedStripped.length);
+        assertThat(put.arrayLength()).as("stripped in place: no second array").isGreaterThan(expectedStripped.length);
+        assertThat(put.bytes()).isEqualTo(expectedStripped);
     }
 
     @ParameterizedTest
@@ -299,6 +304,24 @@ class MediaUploadHardeningIT extends AbstractMediaIntegrationTest {
         long riffSize = (put.bytes()[4] & 0xFFL) | ((put.bytes()[5] & 0xFFL) << 8)
                 | ((put.bytes()[6] & 0xFFL) << 16) | ((put.bytes()[7] & 0xFFL) << 24);
         assertThat(riffSize).isEqualTo(put.bytes().length - 8L);
+    }
+
+    @ParameterizedTest
+    @MethodSource("endpoints")
+    @DisplayName("WebP whose EXIF chunk is LAST: R2 is handed length == stripped length and no Exif in array[0, length)")
+    void should_handOffStrippedLengthOnly_when_webpEndsWithExifChunk(String endpoint) {
+        byte[] clean = ImageFixtures.webpVp8x(0x20, 64, 64, ImageFixtures.losslessChunk(64, 64));
+        byte[] dirty = ImageFixtures.webpVp8x(0x20 | 0x08, 64, 64, ImageFixtures.losslessChunk(64, 64),
+                ImageFixtures.webpChunk("EXIF", u8("Exif\0\0GPSLatitude")));
+
+        postOk(endpoint, dirty);
+
+        Put put = puts.get(0);
+        assertThat(put.length()).as("uploaded length == stripped length").isEqualTo(clean.length);
+        assertThat(put.arrayLength()).as("the stripped tail stays past length in the backing array")
+                .isEqualTo(dirty.length);
+        assertThat(new String(put.bytes(), StandardCharsets.ISO_8859_1)).doesNotContain("Exif");
+        assertThat(put.bytes()[4] & 0xFF).isEqualTo((clean.length - 8) & 0xFF);
     }
 
     /** MED-E11: a direct-API JPEG whose EXIF orientation is not 1 is stored without it (the orientation is lost). */

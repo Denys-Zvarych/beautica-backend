@@ -109,7 +109,7 @@ class MediaServiceSalonImageTest {
 
         assertThat(result).isSameAs(body);
         ArgumentCaptor<String> newKey = ArgumentCaptor.forClass(String.class);
-        verify(r2).uploadFile(newKey.capture(), any(byte[].class), eq("image/jpeg"));
+        verify(r2).uploadFile(newKey.capture(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), eq("image/jpeg"));
         assertThat(newKey.getValue()).startsWith("salons/" + salonId + "/logo/").endsWith(".jpg");
         verify(salonService).requireOwnedActiveSalon(ownerId, salonId);
         verify(r2).deleteFiles(List.of(oldKey));
@@ -155,7 +155,7 @@ class MediaServiceSalonImageTest {
                 .isInstanceOf(TransactionSystemException.class);
 
         ArgumentCaptor<String> newKey = ArgumentCaptor.forClass(String.class);
-        verify(r2).uploadFile(newKey.capture(), any(byte[].class), anyString());
+        verify(r2).uploadFile(newKey.capture(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         verify(r2).deleteFile(newKey.getValue());
     }
 
@@ -221,7 +221,7 @@ class MediaServiceSalonImageTest {
         assertThatThrownBy(() -> service.uploadSalonImage(ownerId, salonId, SalonImageSlot.LOGO, jpegFile()))
                 .isInstanceOf(com.beautica.common.exception.ForbiddenException.class);
 
-        verify(r2, never()).uploadFile(anyString(), any(byte[].class), anyString());
+        verify(r2, never()).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
     }
 
     @Test

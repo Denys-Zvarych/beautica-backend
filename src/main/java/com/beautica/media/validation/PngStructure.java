@@ -79,7 +79,7 @@ final class PngStructure {
                 if (!idatSeen || length != 0 || end != b.length) {
                     throw ImageRejection.malformed();
                 }
-                return new ValidatedImage(spans.result(), (int) width, (int) height, "image/png");
+                return new ValidatedImage(b, spans.compact(), (int) width, (int) height, "image/png");
             } else {
                 requireAllowedAncillary(type, length);
                 idatEnded = idatSeen;

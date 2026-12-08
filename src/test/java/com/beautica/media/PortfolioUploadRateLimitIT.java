@@ -90,7 +90,7 @@ class PortfolioUploadRateLimitIT extends AbstractMediaIntegrationTest {
         reset(r2);
         when(r2.isEnabled()).thenReturn(true);
         when(r2.buildPublicUrl(anyString())).thenAnswer(inv -> "https://cdn.example/" + inv.getArgument(0));
-        doNothing().when(r2).uploadFile(anyString(), any(byte[].class), anyString());
+        doNothing().when(r2).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         doNothing().when(r2).deleteFile(anyString());
     }
 

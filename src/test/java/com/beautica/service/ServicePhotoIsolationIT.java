@@ -55,7 +55,7 @@ class ServicePhotoIsolationIT extends AbstractServicePhotoIT {
         assertThat(del.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
         assertThat(photoKey(serviceA)).isEqualTo(keyBefore);
         assertThat(photoUrl(serviceA)).isEqualTo(urlBefore);
-        verify(r2, never()).uploadFile(anyString(), any(byte[].class), anyString());
+        verify(r2, never()).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         assertThat(deletedKeys()).isEmpty();
     }
 

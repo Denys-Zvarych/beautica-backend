@@ -208,7 +208,7 @@ class SalonPortfolioSecurityIT extends AbstractMediaIntegrationTest {
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM media_files WHERE entity_type = 'SALON' AND entity_id = ?", Integer.class, salonId))
                 .as("no row added to the inactive salon").isEqualTo(1);
-        verify(r2, never()).uploadFile(anyString(), any(byte[].class), anyString());
+        verify(r2, never()).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
     }
 
     @Test
@@ -256,7 +256,7 @@ class SalonPortfolioSecurityIT extends AbstractMediaIntegrationTest {
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM media_files WHERE uploader_id = ?", Integer.class, ownerId))
                 .as("no new row from the owner").isEqualTo(1);
-        verify(r2, never()).uploadFile(anyString(), any(byte[].class), anyString());
+        verify(r2, never()).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         verify(r2, never()).deleteFile(anyString());
     }
 

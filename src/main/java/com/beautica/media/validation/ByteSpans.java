@@ -1,6 +1,6 @@
 package com.beautica.media.validation;
 
-/** Byte reads plus the "copy everything except these spans" rebuild shared by the three format walkers. */
+/** Byte reads plus the in-place "remove these spans" compaction (returns the new length) shared by the three format walkers. */
 final class ByteSpans {
 
     /** Walkers count every segment/chunk; a file with more is rejected (bounds work and memory per upload). */
@@ -41,26 +41,25 @@ final class ByteSpans {
         return used > 0;
     }
 
-    /** The input array itself when nothing was dropped (byte-identical normal path), else a rebuilt copy. */
-    byte[] result() {
-        if (used == 0) {
-            return source;
-        }
-        int removed = 0;
-        for (int i = 0; i < used; i += 2) {
-            removed += dropped[i + 1] - dropped[i];
-        }
-        byte[] out = new byte[source.length - removed];
+    /**
+     * Removes the dropped spans IN PLACE (kept bytes shift left; ascending, non-overlapping spans make the overlapping
+     * {@link System#arraycopy} safe) and returns the new length — no second array. With nothing dropped the source is
+     * untouched and its length is returned (byte-identical normal path). Call only once validation is complete.
+     */
+    int compact() {
+        int out = 0;
         int in = 0;
-        int o = 0;
         for (int i = 0; i < used; i += 2) {
             int keep = dropped[i] - in;
-            System.arraycopy(source, in, out, o, keep);
-            o += keep;
+            System.arraycopy(source, in, source, out, keep);
+            out += keep;
             in = dropped[i + 1];
         }
-        System.arraycopy(source, in, out, o, source.length - in);
-        return out;
+        if (used == 0) {
+            return source.length;
+        }
+        System.arraycopy(source, in, source, out, source.length - in);
+        return out + (source.length - in);
     }
 
     /** A chunk-type constant computed once at class init (no per-chunk String). */

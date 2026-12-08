@@ -52,7 +52,7 @@ final class JpegStructure {
                 if (scans == 0 || pos + 2 != b.length) {
                     throw ImageRejection.malformed();
                 }
-                return new ValidatedImage(spans.result(), width, height, "image/jpeg");
+                return new ValidatedImage(b, spans.compact(), width, height, "image/jpeg");
             }
             spans.countSegment();
             int end = segmentEnd(b, pos, marker);

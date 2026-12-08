@@ -70,7 +70,7 @@ class MasterPortfolioIT extends AbstractMediaIntegrationTest {
         reset(r2);
         when(r2.isEnabled()).thenReturn(true);
         when(r2.buildPublicUrl(anyString())).thenAnswer(inv -> "https://cdn.example/" + inv.getArgument(0));
-        doNothing().when(r2).uploadFile(anyString(), any(byte[].class), anyString());
+        doNothing().when(r2).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         doNothing().when(r2).deleteFile(anyString());
         master = independentMaster("a");
     }
@@ -102,7 +102,7 @@ class MasterPortfolioIT extends AbstractMediaIntegrationTest {
         assertThat(masterCount(master.masterId())).isEqualTo(MediaService.MAX_PORTFOLIO_PHOTOS);
         // Audit F2: the unlocked pre-check rejects before the R2 PUT — only the 30th was uploaded, nothing deleted.
         ArgumentCaptor<String> uploaded = ArgumentCaptor.forClass(String.class);
-        verify(r2, times(1)).uploadFile(uploaded.capture(), any(byte[].class), anyString());
+        verify(r2, times(1)).uploadFile(uploaded.capture(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         assertThat(uploaded.getValue()).startsWith("portfolio/independent/" + master.masterId() + "/");
         verify(r2, never()).deleteFile(anyString());
     }
@@ -139,7 +139,7 @@ class MasterPortfolioIT extends AbstractMediaIntegrationTest {
         assertThat(body.path("data").path("code").isMissingNode()).as("body=%s", resp.getBody()).isTrue();
         assertThat(masterCount(master.masterId())).isZero();
         ArgumentCaptor<String> uploaded = ArgumentCaptor.forClass(String.class);
-        verify(r2).uploadFile(uploaded.capture(), any(byte[].class), anyString());
+        verify(r2).uploadFile(uploaded.capture(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         assertThat(uploaded.getValue()).startsWith("portfolio/independent/" + master.masterId() + "/");
         verify(r2).deleteFile(uploaded.getValue());
         // Positive control: the spy records this path's repository calls, so the never() below is not vacuous.
@@ -218,7 +218,7 @@ class MasterPortfolioIT extends AbstractMediaIntegrationTest {
         assertThat(list.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(objectMapper.readTree(list.getBody()).path("data").path("content")).hasSize(1);
         ArgumentCaptor<String> uploaded = ArgumentCaptor.forClass(String.class);
-        verify(r2).uploadFile(uploaded.capture(), any(byte[].class), anyString());
+        verify(r2).uploadFile(uploaded.capture(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         assertThat(uploaded.getValue()).startsWith("portfolio/independent/" + sm.masterId() + "/");
     }
 
@@ -238,7 +238,7 @@ class MasterPortfolioIT extends AbstractMediaIntegrationTest {
         assertThat(resp.getStatusCode()).as("body=%s", resp.getBody()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(objectMapper.readTree(resp.getBody()).path("data").path("code").asText())
                 .isEqualTo("PORTFOLIO_LIMIT_REACHED");
-        verify(r2, never()).uploadFile(anyString(), any(byte[].class), anyString());
+        verify(r2, never()).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
     }
 
     @Test
@@ -294,7 +294,7 @@ class MasterPortfolioIT extends AbstractMediaIntegrationTest {
 
         // Assert
         assertThat(resp.getStatusCode()).as("body=%s", resp.getBody()).isEqualTo(HttpStatus.FORBIDDEN);
-        verify(r2, never()).uploadFile(anyString(), any(byte[].class), anyString());
+        verify(r2, never()).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
     }
 
     @Test
@@ -315,7 +315,7 @@ class MasterPortfolioIT extends AbstractMediaIntegrationTest {
 
         // Assert
         assertThat(up.getStatusCode()).as("body=%s", up.getBody()).isEqualTo(HttpStatus.FORBIDDEN);
-        verify(r2, never()).uploadFile(anyString(), any(byte[].class), anyString());
+        verify(r2, never()).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         assertThat(del.getStatusCode()).as("body=%s", del.getBody()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(rowCount(own)).isEqualTo(1);
         verify(r2, never()).deleteFile(anyString());
@@ -336,7 +336,7 @@ class MasterPortfolioIT extends AbstractMediaIntegrationTest {
         assertThat(upload(sm.token()).getStatusCode()).isEqualTo(HttpStatus.CREATED);
         assertThat(masterCount(sm.masterId())).as("fixture: the photo exists before removal").isEqualTo(1);
         ArgumentCaptor<String> uploadedKey = ArgumentCaptor.forClass(String.class);
-        verify(r2).uploadFile(uploadedKey.capture(), any(byte[].class), anyString());
+        verify(r2).uploadFile(uploadedKey.capture(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
 
         // Act
         ResponseEntity<String> removal = restTemplate.exchange(

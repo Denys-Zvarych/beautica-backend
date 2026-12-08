@@ -82,7 +82,7 @@ class SalonImageContractIT extends AbstractMediaIntegrationTest {
             String url = inv.getArgument(0);
             return url.startsWith(CDN) ? Optional.of(url.substring(CDN.length())) : Optional.empty();
         });
-        doNothing().when(r2).uploadFile(anyString(), any(byte[].class), anyString());
+        doNothing().when(r2).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
     }
 
     // ── seed-script contract ─────────────────────────────────────────────────────────────────
@@ -102,9 +102,9 @@ class SalonImageContractIT extends AbstractMediaIntegrationTest {
                 .startsWith(CDN + "salons/" + o.salonId() + "/cover/").endsWith(".png");
         assertThat(data(logo).path("avatarUrl").asText())
                 .startsWith(CDN + "salons/" + o.salonId() + "/logo/").endsWith(".png");
-        verify(r2).uploadFile(startsWith("salons/" + o.salonId() + "/cover/"), argThat((byte[] b) -> b.length == PNG.length),
+        verify(r2).uploadFile(startsWith("salons/" + o.salonId() + "/cover/"), org.mockito.ArgumentMatchers.any(byte[].class), org.mockito.ArgumentMatchers.eq(PNG.length),
                 eq("image/png"));
-        verify(r2).uploadFile(startsWith("salons/" + o.salonId() + "/logo/"), argThat((byte[] b) -> b.length == PNG.length),
+        verify(r2).uploadFile(startsWith("salons/" + o.salonId() + "/logo/"), org.mockito.ArgumentMatchers.any(byte[].class), org.mockito.ArgumentMatchers.eq(PNG.length),
                 eq("image/png"));
     }
 
@@ -119,7 +119,7 @@ class SalonImageContractIT extends AbstractMediaIntegrationTest {
         assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(objectMapper.readTree(resp.getBody()).path("message").asText())
                 .isEqualTo("Required file part is missing");
-        verify(r2, never()).uploadFile(anyString(), any(byte[].class), anyString());
+        verify(r2, never()).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
     }
 
     // ── public visibility ────────────────────────────────────────────────────────────────────
@@ -168,7 +168,7 @@ class SalonImageContractIT extends AbstractMediaIntegrationTest {
 
         assertThat(resp.getStatusCode()).as("body=%s", resp.getBody()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(resp.getBody()).doesNotContain("LOGO").doesNotContain("COVER");
-        verify(r2, never()).uploadFile(anyString(), any(byte[].class), anyString());
+        verify(r2, never()).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         assertThat(purgedKeys(r2)).isEmpty();
         Map<String, Object> cols = columns(o.salonId());
         assertThat(cols.get("avatar_url")).isEqualTo(SEEDED_LOGO);
@@ -226,7 +226,7 @@ class SalonImageContractIT extends AbstractMediaIntegrationTest {
         ResponseEntity<String> resp = post(o.salonId(), "cover", o.token(), jpegMultipartBodyOfSize(FIVE_MB));
 
         assertThat(resp.getStatusCode()).as("body=%s", resp.getBody()).isEqualTo(HttpStatus.OK);
-        verify(r2).uploadFile(startsWith("salons/" + o.salonId() + "/cover/"), argThat((byte[] b) -> b.length == FIVE_MB), anyString());
+        verify(r2).uploadFile(startsWith("salons/" + o.salonId() + "/cover/"), org.mockito.ArgumentMatchers.any(byte[].class), org.mockito.ArgumentMatchers.eq(FIVE_MB), anyString());
         assertThat(columns(o.salonId()).get("cover_r2_key")).isNotNull();
     }
 
@@ -299,7 +299,7 @@ class SalonImageContractIT extends AbstractMediaIntegrationTest {
     }
 
     private void assertImageRejectedUntouched(Owner o) {
-        verify(r2, never()).uploadFile(anyString(), any(byte[].class), anyString());
+        verify(r2, never()).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         assertThat(columns(o.salonId()).values()).as("no pointer written").containsOnlyNulls();
     }
 
