@@ -1,5 +1,6 @@
 package com.beautica.common.security;
 
+import com.beautica.common.TransientDbFailures;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import io.micrometer.core.instrument.Counter;
@@ -9,6 +10,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
@@ -26,7 +30,7 @@ import java.util.function.LongConsumer;
  * <p><b>Never serves traffic empty by accident.</b> The first load runs synchronously in
  * {@link #afterSingletonsInstantiated()} — before the web server accepts a request — with bounded retry and backoff; if
  * it cannot succeed the context fails to start (readiness never goes UP) rather than serving every review provider to
- * real viewers. A later refresh that fails keeps the last good snapshot and logs at ERROR (plus a failure counter).
+ * real viewers. A later refresh that fails keeps the last good snapshot and logs at ERROR (plus a failure counter), except a DB connection failure within 5 minutes of the last successful load, which logs WARN.
  * In slices that never build the registry there is nothing to hide.
  */
 @Component
@@ -41,6 +45,7 @@ public class ReviewAccountRegistry implements SmartInitializingSingleton {
     }
 
     static final int STARTUP_ATTEMPTS = 6;
+    static final Duration TRANSIENT_WARN_WINDOW = Duration.ofMinutes(5);
     private static final long STARTUP_BACKOFF_START_MS = 250L;
 
     private final ReviewAccountSnapshotRepository repository;
@@ -49,16 +54,21 @@ public class ReviewAccountRegistry implements SmartInitializingSingleton {
     private final AtomicLong generation = new AtomicLong();
     private volatile Snapshot snapshot = Snapshot.EMPTY;
     private volatile boolean loaded;
+    private volatile Instant lastSuccess;
+    private final Clock clock;
 
     @Autowired
-    public ReviewAccountRegistry(ReviewAccountSnapshotRepository repository, MeterRegistry meterRegistry) {
-        this(repository, meterRegistry, ReviewAccountRegistry::sleepMillis);
+    public ReviewAccountRegistry(ReviewAccountSnapshotRepository repository, MeterRegistry meterRegistry,
+                                 Clock clock) {
+        this(repository, meterRegistry, ReviewAccountRegistry::sleepMillis, clock);
     }
 
+    /** Test seam: injectable sleeper (package-private). */
     ReviewAccountRegistry(ReviewAccountSnapshotRepository repository, MeterRegistry meterRegistry,
-                          LongConsumer sleeper) {
+                          LongConsumer sleeper, Clock clock) {
         this.repository = repository;
         this.sleeper = sleeper;
+        this.clock = clock;
         this.failures = Counter.builder("review_account_registry_refresh_failures_total")
                 .description("Failed review-account registry loads").register(meterRegistry);
     }
@@ -95,13 +105,28 @@ public class ReviewAccountRegistry implements SmartInitializingSingleton {
                 snapshot = fresh;
             }
             loaded = true;
+            lastSuccess = clock.instant();
             return true;
         } catch (RuntimeException ex) {
-            // Keep the previous snapshot; never log the message (may carry SQL / identifiers).
+            // Keep the previous snapshot. The throwable is attached at ERROR; PII safety relies on the fixed parameterless
+            // SQL, logServerErrorDetail=false and SentryPiiScrubber replacing DB exception values.
             failures.increment();
-            log.error("Review-account registry refresh failed: {}", ex.getClass().getSimpleName());
+            if (isShortOutage(ex)) {
+                log.warn("Review-account registry refresh failed (DB connection failure, keeping last snapshot): {}",
+                        ex.getClass().getSimpleName());
+            } else {
+                log.error("Review-account registry refresh failed: {}", ex.getClass().getSimpleName(), ex);
+            }
             return false;
         }
+    }
+
+    /** Transient DB failure while the last good snapshot is under {@link #TRANSIENT_WARN_WINDOW} old. */
+    private boolean isShortOutage(RuntimeException ex) {
+        Instant last = lastSuccess;
+        return last != null
+                && TransientDbFailures.isDbConnectionFailure(ex)
+                && Duration.between(last, clock.instant()).compareTo(TRANSIENT_WARN_WINDOW) <= 0;
     }
 
     private static void sleepMillis(long millis) {

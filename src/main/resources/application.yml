@@ -40,6 +40,11 @@ spring:
       # — which is safe because migrations that need longer already SET LOCAL statement_timeout
       # inside their own transaction, overriding this session default; V173 does the same.
       connection-init-sql: SET statement_timeout = '5s'
+      # pgjdbc driver properties: socketTimeout (seconds) bounds a read on a half-open socket after a DB restart
+      # (above the 30 s longest transaction budget / 5 s statement_timeout); tcpKeepAlive detects dead peers.
+      data-source-properties:
+        socketTimeout: 60
+        tcpKeepAlive: true
 
   jpa:
     open-in-view: false

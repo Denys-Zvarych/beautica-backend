@@ -19,7 +19,7 @@ class ReviewViewerSideTest {
     private static final UUID FLAGGED = UUID.randomUUID();
 
     private final ReviewAccountSnapshotRepository repository = mock(ReviewAccountSnapshotRepository.class);
-    private final ReviewAccountRegistry registry = new ReviewAccountRegistry(repository, new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
+    private final ReviewAccountRegistry registry = new ReviewAccountRegistry(repository, new io.micrometer.core.instrument.simple.SimpleMeterRegistry(), java.time.Clock.systemUTC());
     private final ReviewViewerSide side = new ReviewViewerSide(registry);
 
     private static UsernamePasswordAuthenticationToken tokenFor(Object details) {
