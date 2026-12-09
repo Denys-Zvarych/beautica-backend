@@ -73,6 +73,8 @@ class BusinessExceptionMessageGuardTest {
                     "\"Invalid catalog audit entry: \" + detail", 1, PASS_THROUGH),
             new Reviewed("com/beautica/common/exception/IdentityException.java",
                     "code.clientMessage()", 1, "enum-constant client messages"),
+            new Reviewed("com/beautica/clientnote/exception/ClientNoteException.java",
+                    "code.message()", 1, "enum-constant client messages"),
             new Reviewed("com/beautica/common/exception/OwnerAccountDeletionBlockedException.java",
                     "\"Owner account deletion blocked: \" + code.name()", 1, "enum name"),
             new Reviewed("com/beautica/booking/service/AppointmentTransitionService.java",
