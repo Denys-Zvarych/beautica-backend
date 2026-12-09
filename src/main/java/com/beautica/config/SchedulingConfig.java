@@ -1,5 +1,6 @@
 package com.beautica.config;
 
+import com.beautica.common.TransientDbFailures;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
@@ -7,6 +8,11 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
+import org.springframework.util.ErrorHandler;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 
 @Configuration
 @EnableScheduling
@@ -45,23 +51,56 @@ public class SchedulingConfig {
     static final int SCHEDULER_SHUTDOWN_GRACE_SECONDS = 30;
 
     @Bean
-    public TaskScheduler taskScheduler() {
+    public TaskScheduler taskScheduler(Clock clock) {
         ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
         scheduler.setPoolSize(SCHEDULER_POOL_SIZE);
         scheduler.setThreadNamePrefix("sched-");
         scheduler.setWaitForTasksToCompleteOnShutdown(true);
         scheduler.setAwaitTerminationSeconds(SCHEDULER_SHUTDOWN_GRACE_SECONDS);
-        scheduler.setErrorHandler(SchedulingConfig::logScheduledTaskError);
+        scheduler.setErrorHandler(new ScheduledTaskErrorHandler(clock));
         return scheduler;
     }
 
     /**
-     * Phase 371 (audit-fix cycle 1, finding 3): the throwable is passed AS the throwable, never its message as a
-     * parameter. A message parameter bypasses the Sentry scrubber's persistence branch, so a Postgres
-     * {@code Detail: Key (x)=(value)} would have reached Sentry verbatim; as a throwable the event's exception
-     * value is replaced by the class name. Level and leading wording are unchanged.
+     * Logs failures of scheduled tasks. The throwable is passed AS the throwable, never its message as a parameter
+     * (a message parameter bypasses the Sentry scrubber's persistence branch; as a throwable the exception value is
+     * replaced by the class name).
+     *
+     * <p>DB connection failures log one WARN line while the current streak is at most {@link #TRANSIENT_WARN_WINDOW}
+     * old, then ERROR with the throwable so a persistent outage or pool starvation reaches Sentry. A streak ends when
+     * no connection failure was seen for longer than the window.
      */
-    static void logScheduledTaskError(Throwable t) {
-        log.error("Scheduled task error [{}]", t.getClass().getSimpleName(), t);
+    static final class ScheduledTaskErrorHandler implements ErrorHandler {
+
+        static final Duration TRANSIENT_WARN_WINDOW = Duration.ofMinutes(5);
+
+        private final Clock clock;
+        private Instant firstSeen;
+        private Instant lastSeen;
+
+        ScheduledTaskErrorHandler(Clock clock) {
+            this.clock = clock;
+        }
+
+        @Override
+        public void handleError(Throwable t) {
+            if (TransientDbFailures.isDbConnectionFailure(t) && withinWarnWindow()) {
+                Throwable root = TransientDbFailures.rootCause(t);
+                log.warn("Scheduled task skipped, DB connection failure [{}] root={}", t.getClass().getSimpleName(),
+                        root.getClass().getSimpleName());
+                return;
+            }
+            log.error("Scheduled task error [{}]", t.getClass().getSimpleName(), t);
+        }
+
+        /** Records a connection failure and reports whether its streak is still inside the WARN window. */
+        private synchronized boolean withinWarnWindow() {
+            Instant now = clock.instant();
+            if (lastSeen == null || Duration.between(lastSeen, now).compareTo(TRANSIENT_WARN_WINDOW) > 0) {
+                firstSeen = now;
+            }
+            lastSeen = now;
+            return Duration.between(firstSeen, now).compareTo(TRANSIENT_WARN_WINDOW) <= 0;
+        }
     }
 }
