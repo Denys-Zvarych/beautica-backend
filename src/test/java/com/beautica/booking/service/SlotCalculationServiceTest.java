@@ -55,11 +55,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.AdditionalMatchers.aryEq;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -81,6 +83,9 @@ class SlotCalculationServiceTest {
 
     @Mock
     private MasterServiceRepository masterServiceRepository;
+
+    @Mock
+    private com.beautica.master.timeblock.repository.MasterTimeBlockRepository timeBlockRepository;
 
     @Mock
     private MasterScheduleService masterScheduleService;
@@ -105,7 +110,9 @@ class SlotCalculationServiceTest {
                 dateMath,
                 timeSlotCalculator,
                 cacheEvictor,
-                clock);
+                clock,
+                new com.beautica.config.BookingSmsProperties(),
+                timeBlockRepository);
     }
 
     // --- helpers: build EffectiveDayResponse the resolver would return for a date ---
@@ -218,12 +225,12 @@ class SlotCalculationServiceTest {
 
     @Test
     @DisplayName("should throw 400 BusinessException when the requested date is more than 180 days ahead")
-    void should_throw400_when_dateMoreThan180DaysAhead() {
+    void should_throw400_when_dateMoreThan730DaysAhead() {
         UUID masterId = UUID.randomUUID();
         UUID masterServiceId = UUID.randomUUID();
         // Clock is fixed to 2026-05-07T00:00Z → today in Kyiv is 2026-05-07
-        // today + 181 days exceeds the 180-day limit
-        LocalDate tooFar = LocalDate.now(clock.withZone(ZoneId.of("Europe/Kyiv"))).plusDays(181);
+        // today + 181 days exceeds the 730-day limit
+        LocalDate tooFar = LocalDate.now(clock.withZone(ZoneId.of("Europe/Kyiv"))).plusDays(731);
 
         assertThatThrownBy(() ->
                 slotCalculationService.getAvailableSlots(masterId, tooFar, masterServiceId))
@@ -596,12 +603,12 @@ class SlotCalculationServiceTest {
     }
 
     @Test
-    @DisplayName("should accept max date when date is 180 days ahead (upper boundary)")
-    void should_acceptMaxDate_when_dateIs180DaysAhead() {
+    @DisplayName("should accept max date when date is 730 days ahead (upper boundary)")
+    void should_acceptMaxDate_when_dateIs730DaysAhead() {
         UUID masterId = UUID.randomUUID();
         UUID masterServiceId = UUID.randomUUID();
-        // Clock fixed to 2026-05-07T00:00Z → Kyiv today is 2026-05-07; today+180 is the max valid date
-        LocalDate maxDate = LocalDate.now(clock.withZone(ZoneId.of("Europe/Kyiv"))).plusDays(180);
+        // Clock fixed to 2026-05-07T00:00Z → Kyiv today is 2026-05-07; today+730 is the max valid date
+        LocalDate maxDate = LocalDate.now(clock.withZone(ZoneId.of("Europe/Kyiv"))).plusDays(730);
 
         ServiceDefinition serviceDefinition = ServiceDefinition.builder()
                 .id(UUID.randomUUID())
@@ -860,10 +867,9 @@ class SlotCalculationServiceTest {
         // Booking [day1 22:00, day2 00:00) Kyiv — ends precisely at the day1→day2 civil midnight.
         BookingTimeRange midnightEnding = bookingRange("2026-05-10T22:00:00+03:00", "2026-05-11T00:00:00+03:00");
 
-        when(masterScheduleService.resolveEffectiveRange(masterId, day1, day2))
-                .thenReturn(List.of(
-                        templateDay(day1, LocalTime.of(9, 0), LocalTime.of(17, 0)),
-                        templateDay(day2, LocalTime.of(9, 0), LocalTime.of(17, 0))));
+        stubSingleMasterHorizonWalk(masterId, day1, day2, List.of(
+                templateDay(day1, LocalTime.of(9, 0), LocalTime.of(17, 0)),
+                templateDay(day2, LocalTime.of(9, 0), LocalTime.of(17, 0))));
         when(bookingRepository.findActiveTimeRangesByMasterInRange(eq(masterId), any(), any()))
                 .thenReturn(List.of(midnightEnding));
         // No free slot on any day → the whole range is walked, so both days' buckets are handed to the calculator.
@@ -908,11 +914,10 @@ class SlotCalculationServiceTest {
                 OffsetDateTime.parse("2026-05-10T22:00:00+03:00").toInstant(),
                 OffsetDateTime.parse("2026-05-12T02:00:00+03:00").toInstant());
 
-        when(masterScheduleService.resolveEffectiveRange(masterId, day1, day3))
-                .thenReturn(List.of(
-                        templateDay(day1, LocalTime.of(9, 0), LocalTime.of(17, 0)),
-                        templateDay(day2, LocalTime.of(9, 0), LocalTime.of(17, 0)),
-                        templateDay(day3, LocalTime.of(9, 0), LocalTime.of(17, 0))));
+        stubSingleMasterHorizonWalk(masterId, day1, day3, List.of(
+                templateDay(day1, LocalTime.of(9, 0), LocalTime.of(17, 0)),
+                templateDay(day2, LocalTime.of(9, 0), LocalTime.of(17, 0)),
+                templateDay(day3, LocalTime.of(9, 0), LocalTime.of(17, 0))));
         when(bookingRepository.findActiveTimeRangesByMasterInRange(eq(masterId), any(), any()))
                 .thenReturn(List.of(multiDay));
         when(timeSlotCalculator.hasAvailableSlot(any(), any(), any(), any(), any(), any(), any()))
@@ -936,6 +941,20 @@ class SlotCalculationServiceTest {
         }
     }
 
+    /**
+     * Emulates {@code MasterScheduleService#reduceEffectiveRangeBatch} for the SINGLE-master horizon gate
+     * ({@code hasBookableFutureSlot}): invokes the caller's reducer once with {@code days} (a plain list — the
+     * verdict may not depend on how the real view materialises) and returns {@code {masterId -> verdict}}.
+     */
+    private void stubSingleMasterHorizonWalk(
+            UUID masterId, LocalDate from, LocalDate to, List<EffectiveDayResponse> days) {
+        doAnswer(invocation -> {
+            BiFunction<UUID, List<EffectiveDayResponse>, Object> reducer = invocation.getArgument(4);
+            return Map.of(masterId, reducer.apply(masterId, days));
+        }).when(masterScheduleService)
+                .reduceEffectiveRangeBatch(eq(List.of(masterId)), eq(from), eq(to), eq(730L), any());
+    }
+
     // ── Perf #4 — preloaded assignment reuse (no redundant reload on cache miss) ────────────────
     //
     // The @Cacheable wrapper hasBookableFutureSlot(masterId, masterServiceId, preloaded, from, to) must,
@@ -953,8 +972,7 @@ class SlotCalculationServiceTest {
         MasterServiceAssignment preloaded = activeAssignment(masterId, 60, 0);
 
         // No schedule in the window → verdict false, but the reload-avoidance is what this test locks.
-        when(masterScheduleService.resolveEffectiveRange(masterId, from, to)).thenReturn(List.of());
-        when(bookingRepository.findActiveTimeRangesByMasterInRange(eq(masterId), any(), any())).thenReturn(List.of());
+        stubSingleMasterHorizonWalk(masterId, from, to, List.of());
 
         boolean bookable = slotCalculationService.hasBookableFutureSlot(
                 masterId, masterServiceId, preloaded, from, to);
@@ -976,8 +994,7 @@ class SlotCalculationServiceTest {
 
         when(masterServiceRepository.findByMasterIdAndIdWithGraph(masterId, masterServiceId))
                 .thenReturn(Optional.of(resolved));
-        when(masterScheduleService.resolveEffectiveRange(masterId, from, to)).thenReturn(List.of());
-        when(bookingRepository.findActiveTimeRangesByMasterInRange(eq(masterId), any(), any())).thenReturn(List.of());
+        stubSingleMasterHorizonWalk(masterId, from, to, List.of());
 
         slotCalculationService.hasBookableFutureSlot(masterId, masterServiceId, null, from, to);
 
@@ -1067,11 +1084,11 @@ class SlotCalculationServiceTest {
     }
 
     @Test
-    @DisplayName("should mark a day not-working when it lies beyond the 180-day booking horizon")
+    @DisplayName("should mark a day not-working when it lies beyond the 730-day booking horizon")
     void should_markNotWorking_when_dayIsBeyondBookingHorizon() {
         UUID masterId = UUID.randomUUID();
         UUID masterServiceId = UUID.randomUUID();
-        LocalDate lastBookable = LocalDate.of(2026, 5, 7).plusDays(180);
+        LocalDate lastBookable = LocalDate.of(2026, 5, 7).plusDays(730);
         LocalDate pastHorizon = lastBookable.plusDays(1);
         MasterServiceAssignment msa = activeAssignment(masterId, 60, 0);
 
@@ -1331,13 +1348,13 @@ class SlotCalculationServiceTest {
         LocalDate to = from.plusDays(30);
         MasterServiceAssignment msa = assignmentOfSalonMaster(masterId, UUID.randomUUID(), true);
 
-        when(masterScheduleService.resolveEffectiveRange(masterId, from, to)).thenReturn(List.of());
+        stubSingleMasterHorizonWalk(masterId, from, to, List.of());
 
         slotCalculationService.hasBookableFutureSlot(msa, from, to);
 
         // Reaching the schedule resolver at all proves the guard let an OPEN salon's master through
         // — the assertion that matters, since an over-broad guard would silently empty the catalogue.
-        verify(masterScheduleService).resolveEffectiveRange(masterId, from, to);
+        verify(masterScheduleService).reduceEffectiveRangeBatch(eq(List.of(masterId)), eq(from), eq(to), eq(730L), any());
     }
 
     /** An ACTIVE salon-employed master's active assignment, with the salon's flag parameterised. */
@@ -1767,7 +1784,7 @@ class SlotCalculationServiceTest {
 
     /** The whole booking horizon the method computes internally: today(Kyiv) … today + 180. */
     private static final LocalDate FILTER_TODAY = LocalDate.of(2026, 5, 7);
-    private static final LocalDate FILTER_HORIZON = FILTER_TODAY.plusDays(180);
+    private static final LocalDate FILTER_HORIZON = FILTER_TODAY.plusDays(730);
 
     /**
      * Active assignment carrying a per-master {@code durationOverrideMinutes}, the OTHER route to
@@ -1816,7 +1833,7 @@ class SlotCalculationServiceTest {
     private void stubReduceEffectiveRangeBatch(Map<UUID, List<EffectiveDayResponse>> daysByMaster) {
         doAnswer(invocation -> {
             Collection<UUID> masterIds = invocation.getArgument(0);
-            BiFunction<UUID, List<EffectiveDayResponse>, Object> reducer = invocation.getArgument(3);
+            BiFunction<UUID, List<EffectiveDayResponse>, Object> reducer = invocation.getArgument(4);
             Map<UUID, Object> reduced = new LinkedHashMap<>();
             for (UUID masterId : masterIds) {
                 reduced.put(masterId,
@@ -1824,7 +1841,7 @@ class SlotCalculationServiceTest {
             }
             return reduced;
         }).when(masterScheduleService)
-                .reduceEffectiveRangeBatch(any(), eq(FILTER_TODAY), eq(FILTER_HORIZON), any());
+                .reduceEffectiveRangeBatch(any(), eq(FILTER_TODAY), eq(FILTER_HORIZON), anyLong(), any());
     }
 
     private void stubFilterEnvironment(UUID masterId, LocalDate workingDay, long fittingMinutes) {
@@ -1923,10 +1940,138 @@ class SlotCalculationServiceTest {
         // zero loader calls while another master in the SAME invocation genuinely loads — pinned by
         // asserting the masterIds argument to both batched loaders excludes emptyMasterId entirely.
         verify(masterScheduleService).reduceEffectiveRangeBatch(
-                eq(List.of(loadedMasterId)), eq(FILTER_TODAY), eq(FILTER_HORIZON), any());
+                eq(List.of(loadedMasterId)), eq(FILTER_TODAY), eq(FILTER_HORIZON), anyLong(), any());
         verify(bookingRepository).findActiveTimeRangesByMasterIdsInRange(
                 aryEq(new UUID[] {loadedMasterId}), any(), any());
         verifyNoMoreInteractions(masterScheduleService, bookingRepository, timeSlotCalculator);
+    }
+
+    @Test
+    @DisplayName("filterBookableAssignmentsBatch loads bookings per chunk and still finds a free slot that lies in a later chunk")
+    void should_loadNextChunkAndReturnBookable_when_firstFreeSlotIsBeyondTheFirstChunk() {
+        UUID masterId = UUID.randomUUID();
+        MasterServiceAssignment assignment = activeAssignment(masterId, 30, 0);
+        LocalDate fullDay = FILTER_TODAY.plusDays(1);
+        LocalDate freeDay = FILTER_TODAY.plusDays(40);
+        stubReduceEffectiveRangeBatch(Map.of(masterId, List.of(
+                templateDay(fullDay, LocalTime.of(9, 0), LocalTime.of(17, 0)),
+                templateDay(freeDay, LocalTime.of(9, 0), LocalTime.of(17, 0)))));
+        when(bookingRepository.findActiveTimeRangesByMasterIdsInRange(
+                aryEq(new UUID[] {masterId}), any(), any()))
+                .thenReturn(List.of());
+        when(timeSlotCalculator.hasAvailableSlot(any(), any(), any(), any(), any(), any(), any()))
+                .thenAnswer(inv -> freeDay.equals(inv.getArgument(0)));
+
+        Map<UUID, List<MasterServiceAssignment>> bookable = slotCalculationService
+                .filterBookableAssignmentsBatch(Map.of(masterId, List.of(assignment)));
+
+        assertThat(bookable.get(masterId)).containsExactly(assignment);
+        ZoneId kyiv = ZoneId.of("Europe/Kyiv");
+        verify(bookingRepository).findActiveTimeRangesByMasterIdsInRange(
+                aryEq(new UUID[] {masterId}),
+                eq(FILTER_TODAY.atStartOfDay(kyiv).toOffsetDateTime()),
+                eq(FILTER_TODAY.plusDays(31).atStartOfDay(kyiv).toOffsetDateTime()));
+        verify(bookingRepository).findActiveTimeRangesByMasterIdsInRange(
+                aryEq(new UUID[] {masterId}),
+                eq(FILTER_TODAY.plusDays(31).atStartOfDay(kyiv).toOffsetDateTime()),
+                eq(FILTER_TODAY.plusDays(93).atStartOfDay(kyiv).toOffsetDateTime()));
+        verify(bookingRepository, never()).findActiveTimeRangesByMasterIdsInRange(
+                any(), eq(FILTER_TODAY.plusDays(93).atStartOfDay(kyiv).toOffsetDateTime()), any());
+    }
+
+    @Test
+    @DisplayName("filterBookableAssignmentsBatch loads only the window a walk lands in, never the windows it jumps over")
+    void should_notLoadIntermediateWindow_when_walkJumpsPastIt() {
+        UUID masterId = UUID.randomUUID();
+        MasterServiceAssignment assignment = activeAssignment(masterId, 30, 0);
+        LocalDate fullDay = FILTER_TODAY.plusDays(1);
+        LocalDate farDay = FILTER_TODAY.plusDays(100);
+        stubReduceEffectiveRangeBatch(Map.of(masterId, List.of(
+                templateDay(fullDay, LocalTime.of(9, 0), LocalTime.of(17, 0)),
+                templateDay(farDay, LocalTime.of(9, 0), LocalTime.of(17, 0)))));
+        when(bookingRepository.findActiveTimeRangesByMasterIdsInRange(
+                aryEq(new UUID[] {masterId}), any(), any()))
+                .thenReturn(List.of());
+        when(timeSlotCalculator.hasAvailableSlot(any(), any(), any(), any(), any(), any(), any()))
+                .thenAnswer(inv -> farDay.equals(inv.getArgument(0)));
+
+        Map<UUID, List<MasterServiceAssignment>> bookable = slotCalculationService
+                .filterBookableAssignmentsBatch(Map.of(masterId, List.of(assignment)));
+
+        assertThat(bookable.get(masterId)).containsExactly(assignment);
+        ZoneId kyiv = ZoneId.of("Europe/Kyiv");
+        // windows are [0,31) [31,93) [93,217): day 100 lies in the third, so the second is never read.
+        verify(bookingRepository).findActiveTimeRangesByMasterIdsInRange(
+                aryEq(new UUID[] {masterId}),
+                eq(FILTER_TODAY.atStartOfDay(kyiv).toOffsetDateTime()),
+                eq(FILTER_TODAY.plusDays(31).atStartOfDay(kyiv).toOffsetDateTime()));
+        verify(bookingRepository).findActiveTimeRangesByMasterIdsInRange(
+                aryEq(new UUID[] {masterId}),
+                eq(FILTER_TODAY.plusDays(93).atStartOfDay(kyiv).toOffsetDateTime()),
+                eq(FILTER_TODAY.plusDays(217).atStartOfDay(kyiv).toOffsetDateTime()));
+        verify(bookingRepository, never()).findActiveTimeRangesByMasterIdsInRange(
+                any(), eq(FILTER_TODAY.plusDays(31).atStartOfDay(kyiv).toOffsetDateTime()), any());
+        verify(bookingRepository, times(2)).findActiveTimeRangesByMasterIdsInRange(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("a booking and a calendar note spanning a window boundary are seen once by every covered day on both sides")
+    void should_seeBookingAndNoteOnceOnEachSide_when_theySpanAWindowBoundary() {
+        UUID masterId = UUID.randomUUID();
+        MasterServiceAssignment assignment = activeAssignment(masterId, 30, 0);
+        ZoneId kyiv = ZoneId.of("Europe/Kyiv");
+        LocalDate day30 = FILTER_TODAY.plusDays(30);
+        LocalDate day31 = FILTER_TODAY.plusDays(31);
+        LocalDate day32 = FILTER_TODAY.plusDays(32);
+        // windows are [0,31) and [31,93): the boundary lies between day 30 and day 31.
+        Instant bookingStart = day30.atTime(20, 0).atZone(kyiv).toInstant();
+        Instant bookingEnd = day32.atTime(2, 0).atZone(kyiv).toInstant();
+        Instant noteStart = day30.atTime(22, 0).atZone(kyiv).toInstant();
+        Instant noteEnd = day31.atTime(3, 0).atZone(kyiv).toInstant();
+        com.beautica.booking.repository.BookingMasterTimeRange booking =
+                mock(com.beautica.booking.repository.BookingMasterTimeRange.class);
+        when(booking.getMasterId()).thenReturn(masterId);
+        when(booking.getStartsAt()).thenReturn(bookingStart);
+        when(booking.getEndsAt()).thenReturn(bookingEnd);
+        com.beautica.master.timeblock.repository.TimeBlockMasterRange note =
+                mock(com.beautica.master.timeblock.repository.TimeBlockMasterRange.class);
+        when(note.getMasterId()).thenReturn(masterId);
+        when(note.getStartsAt()).thenReturn(noteStart);
+        when(note.getEndsAt()).thenReturn(noteEnd);
+        // both windows return the overlapping rows, exactly as the real overlap query does.
+        when(bookingRepository.findActiveTimeRangesByMasterIdsInRange(aryEq(new UUID[] {masterId}), any(), any()))
+                .thenReturn(List.of(booking));
+        when(timeBlockRepository.findRangesOverlappingForMasters(aryEq(new UUID[] {masterId}), any(), any()))
+                .thenReturn(List.of(note));
+        stubReduceEffectiveRangeBatch(Map.of(masterId, List.of(
+                templateDay(day30, LocalTime.of(9, 0), LocalTime.of(17, 0)),
+                templateDay(day31, LocalTime.of(9, 0), LocalTime.of(17, 0)),
+                templateDay(day32, LocalTime.of(9, 0), LocalTime.of(17, 0)))));
+        Map<LocalDate, List<com.beautica.common.util.TimeSlotCalculator.TimeRange>> seen = new java.util.HashMap<>();
+        when(timeSlotCalculator.hasAvailableSlot(any(), any(), any(), any(), any(), any(), any()))
+                .thenAnswer(inv -> {
+                    seen.putIfAbsent(inv.getArgument(0), inv.getArgument(5));
+                    return false;
+                });
+
+        slotCalculationService.filterBookableAssignmentsBatch(Map.of(masterId, List.of(assignment)));
+
+        assertThat(seen.get(day30)).as("day 30: booking + clipped note, once each").hasSize(2);
+        assertThat(seen.get(day31)).as("day 31: booking + clipped note, once each").hasSize(2);
+        assertThat(seen.get(day32)).as("day 32: booking only, once").hasSize(1);
+        assertThat(seen.get(day32).get(0).end()).isEqualTo(bookingEnd);
+    }
+
+    @Test
+    @DisplayName("filterBookableAssignmentsBatch loads only the first chunk when the walk stops inside it")
+    void should_loadOnlyFirstChunk_when_firstDayIsBookable() {
+        UUID masterId = UUID.randomUUID();
+        MasterServiceAssignment assignment = activeAssignment(masterId, 30, 0);
+        stubFilterEnvironment(masterId, FILTER_TODAY.plusDays(1), 120);
+
+        slotCalculationService.filterBookableAssignmentsBatch(Map.of(masterId, List.of(assignment)));
+
+        verify(bookingRepository, times(1)).findActiveTimeRangesByMasterIdsInRange(any(), any(), any());
     }
 
     // ── B523 perf fix: exact early exit on the span bound ──

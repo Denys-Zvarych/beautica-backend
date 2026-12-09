@@ -115,7 +115,7 @@ class MediaSecurityTest extends AbstractMediaIntegrationTest {
         // returns a deterministic URL so MediaFileResponse.url has a value.
         when(r2StorageService.buildPublicUrl(anyString()))
                 .thenAnswer(inv -> "https://cdn.example/" + inv.getArgument(0));
-        doNothing().when(r2StorageService).uploadFile(anyString(), any(), anyLong(), anyString());
+        doNothing().when(r2StorageService).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         doNothing().when(r2StorageService).deleteFile(anyString());
     }
 
@@ -259,15 +259,20 @@ class MediaSecurityTest extends AbstractMediaIntegrationTest {
                 .as("owner A must be denied an upload into salon B's portfolio")
                 .isEqualTo(HttpStatus.FORBIDDEN);
         assertThat(portfolioCount(salonBId)).as("no row lands in salon B").isZero();
-        verify(r2StorageService, never()).uploadFile(anyString(), any(), anyLong(), anyString());
+        verify(r2StorageService, never()).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
     }
 
     @Test
-    @DisplayName("POST /media/portfolio — 403 for a SALON_OWNER with an active salon (Phase 362 D4: master only)")
-    void should_return403_when_salonOwnerUploadsViaMediaPortfolio() throws Exception {
+    @DisplayName("POST /media/portfolio — 201 for a SALON_OWNER with an owner-as-master row (phase 620): the row is "
+            + "(MASTER, ownerMasterId), listed on the master, never on the salon")
+    void should_return201_when_salonOwnerUploadsViaMediaPortfolio() throws Exception {
         String ownerEmail = "sec-port-owner-" + System.nanoTime() + "@beautica.test";
         UUID ownerId = insertSalonOwner(ownerEmail);
         UUID salonId = insertSalon(ownerId, "Owner Salon");
+        UUID ownerMasterId = UUID.randomUUID();
+        jdbcTemplate.update("INSERT INTO masters (id, user_id, salon_id, master_type, avg_rating, review_count, "
+                + "is_active, created_at, updated_at) VALUES (?, ?, ?, 'SALON_OWNER', 0, 0, true, NOW(), NOW())",
+                ownerMasterId, ownerId, salonId);
         String ownerToken = loginAndGetToken(ownerEmail);
 
         ResponseEntity<String> resp = restTemplate.exchange(
@@ -275,8 +280,11 @@ class MediaSecurityTest extends AbstractMediaIntegrationTest {
                 new HttpEntity<>(jpegMultipartBody(), bearerMultipartHeaders(ownerToken)),
                 String.class);
 
-        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
-        assertThat(portfolioCount(salonId)).as("no salon write path remains on /media/portfolio").isZero();
+        assertThat(resp.getStatusCode()).as("body=%s", resp.getBody()).isEqualTo(HttpStatus.CREATED);
+        assertThat(portfolioCount(salonId)).as("no salon row from the master route").isZero();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM media_files WHERE entity_type = 'MASTER' AND entity_id = ?",
+                Integer.class, ownerMasterId)).as("one row on the owner-as-master").isEqualTo(1);
     }
 
     // ── #13 — CLIENT refused on both portfolio upload routes ───────────────────
@@ -338,8 +346,8 @@ class MediaSecurityTest extends AbstractMediaIntegrationTest {
                 .as("salon A's row addressed through salon B's path is not found")
                 .isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(viaMediaPath.getStatusCode())
-                .as("/media/portfolio is INDEPENDENT_MASTER only")
-                .isEqualTo(HttpStatus.FORBIDDEN);
+                .as("/media/portfolio only reaches the caller's own master rows: a salon photo is 404 (phase 620)")
+                .isEqualTo(HttpStatus.NOT_FOUND);
         Integer remaining = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM media_files WHERE id = ?", Integer.class, mediaAId);
         assertThat(remaining)

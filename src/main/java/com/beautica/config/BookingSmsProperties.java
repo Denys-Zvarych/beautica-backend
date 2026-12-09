@@ -1,5 +1,6 @@
 package com.beautica.config;
 
+import com.beautica.common.BookingWindow;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -20,10 +21,22 @@ import org.springframework.validation.annotation.Validated;
 public class BookingSmsProperties {
 
     /**
-     * Maximum number of days ahead the public availability endpoint will serve
-     * slots for. A {@code date} beyond {@code today + this} is rejected as a 400.
+     * THE booking horizon (code default 730 = 2 years, no env override): the furthest a booking may
+     * start and the furthest any availability / bookable-days / slots read serves, for EVERY path — guest link
+     * ({@code /book/{slug}/...}), registered client, staff. A start or {@code date} beyond {@code today + this}
+     * is a 400. Replaces the former separate guest knob {@code availability-max-days} (default 60) and the
+     * static {@code BookingWindow.MAX_DAYS_AHEAD} (180) so the paths cannot drift.
+     *
+     * <p>Bounded {@value #MIN_MAX_DAYS_AHEAD}..{@value BookingWindow#DEFAULT_MAX_DAYS_AHEAD}; boot fails outside it.
+     * The ceiling is the schedule horizon literal inside {@code MasterBookabilitySql} (a compile-time constant in
+     * {@code @Query} bodies): the SQL pre-filter must be a superset of the strict verdict, so the property may be
+     * lowered but never raised past it.
      */
-    private int availabilityMaxDays = 60;
+    @Min(MIN_MAX_DAYS_AHEAD)
+    @Max(BookingWindow.DEFAULT_MAX_DAYS_AHEAD)
+    private int maxDaysAhead = BookingWindow.DEFAULT_MAX_DAYS_AHEAD;
+
+    static final int MIN_MAX_DAYS_AHEAD = 1;
 
     /**
      * Minimum lead time, in hours, before {@code startsAt} during which a guest may
@@ -86,12 +99,12 @@ public class BookingSmsProperties {
         }
     }
 
-    public int getAvailabilityMaxDays() {
-        return availabilityMaxDays;
+    public int getMaxDaysAhead() {
+        return maxDaysAhead;
     }
 
-    public void setAvailabilityMaxDays(int availabilityMaxDays) {
-        this.availabilityMaxDays = availabilityMaxDays;
+    public void setMaxDaysAhead(int maxDaysAhead) {
+        this.maxDaysAhead = maxDaysAhead;
     }
 
     public int getCancelWindowHours() {

@@ -74,7 +74,7 @@ class SalonBookingPageAvatarEvictionIT extends AbstractMediaIntegrationTest {
     void stubStorage() {
         when(r2StorageService.isEnabled()).thenReturn(true);
         when(r2StorageService.buildPublicUrl(anyString())).thenAnswer(inv -> CDN + inv.getArgument(0));
-        doNothing().when(r2StorageService).uploadFile(anyString(), any(), anyLong(), anyString());
+        doNothing().when(r2StorageService).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
     }
 
     private record SalonWithMaster(String salonSlug, String masterEmail) {

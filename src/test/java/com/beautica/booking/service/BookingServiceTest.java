@@ -205,7 +205,7 @@ class BookingServiceTest {
                 // B546: the REAL predicate (guest flag off, the production default), never a mock.
                 new com.beautica.review.service.ClientRatingEligibility(
                         new com.beautica.review.config.ClientRatingProperties(false))
-        , org.mockito.Mockito.mock(com.beautica.common.security.ReviewAccountWall.class));
+        , org.mockito.Mockito.mock(com.beautica.common.security.ReviewAccountWall.class), new com.beautica.config.BookingSmsProperties());
         // Phase 397: provider-role detail reads ask for the block state; default to "not blockable".
         lenient().when(clientBlockService.blockStateFor(any(), any(), any()))
                 .thenReturn(com.beautica.moderation.dto.ClientBlockState.NOT_BLOCKABLE);
@@ -317,7 +317,7 @@ class BookingServiceTest {
     }
 
     /**
-     * A start exactly {@code MAX_DAYS_AHEAD + 1} days of ELAPSED time past the pinned {@link #clock}.
+     * A start exactly {@code horizon + 1} days of ELAPSED time past the pinned {@link #clock}.
      *
      * <p>Nightly time bomb fixed 2026-10-27: these fixtures were {@code ZonedDateTime.now(clock)
      * .plusDays(181)} — 181 Kyiv CIVIL days. {@code BookingStartsAtValidator} measures the horizon as
@@ -329,7 +329,7 @@ class BookingServiceTest {
      */
     private OffsetDateTime beyondHorizon() {
         return OffsetDateTime.ofInstant(
-                clock.instant().plus(Duration.ofDays(BookingWindow.MAX_DAYS_AHEAD + 1L)), KYIV);
+                clock.instant().plus(Duration.ofDays(BookingWindow.DEFAULT_MAX_DAYS_AHEAD + 1L)), KYIV);
     }
 
     /** Booking whose {@code startsAt} has already elapsed relative to the pinned {@link #clock} — for {@code completeBooking} happy-path fixtures (Phase 27.1). */

@@ -53,4 +53,22 @@ class BookingSmsPropertiesTest {
     void should_useDefault_when_terminalViewDaysUnset() {
         runner.run(ctx -> assertThat(ctx.getBean(BookingSmsProperties.class).getTerminalViewDays()).isEqualTo(30));
     }
+
+    private static final String MAX_DAYS_KEY = "app.booking.max-days-ahead=";
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "731", "abc"})
+    @DisplayName("max-days-ahead outside 1..730 or non-numeric fails boot")
+    void should_failBoot_when_maxDaysAheadInvalid(String value) {
+        runner.withPropertyValues(MAX_DAYS_KEY + value)
+                .run(ctx -> assertThat(ctx).hasFailed());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 730})
+    @DisplayName("max-days-ahead at the 1 and 730 bounds binds")
+    void should_bind_when_maxDaysAheadAtBounds(int days) {
+        runner.withPropertyValues(MAX_DAYS_KEY + days)
+                .run(ctx -> assertThat(ctx.getBean(BookingSmsProperties.class).getMaxDaysAhead()).isEqualTo(days));
+    }
 }

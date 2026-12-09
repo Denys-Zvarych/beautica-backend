@@ -123,7 +123,7 @@ public interface MediaRepository extends JpaRepository<MediaFile, UUID> {
             WHERE m.id = :mediaId
               AND m.mediaType = com.beautica.media.entity.MediaType.PORTFOLIO
               AND m.entityType = com.beautica.media.entity.EntityType.MASTER
-              AND EXISTS (SELECT 1 FROM Master ms WHERE ms.id = m.entityId AND ms.user.id = :userId)
+              AND EXISTS (SELECT 1 FROM Master ms WHERE ms.id = m.entityId AND ms.user.id = :userId AND ms.isActive = true)
             """)
     Optional<MediaFile> findPortfolioRowOfMasterUser(@Param("mediaId") UUID mediaId,
                                                      @Param("userId") UUID userId);

@@ -23,6 +23,10 @@ public record SalonServiceMasterRef(
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, format = "uuid",
                 description = "This master's assignment of the service: the serviceId / masterServiceIds value "
                         + "of the salon guest availability, bookable-days and booking routes.")
-        UUID masterServiceId
+        UUID masterServiceId,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, minimum = "1",
+                description = "Phase 609: minutes this master performs the service in — their own override, else the "
+                        + "service's base duration (same value as ServiceSummaryDto.durationMinutes on a master link).")
+        Integer durationMinutes
 ) {
 }

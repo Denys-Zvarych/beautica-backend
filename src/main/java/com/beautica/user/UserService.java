@@ -531,7 +531,12 @@ public class UserService {
         }
         Optional.ofNullable(request.street()).ifPresent(user::setStreet);
         Optional.ofNullable(request.buildingNo()).ifPresent(user::setBuildingNo);
-        Optional.ofNullable(request.locationNote()).ifPresent(user::setLocationNote);
+        // null = omitted, leave unchanged (PATCH); blank ("" / whitespace) = explicit clear -> NULL,
+        // same contract as professionalTitle above and the salon note (SalonService#updateSalon).
+        if (request.locationNote() != null) {
+            String trimmedNote = request.locationNote().strip();
+            user.setLocationNote(trimmedNote.isBlank() ? null : trimmedNote);
+        }
     }
 
     /**

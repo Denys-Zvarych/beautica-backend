@@ -46,6 +46,7 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.NoHandlerFoundException;
@@ -106,6 +107,8 @@ import java.util.stream.Collectors;
 public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+    private static final String MALFORMED_MULTIPART_CODE = "MALFORMED_MULTIPART";
 
     /** The generic 409 text ({@link #handleBusiness}, {@link #handlePessimisticLockingFailure}); byte-stable. */
     public static final String GENERIC_CONFLICT_MESSAGE = "Request could not be completed due to a conflict";
@@ -435,6 +438,35 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * Phase 615 (MED-41) — an uploaded image over the header pixel cap (4096 px per side, 16 777 216 px): 400 with
+     * {@code data = {"code":"IMAGE_DIMENSIONS_TOO_LARGE"}}, which {@link #handleBusiness}'s genericised BAD_REQUEST
+     * branch would drop. Fixed message, no dimensions echoed.
+     */
+    @ExceptionHandler(ImageDimensionsTooLargeException.class)
+    public ResponseEntity<ApiResponse<ErrorCodeResponse>> handleImageDimensionsTooLarge(
+            ImageDimensionsTooLargeException ex) {
+        logBusiness(ex);
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body(new ApiResponse<>(false,
+                        new ErrorCodeResponse(ImageDimensionsTooLargeException.ERROR_CODE),
+                        "Invalid request"));
+    }
+
+    /**
+     * Phase 615 (MED-43) — a malformed multipart body (bad boundary, truncated stream): 400
+     * {@code data.code = MALFORMED_MULTIPART}, fixed message, DEBUG line without a stack trace. The more specific
+     * {@link #handleMaxUploadSize} (413) still wins for {@code MaxUploadSizeExceededException}.
+     */
+    @ExceptionHandler(MultipartException.class)
+    public ResponseEntity<ApiResponse<ErrorCodeResponse>> handleMalformedMultipart(MultipartException ex) {
+        log.debug("Malformed multipart request: {}", ex.getClass().getSimpleName());
+        return ResponseEntity
+                .badRequest()
+                .body(new ApiResponse<>(false, new ErrorCodeResponse(MALFORMED_MULTIPART_CODE), "Malformed multipart request"));
+    }
+
+    /**
      * B561 (SCH-43) — extra hours in the wrong mode for the day: 400 with
      * {@code data = {"code":"EXTRA_MODE_MISMATCH"}}, which {@link #handleBusiness}'s genericised BAD_REQUEST
      * branch would drop. Fixed message, no request values.
@@ -461,6 +493,46 @@ public class GlobalExceptionHandler {
         return ResponseEntity
                 .status(HttpStatus.BAD_REQUEST)
                 .body(new ApiResponse<>(false, new ScheduleErrorResponse(ex.getCode()), "Invalid request"));
+    }
+
+    /**
+     * Phase 611 (SCH-72) — a service-level field validation failure: 400 with the same top-level {@code errors}
+     * map a {@code @Valid} failure carries, so the client renders inline field errors. Fixed messages only.
+     */
+    @ExceptionHandler(FieldValidationException.class)
+    public ResponseEntity<ApiResponse<Void>> handleFieldValidation(FieldValidationException ex) {
+        logBusiness(ex);
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body(ApiResponse.validationError("Validation failed — check request parameters", ex.getErrors()));
+    }
+
+    /**
+     * Phase 611 (SCH-73) — a calendar-note write overlapping a booking that holds its slot: 409 with
+     * {@code data = {"code":"TIME_BLOCK_BOOKING_CONFLICT","conflicts":[…]}}, which {@link #handleBusiness}'s
+     * genericised CONFLICT branch would drop. Fixed message.
+     */
+    @ExceptionHandler(TimeBlockBookingConflictException.class)
+    public ResponseEntity<ApiResponse<TimeBlockConflictResponse>> handleTimeBlockBookingConflict(
+            TimeBlockBookingConflictException ex) {
+        logBusiness(ex);
+        return ResponseEntity
+                .status(HttpStatus.CONFLICT)
+                .body(new ApiResponse<>(false,
+                        new TimeBlockConflictResponse(TimeBlockBookingConflictException.ERROR_CODE, ex.getConflicts()),
+                        "Time block overlaps an existing booking"));
+    }
+
+    /** Phase 611 — the per-master cap on future calendar notes: 409 with the fixed {@code TIME_BLOCK_LIMIT_REACHED} code. */
+    @ExceptionHandler(TimeBlockLimitReachedException.class)
+    public ResponseEntity<ApiResponse<TimeBlockLimitReachedResponse>> handleTimeBlockLimitReached(
+            TimeBlockLimitReachedException ex) {
+        logBusiness(ex);
+        return ResponseEntity
+                .status(HttpStatus.CONFLICT)
+                .body(new ApiResponse<>(false,
+                        new TimeBlockLimitReachedResponse(TimeBlockLimitReachedException.ERROR_CODE),
+                        TimeBlockLimitReachedException.MESSAGE));
     }
 
     /**

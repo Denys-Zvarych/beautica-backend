@@ -1,5 +1,6 @@
 package com.beautica.booking.service;
 
+import com.beautica.config.BookingSmsProperties;
 import com.beautica.auth.Role;
 import com.beautica.booking.domain.MasterBookability;
 import com.beautica.booking.dto.AppointmentDetailResponse;
@@ -99,6 +100,8 @@ public class AppointmentService {
     // Phase 398 — refuses a create when the provider blocked this client account (BOOKING_UNAVAILABLE).
     private final BookingBlockGuard bookingBlockGuard;
     private final ReviewAccountWall reviewAccountWall;
+    /** The booking horizon ({@code app.booking.max-days-ahead}) every create/reschedule start is checked against. */
+    private final BookingSmsProperties bookingProperties;
 
     /**
      * Creates a multi-service visit, or replays the idempotent one, and returns the enriched detail.
@@ -285,7 +288,7 @@ public class AppointmentService {
 
         OffsetDateTime firstStart = request.startsAt().toOffsetDateTime();
         // Same lead-time floor + max-window cap as the single-service create path (DRY).
-        BookingStartsAtValidator.validate(firstStart, clock);
+        BookingStartsAtValidator.validate(firstStart, clock, bookingProperties.getMaxDaysAhead());
 
         // Resolve + chain + price-freeze + Σ-cap + list-size guard (BE-7: shared verbatim with the guest
         // LINK path via VisitPlanner, so the two create paths cannot drift on the pieces that must match

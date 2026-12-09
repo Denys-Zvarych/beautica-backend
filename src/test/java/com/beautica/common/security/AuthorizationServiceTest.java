@@ -3640,6 +3640,60 @@ class AuthorizationServiceTest {
                 .as("null salon on SALON_OWNER-type master must result in ForbiddenException");
     }
 
+    // ── enforceCanManageMasterTimeBlocks (SCH-71) ──────
+
+    @Test
+    @DisplayName("enforceCanManageMasterTimeBlocks — salon admin of the salon may manage the SALON_OWNER-type row")
+    void should_notThrow_when_adminManagesTimeBlocksOnOwnerRow() {
+        UUID adminId = UUID.randomUUID();
+        UUID salonId = UUID.randomUUID();
+        Master master = ownerRowIn(salonId);
+        when(userRepository.findSalonIdById(adminId)).thenReturn(Optional.of(salonId));
+        SecurityContextHolder.getContext().setAuthentication(mockAuth(adminId, "ROLE_SALON_ADMIN"));
+
+        authorizationService.enforceCanManageMasterTimeBlocks(adminId, master);
+    }
+
+    @Test
+    @DisplayName("enforceCanManageMasterTimeBlocks — admin of another salon is 403 on the SALON_OWNER-type row")
+    void should_throwForbidden_when_foreignAdminManagesTimeBlocksOnOwnerRow() {
+        UUID adminId = UUID.randomUUID();
+        Master master = ownerRowIn(UUID.randomUUID());
+        when(userRepository.findSalonIdById(adminId)).thenReturn(Optional.of(UUID.randomUUID()));
+        SecurityContextHolder.getContext().setAuthentication(mockAuth(adminId, "ROLE_SALON_ADMIN"));
+
+        assertThatThrownBy(() -> authorizationService.enforceCanManageMasterTimeBlocks(adminId, master))
+                .isInstanceOf(ForbiddenException.class);
+    }
+
+    @Test
+    @DisplayName("enforceCanManageMasterTimeBlocks — a SALON_MASTER actor is 403 on the SALON_OWNER-type row")
+    void should_throwForbidden_when_salonMasterManagesTimeBlocksOnOwnerRow() {
+        UUID actorId = UUID.randomUUID();
+        Master master = ownerRowIn(UUID.randomUUID());
+        SecurityContextHolder.getContext().setAuthentication(mockAuth(actorId, "ROLE_SALON_MASTER"));
+
+        assertThatThrownBy(() -> authorizationService.enforceCanManageMasterTimeBlocks(actorId, master))
+                .isInstanceOf(ForbiddenException.class);
+    }
+
+    @Test
+    @DisplayName("enforceCanManageMasterTimeBlocks — owner on their own SALON_OWNER-type row passes without the owner lookup")
+    void should_notQueryOwnership_when_ownerManagesTimeBlocksOnOwnRow() {
+        UUID actorId = UUID.randomUUID();
+        User salonOwner = mock(User.class);
+        when(salonOwner.getId()).thenReturn(actorId);
+        Salon salon = mock(Salon.class);
+        when(salon.getOwner()).thenReturn(salonOwner);
+        Master master = mock(Master.class);
+        when(master.getMasterType()).thenReturn(MasterType.SALON_OWNER);
+        when(master.getSalon()).thenReturn(salon);
+
+        authorizationService.enforceCanManageMasterTimeBlocks(actorId, master);
+
+        verify(salonRepository, never()).existsByIdAndOwnerId(any(), any());
+    }
+
     // ── enforceCanManageMasterSchedule — SALON_OWNER branch (Phase 12.1) ──────
 
     @Test

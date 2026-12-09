@@ -45,6 +45,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.temporal.ChronoUnit;
 import java.util.AbstractList;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -471,7 +472,18 @@ public class MasterScheduleService {
      */
     @Transactional(readOnly = true)
     public List<EffectiveDayResponse> resolveEffectiveRange(UUID masterId, LocalDate from, LocalDate to) {
-        return foldRange(masterId, from, to).stream().map(ResolvedDay::day).toList();
+        return foldRange(masterId, from, to, ScheduleDateMath.MAX_EXPANSION_SPAN_DAYS).stream().map(ResolvedDay::day).toList();
+    }
+
+    /**
+     * {@link #resolveEffectiveRange(UUID, LocalDate, LocalDate)} for the booking-horizon walk
+     * ({@code SlotCalculationService#hasBookableFutureSlot}): the span ceiling is the caller's, because the horizon
+     * ({@code app.booking.max-days-ahead}, 730 by default) exceeds the 366-day calendar-read cap. Same guards otherwise.
+     */
+    @Transactional(readOnly = true)
+    public List<EffectiveDayResponse> resolveEffectiveRange(
+            UUID masterId, LocalDate from, LocalDate to, long maxSpanDays) {
+        return foldRange(masterId, from, to, maxSpanDays).stream().map(ResolvedDay::day).toList();
     }
 
     /**
@@ -488,7 +500,7 @@ public class MasterScheduleService {
     @Transactional(readOnly = true)
     public List<EffectiveDayResponse> resolveEffectiveRangeForDisplay(
             UUID masterId, LocalDate from, LocalDate to) {
-        return foldRange(masterId, from, to).stream().map(this::withWindow).toList();
+        return foldRange(masterId, from, to, ScheduleDateMath.MAX_EXPANSION_SPAN_DAYS).stream().map(this::withWindow).toList();
     }
 
     /**
@@ -506,11 +518,11 @@ public class MasterScheduleService {
      * half below ({@link #foldDates}) is untouched — one fold, one precedence rule, shared by both the
      * single-master and batched paths.
      */
-    private List<ResolvedDay> foldRange(UUID masterId, LocalDate from, LocalDate to) {
+    private List<ResolvedDay> foldRange(UUID masterId, LocalDate from, LocalDate to, long maxSpanDays) {
         // Read path: past dates are included (the calendar paints greyed history — Phase 15.5 Step 3),
         // so use the read-window guard rather than assertWithinBounds (which forbids a past start).
-        dateMath.assertExpandable(from, to);
-        List<LocalDate> dates = dateMath.expandInclusive(from, to);
+        dateMath.assertExpandable(from, to, maxSpanDays);
+        List<LocalDate> dates = dateMath.expandInclusive(from, to, maxSpanDays);
         BatchLoadedRows rows = loadRowsForMasters(List.of(masterId), from, to, false);
         return foldDates(dates,
                 rows.overridesByMaster().getOrDefault(masterId, Map.of()),
@@ -568,10 +580,10 @@ public class MasterScheduleService {
      * then hands {@code reducer} a per-master day list that folds <b>on first access, one day at a
      * time</b>. A reducer that stops early — {@code SlotCalculationService}'s free-slot gate returns
      * at the first bookable day — therefore materialises only the {@link EffectiveDayResponse}s it
-     * actually looked at, instead of all {@code BookingWindow#MAX_DAYS_AHEAD + 1} (181) per master.
+     * actually looked at, instead of all the whole booking horizon ({@code app.booking.max-days-ahead} + 1 dates, 731 by default) per master.
      *
      * <p><b>Why this exists.</b> The gate answers a BOOLEAN, but until this method it had to be
-     * handed a fully materialised 181-day projection per master first. The salon catalogue
+     * handed a fully materialised whole-horizon projection per master first. The salon catalogue
      * ({@code GET /salons/{salonId}/services}) and the wish list's SALON arm
      * ({@code ServiceCatalogService#hullsForSalonServices}) both run that gate over every candidate
      * master; a wish-list page spanning 100 salons could reach ~2 000 masters and thus ~360 000 day
@@ -627,11 +639,24 @@ public class MasterScheduleService {
     public <T> Map<UUID, T> reduceEffectiveRangeBatch(
             Collection<UUID> masterIds, LocalDate from, LocalDate to,
             BiFunction<UUID, List<EffectiveDayResponse>, T> reducer) {
+        return reduceEffectiveRangeBatch(masterIds, from, to, ScheduleDateMath.MAX_EXPANSION_SPAN_DAYS, reducer);
+    }
+
+    /**
+     * {@link #reduceEffectiveRangeBatch(Collection, LocalDate, LocalDate, BiFunction)} with a caller-chosen span
+     * ceiling — the batched salon gate walks the whole booking horizon ({@code app.booking.max-days-ahead}, 730 by
+     * default), wider than the 366-day calendar-read cap. The view still folds lazily, so a wider window costs
+     * only the dates the reducer actually reads.
+     */
+    @Transactional(readOnly = true)
+    public <T> Map<UUID, T> reduceEffectiveRangeBatch(
+            Collection<UUID> masterIds, LocalDate from, LocalDate to, long maxSpanDays,
+            BiFunction<UUID, List<EffectiveDayResponse>, T> reducer) {
         if (masterIds.isEmpty()) {
             return Map.of();
         }
-        dateMath.assertExpandable(from, to);
-        List<LocalDate> dates = dateMath.expandInclusive(from, to);
+        dateMath.assertExpandable(from, to, maxSpanDays);
+        List<LocalDate> dates = dateMath.expandInclusive(from, to, maxSpanDays);
         BatchLoadedRows rows = loadRowsForMasters(masterIds, from, to, true);
 
         Map<UUID, T> result = new LinkedHashMap<>();
@@ -730,10 +755,46 @@ public class MasterScheduleService {
                 throw new IllegalStateException("reduceEffectiveRangeBatch's day view is SPENT");
             }
             if (longestPossibleSpan == null) {
-                longestPossibleSpan = ScheduleSpanBound.longestPossibleSpan(
-                        windows, overridesByDate.values(), extrasByDate.values());
+                // No template, override or extra hours in the horizon: every date folds to NO_SCHEDULE, so
+                // nothing can fit — an exact zero (no DST slack needed), which lets the gate skip the master
+                // before folding a single day, whatever its shortest service duration.
+                longestPossibleSpan = windows.isEmpty() && overridesByDate.isEmpty() && extrasByDate.isEmpty()
+                        ? Duration.ZERO
+                        : ScheduleSpanBound.longestPossibleSpan(
+                                windows, overridesByDate.values(), extrasByDate.values());
             }
             return longestPossibleSpan;
+        }
+
+        /**
+         * Read off the loaded rows, folding no day: the earliest template {@code validFrom}, override date or
+         * extra-hours date bounds the first date that can resolve to anything but NO_SCHEDULE (a template
+         * covers a date only from its {@code validFrom}; an override/extra only on its own date).
+         */
+        @Override
+        public int firstScheduledIndex() {
+            if (dates.isEmpty()) {
+                return 0;
+            }
+            LocalDate earliest = null;
+            for (ScheduleTemplate window : windows) {
+                earliest = earlier(earliest, window.validFrom());
+            }
+            for (LocalDate date : overridesByDate.keySet()) {
+                earliest = earlier(earliest, date);
+            }
+            for (LocalDate date : extrasByDate.keySet()) {
+                earliest = earlier(earliest, date);
+            }
+            if (earliest == null) {
+                return memo.length;
+            }
+            long offset = ChronoUnit.DAYS.between(dates.get(0), earliest);
+            return (int) Math.max(0, Math.min(offset, memo.length));
+        }
+
+        private LocalDate earlier(LocalDate current, LocalDate candidate) {
+            return current == null || candidate.isBefore(current) ? candidate : current;
         }
 
         /** Called by {@link #reduceEffectiveRangeBatch} once its reducer has returned. */
@@ -941,8 +1002,8 @@ public class MasterScheduleService {
      * to).stream().anyMatch(MasterWorkingDayResponse::working)} that stops at the first working day
      * instead of materializing the full {@code [from, to]} projection first. {@link #getClientWorkingDays}
      * always resolves every date in the requested range via {@link #resolveEffectiveRange} before a
-     * caller's {@code anyMatch} can short-circuit the final scan — so a 181-day booking-horizon check
-     * paid the full 181-date resolution even when the very first date was already a working day. This
+     * caller's {@code anyMatch} can short-circuit the final scan — so a whole-horizon booking check
+     * paid the full horizon resolution even when the very first date was already a working day. This
      * method short-circuits the day-walk itself: it returns as soon as a working day is found.
      *
      * <p><b>Same resolver, identical verdict.</b> Not a parallel/divergent predicate — it bulk-loads the

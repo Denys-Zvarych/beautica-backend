@@ -1,12 +1,29 @@
 package com.beautica.config;
 
 import com.beautica.booking.service.ScheduleOverrideConflictService;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.benmanes.caffeine.cache.LoadingCache;
 import io.github.bucket4j.Bucket;
+import io.github.bucket4j.TimeMeter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.support.DefaultListableBeanFactory;
+import org.springframework.boot.env.YamlPropertySourceLoader;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.core.env.MapPropertySource;
+import org.springframework.core.env.PropertySource;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.test.util.ReflectionTestUtils;
+
+import java.io.IOException;
+import java.time.Duration;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -50,6 +67,10 @@ class RateLimitConfigTest {
     private static final long SCHEDULE_OVERRIDE_DECLINE_BUDGET_CAPACITY = 1500L;
     // B527 fix round — per-staff-actor walk-in walk-in create budget (30/hour).
     private static final long STAFF_WALK_IN_CREATE_CAPACITY = 30L;
+
+    /** Empty provider: no test {@code TimeMeter} bean, so the production system clock applies. */
+    private static final ObjectProvider<TimeMeter> NO_TIME_METER =
+            new DefaultListableBeanFactory().getBeanProvider(TimeMeter.class);
 
     private RateLimitConfig config;
 
@@ -234,5 +255,134 @@ class RateLimitConfigTest {
         assertThatCode(config::validateScheduleOverrideDeclineBudgetCapacity)
                 .as("the production default (1500) must clear the guard without throwing")
                 .doesNotThrowAnyException();
+    }
+
+    /** Manually advanced clock so refill behaviour is deterministic (no sleeping). */
+    private static final class ManualTimeMeter implements TimeMeter {
+        private final AtomicLong nanos = new AtomicLong();
+
+        void advance(Duration d) {
+            nanos.addAndGet(d.toNanos());
+        }
+
+        @Override
+        public long currentTimeNanos() {
+            return nanos.get();
+        }
+
+        @Override
+        public boolean isWallClockBased() {
+            return false;
+        }
+    }
+
+    @Test
+    @DisplayName("should_refillGreedily_when_halfOfPortfolioWindowElapsedAfterDrain")
+    void should_refillGreedily_when_halfOfPortfolioWindowElapsedAfterDrain() {
+        long capacity = 45L;
+        Duration window = Duration.ofMinutes(15);
+        var clock = new ManualTimeMeter();
+        Bucket bucket = Bucket.builder()
+                .withCustomTimePrecision(clock)
+                .addLimit(RateLimitConfig.bandwidthGreedyOf(capacity, window))
+                .build();
+        assertThat(bucket.tryConsume(capacity)).as("drain the full burst").isTrue();
+        assertThat(bucket.tryConsume(1)).as("empty right after drain").isFalse();
+
+        clock.advance(Duration.ofSeconds(20));
+        long afterOneToken = bucket.getAvailableTokens();
+        clock.advance(window.dividedBy(2).minusSeconds(20));
+
+        assertThat(afterOneToken).as("one token per 20 s, long before the window ends").isEqualTo(1L);
+        assertThat(bucket.getAvailableTokens())
+                .as("half the window -> about half the capacity, not 0 and not full")
+                .isBetween(capacity / 2 - 1, capacity / 2 + 1);
+    }
+
+    @Test
+    @DisplayName("should_refillOneThirdOfCapacity_when_oneThirdOfWindowElapsedAfterDrain")
+    void should_refillOneThirdOfCapacity_when_oneThirdOfWindowElapsedAfterDrain() {
+        long capacity = 45L;
+        Duration window = Duration.ofMinutes(15);
+        var clock = new ManualTimeMeter();
+        Bucket greedy = Bucket.builder().withCustomTimePrecision(clock)
+                .addLimit(RateLimitConfig.bandwidthGreedyOf(capacity, window)).build();
+        greedy.tryConsume(capacity);
+
+        clock.advance(window.dividedBy(3));
+
+        assertThat(greedy.getAvailableTokens()).isEqualTo(capacity / 3);
+    }
+
+    @Test
+    @DisplayName("should_allowExactly45ThenThrottle_when_portfolioUserBeanBuiltFromDefaults")
+    void should_allowExactly45ThenThrottle_when_portfolioUserBeanBuiltFromDefaults() {
+        ReflectionTestUtils.setField(config, "portfolioUploadUserCapacity",
+                RateLimitConfig.PORTFOLIO_UPLOAD_USER_DEFAULT_CAPACITY);
+        ReflectionTestUtils.setField(config, "portfolioUploadRefillMinutes",
+                RateLimitConfig.PORTFOLIO_UPLOAD_DEFAULT_REFILL_MINUTES);
+        Bucket bucket = config.portfolioUploadUserBuckets(NO_TIME_METER).get("user-a");
+
+        assertThat(bucket.tryConsume(45L)).isTrue();
+        assertThat(bucket.tryConsume(1L)).isFalse();
+    }
+
+    // ── yml <-> @Value binding (phase 618): the defaults would mask a renamed key, so assert the KEYS resolve ──
+
+    private static final String PORTFOLIO_USER_FIELD = "portfolioUploadUserCapacity";
+    private static final String PORTFOLIO_IP_FIELD = "portfolioUploadIpCapacity";
+    private static final String PORTFOLIO_REFILL_FIELD = "portfolioUploadRefillMinutes";
+
+    @Test
+    @DisplayName("should_resolvePortfolioValuesFromApplicationYml_when_keysBoundToValuePlaceholders")
+    void should_resolvePortfolioValuesFromApplicationYml_when_keysBoundToValuePlaceholders() throws Exception {
+        MapPropertySource yml = loadYaml("application.yml");
+
+        new ApplicationContextRunner()
+                .withInitializer(ctx -> ctx.getEnvironment().getPropertySources().addFirst(yml))
+                .withBean(ObjectMapper.class, ObjectMapper::new)
+                .withUserConfiguration(RateLimitConfig.class)
+                .run(ctx -> {
+                    // The key each @Value actually reads must be PRESENT in the yml: a renamed key would silently
+                    // fall back to the in-code default (also 45/120/15) and leave the bound values unchanged.
+                    assertThat(valueKey(PORTFOLIO_USER_FIELD)).satisfies(key ->
+                            assertThat(yml.getProperty(key)).as(key).isEqualTo(45));
+                    assertThat(valueKey(PORTFOLIO_IP_FIELD)).satisfies(key ->
+                            assertThat(yml.getProperty(key)).as(key).isEqualTo(120));
+                    assertThat(valueKey(PORTFOLIO_REFILL_FIELD)).satisfies(key ->
+                            assertThat(yml.getProperty(key)).as(key).isEqualTo(15));
+
+                    RateLimitConfig bound = ctx.getBean(RateLimitConfig.class);
+                    assertThat(ReflectionTestUtils.getField(bound, PORTFOLIO_USER_FIELD)).isEqualTo(45L);
+                    assertThat(ReflectionTestUtils.getField(bound, PORTFOLIO_IP_FIELD)).isEqualTo(120L);
+                    assertThat(ReflectionTestUtils.getField(bound, PORTFOLIO_REFILL_FIELD)).isEqualTo(15L);
+
+                    Bucket userBucket = bound.portfolioUploadUserBuckets(NO_TIME_METER).get("user-a");
+                    assertThat(userBucket.tryConsume(45L)).isTrue();
+                    assertThat(userBucket.tryConsume(1L)).isFalse();
+                });
+    }
+
+    @Test
+    @DisplayName("should_defineBothPortfolioCapacityKeys_when_applicationTestYmlOverridesThem")
+    void should_defineBothPortfolioCapacityKeys_when_applicationTestYmlOverridesThem() throws Exception {
+        MapPropertySource testYml = loadYaml("application-test.yml");
+
+        assertThat(testYml.getProperty(valueKey(PORTFOLIO_USER_FIELD))).isEqualTo(100000);
+        assertThat(testYml.getProperty(valueKey(PORTFOLIO_IP_FIELD))).isEqualTo(100000);
+    }
+
+    /** The property key inside the field's {@code @Value("${key:default}")} placeholder. */
+    private static String valueKey(String fieldName) throws NoSuchFieldException {
+        String expression = RateLimitConfig.class.getDeclaredField(fieldName).getAnnotation(Value.class).value();
+        Matcher matcher = Pattern.compile("\\$\\{([^:}]+)").matcher(expression);
+        assertThat(matcher.find()).as(expression).isTrue();
+        return matcher.group(1);
+    }
+
+    /** Flattened properties of the first document of a classpath yml (the default, non-profile-gated one). */
+    private static MapPropertySource loadYaml(String resource) throws IOException {
+        List<PropertySource<?>> sources = new YamlPropertySourceLoader().load(resource, new ClassPathResource(resource));
+        return (MapPropertySource) sources.get(0);
     }
 }

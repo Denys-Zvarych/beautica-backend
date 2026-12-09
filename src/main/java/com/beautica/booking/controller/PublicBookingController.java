@@ -221,7 +221,7 @@ public class PublicBookingController {
      * ({@code PublicSalonBookingController}), keyed by master id because salon masters have no personal link.
      *
      * <p>Same headers, per-IP bucket and error matrix as {@link #availability}: {@code from}/{@code to}
-     * outside {@code [today, today + availabilityMaxDays]} (Kyiv) or {@code from > to} → 400; unknown slug,
+     * outside {@code [today, today + maxDaysAhead]} (Kyiv) or {@code from > to} → 400; unknown slug,
      * inactive master/salon, or unknown/foreign/inactive service → indistinguishable 404.
      */
     @ApiResponses({

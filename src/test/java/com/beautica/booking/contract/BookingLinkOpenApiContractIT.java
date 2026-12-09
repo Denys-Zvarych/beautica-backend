@@ -132,8 +132,8 @@ class BookingLinkOpenApiContractIT extends AbstractIntegrationTest {
         JsonNode ref = schemas.path("SalonServiceMasterRef");
         List<String> refFields = new ArrayList<>();
         ref.path("properties").fieldNames().forEachRemaining(refFields::add);
-        assertThat(refFields).containsExactlyInAnyOrder("masterId", "masterServiceId");
-        assertThat(texts(ref.path("required"))).containsExactlyInAnyOrder("masterId", "masterServiceId");
+        assertThat(refFields).containsExactlyInAnyOrder("masterId", "masterServiceId", "durationMinutes");
+        assertThat(texts(ref.path("required"))).containsExactlyInAnyOrder("masterId", "masterServiceId", "durationMinutes");
         assertThat(texts(master.path("properties").path("avgRating").path("type")))
                 .containsExactlyInAnyOrder("number", "null");
     }

@@ -73,9 +73,10 @@ class PublicSalonBookingInfoIT extends AbstractIntegrationTest {
      * the SAME candidate load + batch, so the gate never runs twice (it was 15 = 5 + 6 + a second 4-statement
      * coverage batch). Cached under salon-catalog-snapshot, so the warm figure is
      * {@link #WARM_CATALOGUE_STATEMENT_BUDGET}. B562 adds one more on the miss path:
-     * {@code ScheduleExtraHoursRepository#findByMasterIdsAndDateBetween} (11 -> 12).
+     * {@code ScheduleExtraHoursRepository#findByMasterIdsAndDateBetween} (11 -> 12). B611 adds one more: the batched calendar-notes load
+     * ({@code MasterTimeBlockRepository#findRangesOverlappingForMasters}), ONE statement for every master (12 -> 13).
      */
-    private static final int MISS_STATEMENT_BUDGET = 12;
+    private static final int MISS_STATEMENT_BUDGET = 13;
     private static final int WARM_CATALOGUE_STATEMENT_BUDGET = 5;
     private static final String SLUG_CHECK = "^[a-z0-9][a-z0-9\\-]*[a-z0-9]$";
 
@@ -415,6 +416,28 @@ class PublicSalonBookingInfoIT extends AbstractIntegrationTest {
         }
     }
 
+    @Test
+    @DisplayName("phase 609: serviceCoverage refs carry each master's effective durationMinutes — override vs base")
+    void should_exposeEffectiveDurationPerMaster_when_overrideSetForOneMaster() throws Exception {
+        PublicBookingPageFixtures.SalonPage salon = pages.salon("Duration Salon");
+        UUID anna = pages.salonMaster(salon.salonId(), "Anna", "Bila");
+        UUID olha = pages.salonMaster(salon.salonId(), "Olha", "Chorna");
+        BookableMasterSeeder.seedUsableSchedule(jdbcTemplate, anna);
+        BookableMasterSeeder.seedUsableSchedule(jdbcTemplate, olha);
+        UUID def = BookableMasterSeeder.assignNewSalonService(jdbcTemplate, salon.salonId(), anna);
+        UUID olhaAssignment = assignExisting(olha, def);
+        pages.categorise(def);
+        jdbcTemplate.update("UPDATE master_services SET duration_override_minutes = 45 WHERE id = ?", olhaAssignment);
+
+        JsonNode coverage = page(salon.slug()).path("serviceCoverage");
+
+        java.util.Map<String, Integer> durationByMaster = new java.util.HashMap<>();
+        coverage.forEach(entry -> entry.path("masters").forEach(
+                ref -> durationByMaster.put(ref.path("masterId").asText(), ref.path("durationMinutes").asInt())));
+        assertThat(durationByMaster).containsOnlyKeys(anna.toString(), olha.toString())
+                .containsEntry(anna.toString(), 60).containsEntry(olha.toString(), 45);
+    }
+
     // ── phase 384: tabs ──────────────────────────────────────────────────────────────────────
 
     private record RichSalon(PublicBookingPageFixtures.SalonPage salon, UUID masterId, UUID client) {
@@ -476,7 +499,7 @@ class PublicSalonBookingInfoIT extends AbstractIntegrationTest {
                 "masterSlug", "name", "avatarUrl", "professionalTitle", "avgRating", "reviewCount", "masterId"));
         assertThat(keySet(page.path("serviceCoverage").get(0))).isEqualTo(java.util.Set.of("serviceId", "masters"));
         assertThat(keySet(page.path("serviceCoverage").get(0).path("masters").get(0)))
-                .isEqualTo(java.util.Set.of("masterId", "masterServiceId"));
+                .isEqualTo(java.util.Set.of("masterId", "masterServiceId", "durationMinutes"));
         assertThat(keySet(page.path("portfolio").get(0)))
                 .isEqualTo(java.util.Set.of("id", "entityType", "entityId", "mediaType", "url", "createdAt"));
         JsonNode group = page.path("serviceCategories").get(0);
@@ -488,6 +511,24 @@ class PublicSalonBookingInfoIT extends AbstractIntegrationTest {
                 .isEqualTo(componentNames(com.beautica.review.dto.SalonReviewResponse.class));
         assertThat(response.getBody()).doesNotContain(ownerEmail).doesNotContain("+380501112233")
                 .doesNotContain(rich.client().toString());
+    }
+
+    @Test
+    @DisplayName("614 MED-38 pin: a salon master's personal photos never appear in the salon booking page portfolio")
+    void should_excludeSalonMasterPhotos_when_salonPageRendered() throws Exception {
+        RichSalon rich = richSalon("Med38 Salon");
+        UUID masterUser = userIdOf(rich.masterId());
+        UUID masterPhotoId = UUID.randomUUID();
+        String key = "portfolio/independent/" + rich.masterId() + "/seed-" + masterPhotoId + ".jpg";
+        jdbcTemplate.update("INSERT INTO media_files (id, uploader_id, entity_type, entity_id, media_type, r2_key, "
+                + "r2_url, created_at, updated_at) VALUES (?, ?, 'MASTER', ?, 'PORTFOLIO', ?, ?, NOW(), NOW())",
+                masterPhotoId, masterUser, rich.masterId(), key, "https://cdn.example/" + key);
+
+        JsonNode portfolio = page(rich.salon().slug()).path("portfolio");
+
+        assertThat(portfolio).hasSize(1);
+        assertThat(portfolio.get(0).path("entityType").asText()).isEqualTo("SALON");
+        assertThat(portfolio.toString()).doesNotContain(masterPhotoId.toString());
     }
 
     @Test
@@ -555,7 +596,7 @@ class PublicSalonBookingInfoIT extends AbstractIntegrationTest {
 
         org.springframework.util.LinkedMultiValueMap<String, Object> body = new org.springframework.util.LinkedMultiValueMap<>();
         body.add("file", new org.springframework.core.io.ByteArrayResource(
-                new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0x00}) {
+                com.beautica.media.ImageFixtures.jpeg()) {
             @Override
             public String getFilename() {
                 return "a.jpg";

@@ -264,6 +264,61 @@ class MasterProfileUpdateContractIT extends AbstractIntegrationTest {
                 .isEqualTo("Візажист");
     }
 
+    // ── locationNote clear contract on PATCH /independent-masters/me ──────────
+
+    @Test
+    @DisplayName("PATCH /me — locationNote \"\" clears to NULL, absent keeps it, blank \"  \" clears; GET /masters/me reads it back")
+    void should_clearLocationNote_when_blankSentAndKeepWhenAbsent() throws Exception {
+        UUID userId = UUID.randomUUID();
+        seedIndependentMaster(userId, "loc-note@beautica.test", "Loc", "Note", null, null);
+        seedIndependentMasterRow(UUID.randomUUID(), userId);
+        UUID cityId = jdbcTemplate.queryForObject(
+                "SELECT c.id FROM cities c WHERE NOT EXISTS "
+                        + "(SELECT 1 FROM city_districts d WHERE d.city_id = c.id) LIMIT 1", UUID.class);
+        String token = login("loc-note@beautica.test");
+
+        patchLocality(token, cityId, "біля парку");
+        assertThat(mastersMeLocationNote(token)).isEqualTo("біля парку");
+
+        patchLocality(token, cityId, null);
+        assertThat(mastersMeLocationNote(token)).as("absent field leaves the note unchanged").isEqualTo("біля парку");
+
+        patchLocality(token, cityId, "");
+        assertThat(mastersMeLocationNote(token)).as("\"\" clears the note (GET read-back, cache evicted)").isNull();
+        assertThat(locationNoteInDb(userId)).isNull();
+
+        patchLocality(token, cityId, "знову");
+        patchLocality(token, cityId, "  ");
+        assertThat(mastersMeLocationNote(token)).as("whitespace-only clears the note").isNull();
+        assertThat(locationNoteInDb(userId)).isNull();
+    }
+
+    private void patchLocality(String token, UUID cityId, String note) throws Exception {
+        var body = new LinkedHashMap<String, Object>();
+        body.put("cityId", cityId.toString());
+        body.put("street", "вул. Хрещатик");
+        body.put("buildingNo", "1");
+        if (note != null) {
+            body.put("locationNote", note);
+        }
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/api/v1/independent-masters/me", HttpMethod.PATCH,
+                new HttpEntity<>(objectMapper.writeValueAsString(body), bearerHeaders(token)), String.class);
+        assertThat(response.getStatusCode()).as(response.getBody()).isEqualTo(HttpStatus.OK);
+    }
+
+    private String mastersMeLocationNote(String token) throws Exception {
+        ResponseEntity<String> response = restTemplate.exchange(
+                "/api/v1/masters/me", HttpMethod.GET, new HttpEntity<>(bearerHeaders(token)), String.class);
+        assertThat(response.getStatusCode()).as(response.getBody()).isEqualTo(HttpStatus.OK);
+        var note = objectMapper.readTree(response.getBody()).path("data").path("locationNote");
+        return note.isNull() || note.isMissingNode() ? null : note.asText();
+    }
+
+    private String locationNoteInDb(UUID userId) {
+        return jdbcTemplate.queryForObject("SELECT location_note FROM users WHERE id = ?", String.class, userId);
+    }
+
     /** Seeds the public {@code masters} row for an INDEPENDENT_MASTER, linked to the given user. */
     private void seedIndependentMasterRow(UUID masterId, UUID userId) {
         jdbcTemplate.update(

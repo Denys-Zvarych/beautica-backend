@@ -49,9 +49,7 @@ public record ServiceSummaryDto(
 
     public static ServiceSummaryDto from(MasterServiceAssignment assignment) {
         ServiceDefinition def = assignment.getServiceDefinition();
-        int duration = assignment.getDurationOverrideMinutes() != null
-                ? assignment.getDurationOverrideMinutes()
-                : def.getBaseDurationMinutes();
+        int duration = assignment.effectiveDurationMinutes();
         BigDecimal price = assignment.getPriceOverride() != null
                 ? assignment.getPriceOverride()
                 : def.getBasePrice();

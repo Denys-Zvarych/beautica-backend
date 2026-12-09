@@ -162,7 +162,12 @@ public final class BookableMasterSeeder {
      * today's so the fixture cannot go stale when the suite runs after 17:00 local.
      */
     public static void seedUsableSchedule(JdbcTemplate jdbc, UUID masterId) {
-        seedWeeklyTemplate(jdbc, masterId, LocalDate.now(KYIV), null, true);
+        seedUsableSchedule(jdbc, masterId, LocalDate.now(KYIV));
+    }
+
+    /** Same open-ended 09:00-17:00 every-weekday template, valid from {@code validFrom} (for frozen-clock tests). */
+    public static void seedUsableSchedule(JdbcTemplate jdbc, UUID masterId, LocalDate validFrom) {
+        seedWeeklyTemplate(jdbc, masterId, validFrom, null, true);
     }
 
     /**

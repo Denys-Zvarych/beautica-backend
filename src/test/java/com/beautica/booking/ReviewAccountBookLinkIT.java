@@ -225,10 +225,11 @@ class ReviewAccountBookLinkIT extends AbstractIntegrationTest {
 
         // Measured baseline on origin/dev ec7eba3b: independent master 16, salon master 17 (B589 alone made the salon
         // route 18 through a lazy owner load; the owner now rides the master-resolving query).
-        assertThat(independentNothingFlagged).isEqualTo(16);
-        assertThat(independentFlaggedElsewhere).isEqualTo(16);
-        assertThat(salonNothingFlagged).isEqualTo(17);
-        assertThat(salonFlaggedElsewhere).isEqualTo(17);
+        // B611: +1 on both (16 -> 17, 17 -> 18): the master's calendar-notes read, one fixed SELECT per create.
+        assertThat(independentNothingFlagged).isEqualTo(17);
+        assertThat(independentFlaggedElsewhere).isEqualTo(17);
+        assertThat(salonNothingFlagged).isEqualTo(18);
+        assertThat(salonFlaggedElsewhere).isEqualTo(18);
     }
 
     private long statementsOfCreate(String path, UUID serviceId, int firstDay, org.hibernate.stat.Statistics statistics) {

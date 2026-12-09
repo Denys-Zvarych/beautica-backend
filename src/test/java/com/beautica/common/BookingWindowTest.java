@@ -13,7 +13,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * {@link BookingWindow} — the single source of truth for the bookable-time floor
- * ({@code now + MIN_MINUTES_AHEAD}) and horizon ({@code MAX_DAYS_AHEAD}). Three call sites
+ * ({@code now + MIN_MINUTES_AHEAD}) and horizon ({@code DEFAULT_MAX_DAYS_AHEAD}). Three call sites
  * (slot list, day projection, booking-create) derive their floor from here, so its two
  * {@code bookableCutoff} overloads MUST agree instant-for-instant and be zone-agnostic — a
  * disagreement was the exact defect fixed today (a slot offered by {@code /slots} then 400'd by create).
@@ -22,14 +22,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 class BookingWindowTest {
 
     @Test
-    @DisplayName("the lead-time and horizon constants are the documented 15 min / 180 days")
+    @DisplayName("the lead-time and horizon constants are the documented 15 min / 730 days")
     void should_exposeDocumentedWindowConstants() {
         assertThat(BookingWindow.MIN_MINUTES_AHEAD)
                 .as("minimum lead time before a booking may start")
                 .isEqualTo(15);
-        assertThat(BookingWindow.MAX_DAYS_AHEAD)
+        assertThat(BookingWindow.DEFAULT_MAX_DAYS_AHEAD)
                 .as("booking horizon in days")
-                .isEqualTo(180);
+                .isEqualTo(730);
     }
 
     @Test

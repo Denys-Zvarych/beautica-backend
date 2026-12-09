@@ -18,6 +18,9 @@ import com.beautica.media.entity.MediaFile;
 import com.beautica.media.entity.MediaType;
 import com.beautica.media.repository.MediaFileKey;
 import com.beautica.media.repository.MediaRepository;
+import com.beautica.media.validation.ImageRejection;
+import com.beautica.media.validation.ImageStructureValidator;
+import com.beautica.media.validation.ValidatedImage;
 import com.beautica.salon.dto.SalonResponse;
 import com.beautica.salon.entity.SalonImagePointer;
 import com.beautica.salon.entity.SalonImageSlot;
@@ -50,12 +53,12 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 
-import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -74,15 +77,12 @@ import java.util.function.Supplier;
  *
  * <p><b>Content-type spoofing defense.</b> {@link #openAndSniff(MultipartFile)} reads
  * the first 12 bytes of the file and matches against the magic-byte signatures for
- * JPEG, PNG, and WebP. SVG is intentionally rejected (it is XML and can carry
+ * JPEG, PNG, and WebP, then {@link ImageStructureValidator} proves structure, caps dimensions and strips metadata. SVG is intentionally rejected (it is XML and can carry
  * {@code <script>}). The detected MIME — never {@code file.getContentType()} — is
  * what gets passed to {@link R2StorageService#uploadFile} and stored as the extension.
  *
- * <p><b>Stream lifecycle.</b> The upload stream is opened ONCE per upload
- * ({@code getInputStream()} is called a single time): it is wrapped in a {@code BufferedInputStream},
- * sniffed with mark/reset and passed on, rewound, to R2. The AWS SDK's
- * {@code RequestBody.fromInputStream} does not close the caller's stream, so the upload methods
- * close it via try-with-resources on {@code SniffedUpload}.
+ * <p><b>Upload bytes.</b> The part is read ONCE into an exactly-sized array (≤ 5 MB); R2 receives the validated
+ * bytes through {@link R2StorageService#uploadFile(String, byte[], int, String)}.
  *
  * <p><b>Transaction scoping (Perf MEDIUM #1 + #2).</b> There is no class-level
  * {@link Transactional} annotation — R2 HTTP calls (which can block up to the 30 s
@@ -124,7 +124,6 @@ public class MediaService {
 
     /** Number of bytes inspected for the magic-byte check. WebP's signature needs the 9th–12th. */
     private static final int HEADER_BYTES = 12;
-    private static final int SNIFF_BUFFER_BYTES = 8192;
 
     /** Phase 362 D5: per-(entity_type, entity_id) portfolio cap — below the 50-row public read page. */
     public static final int MAX_PORTFOLIO_PHOTOS = 30;
@@ -142,6 +141,7 @@ public class MediaService {
     private static final String SALON_IMAGE_KEY_ROOT = "salons/";
     /** Portfolio key roots built by {@link #portfolioKeyPrefix} — used by {@link #storePortfolioPhoto}, the ONLY {@code media_files} writer. */
     private static final String SALON_PORTFOLIO_KEY_ROOT = "portfolio/salons/";
+    /** Phase 614 D2: the {@code independent} root is kept for SALON_MASTER photos too — renaming breaks the SEC-N1 own-prefix check for existing rows. */
     private static final String MASTER_PORTFOLIO_KEY_ROOT = "portfolio/independent/";
 
     private final R2StorageService r2;
@@ -289,9 +289,8 @@ public class MediaService {
 
     public AvatarResponse uploadAvatar(UUID userId, MultipartFile file) {
         requireStorageEnabled();
-        try (SniffedUpload upload = openAndSniff(file)) {
-            return uploadAvatarSniffed(userId, file, upload);
-        }
+        SniffedUpload upload = openAndSniff(file);
+        return uploadAvatarSniffed(userId, file, upload);
     }
 
     private AvatarResponse uploadAvatarSniffed(UUID userId, MultipartFile file, SniffedUpload upload) {
@@ -307,7 +306,7 @@ public class MediaService {
         // blob is untouched, so a failed upload leaves the old avatar fully intact (same flow as the
         // service photo — see uploadServicePhoto).
         String newKey = buildKey(avatarPrefix(userId), detectedMime);
-        r2.uploadFile(newKey, upload.stream(), file.getSize(), detectedMime);
+        r2.uploadFile(newKey, upload.array(), upload.length(), detectedMime);
         String newUrl = r2.buildPublicUrl(newKey);
 
         // Step 3 — short write tx: row-lock the user, read the CURRENT pointers (whatever a concurrent
@@ -455,9 +454,8 @@ public class MediaService {
         // forbidden caller never learns whether storage is enabled.
         authz.enforceCanManageServiceDefinition(actorId, serviceDefId);
         requireStorageEnabled();
-        try (SniffedUpload upload = openAndSniff(file)) {
-            return uploadServicePhotoSniffed(serviceDefId, file, upload);
-        }
+        SniffedUpload upload = openAndSniff(file);
+        return uploadServicePhotoSniffed(serviceDefId, file, upload);
     }
 
     private ServiceDefinitionResponse uploadServicePhotoSniffed(
@@ -465,7 +463,7 @@ public class MediaService {
         requireActiveServiceDefinition(serviceDefId);
 
         String newKey = buildKey("services/" + serviceDefId + "/", upload.mime());
-        r2.uploadFile(newKey, upload.stream(), file.getSize(), upload.mime());
+        r2.uploadFile(newKey, upload.array(), upload.length(), upload.mime());
         String newUrl = r2.buildPublicUrl(newKey);
 
         PhotoResult result;
@@ -611,9 +609,8 @@ public class MediaService {
      */
     public SalonResponse uploadSalonImage(UUID actorId, UUID salonId, SalonImageSlot slot, MultipartFile file) {
         requireStorageEnabled();
-        try (SniffedUpload upload = openAndSniff(file)) {
-            return uploadSalonImageSniffed(actorId, salonId, slot, file, upload);
-        }
+        SniffedUpload upload = openAndSniff(file);
+        return uploadSalonImageSniffed(actorId, salonId, slot, file, upload);
     }
 
     private SalonResponse uploadSalonImageSniffed(
@@ -621,7 +618,7 @@ public class MediaService {
         salonService.get().requireOwnedActiveSalon(actorId, salonId);
 
         String newKey = buildKey(slot.keyPrefix(salonId), upload.mime());
-        r2.uploadFile(newKey, upload.stream(), file.getSize(), upload.mime());
+        r2.uploadFile(newKey, upload.array(), upload.length(), upload.mime());
         String newUrl = r2.buildPublicUrl(newKey);
 
         try {
@@ -683,23 +680,24 @@ public class MediaService {
     // --------------------------------------------------------------- portfolio
 
     /**
-     * Independent-master portfolio upload ({@code POST /media/portfolio}). Phase 362 D4: INDEPENDENT_MASTER
-     * only — the target is resolved server-side from the principal (SEC-1); salon portfolios go through
+     * Personal master portfolio upload ({@code POST /media/portfolio}). Phase 362 D4 + phase 614: the controller
+     * admits INDEPENDENT_MASTER and SALON_MASTER (the role gate is the controller's, B614 L2) — the target is resolved server-side from the principal (SEC-1); salon portfolios go through
      * {@link #uploadSalonPortfolioPhoto}.
      */
-    public MediaFileResponse uploadPortfolioPhoto(UUID actorId, Role actorRole, MultipartFile file) {
+    public MediaFileResponse uploadPortfolioPhoto(UUID actorId, MultipartFile file) {
+        // SEC-1: never trust a UUID from the request — the master is resolved from the principal. Resolved FIRST
+        // (like the salon route's authz gate): a caller without an active master row is 403 before the storage
+        // probe or the body is opened, so a forbidden caller never learns whether storage is on.
+        PortfolioTarget target = txRead(() -> resolvePortfolioTarget(actorId));
         requireStorageEnabled();
-        try (SniffedUpload upload = openAndSniff(file)) {
-            // SEC-1: never trust a UUID from the request — the master is resolved from the principal.
-            // F2: the unlocked cap fast-fail rides the same read transaction — no R2 PUT at the cap.
-            PortfolioTarget target = txRead(() -> {
-                PortfolioTarget resolved = resolvePortfolioTarget(actorId, actorRole);
-                requireBelowPortfolioCap(mediaRepo.countByEntityTypeAndEntityIdAndMediaType(
-                        EntityType.MASTER, resolved.entityId(), MediaType.PORTFOLIO));
-                return resolved;
-            });
-            return storePortfolioPhoto(actorId, target, file, upload);
-        }
+        SniffedUpload upload = openAndSniff(file);
+        // F2: the unlocked cap fast-fail — no R2 PUT at the cap.
+        txRead(() -> {
+            requireBelowPortfolioCap(mediaRepo.countByEntityTypeAndEntityIdAndMediaType(
+                    EntityType.MASTER, target.entityId(), MediaType.PORTFOLIO));
+            return null;
+        });
+        return storePortfolioPhoto(actorId, target, file, upload);
     }
 
     /**
@@ -713,12 +711,11 @@ public class MediaService {
     public MediaFileResponse uploadSalonPortfolioPhoto(UUID actorId, UUID salonId, MultipartFile file) {
         authz.enforceCanManageSalon(actorId, salonId);
         requireStorageEnabled();
-        try (SniffedUpload upload = openAndSniff(file)) {
-            requireActiveSalonBelowCap(salonId);
-            PortfolioTarget target = new PortfolioTarget(EntityType.SALON, salonId,
-                    portfolioKeyPrefix(EntityType.SALON, salonId));
-            return storePortfolioPhoto(actorId, target, file, upload);
-        }
+        SniffedUpload upload = openAndSniff(file);
+        requireActiveSalonBelowCap(salonId);
+        PortfolioTarget target = new PortfolioTarget(EntityType.SALON, salonId,
+                portfolioKeyPrefix(EntityType.SALON, salonId));
+        return storePortfolioPhoto(actorId, target, file, upload);
     }
 
     /**
@@ -740,7 +737,7 @@ public class MediaService {
     private MediaFileResponse storePortfolioPhoto(
             UUID actorId, PortfolioTarget target, MultipartFile file, SniffedUpload upload) {
         String key = buildKey(target.prefix(), upload.mime());
-        r2.uploadFile(key, upload.stream(), file.getSize(), upload.mime());
+        r2.uploadFile(key, upload.array(), upload.length(), upload.mime());
         String publicUrl = r2.buildPublicUrl(key);
 
         MediaFile saved;
@@ -835,7 +832,7 @@ public class MediaService {
     }
 
     /**
-     * Removes one independent-master portfolio photo ({@code DELETE /media/portfolio/{mediaId}}). Phase 362 D4:
+     * Removes one master portfolio photo (INDEPENDENT_MASTER or SALON_MASTER, phase 614) ({@code DELETE /media/portfolio/{mediaId}}). Phase 362 D4:
      * MASTER rows only — a SALON row answers 404 (it is managed through
      * {@link #deleteSalonPortfolioPhoto}). Authorized by the row's OWNING ENTITY ({@code entity_id} = the
      * actor's own master id), never by who uploaded it. Phase 362 audit cycle 3 (H3, 2026-10-12): ONE query
@@ -977,6 +974,12 @@ public class MediaService {
                 pageable.getPageSize(),
                 PORTFOLIO_SORT
         );
+        // B614 L1b: a deactivated master's photos are not public and the master can no longer delete them. Matches
+        // MasterService#getMasterDetail's "profile is served" only for attached masters; the portfolio of an inactive
+        // (or unknown) master is an empty page, never a 404. The cache key is unchanged.
+        if (entityType == EntityType.MASTER && !masterRepo.existsByIdAndIsActiveTrue(entityId)) {
+            return Page.empty(sortedPageable);
+        }
         return mediaRepo.findByEntityTypeAndEntityId(entityType, entityId, sortedPageable)
                 .map(MediaFileResponse::from);
     }
@@ -1287,14 +1290,13 @@ public class MediaService {
 
     /**
      * Resolve the master a {@code /media/portfolio} upload belongs to from the authenticated actor. Phase 362
-     * D4: INDEPENDENT_MASTER only — the former SALON_OWNER branch (oldest active salon) is gone; salon portfolios
+     * D4 + phase 614: INDEPENDENT_MASTER and SALON_MASTER (own master row only) — the former SALON_OWNER branch (oldest active salon) is gone; salon portfolios
      * take an explicit salon id via {@link #uploadSalonPortfolioPhoto}.
      */
-    private PortfolioTarget resolvePortfolioTarget(UUID actorId, Role actorRole) {
-        if (actorRole != Role.INDEPENDENT_MASTER) {
-            throw new ForbiddenException("Role not allowed to upload portfolio photos");
-        }
-        UUID masterId = masterRepo.findIdByUserId(actorId)
+    private PortfolioTarget resolvePortfolioTarget(UUID actorId) {
+        // B614 L2: the role gate lives on the controller (@PreAuthorize); the service enforces ownership only —
+        // an ACTIVE master row of the actor must exist (L1: a deactivated master is 403 before any R2 PUT).
+        UUID masterId = masterRepo.findActiveIdByUserId(actorId)
                 .orElseThrow(() -> new ForbiddenException("No master profile found for user"));
         return new PortfolioTarget(EntityType.MASTER, masterId, portfolioKeyPrefix(EntityType.MASTER, masterId));
     }
@@ -1302,27 +1304,21 @@ public class MediaService {
     /** Resolved owning entity for a portfolio upload — value object, no identity. */
     private record PortfolioTarget(EntityType entityType, UUID entityId, String prefix) {}
 
-    /**
-     * The upload stream, opened exactly once, positioned at byte 0 after the magic-byte sniff,
-     * together with the detected MIME. The caller passes {@link #stream()} straight to R2 and
-     * closes this holder (which closes the stream).
-     */
-    private record SniffedUpload(String mime, InputStream stream) implements AutoCloseable {
-        @Override
-        public void close() {
-            try {
-                stream.close();
-            } catch (IOException ex) {
-                log.warn("Failed to close upload stream: {}", ex.getClass().getSimpleName());
+    /** The validated, metadata-stripped upload (what R2 receives): {@code bytes[0, length)} with the detected MIME. */
+    record SniffedUpload(String mime, byte[] array, int length) {
+        /** {@code array} may hold stripped leftovers past {@code length}; only {@code array[0, length)} may be stored. */
+        SniffedUpload {
+            if (length <= 0) {
+                throw new IllegalArgumentException("length must be positive");
             }
+            java.util.Objects.checkFromIndexSize(0, length, array.length);
         }
     }
 
     /**
-     * Opens the upload stream once, sniffs the magic bytes (mark/reset on a
-     * {@link BufferedInputStream}) and returns the stream rewound to byte 0 with the detected MIME.
-     * The buffer is larger than {@link #HEADER_BYTES}, which is also the mark limit, so
-     * {@code reset()} can never fail.
+     * The single validation choke point of all 5 upload endpoints (phase 615): reads the (5 MB-capped) part once,
+     * sniffs the magic bytes, runs {@link ImageStructureValidator} and returns the validated, metadata-stripped
+     * bytes with the detected MIME and their length.
      */
     private SniffedUpload openAndSniff(MultipartFile file) {
         if (file.isEmpty()) {
@@ -1332,35 +1328,31 @@ public class MediaService {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "File exceeds 5 MB limit");
         }
 
-        InputStream in = null;
-        try {
-            in = new BufferedInputStream(file.getInputStream(), SNIFF_BUFFER_BYTES);
-            in.mark(HEADER_BYTES);
-            byte[] header = new byte[HEADER_BYTES];
-            int read = in.readNBytes(header, 0, HEADER_BYTES);
-            if (read < 4) {
-                throw new BusinessException(HttpStatus.BAD_REQUEST, "File too small");
-            }
-            in.reset();
-            return new SniffedUpload(detectMimeType(header), in);
-        } catch (IOException ex) {
-            closeQuietly(in);
-            log.warn("Failed to read upload header: {}", ex.getClass().getSimpleName());
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "Failed to read uploaded file");
-        } catch (BusinessException ex) {
-            closeQuietly(in);
-            throw ex;
+        byte[] raw = readBounded(file);
+        if (raw.length < 4) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "File too small");
         }
+        String mime = detectMimeType(Arrays.copyOf(raw, HEADER_BYTES));
+        // Phase 615: the one structural gate for all 5 upload endpoints (MED-40..42); the validated bytes are
+        // what reaches R2, never the raw part.
+        ValidatedImage image = ImageStructureValidator.validate(raw, mime);
+        return new SniffedUpload(image.mime(), image.array(), image.length());
     }
 
-    private static void closeQuietly(InputStream in) {
-        if (in == null) {
-            return;
-        }
-        try {
-            in.close();
-        } catch (IOException ignored) {
-            // best effort — already failing the request
+    /**
+     * Reads the whole part into an exactly-sized array (the declared size was already checked against
+     * {@link #MAX_FILE_BYTES}). A stream shorter or longer than the declared size is a 400 (lying size).
+     */
+    private static byte[] readBounded(MultipartFile file) {
+        byte[] raw = new byte[(int) file.getSize()];
+        try (InputStream in = file.getInputStream()) {
+            if (in.readNBytes(raw, 0, raw.length) != raw.length || in.read() != -1) {
+                throw new BusinessException(HttpStatus.BAD_REQUEST, "Failed to read uploaded file");
+            }
+            return raw;
+        } catch (IOException ex) {
+            log.warn("Failed to read upload: {}", ex.getClass().getSimpleName());
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "Failed to read uploaded file");
         }
     }
 
@@ -1390,10 +1382,7 @@ public class MediaService {
             return "image/webp";
         }
 
-        throw new BusinessException(
-                HttpStatus.BAD_REQUEST,
-                "Unsupported image format — JPEG, PNG, and WebP are accepted"
-        );
+        throw new BusinessException(HttpStatus.BAD_REQUEST, ImageRejection.UNSUPPORTED_MESSAGE);
     }
 
     // INVARIANT: every upload gets a never-reused key and objects are never overwritten.

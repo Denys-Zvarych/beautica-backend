@@ -73,7 +73,7 @@ class SalonPortfolioIT extends AbstractMediaIntegrationTest {
         reset(r2);
         when(r2.isEnabled()).thenReturn(true);
         when(r2.buildPublicUrl(anyString())).thenAnswer(inv -> "https://cdn.example/" + inv.getArgument(0));
-        doNothing().when(r2).uploadFile(anyString(), any(), anyLong(), anyString());
+        doNothing().when(r2).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         doNothing().when(r2).deleteFile(anyString());
 
         ownerEmail = "p362-it-owner-" + System.nanoTime() + "@beautica.test";
@@ -110,7 +110,7 @@ class SalonPortfolioIT extends AbstractMediaIntegrationTest {
         assertThat(row.get("r2_url")).isEqualTo("https://cdn.example/" + row.get("r2_key"));
         assertThat(data.path("url").asText()).isEqualTo(row.get("r2_url"));
         assertThat(portfolioCount(salonId)).as("salon #1 receives nothing").isZero();
-        verify(r2).uploadFile(eq((String) row.get("r2_key")), any(), anyLong(), eq("image/jpeg"));
+        verify(r2).uploadFile(eq((String) row.get("r2_key")), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), eq("image/jpeg"));
     }
 
     @Test
@@ -209,7 +209,7 @@ class SalonPortfolioIT extends AbstractMediaIntegrationTest {
                 .isEqualTo("Portfolio photo limit reached");
         assertThat(portfolioCount(salonId)).isEqualTo(MediaService.MAX_PORTFOLIO_PHOTOS);
         // Audit F2: the unlocked pre-check rejects before the R2 PUT — only the 30th was uploaded, nothing deleted.
-        verify(r2, times(1)).uploadFile(anyString(), any(), anyLong(), anyString());
+        verify(r2, times(1)).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         verify(r2, never()).deleteFile(anyString());
     }
 
@@ -249,7 +249,7 @@ class SalonPortfolioIT extends AbstractMediaIntegrationTest {
                 .as("no PORTFOLIO_LIMIT_REACHED code on a lock timeout, body=%s", resp.getBody()).isTrue();
         assertThat(portfolioCount(salonId)).isZero();
         org.mockito.ArgumentCaptor<String> uploaded = org.mockito.ArgumentCaptor.forClass(String.class);
-        verify(r2).uploadFile(uploaded.capture(), any(), anyLong(), anyString());
+        verify(r2).uploadFile(uploaded.capture(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         verify(r2).deleteFile(uploaded.getValue());
         // Positive control: the spy records this path's repository calls, so the never() below is not vacuous.
         verify(mediaRepository).countPortfolioOfActiveSalon(salonId);

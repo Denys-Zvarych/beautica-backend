@@ -44,7 +44,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class BookabilityRuleEdgeCasesIT extends AbstractIntegrationTest {
 
     private static final ZoneId KYIV = ZoneId.of("Europe/Kyiv");
-    private static final int HORIZON_DAYS = 180;
+    private static final int HORIZON_DAYS = com.beautica.common.BookingWindow.DEFAULT_MAX_DAYS_AHEAD;
 
     @Autowired
     private TestRestTemplate restTemplate;

@@ -239,6 +239,69 @@ class R2StorageServiceTest {
     }
 
     @Test
+    @DisplayName("phase 615: the bytes overload sends bucket/key/contentType/length and the immutable Cache-Control")
+    void should_putBytesWithImmutableCacheControl_when_bytesOverloadCalledWithR2Enabled() {
+        R2StorageService service = new R2StorageService(Optional.of(s3Client), BUCKET, PUBLIC_URL, purger);
+        ArgumentCaptor<PutObjectRequest> requestCaptor = ArgumentCaptor.forClass(PutObjectRequest.class);
+
+        service.uploadFile(KEY, PAYLOAD, CONTENT_TYPE);
+
+        verify(s3Client).putObject(requestCaptor.capture(), any(RequestBody.class));
+        PutObjectRequest request = requestCaptor.getValue();
+        assertThat(request.bucket()).isEqualTo(BUCKET);
+        assertThat(request.key()).isEqualTo(KEY);
+        assertThat(request.contentType()).isEqualTo(CONTENT_TYPE);
+        assertThat(request.contentLength()).isEqualTo(PAYLOAD.length);
+        assertThat(request.cacheControl()).isEqualTo("public, max-age=86400, s-maxage=604800, immutable");
+    }
+
+    @Test
+    @DisplayName("in-place stripped WebP: contentLength and the streamed bytes are the stripped prefix, never the Exif tail")
+    void should_streamOnlyStrippedPrefix_when_arrayCarriesStrippedExifTail() throws Exception {
+        R2StorageService service = new R2StorageService(Optional.of(s3Client), BUCKET, PUBLIC_URL, purger);
+        byte[] dirty = com.beautica.media.ImageFixtures.webpVp8x(0x20 | 0x08, 64, 64,
+                com.beautica.media.ImageFixtures.losslessChunk(64, 64),
+                com.beautica.media.ImageFixtures.webpChunk("EXIF",
+                        "Exif\0\0GPSLatitude".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1)));
+        com.beautica.media.validation.ValidatedImage image =
+                com.beautica.media.validation.ImageStructureValidator.validate(dirty, "image/webp");
+        assertThat(new String(image.array(), java.nio.charset.StandardCharsets.ISO_8859_1))
+                .as("precondition: the leftover EXIF tail is still in the backing array").contains("Exif\0\0");
+        ArgumentCaptor<PutObjectRequest> requestCaptor = ArgumentCaptor.forClass(PutObjectRequest.class);
+        ArgumentCaptor<RequestBody> bodyCaptor = ArgumentCaptor.forClass(RequestBody.class);
+
+        service.uploadFile(KEY, image.array(), image.length(), "image/webp");
+
+        verify(s3Client).putObject(requestCaptor.capture(), bodyCaptor.capture());
+        byte[] streamed = bodyCaptor.getValue().contentStreamProvider().newStream().readAllBytes();
+        assertThat(requestCaptor.getValue().contentLength()).isEqualTo(image.length());
+        assertThat(streamed).isEqualTo(image.bytes());
+        assertThat(new String(streamed, java.nio.charset.StandardCharsets.ISO_8859_1)).doesNotContain("Exif\0\0");
+    }
+
+    @Test
+    @DisplayName("the 4-arg byte upload rejects a length outside the array without touching S3")
+    void should_rejectLength_when_outsideTheArray() {
+        R2StorageService service = new R2StorageService(Optional.of(s3Client), BUCKET, PUBLIC_URL, purger);
+
+        assertThatThrownBy(() -> service.uploadFile(KEY, PAYLOAD, PAYLOAD.length + 1, CONTENT_TYPE))
+                .isInstanceOf(IndexOutOfBoundsException.class);
+        assertThatThrownBy(() -> service.uploadFile(KEY, PAYLOAD, -1, CONTENT_TYPE))
+                .isInstanceOf(IndexOutOfBoundsException.class);
+        verifyNoInteractions(s3Client);
+    }
+
+    @Test
+    @DisplayName("phase 615: the bytes overload is a no-op without S3 interaction when R2 is disabled")
+    void should_returnEarly_when_bytesOverloadCalledWithR2Disabled() {
+        R2StorageService service = new R2StorageService(Optional.empty(), BUCKET, PUBLIC_URL, purger);
+
+        service.uploadFile(KEY, PAYLOAD, CONTENT_TYPE);
+
+        verifyNoInteractions(s3Client);
+    }
+
+    @Test
     @DisplayName("B539: uploadFile with an explicit Cache-Control (category icons: 1 year, immutable) sends exactly it")
     void should_sendExplicitCacheControl_when_uploadFileCalledWithCacheControl() {
         R2StorageService service = new R2StorageService(Optional.of(s3Client), BUCKET, PUBLIC_URL, purger);

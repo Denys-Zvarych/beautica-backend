@@ -8,7 +8,9 @@ import com.github.benmanes.caffeine.cache.LoadingCache;
 import io.github.bucket4j.Bandwidth;
 import io.github.bucket4j.BandwidthBuilder;
 import io.github.bucket4j.Bucket;
+import io.github.bucket4j.TimeMeter;
 import jakarta.annotation.PostConstruct;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
@@ -237,54 +239,33 @@ public class RateLimitConfig {
     @Value("${app.rate-limit.provider-client-read-capacity:120}")
     private long providerClientReadCapacity;
 
-    // ══════════════════════════════════════════════════════════════════════════════════════════
-    // ACCEPTED RISK — 2026-09-15, architect sign-off (wish-list hull audit, cycle 2, perf LOW).
-    // GET /api/v1/favorites/** — and GET /api/v1/favorites/services in particular — carries NO
-    // bucket, in this class or any other filter. Listed here only so this inventory stays truthful
-    // about every route that is deliberately unthrottled.
-    //
-    // THE MEASURED FIGURE. The wish list's SALON arm prices each saved row by the salon-catalogue
-    // HULL, which runs the bookability gate over every candidate master of every salon on the page.
-    // Favouriting deliberately requires no bookability (phase-246 D3 validates active-ness only), so
-    // a client may save 100 services belonging to salons whose masters have no schedule at all — and
-    // a negative verdict has no shorter proof than the whole horizon. At the 100-row page cap
-    // (spring.data.web.pageable.max-page-size) that is ~100 salons x ~20 masters x 181 days
-    // ≈ 362 000 folded day objects in ONE request. The 2026-09-15 lazy fold bound
-    // (MasterScheduleService#reduceEffectiveRangeBatch) collapses the TYPICAL page by two orders of
-    // magnitude — a bookable master resolves on its first or second day — but it is an early exit,
-    // not a shorter horizon, so it cannot touch this all-negative worst case. Pinned by
-    // SalonCatalogueBatchLoadIT's case 15b (one master, all 181 days) and case 15c (the per-master
-    // arithmetic across three masters).
-    //
-    // WHY IT IS ACCEPTED. Every route on FavoriteController is @PreAuthorize("hasRole('CLIENT')"),
-    // so there is no anonymous reach: each request is attributable to a registered, verified,
-    // BANNABLE account. Abuse is therefore an account-level moderation problem with a real lever
-    // already in place, not an open-to-the-internet amplifier. The route is also not yet in front of
-    // real traffic (pre-release), so there is no abuse signal to size a bucket against.
-    //
-    // REOPEN TRIGGER — whichever comes FIRST:
-    //   (a) observed abuse (latency or connection-pool pressure traceable to this route);
-    //   (b) the route, or its authorization predicate, opening to a role below CLIENT — anonymous or
-    //       guest reach removes the whole "bannable account" premise this acceptance rests on;
-    //   (c) public launch.
-    // Unlike the Phase 309 acceptance above, (b) has NOT fired: the gate is a plain role check with
-    // no ownership predicate that could quietly widen.
-    //
-    // DO NOT PATCH A ONE-OFF BUCKET IN HERE. Rejected explicitly by the architect — see the
-    // `service/controller/ServiceController.java` INFO row in docs/backend-phases/backlog.md, under
-    // "Performance findings (backend-perf)", Phase 309: "Resolved this chain as a documented
-    // ACCEPTED RISK (dated sign-off in RateLimitConfig.java), not by adding a one-off bucket."
-    // That chain was resolved exactly as this one is. Cited by CONTENT, not by line number:
-    // backlog.md is append-only, so every line number into it goes stale on the next insertion —
-    // which is how the reference this comment replaced went stale inside a single session. The
-    // throttle SHAPE is already pre-decided in phase-247 D8 and must be implemented as written when
-    // a trigger fires: per-PRINCIPAL (JWT userId, IP fallback only for anonymous), a new filter
-    // registered AFTER JwtAuthenticationFilter, key "fav:" + userId, 60 per 60 s via
-    // app.rate-limit.*-capacity, 429 documented on every list endpoint, pinned by a regression test
-    // mirroring ServiceWriteRateLimitRegressionTest — and scoped to ALL authenticated reads that fan
-    // out over other users' data, not /favorites/** alone. D8 also records the cheaper lever to
-    // evaluate FIRST: caching the per-master bookability verdict at {masterId, duration, from, to}.
-    // ══════════════════════════════════════════════════════════════════════════════════════════
+    /**
+     * Per-AUTHENTICATED-USER cap (60 s window) on the three wish-list reads, {@code GET /api/v1/favorites/**}
+     * (masters / salons / services) — consumed by {@link BookingRateLimitFilter}. Replaces the 2026-09-15
+     * "accepted risk, no bucket" sign-off, whose own premise ("~362 000 day checks per request is tolerable on a
+     * CLIENT-only route") stopped holding when the booking horizon went 180 -> 730 days.
+     *
+     * <p><b>The re-sized worst case.</b> The wish list's SALON arm prices each saved row by the salon-catalogue
+     * hull, which runs the bookability gate over every candidate master of every salon on the page. Favouriting
+     * requires no bookability, so a client may save 100 services of salons whose masters are scheduled but never
+     * bookable (a negative verdict has no shorter proof than the whole horizon). At the 100-row page cap
+     * ({@code spring.data.web.pageable.max-page-size}) that is ~100 salons x ~20 masters x 731 dates
+     * ≈ 1 462 000 day checks in ONE request — 4x the 362 000 (181-date) figure the old sign-off accepted.
+     * What the fold bound already removes from that figure: a bookable master stops at its first bookable day,
+     * and a master with NO schedule row / override / extra hours in the horizon is skipped before any day is
+     * folded ({@code SpanBoundedDays#longestPossibleSpan} is exactly zero) and a schedule that starts later
+     * jumps to its first dated row ({@code SpanBoundedDays#firstScheduledIndex}). Neither helps the
+     * scheduled-but-never-bookable worst case, hence the bucket (the "more than ~2x" trigger of the audit fix).
+     *
+     * <p><b>Sizing 30/min.</b> A wish-list screen open is one to three GETs (one per tab, plus pagination); 30/min
+     * is 10x a human's refresh rate and caps one account at ~30 x 1.46 M ≈ 44 M day checks/min worst case,
+     * down from unbounded. Per-PRINCIPAL (JWT user id; the route is {@code hasRole('CLIENT')}, never anonymous),
+     * own bucket — not shared with the catalogue or provider-client buckets, whose populations and cadence
+     * differ. Overridden in {@code application-test.yml} (ITs drive many reads as one token); the 429 itself is
+     * pinned by {@code BookingRateLimitFilterTest} against a hand-built single-slot cache.
+     */
+    @Value("${app.rate-limit.favorites-read-capacity:30}")
+    private long favoritesReadCapacity;
 
     /**
      * Per-AUTHENTICATED-USER cap (24-hour window) on NEW content reports, {@code POST /api/v1/reports} (phase 395
@@ -321,6 +302,23 @@ public class RateLimitConfig {
     // while still blocking sustained abuse.
     @Value("${app.rate-limit.media-upload-capacity:10}")
     private long mediaUploadCapacity;
+
+    /** Phase 618 (MED-52) defaults: per-user portfolio burst, per-IP backstop burst, shared refill period. */
+    public static final long PORTFOLIO_UPLOAD_USER_DEFAULT_CAPACITY = 45;
+    public static final long PORTFOLIO_UPLOAD_IP_DEFAULT_CAPACITY = 120;
+    public static final long PORTFOLIO_UPLOAD_DEFAULT_REFILL_MINUTES = 15;
+
+    // Portfolio add/delete (POST/DELETE /media/portfolio[/{id}], /salons/{id}/portfolio[/{id}]) — MED-52.
+    // Per-user bucket (BookingRateLimitFilter, after JWT): 45 burst, greedy refill (one token per 20 s).
+    @Value("${app.rate-limit.portfolio-upload-user-capacity:" + PORTFOLIO_UPLOAD_USER_DEFAULT_CAPACITY + "}")
+    private long portfolioUploadUserCapacity;
+
+    // Per-IP backstop (AuthRateLimitFilter, before JWT): 120 burst, same refill period.
+    @Value("${app.rate-limit.portfolio-upload-ip-capacity:" + PORTFOLIO_UPLOAD_IP_DEFAULT_CAPACITY + "}")
+    private long portfolioUploadIpCapacity;
+
+    @Value("${app.rate-limit.portfolio-upload-refill-minutes:" + PORTFOLIO_UPLOAD_DEFAULT_REFILL_MINUTES + "}")
+    private long portfolioUploadRefillMinutes;
 
     // Per-IP cap for POST /api/v1/auth/verify-email (15-minute window).
     // 10 attempts per window is generous for legitimate users while still
@@ -944,6 +942,13 @@ public class RateLimitConfig {
                 DEFAULT_BUCKET_CACHE_SIZE, STANDARD_EVICTION, notificationFeedCapacity, ONE_MINUTE);
     }
 
+    /** Per-user bucket (see {@link #favoritesReadCapacity}) shared by the wish-list reads, consumed by {@link BookingRateLimitFilter}. */
+    @Bean
+    public LoadingCache<String, Bucket> favoritesReadBuckets() {
+        return bucketCache(
+                DEFAULT_BUCKET_CACHE_SIZE, STANDARD_EVICTION, favoritesReadCapacity, ONE_MINUTE);
+    }
+
     /**
      * Per-user bucket (see {@link #providerClientReadCapacity}) shared by the twelve provider client reads, consumed
      * by {@link BookingRateLimitFilter}.
@@ -989,6 +994,43 @@ public class RateLimitConfig {
     @Bean
     public LoadingCache<String, Bucket> mediaUploadBuckets() {
         return bucketCache(DEFAULT_BUCKET_CACHE_SIZE, STANDARD_EVICTION, mediaUploadCapacity, ONE_MINUTE);
+    }
+
+    /** Phase 618 (MED-52): per-USER portfolio add/delete bucket, consumed by {@link BookingRateLimitFilter}. */
+    @Bean
+    public LoadingCache<String, Bucket> portfolioUploadUserBuckets(ObjectProvider<TimeMeter> timeMeter) {
+        return portfolioBuckets(portfolioUploadUserCapacity, Duration.ofMinutes(portfolioUploadRefillMinutes),
+                timeMeter.getIfAvailable(() -> TimeMeter.SYSTEM_NANOTIME));
+    }
+
+    /** Phase 618 (MED-52): per-IP backstop for portfolio add/delete, consumed by {@code AuthRateLimitFilter}. */
+    @Bean
+    public LoadingCache<String, Bucket> portfolioUploadIpBuckets(ObjectProvider<TimeMeter> timeMeter) {
+        return portfolioBuckets(portfolioUploadIpCapacity, Duration.ofMinutes(portfolioUploadRefillMinutes),
+                timeMeter.getIfAvailable(() -> TimeMeter.SYSTEM_NANOTIME));
+    }
+
+    /**
+     * Greedy-refill bucket cache for the portfolio limits (one token per {@code period / capacity}, so a 429's
+     * Retry-After is a few seconds, never a whole window). Static so the filters' non-Spring constructors build
+     * the identical shape.
+     */
+    public static LoadingCache<String, Bucket> portfolioBuckets(long capacity, Duration period) {
+        return portfolioBuckets(capacity, period, TimeMeter.SYSTEM_NANOTIME);
+    }
+
+    /**
+     * Same as {@link #portfolioBuckets(long, Duration)} with an injectable {@link TimeMeter}: production uses the
+     * system nano clock (the default); tests register a {@code TimeMeter} bean to freeze or advance refill time.
+     */
+    public static LoadingCache<String, Bucket> portfolioBuckets(long capacity, Duration period, TimeMeter timeMeter) {
+        return Caffeine.newBuilder()
+                .maximumSize(DEFAULT_BUCKET_CACHE_SIZE)
+                .expireAfterAccess(period.plusMinutes(5))
+                .build(key -> Bucket.builder()
+                        .withCustomTimePrecision(timeMeter)
+                        .addLimit(bandwidthGreedyOf(capacity, period))
+                        .build());
     }
 
     @Bean
@@ -1513,7 +1555,8 @@ public class RateLimitConfig {
      * slice loads none of them and refreshes cleanly, with no per-test mock or import needed.
      */
     @Bean
-    public BookingRateLimitFilter bookingRateLimitFilter(ObjectMapper objectMapper) {
+    public BookingRateLimitFilter bookingRateLimitFilter(ObjectMapper objectMapper,
+                                                        ObjectProvider<TimeMeter> portfolioTimeMeter) {
         // Direct call (not a LoadingCache<String, Bucket> parameter): this class declares many
         // beans of that exact generic type, so injecting by type would be ambiguous and resolve
         // only by lucky parameter-name matching. @Configuration is CGLIB-proxied, so this returns
@@ -1524,7 +1567,7 @@ public class RateLimitConfig {
                 staffBookingSmsBuckets(), selfDeleteBuckets(), salonMasterServicesReadBuckets(),
                 salonBoardReadBuckets(), notificationFeedBuckets(), catalogueBrowsePrincipalBuckets(),
                 catalogueBrowseBuckets(), catalogueBrowseAuthenticatedIpBuckets(), bookingLinkMutationBuckets(),
-                providerClientReadBuckets(), objectMapper);
+                providerClientReadBuckets(), favoritesReadBuckets(), portfolioUploadUserBuckets(portfolioTimeMeter), objectMapper);
     }
 
     /**
@@ -1541,6 +1584,14 @@ public class RateLimitConfig {
                 .build(key -> Bucket.builder()
                         .addLimit(bandwidthOf(capacity, refillPeriod))
                         .build());
+    }
+
+    /** Greedy twin of {@link #bandwidthOf}: tokens trickle back continuously instead of all at once per period. */
+    static Bandwidth bandwidthGreedyOf(long capacity, Duration period) {
+        return BandwidthBuilder.builder()
+                .capacity(capacity)
+                .refillGreedy(capacity, period)
+                .build();
     }
 
     private Bandwidth bandwidthOf(long capacity, Duration period) {

@@ -1,6 +1,5 @@
 package com.beautica.media.controller;
 
-import com.beautica.auth.Role;
 import com.beautica.common.ApiResponse;
 import com.beautica.common.security.AuthenticationUtils;
 import com.beautica.media.dto.AvatarResponse;
@@ -83,10 +82,10 @@ public class MediaController {
         mediaService.deleteAvatar(userId);
     }
 
-    // ── portfolio writes (INDEPENDENT_MASTER only — Phase 362 D4) ──────────────
+    // ── portfolio writes (INDEPENDENT_MASTER or SALON_MASTER — Phase 362 D4, phase 614) ──────────────
     // Salon portfolios are written through SalonMediaController (/salons/{salonId}/portfolio).
 
-    @Operation(summary = "Add a photo to the caller's own master portfolio (INDEPENDENT_MASTER only)",
+    @Operation(summary = "Add a photo to the caller's own master portfolio (INDEPENDENT_MASTER, SALON_MASTER or SALON_OWNER)",
             description = "Multipart field `file`: JPEG, PNG or WebP (detected by magic bytes), max 5 MB. "
                     + "A portfolio holds at most " + MediaService.MAX_PORTFOLIO_PHOTOS + " photos; the next upload "
                     + "is rejected with 409 (`data.code` = `PORTFOLIO_LIMIT_REACHED`). Salon portfolios use POST /api/v1/salons/{salonId}/portfolio.")
@@ -96,7 +95,8 @@ public class MediaController {
                     description = "Empty/oversized file or unsupported image format"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "Not authenticated"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403",
-                    description = "Caller is not an INDEPENDENT_MASTER with a master profile"),
+                    description = "Caller has no active master row (INDEPENDENT_MASTER, SALON_MASTER or the salon owner's "
+                            + "owner-as-master row)"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
                     description = "Portfolio photo limit reached — `data.code` is `PORTFOLIO_LIMIT_REACHED`. On this "
                             + "endpoint 409 means the cap and nothing else."),
@@ -106,7 +106,7 @@ public class MediaController {
                             + "(seconds); retry after it. Nothing was stored.")
     })
     @PostMapping(value = "/media/portfolio", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @PreAuthorize("hasRole('INDEPENDENT_MASTER')")
+    @PreAuthorize("hasAnyRole('INDEPENDENT_MASTER','SALON_MASTER','SALON_OWNER')")
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<MediaFileResponse> uploadPortfolioPhoto(
             @Parameter(content = @Content(mediaType = MediaType.MULTIPART_FORM_DATA_VALUE))
@@ -114,24 +114,24 @@ public class MediaController {
             Authentication authentication
     ) {
         UUID actorId = AuthenticationUtils.userId(authentication);
-        Role actorRole = AuthenticationUtils.role(authentication);
-        return ApiResponse.ok(mediaService.uploadPortfolioPhoto(actorId, actorRole, file));
+        return ApiResponse.ok(mediaService.uploadPortfolioPhoto(actorId, file));
     }
 
-    @Operation(summary = "Remove a photo from the caller's own master portfolio (INDEPENDENT_MASTER only)",
+    @Operation(summary = "Remove a photo from the caller's own master portfolio (INDEPENDENT_MASTER, SALON_MASTER or SALON_OWNER)",
             description = "Only rows of the caller's own master portfolio; a salon photo is 404 here "
                     + "(use DELETE /api/v1/salons/{salonId}/portfolio/{mediaId}).")
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "Not authenticated"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403",
-                    description = "Caller is not an INDEPENDENT_MASTER"),
+                    description = "Caller's role is not allowed (role gate)"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404",
-                    description = "Not a photo of the caller's own master portfolio (unknown id, a salon photo "
-                            + "or another master's photo — deliberately indistinguishable)")
+                    description = "Not a photo of the caller's own master portfolio (unknown id, a salon photo, "
+                            + "another master's photo, or the caller has no active master row — deliberately "
+                            + "indistinguishable)")
     })
     @DeleteMapping("/media/portfolio/{mediaId}")
-    @PreAuthorize("hasRole('INDEPENDENT_MASTER')")
+    @PreAuthorize("hasAnyRole('INDEPENDENT_MASTER','SALON_MASTER','SALON_OWNER')")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deletePortfolioPhoto(
             @PathVariable UUID mediaId,

@@ -202,7 +202,7 @@ class StaffRemovalBlobPurgeIT extends AbstractIntegrationTest {
         when(r2.isEnabled()).thenReturn(true);
         when(r2.buildPublicUrl(anyString())).thenAnswer(inv -> "https://cdn.example/" + inv.getArgument(0));
         List<String> uploaded = new CopyOnWriteArrayList<>();
-        doAnswer(inv -> uploaded.add(inv.getArgument(0))).when(r2).uploadFile(anyString(), any(), anyLong(), anyString());
+        doAnswer(inv -> uploaded.add(inv.getArgument(0))).when(r2).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         CountDownLatch disposalParked = new CountDownLatch(1);
         CountDownLatch resumeDisposal = new CountDownLatch(1);
         String disposalThread = "race-disposal";
@@ -281,12 +281,7 @@ class StaffRemovalBlobPurgeIT extends AbstractIntegrationTest {
     }
 
     private static MockMultipartFile jpeg() {
-        byte[] bytes = new byte[64];
-        bytes[0] = (byte) 0xFF;
-        bytes[1] = (byte) 0xD8;
-        bytes[2] = (byte) 0xFF;
-        bytes[3] = (byte) 0xE0;
-        return new MockMultipartFile("file", "a.jpg", "image/jpeg", bytes);
+        return new MockMultipartFile("file", "a.jpg", "image/jpeg", com.beautica.media.ImageFixtures.jpeg());
     }
 
     /**

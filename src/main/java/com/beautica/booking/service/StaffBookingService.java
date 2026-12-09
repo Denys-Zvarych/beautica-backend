@@ -233,7 +233,7 @@ public class StaffBookingService {
      *                             (wrong salon, a {@code Self} scope naming a user other than
      *                             {@code actorId}, or not the self-booking master), or
      *                             {@code actorId} is absent
-     * @throws BusinessException   400 — past {@code startsAt}, beyond the 180-day horizon, an empty
+     * @throws BusinessException   400 — past {@code startsAt}, beyond the booking horizon (app.booking.max-days-ahead), an empty
      *                             or over-cap {@code masterServiceIds} list, a chain whose total
      *                             duration exceeds
      *                             {@code SlotCalculationService#MAX_TOTAL_DURATION_MINUTES}, missing
@@ -281,7 +281,7 @@ public class StaffBookingService {
         boolean reviewProvider = reviewAccountWall.requireSameSide(actorId, master.getId());
 
         // STAFF floor: "now" is bookable, the past is not. Deliberately NOT the shared ≥15-min guard.
-        BookingStartsAtValidator.validateStaff(cmd.startsAt(), clock);
+        BookingStartsAtValidator.validateStaff(cmd.startsAt(), clock, smsProperties.getMaxDaysAhead());
 
         // Service eligibility (404 for unknown/foreign/inactive) AND the price/duration/buffer/
         // priceMax snapshot per item, chained back-to-back — the same shared planner the APP and

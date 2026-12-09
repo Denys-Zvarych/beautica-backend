@@ -92,6 +92,9 @@ class AppointmentServiceTest {
     @Mock
     private com.beautica.common.security.ReviewAccountWall reviewAccountWall;
 
+    @org.mockito.Spy
+    private com.beautica.config.BookingSmsProperties bookingProperties = new com.beautica.config.BookingSmsProperties();
+
     @InjectMocks
     private AppointmentService appointmentService;
 

@@ -671,6 +671,19 @@ public class AuthorizationService {
         }
     }
 
+    /**
+     * Service-layer twin of {@link #canReadMasterSchedule}: the owning master (incl. a SALON_MASTER reading his own
+     * schedule) or the master's salon owner/admin. Everyone else, including a CLIENT, gets 403.
+     */
+    public void enforceCanReadMasterSchedule(UUID actorId, Master master) {
+        boolean owner = master.getUser() != null && master.getUser().getId().equals(actorId);
+        boolean allowed = owner
+                || (master.getSalon() != null && hasManagementAccess(master.getSalon().getId(), actorId));
+        if (!allowed) {
+            throw new ForbiddenException("Access denied");
+        }
+    }
+
     public void enforceCanManageMasterSchedule(UUID actorId, Master master) {
         boolean allowed;
         if (master.getMasterType() == MasterType.INDEPENDENT_MASTER) {
@@ -685,6 +698,28 @@ public class AuthorizationService {
             allowed = isOwnerOfSalonOwnerRow(master, actorId);
         } else {
             // Remaining types (SALON_MASTER): authorize via salon management access.
+            allowed = master.getSalon() != null && hasManagementAccess(master.getSalon().getId(), actorId);
+        }
+        if (!allowed) {
+            throw new ForbiddenException("Access denied");
+        }
+    }
+
+    /**
+     * SCH-71 note-write gate (master calendar notes). Unlike {@link #enforceCanManageMasterSchedule}, the
+     * SALON_OWNER's own master row is ALSO manageable by the salon's admin: management access on the row's salon
+     * covers every salon-bound row. INDEPENDENT_MASTER rows stay self-only; a SALON_MASTER never has management
+     * access. Deliberately separate so the schedule-edit owner-row rule is unchanged.
+     */
+    public void enforceCanManageMasterTimeBlocks(UUID actorId, Master master) {
+        boolean allowed;
+        if (master.getMasterType() == MasterType.INDEPENDENT_MASTER) {
+            allowed = master.getUser() != null && master.getUser().getId().equals(actorId);
+        } else if (master.getMasterType() == MasterType.SALON_OWNER && isOwnerOfSalonOwnerRow(master, actorId)) {
+            // Owner writing on their own row: answered from the already-loaded salon, zero queries
+            // (same cost as enforceCanManageMasterSchedule). Anyone else falls through to the admin path.
+            allowed = true;
+        } else {
             allowed = master.getSalon() != null && hasManagementAccess(master.getSalon().getId(), actorId);
         }
         if (!allowed) {

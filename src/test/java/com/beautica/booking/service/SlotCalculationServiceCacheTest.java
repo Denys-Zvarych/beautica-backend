@@ -1,6 +1,7 @@
 package com.beautica.booking.service;
 
 import com.beautica.booking.repository.BookingRepository;
+import com.beautica.master.timeblock.repository.MasterTimeBlockRepository;
 import com.beautica.common.cache.MasterCachePrefixEvictor;
 import com.beautica.common.util.TimeSlotCalculator;
 import com.beautica.config.CacheConfig;
@@ -54,12 +55,18 @@ class SlotCalculationServiceCacheTest {
         Clock clock() {
             return Clock.fixed(Instant.parse("2026-05-07T00:00:00Z"), ZoneId.of("Europe/Kyiv"));
         }
+
+        @Bean
+        com.beautica.config.BookingSmsProperties bookingSmsProperties() {
+            return new com.beautica.config.BookingSmsProperties();
+        }
     }
 
     @MockBean BookingRepository bookingRepository;
     @MockBean MasterServiceRepository masterServiceRepository;
     @MockBean MasterScheduleService masterScheduleService;
     @MockBean TimeSlotCalculator timeSlotCalculator;
+    @MockBean MasterTimeBlockRepository timeBlockRepository;
 
     @Autowired SlotCalculationService slotCalculationService;
     @Autowired CacheManager cacheManager;

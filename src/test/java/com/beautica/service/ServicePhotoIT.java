@@ -152,7 +152,7 @@ class ServicePhotoIT extends AbstractServicePhotoIT {
 
         assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(photoKey(f.serviceDefId())).isNull();
-        verify(r2, never()).uploadFile(anyString(), any(), anyLong(), anyString());
+        verify(r2, never()).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
     }
 
     @Test
@@ -216,7 +216,7 @@ class ServicePhotoIT extends AbstractServicePhotoIT {
         assertThat(up.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
         assertThat(del.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
         assertThat(photoKey(serviceDefId)).isEqualTo(key);
-        verify(r2, never()).uploadFile(anyString(), any(), anyLong(), anyString());
+        verify(r2, never()).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         assertThat(deletedKeys()).isEmpty();
     }
 
@@ -356,7 +356,7 @@ class ServicePhotoIT extends AbstractServicePhotoIT {
             inR2.countDown();
             assertThat(release.await(20, TimeUnit.SECONDS)).isTrue();
             return null;
-        }).when(r2).uploadFile(anyString(), any(), anyLong(), anyString());
+        }).when(r2).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         ExecutorService pool = Executors.newSingleThreadExecutor();
 
         ResponseEntity<String> resp;
@@ -390,7 +390,7 @@ class ServicePhotoIT extends AbstractServicePhotoIT {
         String oldKey = photoKey(f.serviceDefId());
         String oldUrl = photoUrl(f.serviceDefId());
         clearInvocations(r2);
-        doThrow(new IllegalStateException("r2 down")).when(r2).uploadFile(anyString(), any(), anyLong(), anyString());
+        doThrow(new IllegalStateException("r2 down")).when(r2).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
 
         ResponseEntity<String> resp = upload(f.serviceDefId(), f.ownerToken());
 
@@ -436,7 +436,7 @@ class ServicePhotoIT extends AbstractServicePhotoIT {
             bothUploading.countDown();
             assertThat(bothUploading.await(20, TimeUnit.SECONDS)).isTrue();
             return null;
-        }).when(r2).uploadFile(anyString(), any(), anyLong(), anyString());
+        }).when(r2).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         ExecutorService pool = Executors.newFixedThreadPool(2);
 
         List<Future<ResponseEntity<String>>> results;
@@ -483,7 +483,7 @@ class ServicePhotoIT extends AbstractServicePhotoIT {
 
         assertThat(up.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(del.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-        verify(r2, never()).uploadFile(anyString(), any(), anyLong(), anyString());
+        verify(r2, never()).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         assertThat(deletedKeys()).isEmpty();
         assertThat(photoKey(f.serviceDefId())).isNull();
     }
@@ -503,7 +503,7 @@ class ServicePhotoIT extends AbstractServicePhotoIT {
             inR2.countDown();
             assertThat(release.await(20, TimeUnit.SECONDS)).isTrue();
             return null;
-        }).when(r2).uploadFile(anyString(), any(), anyLong(), anyString());
+        }).when(r2).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         ExecutorService pool = Executors.newSingleThreadExecutor();
 
         ResponseEntity<String> resp;
@@ -539,7 +539,7 @@ class ServicePhotoIT extends AbstractServicePhotoIT {
 
         assertThat(up.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(del.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-        verify(r2, never()).uploadFile(anyString(), any(), anyLong(), anyString());
+        verify(r2, never()).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         assertThat(deletedKeys()).isEmpty();
         assertThat(photoKey(f.serviceDefId())).isEqualTo(key);
     }
@@ -557,7 +557,7 @@ class ServicePhotoIT extends AbstractServicePhotoIT {
 
         assertThat(up.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(del.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-        verify(r2, never()).uploadFile(anyString(), any(), anyLong(), anyString());
+        verify(r2, never()).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
     }
 
     // ── delete ordering and legacy rows (audit cycle 1, C/D) ─────────────────────

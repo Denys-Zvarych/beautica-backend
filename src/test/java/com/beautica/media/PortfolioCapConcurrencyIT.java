@@ -83,7 +83,7 @@ class PortfolioCapConcurrencyIT extends AbstractMediaIntegrationTest {
     void configureR2() {
         when(r2StorageService.isEnabled()).thenReturn(true);
         when(r2StorageService.buildPublicUrl(anyString())).thenAnswer(inv -> "https://cdn.example/" + inv.getArgument(0));
-        doNothing().when(r2StorageService).uploadFile(anyString(), any(), anyLong(), anyString());
+        doNothing().when(r2StorageService).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         doNothing().when(r2StorageService).deleteFile(anyString());
     }
 

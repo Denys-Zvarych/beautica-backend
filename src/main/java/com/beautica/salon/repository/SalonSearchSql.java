@@ -440,7 +440,7 @@ public final class SalonSearchSql {
      *   <li><b>Template arm</b> — mirrors the <em>range</em> half of {@code WeeklyScheduleRepository
      *       #findOverlappingRangeWithIntervalsByMasterIds}: {@code validFrom <= to AND
      *       (validTo IS NULL OR validTo >= from)}, with {@code from = today} and {@code to = today
-     *       + }{@code BookingWindow#MAX_DAYS_AHEAD} (180) — the range
+     *       + }{@code BookingWindow#DEFAULT_MAX_DAYS_AHEAD} (730) — the range
      *       {@code SlotCalculationService#filterBookableAssignmentsBatch} folds over. The
      *       {@code valid_from} upper bound is load-bearing, not decoration:
      *       {@code WeeklyScheduleRequest#validFrom} is only {@code @FutureOrPresent}, so a template
@@ -496,7 +496,7 @@ public final class SalonSearchSql {
      *
      * <p><b>The OCCUPANCY half is now closed by the strict id gate (SRCH-31, 2026-11-18).</b> The
      * catalogue's gate also walks the free-slot calendar — day-off overrides, CONFIRMED bookings
-     * filling a day, {@code EXPLICIT_TIMES} whose declared times have all elapsed — over a 180-day
+     * filling a day, {@code EXPLICIT_TIMES} whose declared times have all elapsed — over a 730-day
      * window, per master, in Java. That walk is still not re-implemented in SQL: {@code SearchService}
      * resolves it up front through {@code StrictBookableResolver} (the catalogue's own
      * {@code filterBookableAssignmentsBatch} verdict, cached per master) and binds the surviving

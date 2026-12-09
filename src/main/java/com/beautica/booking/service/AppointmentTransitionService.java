@@ -1,5 +1,6 @@
 package com.beautica.booking.service;
 
+import com.beautica.config.BookingSmsProperties;
 import com.beautica.auth.Role;
 import com.beautica.booking.dto.AppointmentDetailResponse;
 import com.beautica.booking.dto.AppointmentItemRescheduleRequest;
@@ -90,6 +91,8 @@ public class AppointmentTransitionService {
     // outboxService, never called from it.
     private final InAppNotificationService inAppNotificationService;
     private final ReviewAccountWall reviewAccountWall;
+    /** The booking horizon ({@code app.booking.max-days-ahead}) every create/reschedule start is checked against. */
+    private final BookingSmsProperties bookingProperties;
 
     /**
      * Provider-initiated PER-SERVICE decline — declines exactly ONE service line of a multi-service
@@ -896,7 +899,7 @@ public class AppointmentTransitionService {
         }
 
         OffsetDateTime newStartsAt = req.newStartsAt();
-        BookingStartsAtValidator.validate(newStartsAt, clock, initiatedByProvider);
+        BookingStartsAtValidator.validate(newStartsAt, clock, initiatedByProvider, bookingProperties.getMaxDaysAhead());
 
         Master master = target.getMaster();
         UUID masterId = master.getId();

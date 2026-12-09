@@ -10,7 +10,7 @@ import java.time.OffsetDateTime;
  * {@code List<Booking>} from a {@code SELECT *} native query: 20+ columns hydrated into managed
  * entities (guest name/phone, cancel token, comments, idempotency key, the whole audit block) added to
  * the persistence context, for a consumer that only ever calls {@code getStartsAt()} /
- * {@code getEndsAt()}. On a fully-booked master's 180-day horizon that is hundreds of pointless entity
+ * {@code getEndsAt()}. On a fully-booked master's 730-day horizon that is hundreds of pointless entity
  * hydrations — and it needlessly pulled guest PII into memory on a read path that has no business
  * seeing it.
  *

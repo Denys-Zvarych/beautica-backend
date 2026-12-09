@@ -44,8 +44,7 @@ import static org.mockito.Mockito.when;
 @Import(TestSecurityConfig.class)
 abstract class AbstractServicePhotoIT extends AbstractIntegrationTest {
 
-    protected static final byte[] JPEG =
-            {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 0, 0, 0, 0, 0, 0, 0};
+    protected static final byte[] JPEG = com.beautica.media.ImageFixtures.jpeg();
 
     @Autowired protected TestRestTemplate restTemplate;
     @Autowired protected ObjectMapper objectMapper;
@@ -62,7 +61,7 @@ abstract class AbstractServicePhotoIT extends AbstractIntegrationTest {
         reset(r2);
         when(r2.isEnabled()).thenReturn(true);
         when(r2.buildPublicUrl(anyString())).thenAnswer(inv -> "https://cdn.example/" + inv.getArgument(0));
-        doNothing().when(r2).uploadFile(anyString(), any(), anyLong(), anyString());
+        doNothing().when(r2).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         doNothing().when(r2).deleteFile(anyString());
     }
 

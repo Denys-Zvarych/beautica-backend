@@ -373,7 +373,7 @@ public class MasterController {
      *   <li><b>{@code serviceId} PRESENT (bookability).</b> {@code working} answers "could a client actually
      *       book THIS service on this date?" — the schedule minus CONFIRMED bookings must leave a
      *       free range that fits the service's effective duration, starting at/after the booking lead-time
-     *       cutoff and within the 180-day horizon. This is what the CLIENT's booking calendar must use:
+     *       cutoff and within the booking horizon ({@code app.booking.max-days-ahead}). This is what the CLIENT's booking calendar must use:
      *       gating on the schedule-shape flag made today (past the cutoff) and fully-booked days look
      *       selectable, and the slot screen then had nothing to show.</li>
      * </ul>

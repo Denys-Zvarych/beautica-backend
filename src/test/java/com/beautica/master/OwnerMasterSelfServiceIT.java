@@ -86,9 +86,8 @@ class OwnerMasterSelfServiceIT extends AbstractIntegrationTest {
     private static final BigDecimal NEW_BASE_PRICE = new BigDecimal("650.00");
     private static final Map<String, Object> DEFINITION_PATCH =
             Map.of("name", "Renamed Service", "priceType", "FIXED", "price", NEW_BASE_PRICE);
-    /** A minimal JPEG magic-byte payload — enough to reach the controller's multipart binding. */
-    private static final byte[] JPEG_BYTES =
-            {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    /** A real, structurally complete JPEG (phase 615: the upload path validates structure). */
+    private static final byte[] JPEG_BYTES = com.beautica.media.ImageFixtures.jpeg();
 
     @Autowired
     private TestRestTemplate restTemplate;

@@ -9,7 +9,7 @@ import java.time.OffsetDateTime;
  * Request to move a {@code CONFIRMED} booking to a new time.
  *
  * <p>The {@code @Future} guard rejects past instants at the controller boundary;
- * the stricter lead-time floor (≥15 min ahead) and the ≤180-day cap are enforced
+ * the stricter lead-time floor (≥15 min ahead) and the horizon cap (app.booking.max-days-ahead, 730 by default) are enforced
  * in {@code BookingService.rescheduleBooking} via the shared {@code validateStartsAt}
  * path so the reschedule and create flows apply identical bounds.
  *

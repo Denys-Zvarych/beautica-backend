@@ -1147,7 +1147,7 @@ public interface BookingRepository extends JpaRepository<Booking, UUID>, Booking
      * boundary is still returned — and the query still rides {@code idx_bookings_master_slot_overlap}
      * ({@code (master_id, starts_at, ends_at) WHERE status = 'CONFIRMED'}, V113:61-64).
      *
-     * <p>Callers must pass a narrow window: a single target day for the slot list, or the ≤180-day booking
+     * <p>Callers must pass a narrow window: a single target day for the slot list, or the ≤730-day booking
      * horizon for the range consumers (Anti-Bug §E-3 — not an unbounded scan).
      */
     @Query("""
@@ -1232,6 +1232,12 @@ public interface BookingRepository extends JpaRepository<Booking, UUID>, Booking
                    AND b.status = 'CONFIRMED'
                    AND b.starts_at < :requestedEndsAt
                    AND b.ends_at   > :requestedStartsAt
+              )
+              OR EXISTS (
+                SELECT 1 FROM master_time_blocks t
+                 WHERE t.master_id = :masterId
+                   AND t.starts_at < :requestedEndsAt
+                   AND t.ends_at   > :requestedStartsAt
               ) AS overlap_exists
             FROM masters m
             LEFT JOIN salons s ON s.id = m.salon_id
@@ -1264,6 +1270,12 @@ public interface BookingRepository extends JpaRepository<Booking, UUID>, Booking
                    AND status = 'CONFIRMED'
                    AND starts_at < :requestedEndsAt
                    AND ends_at   > :requestedStartsAt
+              )
+              OR EXISTS (
+                SELECT 1 FROM master_time_blocks t
+                 WHERE t.master_id = :masterId
+                   AND t.starts_at < :requestedEndsAt
+                   AND t.ends_at   > :requestedStartsAt
               ) AS overlap_exists
             """, nativeQuery = true)
     PostLockRescheduleCheck findPostLockConfirmedAndOverlapExcluding(
@@ -1292,6 +1304,12 @@ public interface BookingRepository extends JpaRepository<Booking, UUID>, Booking
                    AND status = 'CONFIRMED'
                    AND starts_at < :requestedEndsAt
                    AND ends_at   > :requestedStartsAt
+              )
+              OR EXISTS (
+                SELECT 1 FROM master_time_blocks t
+                 WHERE t.master_id = :masterId
+                   AND t.starts_at < :requestedEndsAt
+                   AND t.ends_at   > :requestedStartsAt
               ) AS overlap_exists
             """, nativeQuery = true)
     PostLockRescheduleCheck findPostLockAllConfirmedAndOverlapExcludingAppointment(
@@ -1302,6 +1320,34 @@ public interface BookingRepository extends JpaRepository<Booking, UUID>, Booking
             @Param("targetIds") Collection<UUID> targetIds,
             @Param("expectedCount") long expectedCount
     );
+
+    /**
+     * Phase 611 (SCH-73) — the bookings that hold their slot (CONFIRMED, the same status set and half-open overlap
+     * shape as {@link #findPostLockBookabilityAndOverlap}) and overlap {@code [startsAt, endsAt)} on one master; the
+     * 409 {@code TIME_BLOCK_BOOKING_CONFLICT} body of a calendar-note write lists them. {@code b.client} is a
+     * {@code LEFT JOIN}: a guest (LINK) booking has no client row. The caller passes an unsorted {@code Pageable}
+     * purely as a row cap.
+     */
+    @Query("""
+            SELECT new com.beautica.booking.repository.OverrideConflictCandidate(
+                b.id, b.appointment.id, b.startsAt, b.endsAt,
+                c.firstName, c.lastName, b.guestName, b.guestSurname, sd.name
+            )
+            FROM Booking b
+            LEFT JOIN b.client c
+            JOIN b.masterService ms
+            JOIN ms.serviceDefinition sd
+            WHERE b.master.id = :masterId
+              AND b.status = com.beautica.booking.enums.BookingStatus.CONFIRMED
+              AND b.startsAt < :endsAt
+              AND b.endsAt   > :startsAt
+            ORDER BY b.startsAt ASC, b.id ASC
+            """)
+    List<OverrideConflictCandidate> findConfirmedOverlappingForTimeBlock(
+            @Param("masterId") UUID masterId,
+            @Param("startsAt") OffsetDateTime startsAt,
+            @Param("endsAt") OffsetDateTime endsAt,
+            Pageable pageable);
 
     // ── Client-scoped conflict check (cross-master/salon double-booking) ─────────
     /**

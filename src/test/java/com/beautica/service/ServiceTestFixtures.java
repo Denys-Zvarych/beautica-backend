@@ -417,6 +417,86 @@ public class ServiceTestFixtures {
         com.beautica.support.BookableMasterSeeder.seedUsableSchedule(jdbcTemplate, masterId);
     }
 
+    /** Bare active INDEPENDENT_MASTER (user + masters row), no service, no schedule, no city. */
+    public UUID seedBareIndependentMaster() {
+        UUID userId = UUID.randomUUID();
+        jdbcTemplate.update(
+                "INSERT INTO users (id, email, password_hash, role, first_name, last_name, "
+                        + "is_active, email_verified) VALUES (?, ?, 'x', 'INDEPENDENT_MASTER', "
+                        + "'Batch', 'Master', true, true)",
+                userId, "batch-master-" + userId + "@beautica.test");
+        UUID masterId = UUID.randomUUID();
+        jdbcTemplate.update(
+                "INSERT INTO masters (id, user_id, master_type, review_count, is_active, "
+                        + "created_at, updated_at) VALUES (?, ?, 'INDEPENDENT_MASTER', 0, true, NOW(), NOW())",
+                masterId, userId);
+        return masterId;
+    }
+
+    /** Active CLIENT user row (no login needed). */
+    public UUID seedClientUser() {
+        UUID clientId = UUID.randomUUID();
+        jdbcTemplate.update(
+                "INSERT INTO users (id, email, password_hash, role, is_active, email_verified) "
+                        + "VALUES (?, ?, 'x', 'CLIENT', true, true)",
+                clientId, "batch-client-" + clientId + "@beautica.test");
+        return clientId;
+    }
+
+    /** Weekly template over {@code [validFrom, validTo]} with {@code start-end} on EVERY ISO weekday. */
+    public void seedIntervalSchedule(UUID masterId, LocalDate validFrom, LocalDate validTo,
+            LocalTime start, LocalTime end) {
+        UUID scheduleId = UUID.randomUUID();
+        jdbcTemplate.update(
+                "INSERT INTO weekly_schedules (id, master_id, valid_from, valid_to, created_at, updated_at) "
+                        + "VALUES (?, ?, ?, ?, NOW(), NOW())",
+                scheduleId, masterId, validFrom, validTo);
+        for (int isoDow = 1; isoDow <= 7; isoDow++) {
+            jdbcTemplate.update(
+                    "INSERT INTO working_intervals (id, schedule_id, day_of_week, start_time, end_time) "
+                            + "VALUES (?, ?, ?, ?, ?)",
+                    UUID.randomUUID(), scheduleId, isoDow, start, end);
+        }
+    }
+
+    /** EXPLICIT_TIMES template over {@code [validFrom, validTo]} with the given start times on every ISO weekday. */
+    public void seedExplicitTimesSchedule(UUID masterId, LocalDate validFrom, LocalDate validTo,
+            LocalTime... times) {
+        UUID scheduleId = UUID.randomUUID();
+        jdbcTemplate.update(
+                "INSERT INTO weekly_schedules (id, master_id, valid_from, valid_to, created_at, updated_at) "
+                        + "VALUES (?, ?, ?, ?, NOW(), NOW())",
+                scheduleId, masterId, validFrom, validTo);
+        for (int isoDow = 1; isoDow <= 7; isoDow++) {
+            for (LocalTime time : times) {
+                jdbcTemplate.update(
+                        "INSERT INTO working_interval_times (id, schedule_id, day_of_week, slot_time) "
+                                + "VALUES (?, ?, ?, ?)",
+                        UUID.randomUUID(), scheduleId, isoDow, time);
+            }
+        }
+    }
+
+    /** CONFIRMED booking row over {@code [startsAt, endsAt)} via raw JDBC (no API side effects). */
+    public void seedConfirmedBooking(UUID masterId, UUID masterServiceId, UUID clientId,
+            java.time.OffsetDateTime startsAt, java.time.OffsetDateTime endsAt) {
+        jdbcTemplate.update(
+                "INSERT INTO bookings (id, client_id, master_id, master_service_id, status, "
+                        + "starts_at, ends_at, price_at_booking, duration_minutes_at_booking, "
+                        + "buffer_minutes_at_booking, created_at, updated_at) "
+                        + "VALUES (?, ?, ?, ?, 'CONFIRMED', ?, ?, 500.00, 60, 0, NOW(), NOW())",
+                UUID.randomUUID(), clientId, masterId, masterServiceId, startsAt, endsAt);
+    }
+
+    /** Calendar note (master time block) over {@code [startsAt, endsAt)}. */
+    public void seedMasterTimeBlock(UUID masterId, java.time.OffsetDateTime startsAt,
+            java.time.OffsetDateTime endsAt) {
+        jdbcTemplate.update(
+                "INSERT INTO master_time_blocks (id, master_id, starts_at, ends_at, description) "
+                        + "VALUES (?, ?, ?, ?, 'note')",
+                UUID.randomUUID(), masterId, startsAt, endsAt);
+    }
+
     /**
      * Reads the denormalised {@code masters.min_effective_price} (V58) straight from the DB —
      * never through an API projection, so the assertion pins the persisted column that the

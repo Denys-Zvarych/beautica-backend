@@ -47,8 +47,10 @@ class PublicSalonGuestAvailabilityIT extends AbstractIntegrationTest {
 
     private static final ZoneId KYIV = ZoneId.of("Europe/Kyiv");
     private static final String BOOK = "/api/v1/book/";
-    /** Production guest window (app.booking.availability-max-days default). */
-    private static final int WINDOW_DAYS = 60;
+    /** Production booking horizon (app.booking.max-days-ahead default, 2026-12-06). */
+    private static final int WINDOW_DAYS = 730;
+    /** Span of the throttle probes' bookable-days request (the per-request cap is 62 days, unchanged). */
+    private static final int FULL_SPAN_DAYS = 60;
     /** Full-window bookable-days cost with one service: 1 + 61/14 = 5 tokens; 60-token bucket → 12 calls. */
     private static final int FULL_WINDOW_CALLS_PER_BUCKET = 12;
 
@@ -221,7 +223,7 @@ class PublicSalonGuestAvailabilityIT extends AbstractIntegrationTest {
     void should_return429_when_salonBookableDaysDrainSharedGuestBucket() {
         String ip = PublicBookingPageFixtures.randomIp();
         String fullWindow = salonRoute(slugless, "bookable-days") + "?from=" + today + "&to="
-                + today.plusDays(WINDOW_DAYS) + "&serviceId=" + sluglessService;
+                + today.plusDays(FULL_SPAN_DAYS) + "&serviceId=" + sluglessService;
 
         for (int i = 1; i <= FULL_WINDOW_CALLS_PER_BUCKET; i++) {
             assertThat(pages.anonymousGet(fullWindow, ip).getStatusCode()).as("call %d", i).isEqualTo(HttpStatus.OK);
