@@ -36,7 +36,9 @@ class DatabaseUrlNormalizerBootStartupTest {
                 .properties("DATABASE_URL=" + databaseUrl, "spring.main.banner-mode=off",
                         // EnvironmentFingerprintGuard (Phase 368): prod requires R2 on with the exact prod bucket.
                         "R2_ENABLED=true", "CLOUDFLARE_R2_BUCKET=beautica-media-prod",
-                        "CLOUDFLARE_R2_PUBLIC_URL=https://media.beautica.ua", "FRONTEND_BASE_URL=https://app.beautica.ua",
+                        "CLOUDFLARE_R2_PUBLIC_URL=https://media.beautica.ua",
+                        "CLOUDFLARE_R2_PRIVATE_BUCKET=beautica-notes-prod", "CLOUDFLARE_R2_PRIVATE_ACCESS_KEY_ID=fixture-private-key-id",
+                        "CLOUDFLARE_R2_PRIVATE_SECRET_ACCESS_KEY=fixture-private-secret", "FRONTEND_BASE_URL=https://app.beautica.ua",
                         "PUBLIC_BASE_URL=https://api.beautica.ua", "SUPPORT_EMAIL=help@beautica.ua",
                         "INTERNAL_API_KEY=" + TestSecrets.INTERNAL_API_KEY,
                         // Phase 367 prod required-env rules.
