@@ -99,13 +99,16 @@ class StaffAccountSelfDeletionServiceTest {
     @Mock
     private com.beautica.service.service.ServicePhotoBlobPurger servicePhotoBlobPurger;
 
+    @Mock
+    private com.beautica.clientnote.service.ClientNoteService clientNoteService;
+
     private StaffAccountSelfDeletionService service;
 
     private StaffAccountSelfDeletionService newService() {
         return new StaffAccountSelfDeletionService(
                 userRepository, masterRepository, salonRepository, mediaRepository, bookingService,
                 staffAccountDisposalService, staffClientReferenceAuditService, authService,
-                accountBlobPurgeRegistrar, serviceRepository, servicePhotoBlobPurger);
+                accountBlobPurgeRegistrar, serviceRepository, servicePhotoBlobPurger, clientNoteService);
     }
 
     private static User buildUser(UUID id, Role role, UUID salonId) {

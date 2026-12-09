@@ -17,6 +17,7 @@ import com.beautica.user.OwnerAccountDeletionBlockedResponse;
 import com.fasterxml.jackson.databind.exc.InvalidFormatException;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.http.HttpServletRequest;
+import com.beautica.clientnote.exception.ClientNoteException;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -521,6 +522,19 @@ public class GlobalExceptionHandler {
                 .body(new ApiResponse<>(false,
                         new TimeBlockConflictResponse(TimeBlockBookingConflictException.ERROR_CODE, ex.getConflicts()),
                         "Time block overlaps an existing booking"));
+    }
+
+    /**
+     * Phase 622 (CLI-105, CLI-106, D8) — a client-note rule rejection: {@code data = {"code": "CLIENT_NOTE_EMPTY" |
+     * "CLIENT_NOTE_NOT_WRITABLE" | "CLIENT_NOTE_CONFLICT"}} at the code's own status (400 / 409), fixed message; note
+     * content is never echoed.
+     */
+    @ExceptionHandler(ClientNoteException.class)
+    public ResponseEntity<ApiResponse<ErrorCodeResponse>> handleClientNote(ClientNoteException ex) {
+        logBusiness(ex);
+        return ResponseEntity
+                .status(ex.getStatus())
+                .body(new ApiResponse<>(false, new ErrorCodeResponse(ex.getCode().name()), ex.getMessage()));
     }
 
     /** Phase 611 — the per-master cap on future calendar notes: 409 with the fixed {@code TIME_BLOCK_LIMIT_REACHED} code. */

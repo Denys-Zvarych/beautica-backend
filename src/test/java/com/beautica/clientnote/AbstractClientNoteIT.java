@@ -1,0 +1,249 @@
+package com.beautica.clientnote;
+
+import com.beautica.AbstractIntegrationTest;
+import com.beautica.auth.JwtTokenProvider;
+import com.beautica.auth.Role;
+import com.beautica.common.TimeZones;
+import com.beautica.media.ImageFixtures;
+import com.beautica.media.service.PrivateBlobStorage;
+import com.beautica.support.InMemoryPrivateBlobStorage;
+import com.beautica.support.ScheduleTestFixtures;
+import com.beautica.support.ScheduleTestFixtures.Actor;
+import com.beautica.support.ScheduleTestFixtures.SeededMaster;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+
+import java.time.OffsetDateTime;
+import java.util.UUID;
+
+/**
+ * Phase 622 — shared fixture of the client-note ITs (three-plus classes use the same seed / HTTP helpers, so one base
+ * instead of copies). Real Postgres, the real controller and service; only the private R2 bucket is the in-memory fake
+ * ({@link FakePrivateStorage}). Concrete classes {@code @Import(AbstractClientNoteIT.FakePrivateStorage.class)} (an
+ * {@code @Import} on a superclass is not merged into the test context). Rows are seeded with raw SQL because the
+ * tests need bookings in every status and months in the past.
+ */
+abstract class AbstractClientNoteIT extends AbstractIntegrationTest {
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class FakePrivateStorage {
+        @Bean
+        @Primary
+        InMemoryPrivateBlobStorage inMemoryPrivateBlobStorage() {
+            return new InMemoryPrivateBlobStorage();
+        }
+    }
+
+    protected static final String NOTE_URL = "/api/v1/bookings/%s/client-note";
+
+    @Autowired protected TestRestTemplate restTemplate;
+    @Autowired protected JwtTokenProvider jwtTokenProvider;
+    @Autowired protected ObjectMapper objectMapper;
+    @Autowired protected PrivateBlobStorage storage;
+
+    protected ScheduleTestFixtures fixtures;
+
+    /** A seeded independent master with one service. */
+    protected record Master(SeededMaster seeded, UUID serviceId) {
+        Actor actor() {
+            return seeded.user();
+        }
+
+        UUID masterId() {
+            return seeded.masterId();
+        }
+    }
+
+    @BeforeEach
+    void initFixtures() {
+        fixtures = new ScheduleTestFixtures(jdbcTemplate, "cn", this::testCityId, this::resolveUnusedServiceTypeId);
+        fake().clear();
+    }
+
+    /** The fake bucket; ITs whose storage is a different bean override this. */
+    protected InMemoryPrivateBlobStorage fake() {
+        return (InMemoryPrivateBlobStorage) storage;
+    }
+
+    protected Master newMaster() {
+        SeededMaster master = fixtures.seedIndependentMaster();
+        return new Master(master, fixtures.createMasterService(master, "Манікюр"));
+    }
+
+    /** A CONFIRMED booking of {@code clientId} with {@code master} starting at {@code start}, forced to {@code status}. */
+    protected UUID booking(Master master, UUID clientId, String status, OffsetDateTime start) {
+        UUID id = fixtures.insertConfirmedBooking(clientId, master.masterId(), master.serviceId(), start,
+                start.plusMinutes(60));
+        if (!"CONFIRMED".equals(status)) {
+            jdbcTemplate.update("UPDATE bookings SET status = ? WHERE id = ?", status, id);
+        }
+        return id;
+    }
+
+    protected UUID completedBooking(Master master, UUID clientId, OffsetDateTime start) {
+        return booking(master, clientId, "COMPLETED", start);
+    }
+
+    protected OffsetDateTime daysAgo(int days) {
+        return OffsetDateTime.now(TimeZones.KYIV).minusDays(days);
+    }
+
+    /**
+     * A STAFF walk-in booking attached to a registered client (CLI-99): {@code client_id} set, created by the master's
+     * user, no guest columns.
+     */
+    protected UUID staffBooking(Master master, UUID clientId, OffsetDateTime start) {
+        UUID id = completedBooking(master, clientId, start);
+        jdbcTemplate.update("UPDATE bookings SET booking_source = 'STAFF', created_by_user_id = ? WHERE id = ?",
+                master.actor().userId(), id);
+        return id;
+    }
+
+    /** A guest (no account) booking identified by {@code phone}; {@code source} is {@code LINK} or {@code STAFF}. */
+    protected UUID guestBooking(Master master, String source, String phone, OffsetDateTime start) {
+        UUID id = UUID.randomUUID();
+        jdbcTemplate.update("INSERT INTO bookings (id, master_id, master_service_id, client_id, status, starts_at, "
+                        + "ends_at, price_at_booking, duration_minutes_at_booking, buffer_minutes_at_booking, "
+                        + "booking_source, guest_name, guest_surname, guest_phone, created_by_user_id, reminder_sent, "
+                        + "created_at, updated_at) VALUES (?, ?, ?, NULL, 'COMPLETED', ?, ?, 350.00, 60, 0, ?, "
+                        + "'Олена', 'Шевчук', ?, ?, false, NOW(), NOW())",
+                id, master.masterId(), master.serviceId(), start, start.plusMinutes(60), source, phone,
+                "STAFF".equals(source) ? master.actor().userId() : null);
+        return id;
+    }
+
+    // ── HTTP ──
+
+    protected HttpHeaders auth(Actor actor) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(jwtTokenProvider.generateAccessToken(actor.userId(), actor.email(), actor.role()));
+        return headers;
+    }
+
+    /** {@code PUT …/client-note}, JSON {@code {text, version}} (D8). */
+    protected ResponseEntity<String> putText(Actor actor, UUID bookingId, String text, Long version) {
+        ObjectNode body = objectMapper.createObjectNode();
+        body.put("text", text);
+        if (version == null) {
+            body.putNull("version");
+        } else {
+            body.put("version", version);
+        }
+        HttpHeaders headers = actor == null ? new HttpHeaders() : auth(actor);
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        return restTemplate.exchange(NOTE_URL.formatted(bookingId), HttpMethod.PUT,
+                new HttpEntity<>(body.toString(), headers), String.class);
+    }
+
+    protected ResponseEntity<String> putText(Actor actor, UUID bookingId, String text) {
+        return putText(actor, bookingId, text, null);
+    }
+
+    /** {@code POST …/client-note/photos} with one valid JPEG; {@code version} omitted when {@code null}. */
+    protected ResponseEntity<String> addPhoto(Actor actor, UUID bookingId, Long version) {
+        return addPhoto(actor, bookingId, version, ImageFixtures.jpeg());
+    }
+
+    protected ResponseEntity<String> addPhoto(Actor actor, UUID bookingId, Long version, byte[] bytes) {
+        MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+        body.add("file", fileResource(bytes));
+        if (version != null) {
+            body.add("version", version.toString());
+        }
+        return postPhoto(actor, bookingId, body);
+    }
+
+    /** A raw multipart POST to the photo route (for 0 / 2+ file parts and other malformed shapes). */
+    protected ResponseEntity<String> postPhoto(Actor actor, UUID bookingId, MultiValueMap<String, Object> body) {
+        HttpHeaders headers = actor == null ? new HttpHeaders() : auth(actor);
+        headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+        return restTemplate.exchange(NOTE_URL.formatted(bookingId) + "/photos", HttpMethod.POST,
+                new HttpEntity<>(body, headers), String.class);
+    }
+
+    protected static ByteArrayResource fileResource(byte[] bytes) {
+        return new ByteArrayResource(bytes) {
+            @Override
+            public String getFilename() {
+                return "p.jpg";
+            }
+        };
+    }
+
+    /** {@code DELETE …/client-note/photos/{photoId}?version=}; the query is omitted when {@code version} is null. */
+    protected ResponseEntity<String> deletePhoto(Actor actor, UUID bookingId, Object photoId, Long version) {
+        String url = NOTE_URL.formatted(bookingId) + "/photos/" + photoId + (version == null ? "" : "?version=" + version);
+        return get(actor, url, HttpMethod.DELETE);
+    }
+
+    /**
+     * Creates a note the way the app saves it: text first (when given), then {@code photos} single-photo adds, each
+     * sending the previous response's version. Returns the LAST response (a photo-only note starts by a photo POST).
+     */
+    protected ResponseEntity<String> seedNote(Actor actor, UUID bookingId, String text, int photos) {
+        ResponseEntity<String> last = null;
+        Long version = null;
+        if (text != null) {
+            last = putText(actor, bookingId, text, null);
+            version = data(last).path("version").asLong();
+        }
+        for (int i = 0; i < photos; i++) {
+            last = addPhoto(actor, bookingId, version);
+            version = data(last).path("version").asLong();
+        }
+        return last;
+    }
+
+    protected ResponseEntity<String> noteCall(Actor actor, UUID bookingId, HttpMethod method) {
+        return get(actor, NOTE_URL.formatted(bookingId), method);
+    }
+
+    protected ResponseEntity<String> get(Actor actor, String url) {
+        return get(actor, url, HttpMethod.GET);
+    }
+
+    protected ResponseEntity<String> get(Actor actor, String url, HttpMethod method) {
+        HttpHeaders headers = actor == null ? new HttpHeaders() : auth(actor);
+        return restTemplate.exchange(url, method, new HttpEntity<>(headers), String.class);
+    }
+
+    protected ResponseEntity<String> listForUser(Actor actor, UUID clientUserId) {
+        return get(actor, "/api/v1/masters/me/clients/users/" + clientUserId + "/notes");
+    }
+
+    protected ResponseEntity<String> listForGuest(Actor actor, UUID anchorBookingId) {
+        return get(actor, "/api/v1/masters/me/clients/guests/" + anchorBookingId + "/notes");
+    }
+
+    protected JsonNode data(ResponseEntity<String> response) {
+        try {
+            return objectMapper.readTree(response.getBody()).path("data");
+        } catch (Exception e) {
+            throw new IllegalStateException("unparseable body: " + response.getBody(), e);
+        }
+    }
+
+    protected int rows(String table) {
+        return jdbcTemplate.queryForObject("SELECT count(*) FROM " + table, Integer.class);
+    }
+
+    protected int noteRowsOf(UUID bookingId) {
+        return jdbcTemplate.queryForObject("SELECT count(*) FROM client_notes WHERE booking_id = ?", Integer.class,
+                bookingId);
+    }
+}

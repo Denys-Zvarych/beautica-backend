@@ -97,6 +97,7 @@ app:
     media-upload-capacity: 100000
     portfolio-upload-user-capacity: 100000
     portfolio-upload-ip-capacity: 100000
+    client-note-write-capacity: 100000
     verify-email-capacity: 100000
     resend-verification-capacity: 100000
     forgot-password-capacity: 100000
@@ -193,6 +194,9 @@ app:
   guest-cancel-token:
     # Test profile only — Base64 of 32 0x01 bytes (distinct from the outbox key on purpose).
     key: AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=
+  client-note:
+    # Test profile only — Base64 of 32 0x02 bytes (distinct from the outbox and guest-cancel-token keys on purpose).
+    key: AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=
   internal-api-key: test-internal-api-key
   review-account:
     # B590 — the review-account registry's @Scheduled refresh never fires mid-test (same reasoning as the outbox drain

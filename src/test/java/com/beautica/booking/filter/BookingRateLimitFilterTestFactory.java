@@ -25,7 +25,7 @@ public final class BookingRateLimitFilterTestFactory {
         WRITE, DECLINE, SCHEDULE_OVERRIDE, STAFF_SMS, SELF_DELETE, SALON_MASTER_SERVICES_READ,
         SALON_BOARD_READ, NOTIFICATION_FEED, CATALOGUE_BROWSE_PRINCIPAL, CATALOGUE_BROWSE,
         CATALOGUE_BROWSE_AUTHENTICATED_IP, BOOKING_LINK_MUTATION, PROVIDER_CLIENT_READ, FAVORITES_READ,
-        PORTFOLIO_UPLOAD
+        PORTFOLIO_UPLOAD, CLIENT_NOTE_WRITE
     }
 
     private BookingRateLimitFilterTestFactory() {
@@ -68,7 +68,7 @@ public final class BookingRateLimitFilterTestFactory {
                     slot(Slot.NOTIFICATION_FEED), slot(Slot.CATALOGUE_BROWSE_PRINCIPAL), slot(Slot.CATALOGUE_BROWSE),
                     slot(Slot.CATALOGUE_BROWSE_AUTHENTICATED_IP), slot(Slot.BOOKING_LINK_MUTATION),
                     slot(Slot.PROVIDER_CLIENT_READ), slot(Slot.FAVORITES_READ), slot(Slot.PORTFOLIO_UPLOAD),
-                    objectMapper);
+                    slot(Slot.CLIENT_NOTE_WRITE), objectMapper);
         }
 
         /** Same buckets, but the filter is a pass-through that never throttles (for security-matcher wiring tests). */
@@ -79,7 +79,7 @@ public final class BookingRateLimitFilterTestFactory {
                     slot(Slot.NOTIFICATION_FEED), slot(Slot.CATALOGUE_BROWSE_PRINCIPAL), slot(Slot.CATALOGUE_BROWSE),
                     slot(Slot.CATALOGUE_BROWSE_AUTHENTICATED_IP), slot(Slot.BOOKING_LINK_MUTATION),
                     slot(Slot.PROVIDER_CLIENT_READ), slot(Slot.FAVORITES_READ), slot(Slot.PORTFOLIO_UPLOAD),
-                    objectMapper) {
+                    slot(Slot.CLIENT_NOTE_WRITE), objectMapper) {
                 @Override
                 protected void doFilterInternal(jakarta.servlet.http.HttpServletRequest req,
                                                 jakarta.servlet.http.HttpServletResponse res,

@@ -37,6 +37,9 @@ class EnvironmentFingerprintGuardTest {
                 .withProperty("RAILWAY_ENVIRONMENT_NAME", "staging")
                 .withProperty("app.cloudflare-r2.enabled", "true")
                 .withProperty("app.cloudflare-r2.bucket", "beautica-media-staging")
+                .withProperty("app.cloudflare-r2-private.bucket", "beautica-notes-staging")
+                .withProperty("app.cloudflare-r2-private.access-key-id", "AKIASTAGINGPRIVATE")
+                .withProperty("app.cloudflare-r2-private.secret-access-key", "staging-private-secret-value")
                 .withProperty("spring.mail.host", "mailpit.railway.internal")
                 .withProperty("app.public-base-url", "https://api.staging.beautica.test")
                 .withProperty("app.frontend.base-url", "https://example.invalid")
@@ -59,6 +62,9 @@ class EnvironmentFingerprintGuardTest {
                 .withProperty("RAILWAY_ENVIRONMENT_NAME", "production")
                 .withProperty("app.cloudflare-r2.enabled", "true")
                 .withProperty("app.cloudflare-r2.bucket", "beautica-media-prod")
+                .withProperty("app.cloudflare-r2-private.bucket", "beautica-notes-prod")
+                .withProperty("app.cloudflare-r2-private.access-key-id", "AKIAPRODPRIVATE")
+                .withProperty("app.cloudflare-r2-private.secret-access-key", "prod-private-secret-value")
                 .withProperty("spring.mail.host", "smtp-relay.brevo.com")
                 .withProperty("app.public-base-url", "https://api.beautica.ua")
                 .withProperty("app.frontend.base-url", "https://app.beautica.ua")
@@ -240,6 +246,122 @@ class EnvironmentFingerprintGuardTest {
         }
         assertThatThrownBy(() -> run(prodEnv().withProperty("app.cloudflare-r2.bucket", "evil-beautica-media-prod"),
                 DeployEnvironment.PROD, SmsMode.TURBOSMS)).hasMessageContaining("r2-bucket-name");
+    }
+
+    @Test
+    @DisplayName("phase 622: staging private bucket without 'staging' in its name — fails naming the rule and the property, no value")
+    void should_fail_when_stagingPrivateBucketIsNotAStagingName() {
+        for (String bucket : new String[]{"beautica-notes-prod", "beautica-notes", "beautica-notes-staging-prod", ""}) {
+            MockEnvironment env = stagingEnv().withProperty("app.cloudflare-r2-private.bucket", bucket);
+
+            assertThatThrownBy(() -> run(env, DeployEnvironment.STAGING, SmsMode.CAPTURE)).as("bucket=[%s]", bucket)
+                    .hasMessageContaining("r2-private-bucket-name")
+                    .hasMessageContaining("app.cloudflare-r2-private.bucket");
+        }
+    }
+
+    @Test
+    @DisplayName("phase 622: prod private bucket that does not end in -prod (staging name, lookalike, unset) — fails")
+    void should_fail_when_prodPrivateBucketIsNotAProdName() {
+        for (String bucket : new String[]{"beautica-notes-staging", "beautica-notes-prod-x", "x-beautica-notes-prod", "beautica-notes", ""}) {
+            MockEnvironment env = prodEnv().withProperty("app.cloudflare-r2-private.bucket", bucket);
+
+            assertThatThrownBy(() -> run(env, DeployEnvironment.PROD, SmsMode.TURBOSMS)).as("bucket=[%s]", bucket)
+                    .hasMessageContaining("r2-private-bucket-name");
+        }
+    }
+
+    @Test
+    @DisplayName("phase 622: private access key id equal to the public one — fails in both environments, without echoing it")
+    void should_fail_when_privateAccessKeyIdEqualsPublicAccessKeyId() {
+        MockEnvironment staging = stagingEnv().withProperty("app.cloudflare-r2.access-key-id", "AKIASHAREDKEY")
+                .withProperty("app.cloudflare-r2-private.access-key-id", "AKIASHAREDKEY");
+        MockEnvironment prod = prodEnv().withProperty("app.cloudflare-r2.access-key-id", "AKIASHAREDKEY")
+                .withProperty("app.cloudflare-r2-private.access-key-id", "AKIASHAREDKEY");
+
+        assertThatThrownBy(() -> run(staging, DeployEnvironment.STAGING, SmsMode.CAPTURE))
+                .hasMessageContaining("r2-private-token-distinct").hasMessageNotContaining("AKIASHAREDKEY");
+        assertThatThrownBy(() -> run(prod, DeployEnvironment.PROD, SmsMode.TURBOSMS))
+                .hasMessageContaining("r2-private-token-distinct").hasMessageNotContaining("AKIASHAREDKEY");
+    }
+
+    @Test
+    @DisplayName("phase 622: distinct private and public access key ids pass the token rule")
+    void should_pass_when_privateAccessKeyIdDiffersFromPublic() {
+        MockEnvironment staging = stagingEnv().withProperty("app.cloudflare-r2.access-key-id", "AKIAPUBLIC")
+                .withProperty("app.cloudflare-r2-private.access-key-id", "AKIAPRIVATE");
+
+        run(staging, DeployEnvironment.STAGING, SmsMode.CAPTURE);
+    }
+
+    @Test
+    @DisplayName("phase 622: private bucket equal to the public media bucket — fails in both environments, without echoing the name")
+    void should_fail_when_privateBucketEqualsPublicBucket() {
+        MockEnvironment staging = stagingEnv().withProperty("app.cloudflare-r2.bucket", "beautica-media-staging")
+                .withProperty("app.cloudflare-r2-private.bucket", "beautica-media-staging");
+        MockEnvironment prod = prodEnv().withProperty("app.cloudflare-r2-private.bucket", "beautica-media-prod");
+
+        assertThatThrownBy(() -> run(staging, DeployEnvironment.STAGING, SmsMode.CAPTURE))
+                .hasMessageContaining("r2-private-bucket-name").hasMessageContaining("differ from app.cloudflare-r2.bucket")
+                .message().doesNotContain("beautica-media-staging");
+        assertThatThrownBy(() -> run(prod, DeployEnvironment.PROD, SmsMode.TURBOSMS))
+                .hasMessageContaining("r2-private-bucket-name").message().doesNotContain("beautica-media-prod");
+    }
+
+    @Test
+    @DisplayName("phase 622 D7: staging without private credentials (private storage disabled) boots with the default bucket name")
+    void should_skipPrivateBucketRule_when_stagingPrivateCredentialsMissing() {
+        MockEnvironment staging = stagingEnv().withProperty("app.cloudflare-r2-private.access-key-id", "")
+                .withProperty("app.cloudflare-r2-private.secret-access-key", "")
+                .withProperty("app.cloudflare-r2-private.bucket", "beautica-notes");
+
+        assertThatCode(() -> run(staging, DeployEnvironment.STAGING, SmsMode.CAPTURE)).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("phase 622 D7: prod without private credentials still fails the private-bucket rule when the bucket is wrong")
+    void should_stillCheckPrivateBucket_when_prodPrivateCredentialsMissing() {
+        MockEnvironment prod = prodEnv().withProperty("app.cloudflare-r2-private.bucket", "beautica-notes");
+
+        assertThatThrownBy(() -> run(prod, DeployEnvironment.PROD, SmsMode.TURBOSMS))
+                .hasMessageContaining("r2-private-bucket-name");
+    }
+
+    @Test
+    @DisplayName("phase 622: prod environment without private credentials (either one blank) — fails prod-r2-private-credentials, no values")
+    void should_fail_when_prodPrivateCredentialsBlank() {
+        for (String key : new String[]{"access-key-id", "secret-access-key"}) {
+            MockEnvironment env = prodEnv().withProperty("app.cloudflare-r2-private." + key, "");
+
+            assertThatThrownBy(() -> run(env, DeployEnvironment.PROD, SmsMode.TURBOSMS)).as("blank=%s", key)
+                    .hasMessageContaining("prod-r2-private-credentials")
+                    .hasMessageNotContaining("AKIAPRODPRIVATE").hasMessageNotContaining("prod-private-secret-value");
+        }
+    }
+
+    @Test
+    @DisplayName("phase 622: exact private bucket names with credentials pass in staging and prod")
+    void should_pass_when_privateBucketNamesAreExact() {
+        assertThatCode(() -> run(stagingEnv(), DeployEnvironment.STAGING, SmsMode.CAPTURE)).doesNotThrowAnyException();
+        assertThatCode(() -> run(prodEnv(), DeployEnvironment.PROD, SmsMode.TURBOSMS)).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("phase 622: staging private bucket lookalike beautica-notes-staging-prod — fails")
+    void should_fail_when_stagingPrivateBucketIsStagingProdLookalike() {
+        MockEnvironment env = stagingEnv().withProperty("app.cloudflare-r2-private.bucket", "beautica-notes-staging-prod");
+
+        assertThatThrownBy(() -> run(env, DeployEnvironment.STAGING, SmsMode.CAPTURE))
+                .hasMessageContaining("r2-private-bucket-name");
+    }
+
+    @Test
+    @DisplayName("phase 622: the private-bucket rule only runs while R2 is enabled (staging with R2 off passes)")
+    void should_skipPrivateBucketRule_when_r2Disabled() {
+        MockEnvironment staging = stagingEnv().withProperty("app.cloudflare-r2.enabled", "false")
+                .withProperty("app.cloudflare-r2-private.bucket", "");
+
+        assertThatCode(() -> run(staging, DeployEnvironment.STAGING, SmsMode.CAPTURE)).doesNotThrowAnyException();
     }
 
     @Test

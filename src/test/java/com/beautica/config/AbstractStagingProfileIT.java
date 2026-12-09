@@ -31,6 +31,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlMatching;
         "PHONE_HASH_PEPPER=staging-it-phone-hash-pepper-fixed-value-min-32",
         "OUTBOX_PAYLOAD_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
         "GUEST_CANCEL_TOKEN_KEY=AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+        "CLIENT_NOTE_KEY=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
         "FRONTEND_BASE_URL=https://staging.invalid",
         "PUBLIC_BASE_URL=https://api.staging.beautica.test",
         "SUPPORT_EMAIL=support@test.invalid",

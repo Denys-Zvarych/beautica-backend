@@ -320,6 +320,18 @@ public class RateLimitConfig {
     @Value("${app.rate-limit.portfolio-upload-refill-minutes:" + PORTFOLIO_UPLOAD_DEFAULT_REFILL_MINUTES + "}")
     private long portfolioUploadRefillMinutes;
 
+    /** Phase 622 (D12) defaults: per-user client-note write burst and its refill period. */
+    public static final long CLIENT_NOTE_WRITE_DEFAULT_CAPACITY = 60;
+    public static final long CLIENT_NOTE_WRITE_DEFAULT_REFILL_MINUTES = 15;
+
+    // All 4 client-note writes (/bookings/{id}/client-note: text PUT, note DELETE, photo POST, photo DELETE) — per-user bucket (BookingRateLimitFilter, after JWT): 60 burst,
+    // greedy refill over 15 minutes. The per-IP backstop is the portfolio one (AuthRateLimitFilter).
+    @Value("${app.rate-limit.client-note-write-capacity:" + CLIENT_NOTE_WRITE_DEFAULT_CAPACITY + "}")
+    private long clientNoteWriteCapacity;
+
+    @Value("${app.rate-limit.client-note-write-refill-minutes:" + CLIENT_NOTE_WRITE_DEFAULT_REFILL_MINUTES + "}")
+    private long clientNoteWriteRefillMinutes;
+
     // Per-IP cap for POST /api/v1/auth/verify-email (15-minute window).
     // 10 attempts per window is generous for legitimate users while still
     // preventing brute-force of the 6-digit OTP space (1,000,000 combinations).
@@ -1003,6 +1015,13 @@ public class RateLimitConfig {
                 timeMeter.getIfAvailable(() -> TimeMeter.SYSTEM_NANOTIME));
     }
 
+    /** Phase 622 (D12): per-USER bucket shared by all 4 client-note writes, consumed by {@link BookingRateLimitFilter}. */
+    @Bean
+    public LoadingCache<String, Bucket> clientNoteWriteBuckets(ObjectProvider<TimeMeter> timeMeter) {
+        return portfolioBuckets(clientNoteWriteCapacity, Duration.ofMinutes(clientNoteWriteRefillMinutes),
+                timeMeter.getIfAvailable(() -> TimeMeter.SYSTEM_NANOTIME));
+    }
+
     /** Phase 618 (MED-52): per-IP backstop for portfolio add/delete, consumed by {@code AuthRateLimitFilter}. */
     @Bean
     public LoadingCache<String, Bucket> portfolioUploadIpBuckets(ObjectProvider<TimeMeter> timeMeter) {
@@ -1567,7 +1586,8 @@ public class RateLimitConfig {
                 staffBookingSmsBuckets(), selfDeleteBuckets(), salonMasterServicesReadBuckets(),
                 salonBoardReadBuckets(), notificationFeedBuckets(), catalogueBrowsePrincipalBuckets(),
                 catalogueBrowseBuckets(), catalogueBrowseAuthenticatedIpBuckets(), bookingLinkMutationBuckets(),
-                providerClientReadBuckets(), favoritesReadBuckets(), portfolioUploadUserBuckets(portfolioTimeMeter), objectMapper);
+                providerClientReadBuckets(), favoritesReadBuckets(), portfolioUploadUserBuckets(portfolioTimeMeter),
+                clientNoteWriteBuckets(portfolioTimeMeter), objectMapper);
     }
 
     /**
