@@ -134,3 +134,13 @@ c886fda4ca7a69f4899ac0fdb1ece57de282ff2e:src/test/java/com/beautica/booking/cryp
 # reaches the log line (only the route template is logged). Never issued by
 # the app, not a credential (reviewed 2026-11-25).
 9ed3b233c64b06515a7127df4d6c3815d322c2f4:src/test/java/com/beautica/common/exception/GlobalExceptionHandlerLoggingTest.java:generic-api-key:48
+# ClientNoteKeyDevGuard: DEV_KEY_SHA256_HEX is the SHA-256 digest of the
+# deliberately public local-dev CLIENT_NOTE_KEY in application-local.yml, used
+# only to refuse that key outside the local profile. A hash, not a credential
+# (reviewed 2026-12-09).
+76acbc984fb46879c31d50fd0a02561e661fb183:src/main/java/com/beautica/clientnote/crypto/ClientNoteKeyDevGuard.java:generic-api-key:24
+# ClientNoteCipherPropertiesTest: DEV_KEY is the deliberately public local-dev
+# CLIENT_NOTE_KEY committed in application-local.yml; the test proves
+# ClientNoteKeyDevGuard refuses it outside the local profile. Never a
+# staging/prod key (reviewed 2026-12-09).
+76acbc984fb46879c31d50fd0a02561e661fb183:src/test/java/com/beautica/clientnote/crypto/ClientNoteCipherPropertiesTest.java:generic-api-key:22

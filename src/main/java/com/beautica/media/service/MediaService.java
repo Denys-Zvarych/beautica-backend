@@ -1305,14 +1305,28 @@ public class MediaService {
     private record PortfolioTarget(EntityType entityType, UUID entityId, String prefix) {}
 
     /** The validated, metadata-stripped upload (what R2 receives): {@code bytes[0, length)} with the detected MIME. */
-    record SniffedUpload(String mime, byte[] array, int length) {
+    public record SniffedUpload(String mime, byte[] array, int length) {
         /** {@code array} may hold stripped leftovers past {@code length}; only {@code array[0, length)} may be stored. */
-        SniffedUpload {
+        public SniffedUpload {
             if (length <= 0) {
                 throw new IllegalArgumentException("length must be positive");
             }
             java.util.Objects.checkFromIndexSize(0, length, array.length);
         }
+
+        /** The canonical extension of the detected MIME ({@code jpg}, {@code png}, {@code webp}). */
+        public String extension() {
+            return MIME_TO_EXT.get(mime);
+        }
+    }
+
+    /**
+     * Phase 622 (MED-66) — the shared upload gate for callers outside the media package (client-note photos): the same
+     * 5 MB cap, magic-byte sniff, {@link ImageStructureValidator} structure / dimension check and metadata strip as the
+     * five media endpoints (MED-13, MED-40, MED-42). Throws the same 400s; stores nothing.
+     */
+    public SniffedUpload sniffAndValidate(MultipartFile file) {
+        return openAndSniff(file);
     }
 
     /**

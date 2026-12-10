@@ -8,6 +8,7 @@ import com.beautica.booking.retention.GuestPiiRetentionProperties;
 import com.beautica.common.observability.ExternalCallSentryLimitProperties;
 import com.beautica.moderation.config.ModerationActionLinkProperties;
 import com.beautica.moderation.config.ModerationProperties;
+import com.beautica.clientnote.crypto.ClientNoteCipherProperties;
 import com.beautica.notification.crypto.OutboxCipherProperties;
 import com.beautica.review.config.ClientRatingProperties;
 import com.beautica.review.invite.config.ReviewInviteProperties;
@@ -19,6 +20,8 @@ import org.springframework.context.annotation.Configuration;
         JwtConfig.class,
         OutboxCipherProperties.class,
         GuestCancelTokenCipherProperties.class,
+        ClientNoteCipherProperties.class,
+        PrivateR2Properties.class,
         OtpPepperConfig.class,
         PhoneHashPepperConfig.class,
         VerificationPolicyConfig.class,

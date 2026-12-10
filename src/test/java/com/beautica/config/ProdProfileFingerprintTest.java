@@ -37,7 +37,9 @@ class ProdProfileFingerprintTest {
                         "JWT_SECRET=x", "INTERNAL_API_KEY=" + TestSecrets.INTERNAL_API_KEY, "FRONTEND_BASE_URL=https://app.beautica.ua",
                         "PUBLIC_BASE_URL=https://api.beautica.ua", "SUPPORT_EMAIL=help@beautica.ua",
                         "R2_ENABLED=true", "CLOUDFLARE_R2_BUCKET=beautica-media-prod",
-                        "CLOUDFLARE_R2_PUBLIC_URL=https://media.beautica.ua");
+                        "CLOUDFLARE_R2_PUBLIC_URL=https://media.beautica.ua",
+                        "CLOUDFLARE_R2_PRIVATE_BUCKET=beautica-notes-prod", "CLOUDFLARE_R2_PRIVATE_ACCESS_KEY_ID=fixture-private-key-id",
+                        "CLOUDFLARE_R2_PRIVATE_SECRET_ACCESS_KEY=fixture-private-secret");
     }
 
     private static DeploymentProperties bind(org.springframework.core.env.Environment env) {
@@ -96,7 +98,9 @@ class ProdProfileFingerprintTest {
                         "JWT_SECRET=x", "INTERNAL_API_KEY=" + TestSecrets.INTERNAL_API_KEY, "FRONTEND_BASE_URL=https://app.beautica.ua",
                         "SUPPORT_EMAIL=help@beautica.ua",
                         "R2_ENABLED=true", "CLOUDFLARE_R2_BUCKET=beautica-media-prod",
-                        "CLOUDFLARE_R2_PUBLIC_URL=https://media.beautica.ua")
+                        "CLOUDFLARE_R2_PUBLIC_URL=https://media.beautica.ua",
+                        "CLOUDFLARE_R2_PRIVATE_BUCKET=beautica-notes-prod", "CLOUDFLARE_R2_PRIVATE_ACCESS_KEY_ID=fixture-private-key-id",
+                        "CLOUDFLARE_R2_PRIVATE_SECRET_ACCESS_KEY=fixture-private-secret")
                 .run(ctx -> assertThatThrownBy(() -> EnvironmentFingerprintGuard.verify(ctx.getEnvironment()))
                         .isInstanceOf(IllegalStateException.class)
                         .hasMessageContaining("public-base-url-https")
@@ -159,7 +163,9 @@ class ProdProfileFingerprintTest {
                         "JWT_SECRET=x", "INTERNAL_API_KEY=" + TestSecrets.INTERNAL_API_KEY, "FRONTEND_BASE_URL=https://app.beautica.ua",
                         "PUBLIC_BASE_URL=https://api.beautica.ua",
                         "R2_ENABLED=true", "CLOUDFLARE_R2_BUCKET=beautica-media-prod",
-                        "CLOUDFLARE_R2_PUBLIC_URL=https://media.beautica.ua")
+                        "CLOUDFLARE_R2_PUBLIC_URL=https://media.beautica.ua",
+                        "CLOUDFLARE_R2_PRIVATE_BUCKET=beautica-notes-prod", "CLOUDFLARE_R2_PRIVATE_ACCESS_KEY_ID=fixture-private-key-id",
+                        "CLOUDFLARE_R2_PRIVATE_SECRET_ACCESS_KEY=fixture-private-secret")
                 .run(ctx -> assertThatThrownBy(() -> EnvironmentFingerprintGuard.verify(ctx.getEnvironment()))
                         .isInstanceOf(IllegalStateException.class)
                         .hasMessageContaining("prod-support-email")
@@ -180,7 +186,9 @@ class ProdProfileFingerprintTest {
                 "JWT_SECRET=x",
                 "INTERNAL_API_KEY=" + TestSecrets.INTERNAL_API_KEY, "FRONTEND_BASE_URL=https://app.beautica.ua",
                 "PUBLIC_BASE_URL=https://api.beautica.ua", "SUPPORT_EMAIL=help@beautica.ua", "R2_ENABLED=true",
-                "CLOUDFLARE_R2_BUCKET=beautica-media-prod", "CLOUDFLARE_R2_PUBLIC_URL=https://media.beautica.ua"));
+                "CLOUDFLARE_R2_BUCKET=beautica-media-prod", "CLOUDFLARE_R2_PUBLIC_URL=https://media.beautica.ua",
+                        "CLOUDFLARE_R2_PRIVATE_BUCKET=beautica-notes-prod", "CLOUDFLARE_R2_PRIVATE_ACCESS_KEY_ID=fixture-private-key-id",
+                        "CLOUDFLARE_R2_PRIVATE_SECRET_ACCESS_KEY=fixture-private-secret"));
         PROD_REQUIRED.forEach((k, v) -> {
             if (!k.equals(missing)) {
                 props.add(k + "=" + v);

@@ -1434,6 +1434,53 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         return isSalonPortfolioPath(path);
     }
 
+    private static final String BOOKINGS_PATH_PREFIX = "/api/v1/bookings/";
+    private static final String CLIENT_NOTE_SEGMENT = "/client-note";
+
+    private static final String CLIENT_NOTE_PHOTOS_SEGMENT = "/client-note/photos";
+
+    /**
+     * Phase 622 — true for exactly {@code /api/v1/bookings/{bookingId}/client-note} (one non-empty id segment, the
+     * literal {@code client-note}). Method-agnostic; the photo sub-paths do NOT match (the provider-read GET branch in
+     * {@code BookingRateLimitFilter} relies on that). Shared with {@code BookingRateLimitFilter}.
+     */
+    public static boolean isClientNoteBasePath(String path) {
+        if (path == null || !path.startsWith(BOOKINGS_PATH_PREFIX) || !path.endsWith(CLIENT_NOTE_SEGMENT)) {
+            return false;
+        }
+        String id = path.substring(BOOKINGS_PATH_PREFIX.length(), path.length() - CLIENT_NOTE_SEGMENT.length());
+        return !id.isEmpty() && id.indexOf('/') < 0;
+    }
+
+    /**
+     * Phase 622 (D8, D12) — true for the four client-note write routes: {@code PUT} / {@code DELETE
+     * /api/v1/bookings/{id}/client-note}, {@code POST /api/v1/bookings/{id}/client-note/photos} and {@code DELETE
+     * /api/v1/bookings/{id}/client-note/photos/{photoId}} (non-empty single segments). Shared with
+     * {@code BookingRateLimitFilter}, so both filters charge the same routes.
+     */
+    public static boolean isClientNoteWrite(String method, String path) {
+        if (path == null || method == null) {
+            return false;
+        }
+        if (isClientNoteBasePath(path)) {
+            return HttpMethod.PUT.matches(method) || HttpMethod.DELETE.matches(method);
+        }
+        if (!path.startsWith(BOOKINGS_PATH_PREFIX)) {
+            return false;
+        }
+        String rest = path.substring(BOOKINGS_PATH_PREFIX.length());
+        int photos = rest.indexOf(CLIENT_NOTE_PHOTOS_SEGMENT);
+        if (photos <= 0 || rest.lastIndexOf('/', photos - 1) >= 0) {
+            return false;
+        }
+        String tail = rest.substring(photos + CLIENT_NOTE_PHOTOS_SEGMENT.length());
+        if (tail.isEmpty()) {
+            return HttpMethod.POST.matches(method);
+        }
+        return HttpMethod.DELETE.matches(method) && tail.length() > 1 && tail.charAt(0) == '/'
+                && tail.indexOf('/', 1) < 0;
+    }
+
     /**
      * True for exactly {@code /api/v1/salons/{salonId}/portfolio} or
      * {@code /api/v1/salons/{salonId}/portfolio/{mediaId}} — one non-empty {@code {salonId}} segment, the literal
@@ -1539,8 +1586,10 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         // charged to the media bucket rather than serviceWriteBuckets.
         // Phase 618 (MED-52): portfolio add/delete leave the 10/min media bucket — per-IP backstop here,
         // per-user bucket in BookingRateLimitFilter. Checked FIRST so the media branch below never sees them.
-        if ((HttpMethod.POST.matches(method) || HttpMethod.DELETE.matches(method))
-                && isPortfolioWritePath(path)) {
+        // Phase 622 (D12): the four client-note writes (text PUT, note DELETE, photo POST, photo DELETE) share this per-IP backstop (each write also spends a per-user token in
+        // BookingRateLimitFilter); a photo POST carries a 5 MB image, the same abuse profile as a portfolio upload.
+        if (((HttpMethod.POST.matches(method) || HttpMethod.DELETE.matches(method)) && isPortfolioWritePath(path))
+                || isClientNoteWrite(method, path)) {
             applyRateLimit(request, response, filterChain, portfolioUploadIpBuckets,
                     PORTFOLIO_UPLOAD_RETRY_AFTER_FALLBACK_SECONDS, 1L, perIpv6Prefix(resolveBucketKey(request)));
             return;

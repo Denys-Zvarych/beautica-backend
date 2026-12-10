@@ -11,6 +11,7 @@ import com.beautica.media.service.R2StorageService;
 import com.beautica.service.ServiceTestFixtures;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -379,7 +380,10 @@ class MediaUploadHardeningIT extends AbstractMediaIntegrationTest {
             JsonNode body = objectMapper.readTree(resp.getBody());
             assertThat(body.path("success").asBoolean()).isFalse();
             assertThat(body.path("data").path("code").asText()).isEqualTo(ImageDimensionsTooLargeException.ERROR_CODE);
-            assertThat(resp.getBody()).as("no dimensions echoed").doesNotContain("4097").doesNotContain("4096");
+            // requestId is a random UUID that can legitimately contain "4096"/"4097"; strip it before the check
+            ObjectNode withoutRequestId = body.deepCopy();
+            withoutRequestId.remove("requestId");
+            assertThat(withoutRequestId.toString()).as("no dimensions echoed").doesNotContain("4097").doesNotContain("4096");
         }
         assertThat(puts).as("only the at-limit image reached R2").hasSize(1);
     }

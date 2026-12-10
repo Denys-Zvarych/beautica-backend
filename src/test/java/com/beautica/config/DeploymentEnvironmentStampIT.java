@@ -101,6 +101,8 @@ class DeploymentEnvironmentStampIT {
             case PROD -> props.addAll(List.of("beautica.sms.mode=turbosms", "spring.mail.host=smtp-relay.brevo.com",
                     "app.cloudflare-r2.enabled=true", "app.cloudflare-r2.bucket=beautica-media-prod",
                     "app.cloudflare-r2.public-url=https://media.beautica.ua",
+                    "CLOUDFLARE_R2_PRIVATE_BUCKET=beautica-notes-prod", "CLOUDFLARE_R2_PRIVATE_ACCESS_KEY_ID=fixture-private-key-id",
+                    "CLOUDFLARE_R2_PRIVATE_SECRET_ACCESS_KEY=fixture-private-secret",
                     "app.public-base-url=https://api.beautica.ua", "app.frontend.base-url=https://app.beautica.ua",
                     "app.support.email=help@beautica.ua", "app.internal-api-key=" + TestSecrets.INTERNAL_API_KEY,
                     // Phase 367 prod required-env rules.

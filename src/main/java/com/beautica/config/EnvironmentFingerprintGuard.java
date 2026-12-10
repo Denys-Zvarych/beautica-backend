@@ -51,6 +51,8 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
     static final String RAILWAY_ENV_VAR = "RAILWAY_ENVIRONMENT_NAME";
     static final String STAGING_BUCKET = "beautica-media-staging";
     static final String PROD_BUCKET = "beautica-media-prod";
+    static final String STAGING_PRIVATE_BUCKET = "beautica-notes-staging";
+    static final String PROD_PRIVATE_BUCKET = "beautica-notes-prod";
     /**
      * Phase 432 D1: the prod Telegram bot ({@code @beautica_app_bot}), pinned in code so an env edit cannot lift the
      * staging refusal. Not a secret — {@code getMe} exposes it; a token is {@code <botId>:<secret>}.
@@ -413,6 +415,38 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
         if (!expected.equals(env.getProperty("app.cloudflare-r2.bucket", ""))) {
             violations.add("rule r2-bucket-name: app.cloudflare-r2.bucket must be the exact "
                     + environment.token() + " bucket name");
+        }
+        checkPrivateR2Bucket(env, environment, violations);
+    }
+
+    /**
+     * Phase 622 (MED-66) — the PRIVATE client-note bucket must belong to the environment: the exact
+     * {@value #STAGING_PRIVATE_BUCKET} / {@value #PROD_PRIVATE_BUCKET} name (never the public media bucket), and in
+     * prod both private credentials must be set (rule {@code prod-r2-private-credentials}; keyed on
+     * {@code beautica.environment}, not the Spring profile). Names the rule and the property only.
+     */
+    private static void checkPrivateR2Bucket(Environment env, DeployEnvironment environment, List<String> violations) {
+        boolean prod = environment == DeployEnvironment.PROD;
+        boolean credentialsMissing = isBlank(env.getProperty("app.cloudflare-r2-private.access-key-id"))
+                || isBlank(env.getProperty("app.cloudflare-r2-private.secret-access-key"));
+        if (prod && credentialsMissing) {
+            violations.add("rule prod-r2-private-credentials: app.cloudflare-r2-private.access-key-id and "
+                    + "app.cloudflare-r2-private.secret-access-key must both be set in prod");
+        }
+        if (!prod && credentialsMissing) {
+            // Private storage is disabled off prod (PrivateS3Config): there is no bucket to fingerprint.
+            return;
+        }
+        String bucket = env.getProperty("app.cloudflare-r2-private.bucket", "");
+        String expected = prod ? PROD_PRIVATE_BUCKET : STAGING_PRIVATE_BUCKET;
+        if (!expected.equals(bucket) || bucket.equals(env.getProperty("app.cloudflare-r2.bucket", ""))) {
+            violations.add("rule r2-private-bucket-name: app.cloudflare-r2-private.bucket must be the exact "
+                    + environment.token() + " private notes bucket name and differ from app.cloudflare-r2.bucket");
+        }
+        String privateKeyId = env.getProperty("app.cloudflare-r2-private.access-key-id", "");
+        if (!privateKeyId.isBlank() && privateKeyId.equals(env.getProperty("app.cloudflare-r2.access-key-id", ""))) {
+            violations.add("rule r2-private-token-distinct: app.cloudflare-r2-private.access-key-id must differ from "
+                    + "app.cloudflare-r2.access-key-id (one R2 token per bucket)");
         }
     }
 

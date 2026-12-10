@@ -143,6 +143,9 @@ app:
   guest-cancel-token:
     # Local dev only (committed on purpose; GuestCancelTokenKeyDevGuard refuses it outside local/test).
     key: ${GUEST_CANCEL_TOKEN_KEY:XWr8dDi+di4G1u+XHkTbsBdNmx/OGugrJzLpKJ3T4+E=}
+  client-note:
+    # Local dev only (committed on purpose; ClientNoteKeyDevGuard refuses it outside local/test).
+    key: ${CLIENT_NOTE_KEY:mU2pmJf2mhjyZSgpOTW2MEcYUJfePaOwwwP8p2YsTM4=}
   booking:
     sms:
       # Phase 22.7 — restated here, not inherited, so a developer reading only the local profile
