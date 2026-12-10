@@ -206,8 +206,8 @@ class ClientNoteAccessIT extends AbstractClientNoteIT {
     // ── A6 ──
 
     @ParameterizedTest(name = "{0}")
-    @EnumSource(value = Role.class, names = {"SALON_OWNER", "SALON_ADMIN", "SALON_MASTER"})
-    @DisplayName("A6 — every salon role gets the plain 403 on all 7 routes, same body, nothing written or leaked")
+    @EnumSource(value = Role.class, names = {"SALON_OWNER", "SALON_ADMIN"})
+    @DisplayName("A6 (624 D9) — a salon owner / admin who is not the booking's master (here: an independent master's booking) gets the plain 403 on all 7 routes, same body, nothing written or leaked")
     void should_return403OnAllRoutes_when_salonRole(Role role) {
         Master master = newMaster();
         UUID clientId = fixtures.seedUser(Role.CLIENT).userId();

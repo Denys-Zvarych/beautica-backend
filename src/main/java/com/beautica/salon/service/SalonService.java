@@ -195,6 +195,8 @@ public class SalonService {
     private final com.beautica.common.cache.SalonBookingInfoCacheEvictor salonBookingInfoCacheEvictor;
     /** Phase 379 D7 — a deleted salon's link answers 410 (tombstone DELETED). */
     private final com.beautica.booking.service.DeletedBookingSlugTombstoner deletedBookingSlugTombstoner;
+    /** Phase 624 D8 (CLI-123, SAL-56) — a deleted salon takes its client notes (and their private-bucket photos) with it. */
+    private final com.beautica.clientnote.service.ClientNoteService clientNoteService;
 
     /**
      * Hard ceiling on rows returned by {@link #listSalonInvites}.
@@ -1667,6 +1669,13 @@ public class SalonService {
         serviceRepository.clearPhotosByOwner(OwnerType.SALON, salonId);
         serviceRepository.deactivateAllByOwner(OwnerType.SALON, salonId);
         favoriteRepository.deleteAllByTargetTypeAndTargetId(FavoriteTargetType.SALON, salonId);
+
+        // Phase 624 D8 (SAL-56) — the salon's client notes die with it. The salons row is only deactivated, so the
+        // client_notes.salon_id ON DELETE CASCADE never fires: delete them explicitly, in THIS transaction, AFTER the
+        // booking cascade above (lock order: booking rows -> note rows). The photo keys go to the after-commit private-bucket
+        // purger inside deleteForSalon. A salon master's own account deletion (deleteSalonStaff) keeps notes via
+        // author_user_id ON DELETE SET NULL, but they are deleted here anyway because the salon_id matches.
+        clientNoteService.deleteForSalon(salonId);
 
         // SAL-04 — runs AFTER deleteSalonStaff, which deactivated the owner-master row if it lived here.
         // Keyed off the salon's OWNER, never the actor (equal today via findByIdAndOwnerId).

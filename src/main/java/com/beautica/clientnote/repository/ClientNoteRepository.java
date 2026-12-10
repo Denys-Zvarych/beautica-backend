@@ -45,13 +45,33 @@ public interface ClientNoteRepository extends JpaRepository<ClientNote, UUID> {
             @Param("masterId") UUID masterId, @Param("bookingId") UUID bookingId, @Param("authorId") UUID authorId,
             @Param("limit") int limit);
 
+    /** Phase 624 (D5) — the SALON-wide notes of a registered client for the OWNER (every note of the salon). */
+    @Query(value = ClientNoteSql.SALON_USER_NOTES, nativeQuery = true)
+    List<ClientNoteRowProjection> findReadableNotesOfUserInSalon(
+            @Param("salonId") UUID salonId, @Param("userId") UUID userId, @Param("limit") int limit);
+
+    /** Same for the ADMIN: without the notes whose booking's master row is the owner's. */
+    @Query(value = ClientNoteSql.SALON_USER_NOTES_WITHOUT_OWNER, nativeQuery = true)
+    List<ClientNoteRowProjection> findReadableNotesOfUserInSalonWithoutOwner(
+            @Param("salonId") UUID salonId, @Param("userId") UUID userId, @Param("limit") int limit);
+
+    @Query(value = ClientNoteSql.SALON_GUEST_NOTES, nativeQuery = true)
+    List<ClientNoteRowProjection> findReadableNotesOfGuestInSalon(
+            @Param("salonId") UUID salonId, @Param("bookingId") UUID bookingId, @Param("limit") int limit);
+
+    @Query(value = ClientNoteSql.SALON_GUEST_NOTES_WITHOUT_OWNER, nativeQuery = true)
+    List<ClientNoteRowProjection> findReadableNotesOfGuestInSalonWithoutOwner(
+            @Param("salonId") UUID salonId, @Param("bookingId") UUID bookingId, @Param("limit") int limit);
+
     /** Booking facts for the ownership / window / identity rules, one statement, {@code null} row when unknown. */
     @Query("""
             SELECT new com.beautica.clientnote.repository.NoteBookingContext(
                    b.id, m.id, mu.id, m.masterType, b.salon.id, b.status, b.startsAt, c.id, b.guestPhone,
-                   b.guestPiiAnonymisedAt, b.clientDetachedAt, sd.name, sd.category)
+                   b.guestPiiAnonymisedAt, b.clientDetachedAt, sd.name, sd.category, m.isActive, m.salon.id,
+                   m.detachedFirstName, m.detachedLastName, COALESCE(bs.isActive, TRUE))
               FROM Booking b
               JOIN b.master m
+              LEFT JOIN b.salon bs
               LEFT JOIN m.user mu
               LEFT JOIN b.client c
               JOIN b.masterService ms
@@ -64,9 +84,11 @@ public interface ClientNoteRepository extends JpaRepository<ClientNote, UUID> {
     @Query("""
             SELECT new com.beautica.clientnote.repository.NoteBookingContext(
                    b.id, m.id, mu.id, m.masterType, b.salon.id, b.status, b.startsAt, c.id, b.guestPhone,
-                   b.guestPiiAnonymisedAt, b.clientDetachedAt, sd.name, sd.category)
+                   b.guestPiiAnonymisedAt, b.clientDetachedAt, sd.name, sd.category, m.isActive, m.salon.id,
+                   m.detachedFirstName, m.detachedLastName, COALESCE(bs.isActive, TRUE))
               FROM Booking b
               JOIN b.master m
+              LEFT JOIN b.salon bs
               LEFT JOIN m.user mu
               LEFT JOIN b.client c
               JOIN b.masterService ms
@@ -143,6 +165,26 @@ public interface ClientNoteRepository extends JpaRepository<ClientNote, UUID> {
      */
     @Query(value = "SELECT b.id FROM bookings b WHERE b.id = :bookingId FOR SHARE", nativeQuery = true)
     List<UUID> lockBookingForCreate(@Param("bookingId") UUID bookingId);
+
+    /**
+     * Phase 624 (D8) — one ordered batch of a deleted salon's notes, row-locked (lock order 5). NO lock_timeout is set here
+     * on purpose: it is transaction-local and the caller ({@code deactivateSalon}) keeps running after this; the salon
+     * row is already locked and its bookings declined, so the only possible wait is a concurrent note write's last moments.
+     */
+    @Query(value = """
+            SELECT n.booking_id FROM client_notes n
+             WHERE n.salon_id = :salonId ORDER BY n.id LIMIT :batch FOR UPDATE OF n
+            """, nativeQuery = true)
+    List<UUID> lockNotesBySalonIdBatch(@Param("salonId") UUID salonId, @Param("batch") int batch);
+
+    /**
+     * Phase 624 (D8) — create path for a SALON booking: share-locks the salon row BEFORE the booking row (order salon ->
+     * bookings -> notes, the one {@code SalonService#deactivateSalon} takes). Its {@code FOR NO KEY UPDATE} on the salon row
+     * conflicts with this {@code FOR SHARE} (a note insert's own FK key-share would not), so a first note either commits
+     * before the salon delete (and is swept by it) or waits and then sees {@code is_active = false} on the re-read (404).
+     */
+    @Query(value = "SELECT s.id FROM salons s WHERE s.id = :salonId FOR SHARE", nativeQuery = true)
+    List<UUID> lockSalonShared(@Param("salonId") UUID salonId);
 
     @Query("SELECT p.objectKey FROM ClientNotePhoto p WHERE p.note.bookingId IN :bookingIds")
     List<String> findPhotoKeysByBookingIdIn(@Param("bookingIds") Collection<UUID> bookingIds);

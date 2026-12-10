@@ -2,6 +2,13 @@ package com.beautica.clientnote.service;
 
 import com.beautica.booking.enums.BookingStatus;
 import com.beautica.client.provider.service.ProviderClientScopeResolver;
+import com.beautica.auth.Role;
+import com.beautica.client.provider.service.ClientRef;
+import com.beautica.client.provider.service.ClientScope;
+import com.beautica.clientnote.dto.ClientNoteBlockResponse;
+import com.beautica.clientnote.dto.ClientNotesListResponse;
+import com.beautica.clientnote.repository.ClientNoteRowProjection;
+import com.beautica.common.exception.ForbiddenException;
 import com.beautica.clientnote.crypto.ClientNoteCipher;
 import com.beautica.clientnote.dto.ClientNoteResponse;
 import com.beautica.clientnote.entity.ClientNote;
@@ -11,6 +18,7 @@ import com.beautica.clientnote.repository.AuthorName;
 import com.beautica.clientnote.repository.ClientNoteRepository;
 import com.beautica.clientnote.repository.NoteBookingContext;
 import com.beautica.common.exception.NotFoundException;
+import com.beautica.common.security.AuthorizationService;
 import com.beautica.master.entity.MasterType;
 import com.beautica.media.service.MediaService.SniffedUpload;
 import jakarta.persistence.EntityManager;
@@ -42,6 +50,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -65,6 +74,7 @@ class ClientNoteServiceTest {
     @Mock private ClientNotePhotoStore photoStore;
     @Mock private ClientNoteCipher cipher;
     @Mock private ProviderClientScopeResolver scopeResolver;
+    @Mock private AuthorizationService authz;
     @Mock private EntityManager entityManager;
 
     private ClientNoteService service;
@@ -79,7 +89,7 @@ class ClientNoteServiceTest {
     void setUp() {
         PlatformTransactionManager tm = mock(PlatformTransactionManager.class);
         when(tm.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
-        service = new ClientNoteService(repository, policy, assembler, photoStore, cipher, scopeResolver,
+        service = new ClientNoteService(repository, policy, assembler, photoStore, cipher, scopeResolver, authz,
                 Clock.fixed(NOW, ZoneOffset.UTC), tm, entityManager);
         booking = new NoteBookingContext(bookingId, UUID.randomUUID(), actor, MasterType.INDEPENDENT_MASTER, null,
                 BookingStatus.COMPLETED, OffsetDateTime.ofInstant(NOW.minusSeconds(3600), ZoneOffset.UTC), null, null,
@@ -117,9 +127,9 @@ class ClientNoteServiceTest {
     void should_throwNotFound_when_bookingUnknown() {
         when(repository.findBookingContext(bookingId)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.saveText(actor, bookingId, "x", null)).isInstanceOf(NotFoundException.class);
-        assertThatThrownBy(() -> service.addPhoto(actor, bookingId, file, null)).isInstanceOf(NotFoundException.class);
-        assertThatThrownBy(() -> service.deletePhoto(actor, bookingId, UUID.randomUUID(), 0L))
+        assertThatThrownBy(() -> service.saveText(actor, Role.INDEPENDENT_MASTER, bookingId, "x", null)).isInstanceOf(NotFoundException.class);
+        assertThatThrownBy(() -> service.addPhoto(actor, Role.INDEPENDENT_MASTER, bookingId, file, null)).isInstanceOf(NotFoundException.class);
+        assertThatThrownBy(() -> service.deletePhoto(actor, Role.INDEPENDENT_MASTER, bookingId, UUID.randomUUID(), 0L))
                 .isInstanceOf(NotFoundException.class);
 
         verify(photoStore, never()).put(any(), any());
@@ -128,12 +138,12 @@ class ClientNoteServiceTest {
 
     @Test
     @DisplayName("404 when the ownership gate refuses the caller, before the version rule")
-    void should_propagateNotFound_when_policyRefusesOwner() {
+    void should_propagateNotFound_when_policyRefusesWriter() {
         org.mockito.Mockito.doThrow(new NotFoundException("Booking not found")).when(policy)
-                .requireOwner(actor, booking);
+                .requireWriter(actor, Role.INDEPENDENT_MASTER, booking);
 
-        assertThatThrownBy(() -> service.saveText(actor, bookingId, null, 7L)).isInstanceOf(NotFoundException.class);
-        assertThatThrownBy(() -> service.addPhoto(actor, bookingId, file, 7L)).isInstanceOf(NotFoundException.class);
+        assertThatThrownBy(() -> service.saveText(actor, Role.INDEPENDENT_MASTER, bookingId, null, 7L)).isInstanceOf(NotFoundException.class);
+        assertThatThrownBy(() -> service.addPhoto(actor, Role.INDEPENDENT_MASTER, bookingId, file, 7L)).isInstanceOf(NotFoundException.class);
     }
 
     // ── saveText ──
@@ -144,7 +154,7 @@ class ClientNoteServiceTest {
         when(repository.findByBookingId(bookingId)).thenReturn(Optional.empty());
         when(policy.canCreate(any(), any())).thenReturn(false);
 
-        assertThatThrownBy(() -> service.saveText(actor, bookingId, null, 1L))
+        assertThatThrownBy(() -> service.saveText(actor, Role.INDEPENDENT_MASTER, bookingId, null, 1L))
                 .satisfies(t -> assertCode(t, Code.CLIENT_NOTE_CONFLICT));
     }
 
@@ -154,7 +164,7 @@ class ClientNoteServiceTest {
         when(repository.findByBookingId(bookingId)).thenReturn(Optional.empty());
         when(policy.canCreate(any(), any())).thenReturn(false);
 
-        assertThatThrownBy(() -> service.saveText(actor, bookingId, "  ", null))
+        assertThatThrownBy(() -> service.saveText(actor, Role.INDEPENDENT_MASTER, bookingId, "  ", null))
                 .satisfies(t -> assertCode(t, Code.CLIENT_NOTE_NOT_WRITABLE));
     }
 
@@ -163,7 +173,7 @@ class ClientNoteServiceTest {
     void should_throwEmpty_when_blankTextAndNoNote() {
         when(repository.findByBookingId(bookingId)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.saveText(actor, bookingId, "  \r\n ", null))
+        assertThatThrownBy(() -> service.saveText(actor, Role.INDEPENDENT_MASTER, bookingId, "  \r\n ", null))
                 .satisfies(t -> assertCode(t, Code.CLIENT_NOTE_EMPTY));
 
         verify(repository, never()).saveAndFlush(any());
@@ -174,7 +184,7 @@ class ClientNoteServiceTest {
     void should_throwEmpty_when_blankTextAndNoPhotos() {
         when(repository.findByBookingId(bookingId)).thenReturn(Optional.of(existing(actor, 2, "v1:old", 0)));
 
-        assertThatThrownBy(() -> service.saveText(actor, bookingId, " ", 2L))
+        assertThatThrownBy(() -> service.saveText(actor, Role.INDEPENDENT_MASTER, bookingId, " ", 2L))
                 .satisfies(t -> assertCode(t, Code.CLIENT_NOTE_EMPTY));
 
         verify(repository, never()).delete(any());
@@ -187,7 +197,7 @@ class ClientNoteServiceTest {
         ClientNote note = existing(actor, 2, "v1:old", 1);
         when(repository.findByBookingId(bookingId)).thenReturn(Optional.of(note));
 
-        service.saveText(actor, bookingId, " ", 2L);
+        service.saveText(actor, Role.INDEPENDENT_MASTER, bookingId, " ", 2L);
 
         assertThat(note.getTextSealed()).isNull();
         assertThat(note.getPhotos()).hasSize(1);
@@ -198,14 +208,14 @@ class ClientNoteServiceTest {
     @DisplayName("saveText: stale, missing or foreign-author version is CLIENT_NOTE_CONFLICT")
     void should_throwConflict_when_versionStaleMissingOrForeign() {
         when(repository.findByBookingId(bookingId)).thenReturn(Optional.of(existing(actor, 5, "v1:t", 0)));
-        assertThatThrownBy(() -> service.saveText(actor, bookingId, "t", 4L))
+        assertThatThrownBy(() -> service.saveText(actor, Role.INDEPENDENT_MASTER, bookingId, "t", 4L))
                 .satisfies(t -> assertCode(t, Code.CLIENT_NOTE_CONFLICT));
-        assertThatThrownBy(() -> service.saveText(actor, bookingId, "t", null))
+        assertThatThrownBy(() -> service.saveText(actor, Role.INDEPENDENT_MASTER, bookingId, "t", null))
                 .satisfies(t -> assertCode(t, Code.CLIENT_NOTE_CONFLICT));
 
         when(repository.findByBookingId(bookingId))
                 .thenReturn(Optional.of(existing(UUID.randomUUID(), 5, "v1:t", 0)));
-        assertThatThrownBy(() -> service.saveText(actor, bookingId, "t", 5L))
+        assertThatThrownBy(() -> service.saveText(actor, Role.INDEPENDENT_MASTER, bookingId, "t", 5L))
                 .satisfies(t -> assertCode(t, Code.CLIENT_NOTE_CONFLICT));
 
         verify(repository, never()).saveAndFlush(any());
@@ -216,12 +226,12 @@ class ClientNoteServiceTest {
     void should_throwBusiness_when_textTooLongOrHasControlChars() {
         when(repository.findByBookingId(bookingId)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.saveText(actor, bookingId, "a".repeat(2001), null))
+        assertThatThrownBy(() -> service.saveText(actor, Role.INDEPENDENT_MASTER, bookingId, "a".repeat(2001), null))
                 .isInstanceOf(com.beautica.common.exception.BusinessException.class)
                 .isNotInstanceOf(ClientNoteException.class).hasMessageNotContaining("aaaa");
-        assertThatThrownBy(() -> service.saveText(actor, bookingId, "a\u0007b", null))
+        assertThatThrownBy(() -> service.saveText(actor, Role.INDEPENDENT_MASTER, bookingId, "a\u0007b", null))
                 .isInstanceOf(com.beautica.common.exception.BusinessException.class);
-        assertThatThrownBy(() -> service.saveText(actor, bookingId, "a".repeat(2001), 3L))
+        assertThatThrownBy(() -> service.saveText(actor, Role.INDEPENDENT_MASTER, bookingId, "a".repeat(2001), 3L))
                 .satisfies(t -> assertCode(t, Code.CLIENT_NOTE_CONFLICT));
 
         verify(repository, never()).saveAndFlush(any());
@@ -232,7 +242,7 @@ class ClientNoteServiceTest {
     void should_accept_when_textAtLimitWithLineBreaksAndTabs() {
         when(repository.findByBookingId(bookingId)).thenReturn(Optional.empty());
 
-        service.saveText(actor, bookingId, "a".repeat(1998) + "\n\t", null);
+        service.saveText(actor, Role.INDEPENDENT_MASTER, bookingId, "a".repeat(1998) + "\n\t", null);
 
         verify(repository).saveAndFlush(any(ClientNote.class));
     }
@@ -242,7 +252,7 @@ class ClientNoteServiceTest {
     void should_createNote_when_textValid() {
         when(repository.findByBookingId(bookingId)).thenReturn(Optional.empty());
 
-        ClientNoteResponse result = service.saveText(actor, bookingId, "  Привіт  ", null);
+        ClientNoteResponse result = service.saveText(actor, Role.INDEPENDENT_MASTER, bookingId, "  Привіт  ", null);
 
         assertThat(result).isSameAs(response);
         verify(cipher).seal(any(UUID.class), eq("Привіт"));
@@ -255,7 +265,7 @@ class ClientNoteServiceTest {
         when(repository.findByBookingId(bookingId)).thenReturn(Optional.empty());
         when(repository.saveAndFlush(any(ClientNote.class))).thenThrow(new DataIntegrityViolationException("dup"));
 
-        assertThatThrownBy(() -> service.saveText(actor, bookingId, "t", null))
+        assertThatThrownBy(() -> service.saveText(actor, Role.INDEPENDENT_MASTER, bookingId, "t", null))
                 .satisfies(t -> assertCode(t, Code.CLIENT_NOTE_CONFLICT));
     }
 
@@ -265,15 +275,15 @@ class ClientNoteServiceTest {
     @DisplayName("addPhoto: version rule, then window on create, then photo cap; no file is validated or uploaded before them")
     void should_failBeforeAnyFileWork_when_versionWindowOrCapRefuse() {
         when(repository.findByBookingId(bookingId)).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> service.addPhoto(actor, bookingId, file, 3L))
+        assertThatThrownBy(() -> service.addPhoto(actor, Role.INDEPENDENT_MASTER, bookingId, file, 3L))
                 .satisfies(t -> assertCode(t, Code.CLIENT_NOTE_CONFLICT));
 
         when(policy.canCreate(any(), any())).thenReturn(false);
-        assertThatThrownBy(() -> service.addPhoto(actor, bookingId, file, null))
+        assertThatThrownBy(() -> service.addPhoto(actor, Role.INDEPENDENT_MASTER, bookingId, file, null))
                 .satisfies(t -> assertCode(t, Code.CLIENT_NOTE_NOT_WRITABLE));
 
         when(repository.findByBookingId(bookingId)).thenReturn(Optional.of(existing(actor, 4, null, 2)));
-        assertThatThrownBy(() -> service.addPhoto(actor, bookingId, file, 4L))
+        assertThatThrownBy(() -> service.addPhoto(actor, Role.INDEPENDENT_MASTER, bookingId, file, 4L))
                 .satisfies(t -> assertCode(t, Code.CLIENT_NOTE_PHOTO_LIMIT_REACHED));
 
         verify(photoStore, never()).validate(any(MockMultipartFile.class));
@@ -286,7 +296,7 @@ class ClientNoteServiceTest {
         when(repository.findByBookingId(bookingId)).thenReturn(Optional.empty());
         when(photoStore.validate(any(MockMultipartFile.class))).thenThrow(new com.beautica.common.exception.BusinessException("bad image"));
 
-        assertThatThrownBy(() -> service.addPhoto(actor, bookingId, file, null))
+        assertThatThrownBy(() -> service.addPhoto(actor, Role.INDEPENDENT_MASTER, bookingId, file, null))
                 .isInstanceOf(com.beautica.common.exception.BusinessException.class);
 
         verify(photoStore, never()).put(any(), any());
@@ -297,7 +307,7 @@ class ClientNoteServiceTest {
     void should_createPhotoOnlyNote_when_noNote() {
         when(repository.findByBookingId(bookingId)).thenReturn(Optional.empty());
 
-        ClientNoteResponse result = service.addPhoto(actor, bookingId, file, null);
+        ClientNoteResponse result = service.addPhoto(actor, Role.INDEPENDENT_MASTER, bookingId, file, null);
 
         assertThat(result).isSameAs(response);
         verify(photoStore).put(any(UUID.class), eq(upload));
@@ -312,7 +322,7 @@ class ClientNoteServiceTest {
         ClientNote note = existing(actor, 4, "v1:t", 1);
         when(repository.findByBookingId(bookingId)).thenReturn(Optional.of(note));
 
-        service.addPhoto(actor, bookingId, file, 4L);
+        service.addPhoto(actor, Role.INDEPENDENT_MASTER, bookingId, file, 4L);
 
         assertThat(note.getPhotos()).hasSize(2);
         verify(entityManager).lock(note, LockModeType.OPTIMISTIC_FORCE_INCREMENT);
@@ -324,7 +334,7 @@ class ClientNoteServiceTest {
         when(repository.findByBookingId(bookingId)).thenReturn(Optional.empty());
         when(repository.saveAndFlush(any(ClientNote.class))).thenThrow(new DataIntegrityViolationException("dup"));
 
-        assertThatThrownBy(() -> service.addPhoto(actor, bookingId, file, null))
+        assertThatThrownBy(() -> service.addPhoto(actor, Role.INDEPENDENT_MASTER, bookingId, file, null))
                 .satisfies(t -> assertCode(t, Code.CLIENT_NOTE_CONFLICT));
 
         verify(photoStore).discardUnlessReferenced(NEW_KEY);
@@ -337,7 +347,7 @@ class ClientNoteServiceTest {
         ClientNote current = existing(actor, 4, "v1:t", 2);
         when(repository.findByBookingId(bookingId)).thenReturn(Optional.of(preRead), Optional.of(current));
 
-        assertThatThrownBy(() -> service.addPhoto(actor, bookingId, file, 4L))
+        assertThatThrownBy(() -> service.addPhoto(actor, Role.INDEPENDENT_MASTER, bookingId, file, 4L))
                 .satisfies(t -> assertCode(t, Code.CLIENT_NOTE_PHOTO_LIMIT_REACHED));
 
         verify(photoStore).discardUnlessReferenced(NEW_KEY);
@@ -350,11 +360,11 @@ class ClientNoteServiceTest {
     @DisplayName("deletePhoto: no note, or a stale version, is CLIENT_NOTE_CONFLICT")
     void should_throwConflict_when_deleteHasNoNoteOrStaleVersion() {
         when(repository.findByBookingId(bookingId)).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> service.deletePhoto(actor, bookingId, UUID.randomUUID(), 0L))
+        assertThatThrownBy(() -> service.deletePhoto(actor, Role.INDEPENDENT_MASTER, bookingId, UUID.randomUUID(), 0L))
                 .satisfies(t -> assertCode(t, Code.CLIENT_NOTE_CONFLICT));
 
         when(repository.findByBookingId(bookingId)).thenReturn(Optional.of(existing(actor, 5, "v1:t", 1)));
-        assertThatThrownBy(() -> service.deletePhoto(actor, bookingId, UUID.randomUUID(), 4L))
+        assertThatThrownBy(() -> service.deletePhoto(actor, Role.INDEPENDENT_MASTER, bookingId, UUID.randomUUID(), 4L))
                 .satisfies(t -> assertCode(t, Code.CLIENT_NOTE_CONFLICT));
     }
 
@@ -363,7 +373,7 @@ class ClientNoteServiceTest {
     void should_throwNotFound_when_photoNotOnNote() {
         when(repository.findByBookingId(bookingId)).thenReturn(Optional.of(existing(actor, 5, "v1:t", 1)));
 
-        assertThatThrownBy(() -> service.deletePhoto(actor, bookingId, UUID.randomUUID(), 5L))
+        assertThatThrownBy(() -> service.deletePhoto(actor, Role.INDEPENDENT_MASTER, bookingId, UUID.randomUUID(), 5L))
                 .isInstanceOf(NotFoundException.class);
 
         verify(photoStore, never()).purgeAfterCommit(any());
@@ -375,7 +385,7 @@ class ClientNoteServiceTest {
         ClientNote note = existing(actor, 5, null, 1);
         when(repository.findByBookingId(bookingId)).thenReturn(Optional.of(note));
 
-        assertThatThrownBy(() -> service.deletePhoto(actor, bookingId, note.getPhotos().get(0).getId(), 5L))
+        assertThatThrownBy(() -> service.deletePhoto(actor, Role.INDEPENDENT_MASTER, bookingId, note.getPhotos().get(0).getId(), 5L))
                 .satisfies(t -> assertCode(t, Code.CLIENT_NOTE_EMPTY));
 
         assertThat(note.getPhotos()).hasSize(1);
@@ -392,11 +402,226 @@ class ClientNoteServiceTest {
         String key = photo.getObjectKey();
         when(repository.findByBookingId(bookingId)).thenReturn(Optional.of(note));
 
-        ClientNoteResponse result = service.deletePhoto(actor, bookingId, photo.getId(), 5L);
+        ClientNoteResponse result = service.deletePhoto(actor, Role.INDEPENDENT_MASTER, bookingId, photo.getId(), 5L);
 
         assertThat(result).isSameAs(response);
         assertThat(note.getPhotos()).hasSize(1).doesNotContain(photo);
         verify(entityManager).lock(note, LockModeType.OPTIMISTIC_FORCE_INCREMENT);
         verify(photoStore).purgeAfterCommit(List.of(key));
+    }
+
+    // ── phase 624: salon reads (D2, D5, D6) and the salon retention hook (D8) ──
+
+    private NoteBookingContext salonBooking(UUID salonId, MasterType type) {
+        return new NoteBookingContext(bookingId, UUID.randomUUID(), UUID.randomUUID(), type, salonId,
+                BookingStatus.COMPLETED, OffsetDateTime.ofInstant(NOW.minusSeconds(3600), ZoneOffset.UTC), UUID.randomUUID(),
+                null, null, null, "Манікюр", "nails");
+    }
+
+    private static ClientNoteRowProjection row(UUID noteId, long total, boolean inScope) {
+        return new ClientNoteRowProjection() {
+            @Override
+            public UUID getNoteId() {
+                return noteId;
+            }
+
+            @Override
+            public Long getTotal() {
+                return total;
+            }
+
+            @Override
+            public Boolean getClientInScope() {
+                return inScope;
+            }
+        };
+    }
+
+    @Test
+    @DisplayName("block, SALON_OWNER on a salon booking: the salon is proved first, the salon statement runs with the owner's notes included, writable only for the performing master")
+    void should_readSalonWide_when_ownerBlock() {
+        UUID salonId = UUID.randomUUID();
+        NoteBookingContext salonBooking = salonBooking(salonId, MasterType.SALON_MASTER);
+        when(repository.findBookingContext(bookingId)).thenReturn(Optional.of(salonBooking));
+        when(scopeResolver.forSalon(salonId, null)).thenReturn(new ClientScope.SalonScope(salonId, null));
+        when(repository.findReadableNotesOfUserInSalon(eq(salonId), any(), eq(1)))
+                .thenReturn(List.of(row(null, 0, true)));
+        when(policy.isPerformingMaster(actor, salonBooking)).thenReturn(false);
+
+        ClientNoteBlockResponse block = service.getBlock(actor, Role.SALON_OWNER, bookingId);
+
+        verify(authz).enforceCanManageSalon(actor, salonId);
+        verify(policy, never()).requirePerformingMaster(any(), any());
+        assertThat(block.writable()).isFalse();
+        assertThat(block.notesCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("block, SALON_ADMIN: the salon statement hides the owner's notes (hideOwnerNotes=true) and counts the rest")
+    void should_hideOwnerNotes_when_adminBlock() {
+        UUID salonId = UUID.randomUUID();
+        UUID noteId = UUID.randomUUID();
+        NoteBookingContext salonBooking = salonBooking(salonId, MasterType.SALON_OWNER);
+        when(repository.findBookingContext(bookingId)).thenReturn(Optional.of(salonBooking));
+        when(scopeResolver.forSalon(salonId, null)).thenReturn(new ClientScope.SalonScope(salonId, null));
+        when(repository.findReadableNotesOfUserInSalonWithoutOwner(eq(salonId), any(), eq(1)))
+                .thenReturn(List.of(row(noteId, 3, true)));
+        when(repository.findById(noteId)).thenReturn(Optional.empty());
+
+        ClientNoteBlockResponse block = service.getBlock(actor, Role.SALON_ADMIN, bookingId);
+
+        assertThat(block.note()).as("the policy refuses the owner's own booking note").isNull();
+        assertThat(block.notesCount()).isEqualTo(3);
+        verify(repository, never()).findReadableNotesOfUserInSalon(any(), any(), anyInt());
+    }
+
+    @Test
+    @DisplayName("block, owner / admin on a booking without a salon is 403 and the salon check is never reached")
+    void should_throwForbidden_when_ownerOrAdminBlockWithoutSalon() {
+        assertThatThrownBy(() -> service.getBlock(actor, Role.SALON_OWNER, bookingId)).isInstanceOf(ForbiddenException.class);
+        assertThatThrownBy(() -> service.getBlock(actor, Role.SALON_ADMIN, bookingId)).isInstanceOf(ForbiddenException.class);
+
+        verify(authz, never()).enforceCanManageSalon(any(UUID.class), any(UUID.class));
+    }
+
+    @Test
+    @DisplayName("block, a salon owner / admin of ANOTHER salon: the authz refusal (403) propagates before any read")
+    void should_propagateForbidden_when_salonNotManaged() {
+        UUID salonId = UUID.randomUUID();
+        when(repository.findBookingContext(bookingId)).thenReturn(Optional.of(salonBooking(salonId, MasterType.SALON_MASTER)));
+        org.mockito.Mockito.doThrow(new ForbiddenException("Access denied")).when(authz).enforceCanManageSalon(actor, salonId);
+
+        assertThatThrownBy(() -> service.getBlock(actor, Role.SALON_OWNER, bookingId)).isInstanceOf(ForbiddenException.class);
+
+        verify(repository, never()).findByBookingId(any());
+    }
+
+    @Test
+    @DisplayName("block, SALON_MASTER: only the performing master passes the gate (404 otherwise) and reads the master scope, never the salon one")
+    void should_useMasterScope_when_salonMasterBlock() {
+        UUID salonId = UUID.randomUUID();
+        UUID masterId = UUID.randomUUID();
+        NoteBookingContext salonBooking = salonBooking(salonId, MasterType.SALON_MASTER);
+        when(repository.findBookingContext(bookingId)).thenReturn(Optional.of(salonBooking));
+        when(scopeResolver.forMasterMe(actor, Role.SALON_MASTER)).thenReturn(new ClientScope.MasterScope(masterId, salonId));
+        when(repository.findReadableNotesOfUser(eq(masterId), any(), eq(actor), eq(1)))
+                .thenReturn(List.of(row(null, 0, true)));
+
+        service.getBlock(actor, Role.SALON_MASTER, bookingId);
+
+        verify(policy).requirePerformingMaster(actor, salonBooking);
+        verify(authz, never()).enforceCanManageSalon(any(UUID.class), any(UUID.class));
+        verify(repository, never()).findReadableNotesOfUserInSalon(any(), any(), anyInt());
+        verify(repository, never()).findReadableNotesOfUserInSalonWithoutOwner(any(), any(), anyInt());
+    }
+
+    @Test
+    @DisplayName("listForSalon (salon gate is the controller SpEL): ADMIN hides the owner's notes and is labelled ADMIN, an out-of-scope client is 404")
+    void should_listForSalon_when_adminAndMap404() {
+        UUID salonId = UUID.randomUUID();
+        UUID clientId = UUID.randomUUID();
+        when(scopeResolver.forSalon(salonId, null)).thenReturn(new ClientScope.SalonScope(salonId, null));
+        when(repository.findReadableNotesOfUserInSalonWithoutOwner(eq(salonId), eq(clientId), anyInt()))
+                .thenReturn(List.of(row(null, 0, true)));
+        when(repository.findReadableNotesOfGuestInSalonWithoutOwner(eq(salonId), eq(bookingId), anyInt()))
+                .thenReturn(List.of(row(null, 0, false)));
+
+        ClientNotesListResponse list = service.listForSalon(actor, Role.SALON_ADMIN, salonId,
+                new ClientRef.Registered(clientId));
+
+        assertThat(list.viewerRole()).isEqualTo(ClientNotesListResponse.ViewerRole.ADMIN);
+        assertThat(list.items()).isEmpty();
+        verify(authz, never()).enforceCanManageSalon(any(UUID.class), any(UUID.class));
+        assertThatThrownBy(() -> service.listForSalon(actor, Role.SALON_ADMIN, salonId, new ClientRef.GuestAnchor(bookingId)))
+                .isInstanceOf(NotFoundException.class);
+    }
+
+    @Test
+    @DisplayName("listForSalon: SALON_OWNER does not hide the owner's notes and is labelled OWNER")
+    void should_listForSalon_when_ownerAndShortCircuitOnForbidden() {
+        UUID salonId = UUID.randomUUID();
+        UUID clientId = UUID.randomUUID();
+        when(scopeResolver.forSalon(salonId, null)).thenReturn(new ClientScope.SalonScope(salonId, null));
+        when(repository.findReadableNotesOfUserInSalon(eq(salonId), eq(clientId), anyInt()))
+                .thenReturn(List.of(row(null, 0, true)));
+
+        ClientNotesListResponse list = service.listForSalon(actor, Role.SALON_OWNER, salonId,
+                new ClientRef.Registered(clientId));
+
+        assertThat(list.viewerRole()).isEqualTo(ClientNotesListResponse.ViewerRole.OWNER);
+        verify(authz, never()).enforceCanManageSalon(any(UUID.class), any(UUID.class));
+    }
+
+    @Test
+    @DisplayName("D8 deleteForSalon: locks the salon's notes, hands their photo keys to the after-commit purger and deletes by booking")
+    void should_deleteAndPurge_when_salonNotesDeleted() {
+        UUID salonId = UUID.randomUUID();
+        List<UUID> bookings = List.of(UUID.randomUUID(), UUID.randomUUID());
+        when(repository.lockNotesBySalonIdBatch(eq(salonId), anyInt())).thenReturn(bookings, List.of());
+        when(repository.findPhotoKeysByBookingIdIn(bookings)).thenReturn(List.of("client-notes/a/b.jpg"));
+        when(repository.deleteByBookingIdIn(bookings)).thenReturn(2);
+
+        int deleted = service.deleteForSalon(salonId);
+
+        assertThat(deleted).isEqualTo(2);
+        verify(photoStore).purgeAfterCommit(List.of("client-notes/a/b.jpg"));
+        verify(repository, org.mockito.Mockito.times(2)).lockNotesBySalonIdBatch(eq(salonId), eq(1000));
+    }
+
+    @Test
+    @DisplayName("D8 deleteForSalon: a salon without notes deletes nothing and purges nothing")
+    void should_doNothing_when_salonHasNoNotes() {
+        UUID salonId = UUID.randomUUID();
+        when(repository.lockNotesBySalonIdBatch(eq(salonId), anyInt())).thenReturn(List.of());
+
+        int deleted = service.deleteForSalon(salonId);
+
+        assertThat(deleted).isZero();
+        verify(repository, never()).deleteByBookingIdIn(any());
+        verify(photoStore, never()).purgeAfterCommit(any());
+    }
+
+    @Test
+    @DisplayName("D1 locked re-read: a create whose re-read booking is no longer the caller's (row deactivated / rotated / salon deleted meanwhile) is 404 and saves nothing")
+    void should_throwNotFoundAndSaveNothing_when_lockedRereadNoLongerWriter() {
+        NoteBookingContext changed = new NoteBookingContext(bookingId, booking.masterId(), actor,
+                MasterType.SALON_MASTER, UUID.randomUUID(), BookingStatus.COMPLETED, booking.startsAt(), null, null,
+                null, null, "Манікюр", "nails", false, null, null, null);
+        when(repository.findBookingContext(bookingId)).thenReturn(Optional.of(booking), Optional.of(changed));
+        org.mockito.Mockito.doThrow(new NotFoundException("Booking not found")).when(policy)
+                .requireWriter(actor, Role.SALON_MASTER, changed);
+
+        assertThatThrownBy(() -> service.saveText(actor, Role.SALON_MASTER, bookingId, "x", null))
+                .isInstanceOf(NotFoundException.class);
+
+        verify(repository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("fail closed: the salon statement hides the owner's notes for every role but SALON_OWNER (SALON_MASTER with a salon id included)")
+    void should_hideOwnerNotes_when_roleIsNotOwner() {
+        UUID salonId = UUID.randomUUID();
+        when(scopeResolver.forSalon(salonId, null)).thenReturn(new ClientScope.SalonScope(salonId, null));
+        when(repository.findReadableNotesOfUserInSalonWithoutOwner(eq(salonId), any(), anyInt()))
+                .thenReturn(List.of(row(null, 0, true)));
+
+        Object slice = ReflectionTestUtils.invokeMethod(service, "readableSlice", actor, Role.SALON_MASTER,
+                new ClientRef.Registered(UUID.randomUUID()), salonId, 1);
+
+        assertThat(slice).isNotNull();
+        verify(repository).findReadableNotesOfUserInSalonWithoutOwner(eq(salonId), any(), eq(1));
+        verify(repository, never()).findReadableNotesOfUserInSalon(any(), any(), anyInt());
+    }
+
+    @Test
+    @DisplayName("listForSalon rejects any role but SALON_OWNER / SALON_ADMIN (403) before touching the salon")
+    void should_throwForbidden_when_listForSalonByOtherRole() {
+        UUID salonId = UUID.randomUUID();
+
+        assertThatThrownBy(() -> service.listForSalon(actor, Role.SALON_MASTER, salonId,
+                new ClientRef.Registered(UUID.randomUUID()))).isInstanceOf(ForbiddenException.class);
+
+        verify(authz, never()).enforceCanManageSalon(any(UUID.class), any(UUID.class));
+        verify(repository, never()).findReadableNotesOfUserInSalonWithoutOwner(any(), any(), anyInt());
     }
 }

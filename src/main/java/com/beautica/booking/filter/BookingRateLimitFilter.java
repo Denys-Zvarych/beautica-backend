@@ -457,16 +457,19 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
     }
 
     /**
-     * Phase 622 (D8, D10): the role gate runs BEFORE the 429, so only an {@code INDEPENDENT_MASTER} principal is
-     * charged on the client-note bucket; every other role passes through untouched to method security (403).
+     * Phase 622 (D8, D10) / 624 (D1): the role gate runs BEFORE the 429, so only a role that may write a note
+     * ({@code INDEPENDENT_MASTER}, {@code SALON_MASTER}, {@code SALON_OWNER}) is charged on the client-note bucket;
+     * every other role passes through untouched to method security (403).
      */
     private void applyClientNoteWriteLimit(
             HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        boolean independentMaster = auth != null && auth.getAuthorities().stream()
-                .anyMatch(a -> Role.INDEPENDENT_MASTER.springRole.equals(a.getAuthority()));
-        if (!independentMaster) {
+        boolean noteWriter = auth != null && auth.getAuthorities().stream()
+                .anyMatch(a -> Role.INDEPENDENT_MASTER.springRole.equals(a.getAuthority())
+                        || Role.SALON_MASTER.springRole.equals(a.getAuthority())
+                        || Role.SALON_OWNER.springRole.equals(a.getAuthority()));
+        if (!noteWriter) {
             filterChain.doFilter(request, response);
             return;
         }
