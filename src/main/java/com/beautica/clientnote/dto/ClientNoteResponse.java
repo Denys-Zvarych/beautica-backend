@@ -12,7 +12,7 @@ import java.util.UUID;
  *
  * @param version            optimistic-concurrency token: send it back on {@code PUT} (D8)
  * @param photoUrlsExpireAt  when the presigned photo URLs stop working (UTC); {@code null} without photos
- * @param editable           whether the viewer may edit or delete it (always {@code true} in this release)
+ * @param editable           whether the viewer may edit or delete it ({@code false} for the owner on a salon master's note and for the admin)
  */
 public record ClientNoteResponse(
         UUID id,

@@ -87,10 +87,10 @@ class ClientNoteCheckOrderIT extends AbstractClientNoteIT {
     }
 
     @Test
-    @DisplayName("role beats 429: a salon owner who spams writes past the burst still gets the plain 403, never 429")
+    @DisplayName("role beats 429: a salon admin (never a note writer, 624 D1) who spams writes past the burst still gets the plain 403, never 429")
     void should_return403Before429_when_wrongRoleSpamsWrites() {
         Setup s = completed();
-        Actor owner = fixtures.seedUser(Role.SALON_OWNER);
+        Actor owner = fixtures.seedUser(Role.SALON_ADMIN);
         for (int i = 0; i < BURST; i++) {
             assertThat(putText(owner, s.bookingId(), "x").getStatusCode()).as("write %d", i + 1)
                     .isEqualTo(HttpStatus.FORBIDDEN);

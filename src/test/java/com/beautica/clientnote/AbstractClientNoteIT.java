@@ -10,6 +10,7 @@ import com.beautica.support.InMemoryPrivateBlobStorage;
 import com.beautica.support.ScheduleTestFixtures;
 import com.beautica.support.ScheduleTestFixtures.Actor;
 import com.beautica.support.ScheduleTestFixtures.SeededMaster;
+import com.beautica.support.ScheduleTestFixtures.SeededSalon;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -125,6 +126,82 @@ abstract class AbstractClientNoteIT extends AbstractIntegrationTest {
                 id, master.masterId(), master.serviceId(), start, start.plusMinutes(60), source, phone,
                 "STAFF".equals(source) ? master.actor().userId() : null);
         return id;
+    }
+
+    // ── Phase 624: salon fixtures ──
+
+    protected SeededSalon newSalon() {
+        return fixtures.seedSalon();
+    }
+
+    /** A salon master (user + active master row in {@code salon}) with one service. */
+    protected Master salonMaster(SeededSalon salon) {
+        SeededMaster master = fixtures.seedSalonMaster(salon);
+        return new Master(master, fixtures.createMasterService(master, "Манікюр"));
+    }
+
+    /** The owner-as-master row (SAL-D01): the salon owner's own user, {@code SALON_OWNER}-typed master row. */
+    protected Master ownerMaster(SeededSalon salon) {
+        SeededMaster master = fixtures.seedSalonMaster(salon, Role.SALON_OWNER, "SALON_OWNER", salon.owner());
+        return new Master(master, fixtures.createMasterService(master, "Стрижка"));
+    }
+
+    /** A COMPLETED booking of {@code master} in {@code salon} (the seed helper leaves {@code bookings.salon_id} NULL). */
+    protected UUID salonBooking(SeededSalon salon, Master master, UUID clientId, OffsetDateTime start) {
+        UUID id = completedBooking(master, clientId, start);
+        jdbcTemplate.update("UPDATE bookings SET salon_id = ? WHERE id = ?", salon.salonId(), id);
+        return id;
+    }
+
+    /** Gives the user a recognisable display name (the seeded one is the same {@code Fn Ln} for everybody). */
+    protected void rename(Actor actor, String first, String last) {
+        jdbcTemplate.update("UPDATE users SET first_name = ?, last_name = ? WHERE id = ?", first, last, actor.userId());
+    }
+
+    /**
+     * A second salon of the SAME owner (a master rotation is legal only inside one owner's portfolio), with its OWN admin
+     * (the owner is shared).
+     */
+    protected SeededSalon siblingSalon(SeededSalon salon) {
+        UUID id = UUID.randomUUID();
+        jdbcTemplate.update("INSERT INTO salons (id, owner_id, name, is_active, created_at, updated_at, city_id) "
+                        + "VALUES (?, ?, ?, true, NOW(), NOW(), ?)",
+                id, salon.owner().userId(), "cn sibling " + id, testCityId());
+        UUID adminId = UUID.randomUUID();
+        String adminEmail = "siblingadmin-cn-" + adminId + "@beautica.test";
+        jdbcTemplate.update("INSERT INTO users (id, email, password_hash, role, salon_id, first_name, last_name, "
+                + "is_active, email_verified) VALUES (?, ?, 'x', 'SALON_ADMIN', ?, 'Fn', 'Ln', true, true)",
+                adminId, adminEmail, id);
+        return new SeededSalon(id, salon.owner(), new Actor(adminId, adminEmail, Role.SALON_ADMIN));
+    }
+
+    /** The real rotation: {@code PATCH /api/v1/masters/{id}/salon} by the owner; asserts 200. */
+    protected void rotateMaster(Actor owner, UUID masterId, UUID destinationSalonId) {
+        HttpHeaders headers = auth(owner);
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        ResponseEntity<String> response = restTemplate.exchange("/api/v1/masters/" + masterId + "/salon",
+                HttpMethod.PATCH, new HttpEntity<>(objectMapper.createObjectNode()
+                        .put("destinationSalonId", destinationSalonId.toString()).toString(), headers), String.class);
+        org.assertj.core.api.Assertions.assertThat(response.getStatusCode().value())
+                .as("rotate body=%s", response.getBody()).isEqualTo(200);
+    }
+
+    protected ResponseEntity<String> listForSalonUser(Actor actor, UUID salonId, UUID clientUserId) {
+        return get(actor, "/api/v1/salons/" + salonId + "/clients/users/" + clientUserId + "/notes");
+    }
+
+    protected ResponseEntity<String> listForSalonGuest(Actor actor, UUID salonId, UUID anchorBookingId) {
+        return get(actor, "/api/v1/salons/" + salonId + "/clients/guests/" + anchorBookingId + "/notes");
+    }
+
+    /**
+     * The master leaves the way {@code Master.detach} leaves a master row (V157): account gone (the note's author is nulled
+     * by the FK), row detached + inactive, name kept as a snapshot.
+     */
+    protected void detachAndDeleteAccount(Master master, String first, String last) {
+        jdbcTemplate.update("UPDATE masters SET user_id = NULL, is_active = false, detached_first_name = ?, "
+                + "detached_last_name = ?, detached_at = NOW() WHERE id = ?", first, last, master.masterId());
+        jdbcTemplate.update("DELETE FROM users WHERE id = ?", master.actor().userId());
     }
 
     // ── HTTP ──

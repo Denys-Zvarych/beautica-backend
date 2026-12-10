@@ -2426,8 +2426,22 @@ class BookingRateLimitFilterTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"ROLE_SALON_OWNER", "ROLE_SALON_ADMIN", "ROLE_SALON_MASTER", "ROLE_CLIENT"})
-    @DisplayName("client-note write: a non-INDEPENDENT_MASTER principal is never charged (role gate beats 429, D8)")
+    @ValueSource(strings = {"ROLE_SALON_OWNER", "ROLE_SALON_MASTER"})
+    @DisplayName("client-note write (624 D1): SALON_OWNER and SALON_MASTER write notes too, so they are charged on the same bucket (429 on overflow)")
+    void should_chargeClientNoteBucket_when_salonWriterRole(String springRole) throws Exception {
+        BookingRateLimitFilter filter = filterWithClientNoteBuckets(singleSlotBuckets());
+        authenticateAsRole(UUID.randomUUID(), springRole);
+
+        int first = send(filter, "PUT", NOTE_BASE);
+        int second = send(filter, "PUT", NOTE_BASE);
+
+        assertThat(first).isEqualTo(200);
+        assertThat(second).isEqualTo(429);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ROLE_SALON_ADMIN", "ROLE_CLIENT"})
+    @DisplayName("client-note write: a role that may not write a note (SALON_ADMIN, CLIENT) is never charged (role gate beats 429, D8, 624 D1)")
     void should_passThroughUncharged_when_clientNoteWriteByOtherRole(String springRole) throws Exception {
         BookingRateLimitFilter filter = filterWithClientNoteBuckets(singleSlotBuckets());
         authenticateAsRole(UUID.randomUUID(), springRole);

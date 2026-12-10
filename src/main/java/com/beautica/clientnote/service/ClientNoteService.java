@@ -19,7 +19,9 @@ import com.beautica.clientnote.repository.ClientNoteRepository;
 import com.beautica.clientnote.repository.ClientNoteRowProjection;
 import com.beautica.clientnote.repository.NoteBookingContext;
 import com.beautica.common.exception.BusinessException;
+import com.beautica.common.exception.ForbiddenException;
 import com.beautica.common.exception.NotFoundException;
+import com.beautica.common.security.AuthorizationService;
 import com.beautica.media.service.MediaService.SniffedUpload;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
@@ -57,8 +59,11 @@ import java.util.stream.Collectors;
  * force a version increment on the parent). A failed add discards its uploaded key unless a committed row references it;
  * a removed photo is purged after commit only. Text is never logged (BOOK-45 parity).
  *
+ * <p><b>Phase 624 (salon).</b> The writer is always the booking's performing master ({@link ClientNoteAccessPolicy});
+ * the salon owner / admin read through {@link #getBlock} and {@link #listForSalon} (D2, D5, D6), never write (D7).
+ *
  * <p>Reads and every other write are {@code @Transactional} methods; the retention hooks ({@link #deleteForBookings},
- * {@link #deleteForClient}, {@link #deleteForMaster}) join the caller's transaction and hand the photo keys to the
+ * {@link #deleteForClient}, {@link #deleteForMaster}, {@link #deleteForSalon}) join the caller's transaction and hand the photo keys to the
  * after-commit purger.
  */
 @Slf4j
@@ -74,6 +79,7 @@ public class ClientNoteService {
     private static final String NOTE_NOT_FOUND = "Note not found";
     private static final String PHOTO_NOT_FOUND = "Photo not found";
     private static final String CLIENT_NOT_FOUND = "CLIENT_NOT_FOUND";
+    private static final String ACCESS_DENIED = "Access denied";
 
     private final ClientNoteRepository repository;
     private final ClientNoteAccessPolicy policy;
@@ -81,13 +87,14 @@ public class ClientNoteService {
     private final ClientNotePhotoStore photoStore;
     private final ClientNoteCipher cipher;
     private final ProviderClientScopeResolver scopeResolver;
+    private final AuthorizationService authz;
     private final Clock clock;
     private final TransactionTemplate txWrite;
     private final EntityManager entityManager;
 
     public ClientNoteService(ClientNoteRepository repository, ClientNoteAccessPolicy policy,
                              ClientNoteAssembler assembler, ClientNotePhotoStore photoStore, ClientNoteCipher cipher,
-                             ProviderClientScopeResolver scopeResolver,
+                             ProviderClientScopeResolver scopeResolver, AuthorizationService authz,
                              Clock clock, PlatformTransactionManager transactionManager,
                              EntityManager entityManager) {
         this.repository = repository;
@@ -96,6 +103,7 @@ public class ClientNoteService {
         this.photoStore = photoStore;
         this.cipher = cipher;
         this.scopeResolver = scopeResolver;
+        this.authz = authz;
         this.clock = clock;
         this.txWrite = new TransactionTemplate(transactionManager);
         this.entityManager = entityManager;
@@ -103,37 +111,69 @@ public class ClientNoteService {
 
     // ── reads ──
 
-    /** CLI-109 — the booking-detail block: this booking's note, else the newest one about the client, count, writable. */
+    /**
+     * CLI-109 / 624 D6 — the booking-detail block: this booking's note when the viewer may read it (D2), else the newest
+     * readable note about the client, how many the viewer can read, and {@code writable} (the performing master only).
+     * A master reads only a booking they performed (404 otherwise); the salon owner / admin must manage the booking's
+     * salon (403 otherwise) and read the booking whoever performed it.
+     */
     @Transactional(readOnly = true)
-    public ClientNoteBlockResponse getBlock(UUID actorId, UUID bookingId) {
-        NoteBookingContext booking = ownedBooking(actorId, bookingId);
-        ClientNote own = repository.findByBookingId(bookingId).filter(n -> isAuthor(actorId, n)).orElse(null);
-        NoteSlice slice = booking.hasClientIdentity() ? readableSlice(actorId, booking, 1) : NoteSlice.OUT_OF_SCOPE;
-        int count = slice.inScope() ? (int) Math.min(slice.total(), Integer.MAX_VALUE) : (own == null ? 0 : 1);
-        ClientNote latestNote = own != null || slice.noteIds().isEmpty() ? null
+    public ClientNoteBlockResponse getBlock(UUID actorId, Role role, UUID bookingId) {
+        NoteBookingContext booking = repository.findBookingContext(bookingId)
+                .orElseThrow(() -> new NotFoundException("Booking not found"));
+        UUID salonId = requireBlockAccess(actorId, role, booking);
+        ClientNote readable = repository.findByBookingId(bookingId)
+                .filter(n -> policy.canRead(actorId, role, n.getAuthorUserId(), booking)).orElse(null);
+        NoteSlice slice = booking.hasClientIdentity() ? readableSlice(actorId, role, refOf(booking), salonId, 1)
+                : NoteSlice.OUT_OF_SCOPE;
+        int count = slice.inScope() ? (int) Math.min(slice.total(), Integer.MAX_VALUE) : (readable == null ? 0 : 1);
+        ClientNote latestNote = readable != null || slice.noteIds().isEmpty() ? null
                 : repository.findById(slice.noteIds().get(0)).orElse(null);
         List<ClientNote> shown = new ArrayList<>(2);
-        if (own != null) {
-            shown.add(own);
+        if (readable != null) {
+            shown.add(readable);
         }
         if (latestNote != null) {
             shown.add(latestNote);
         }
         Map<UUID, AuthorName> authors = assembler.authorNames(shown);
-        ClientNoteResponse note = own == null ? null : assembler.toResponse(own, booking, authors, true);
+        ClientNoteResponse note = readable == null ? null : assembler.toResponse(readable, booking, authors,
+                policy.isEditable(actorId, role, readable.getAuthorUserId(), booking));
         ClientNoteResponse latest = null;
         if (latestNote != null) {
             latest = contextsOf(List.of(latestNote)).values().stream().findFirst()
-                    .map(ctx -> assembler.toResponse(latestNote, ctx, authors, true)).orElse(null);
+                    .map(ctx -> assembler.toResponse(latestNote, ctx, authors,
+                            policy.isEditable(actorId, role, latestNote.getAuthorUserId(), ctx))).orElse(null);
         }
-        boolean writable = own != null || policy.canCreate(booking, clock.instant());
+        boolean own = readable != null && actorId.equals(readable.getAuthorUserId());
+        boolean writable = policy.isWriter(actorId, booking) && (own || policy.canCreate(booking, clock.instant()));
         return new ClientNoteBlockResponse(note, latest, count, writable);
     }
 
-    /** CLI-108 — the viewer's readable notes about one client, newest booking first, capped at 200. */
+    /** CLI-108 — a master's own notes about one client, newest booking first, capped at 200. */
     @Transactional(readOnly = true)
-    public ClientNotesListResponse listForClient(UUID actorId, ClientRef ref) {
-        NoteSlice slice = readableSlice(actorId, ref, ClientNotesListResponse.MAX_ITEMS);
+    public ClientNotesListResponse listForClient(UUID actorId, Role role, ClientRef ref) {
+        NoteSlice slice = readableSlice(actorId, role, ref, null, ClientNotesListResponse.MAX_ITEMS);
+        return toList(actorId, role, slice, ClientNotesListResponse.ViewerRole.MASTER);
+    }
+
+    /**
+     * CLI-124 / 624 D5 — the salon-wide readable notes about one client (owner: all; admin: all but the owner's own),
+     * with the distinct authors incl. former masters. No master filter here: the app filters on the device.
+     */
+    @Transactional(readOnly = true)
+    public ClientNotesListResponse listForSalon(UUID actorId, Role role, UUID salonId, ClientRef ref) {
+        ClientNotesListResponse.ViewerRole viewerRole = switch (role) {
+            case SALON_OWNER -> ClientNotesListResponse.ViewerRole.OWNER;
+            case SALON_ADMIN -> ClientNotesListResponse.ViewerRole.ADMIN;
+            default -> throw new ForbiddenException(ACCESS_DENIED);
+        };
+        NoteSlice slice = readableSlice(actorId, role, ref, salonId, ClientNotesListResponse.MAX_ITEMS);
+        return toList(actorId, role, slice, viewerRole);
+    }
+
+    private ClientNotesListResponse toList(UUID actorId, Role role, NoteSlice slice,
+                                           ClientNotesListResponse.ViewerRole viewerRole) {
         if (!slice.inScope()) {
             throw new NotFoundException(CLIENT_NOT_FOUND);
         }
@@ -143,19 +183,33 @@ public class ClientNoteService {
         List<ClientNoteResponse> items = notes.stream()
                 .filter(n -> contexts.containsKey(n.getBookingId()))
                 .sorted(newestFirst(contexts))
-                .map(n -> assembler.toResponse(n, contexts.get(n.getBookingId()), authors, true))
+                .map(n -> assembler.toResponse(n, contexts.get(n.getBookingId()), authors,
+                        policy.isEditable(actorId, role, n.getAuthorUserId(), contexts.get(n.getBookingId()))))
                 .toList();
         List<ClientNoteAuthorResponse> authorList = items.stream().map(ClientNoteResponse::author).distinct().toList();
-        return new ClientNotesListResponse(items, authorList, ClientNotesListResponse.ViewerRole.MASTER);
+        return new ClientNotesListResponse(items, authorList, viewerRole);
+    }
+
+    /** @return the booking's salon id when the viewer reads salon-wide (OWNER / ADMIN), {@code null} for a master */
+    private UUID requireBlockAccess(UUID actorId, Role role, NoteBookingContext booking) {
+        if (role == Role.SALON_OWNER || role == Role.SALON_ADMIN) {
+            if (booking.salonId() == null) {
+                throw new ForbiddenException(ACCESS_DENIED);
+            }
+            authz.enforceCanManageSalon(actorId, booking.salonId());
+            return booking.salonId();
+        }
+        policy.requirePerformingMaster(actorId, booking);
+        return null;
     }
 
     // ── writes ──
 
     /** D8 — sets the note text only (photos untouched); creates the note on the first non-blank text (D4 window). */
-    public ClientNoteResponse saveText(UUID actorId, UUID bookingId, String rawText, Long version) {
-        NoteBookingContext booking = ownedBooking(actorId, bookingId);
+    public ClientNoteResponse saveText(UUID actorId, Role role, UUID bookingId, String rawText, Long version) {
+        NoteBookingContext booking = writableBooking(actorId, role, bookingId);
         ClientNote saved = inWriteTx(() -> {
-            ClientNote existing = loadChecked(actorId, booking, version, true);
+            ClientNote existing = loadChecked(actorId, role, booking, version, true);
             String text = validatedText(rawText);
             if (text == null && (existing == null || existing.getPhotos().isEmpty())) {
                 throw new ClientNoteException(Code.CLIENT_NOTE_EMPTY);
@@ -172,9 +226,9 @@ public class ClientNoteService {
      * D8 — adds ONE photo (a note with no row yet becomes a photo-only note). The blob is stored only after every rule
      * and file check passed; the rows are written in one short transaction, and a failed add deletes its uploaded key.
      */
-    public ClientNoteResponse addPhoto(UUID actorId, UUID bookingId, MultipartFile file, Long version) {
-        NoteBookingContext booking = ownedBooking(actorId, bookingId);
-        ClientNote existing = loadChecked(actorId, booking, version, false);
+    public ClientNoteResponse addPhoto(UUID actorId, Role role, UUID bookingId, MultipartFile file, Long version) {
+        NoteBookingContext booking = writableBooking(actorId, role, bookingId);
+        ClientNote existing = loadChecked(actorId, role, booking, version, false);
         requirePhotoSlot(existing);
         photoStore.requireEnabled();
         SniffedUpload upload = photoStore.validate(file);
@@ -184,7 +238,7 @@ public class ClientNoteService {
         ClientNote saved;
         try {
             saved = inWriteTx(() -> {
-                ClientNote current = loadChecked(actorId, booking, version, true);
+                ClientNote current = loadChecked(actorId, role, booking, version, true);
                 requirePhotoSlot(current);
                 ClientNote note = current != null ? current
                         : ClientNote.create(noteId, booking.bookingId(), booking.salonId(), actorId);
@@ -202,10 +256,10 @@ public class ClientNoteService {
     }
 
     /** D8 — removes ONE photo; never the last one of a text-less note (D5). The blob is purged after commit. */
-    public ClientNoteResponse deletePhoto(UUID actorId, UUID bookingId, UUID photoId, Long version) {
-        NoteBookingContext booking = ownedBooking(actorId, bookingId);
+    public ClientNoteResponse deletePhoto(UUID actorId, Role role, UUID bookingId, UUID photoId, Long version) {
+        NoteBookingContext booking = writableBooking(actorId, role, bookingId);
         ClientNote saved = inWriteTx(() -> {
-            ClientNote note = loadChecked(actorId, booking, version, false);
+            ClientNote note = loadChecked(actorId, role, booking, version, false);
             ClientNotePhoto photo = note == null ? null : note.findPhoto(photoId).orElse(null);
             if (photo == null) {
                 throw new NotFoundException(PHOTO_NOT_FOUND);
@@ -224,8 +278,8 @@ public class ClientNoteService {
 
     /** D4/D11 — the author deletes the note; its photos are purged after commit. */
     @Transactional
-    public void delete(UUID actorId, UUID bookingId) {
-        ownedBooking(actorId, bookingId);
+    public void delete(UUID actorId, Role role, UUID bookingId) {
+        writableBooking(actorId, role, bookingId);
         ClientNote note = repository.findByBookingId(bookingId).filter(n -> isAuthor(actorId, n))
                 .orElseThrow(() -> new NotFoundException(NOTE_NOT_FOUND));
         List<String> keys = note.getPhotos().stream().map(ClientNotePhoto::getObjectKey).toList();
@@ -238,7 +292,10 @@ public class ClientNoteService {
     // FINAL LOCK ORDER (one global order; every path takes its locks in this order, never backwards):
     //   1. per-client advisory lock (salt 1)   2. per-master advisory lock (salt 0)   3. appointment (visit) header row
     //   4. booking rows   5. note rows (ORDER BY n.id).
-    //   * First-note CREATE:  1 SHARED client (registered booking only) -> 2 SHARED master -> 4 booking FOR SHARE (re-read).
+    //   * First-note CREATE:  1 SHARED client (registered booking only) -> 2 SHARED master -> salon row FOR SHARE (salon
+    //                         booking; deactivateSalon holds it FOR NO KEY UPDATE, order salon -> bookings -> notes) -> 4 booking
+    //                         FOR SHARE (re-read). NO users-row lock up front: it would wait while holding the users lock and
+    //                         cycle with deactivateSalon / master self-delete. The FK key-share on author_user_id is taken at insert.
     //   * Client erase:       1 EXCLUSIVE client (acquireClientLockForSelfDelete) -> 3 header -> 4 booking rows (the cancel
     //                         cascade takes header -> booking only, NO master lock) -> 5 deleteForClient (notes only) -> header detach.
     //   * Master self-delete: 2 EXCLUSIVE master (acquireMasterLockForSelfDelete) -> 3 header -> 4 booking rows (decline
@@ -286,6 +343,27 @@ public class ClientNoteService {
         return eraseLocked(repository.lockNotesByMasterId(masterId));
     }
 
+    /**
+     * Phase 624 (D8, CLI-123) — deletes every note of {@code salonId} (the salon is deleted; the {@code salons} row is only
+     * deactivated, so the FK cascade never fires) and hands the photo keys to the after-commit purger. Master departures
+     * and account deletions do NOT come here: those notes stay. Joins the caller's transaction (lock order 5, notes last).
+     */
+    @Transactional
+    public int deleteForSalon(UUID salonId) {
+        int deleted = 0;
+        // Bounded: ordered batches of DELETE_CHUNK, never a lock-all. The salon row is already locked by the caller.
+        List<UUID> batch = repository.lockNotesBySalonIdBatch(salonId, DELETE_CHUNK);
+        while (!batch.isEmpty()) {
+            int erased = eraseLocked(batch);
+            deleted += erased;
+            if (erased == 0) {
+                break;
+            }
+            batch = repository.lockNotesBySalonIdBatch(salonId, DELETE_CHUNK);
+        }
+        return deleted;
+    }
+
     /** Photo keys (read after the note lock) -> after-commit purge -> rows; {@code noteBookingIds} are the locked notes' bookings. */
     private int eraseLocked(List<UUID> noteBookingIds) {
         int deleted = 0;
@@ -307,13 +385,19 @@ public class ClientNoteService {
      * re-reads it and re-checks the window AND the erased/anonymised rule, so a retention run that holds or just released
      * them is never raced by a first note (CLI-110; lock order at the retention section); a booking gone meanwhile is a 404.
      */
-    private ClientNote loadChecked(UUID actorId, NoteBookingContext booking, Long version, boolean lockBooking) {
+    private ClientNote loadChecked(UUID actorId, Role role, NoteBookingContext booking, Long version,
+                                   boolean lockBooking) {
         ClientNote existing = repository.findByBookingId(booking.bookingId()).orElse(null);
         if (existing == null) {
             if (version != null) {
                 throw new ClientNoteException(Code.CLIENT_NOTE_CONFLICT);
             }
             NoteBookingContext current = lockBooking ? lockedBooking(booking) : booking;
+            if (lockBooking) {
+                // the locked re-read: a salon delete / rotation / deactivation that committed meanwhile makes the caller
+                // no longer the writer -> 404, nothing saved (D1)
+                policy.requireWriter(actorId, role, current);
+            }
             if (!policy.canCreate(current, clock.instant())) {
                 throw new ClientNoteException(Code.CLIENT_NOTE_NOT_WRITABLE);
             }
@@ -323,12 +407,15 @@ public class ClientNoteService {
         return existing;
     }
 
-    /** Create-path locks in the global order client -> master -> booking row (see the retention section), then the re-read. */
+    /** Create-path locks in the global order client -> master -> salon (salon bookings) -> booking row (see the retention section), then the re-read. */
     private NoteBookingContext lockedBooking(NoteBookingContext booking) {
         if (booking.clientId() != null) {
             repository.lockClientShared(booking.clientId());
         }
         repository.lockMasterShared(booking.masterId());
+        if (booking.salonId() != null) {
+            repository.lockSalonShared(booking.salonId());
+        }
         repository.lockBookingForCreate(booking.bookingId());
         return repository.findBookingContext(booking.bookingId())
                 .orElseThrow(() -> new NotFoundException("Booking not found"));
@@ -362,11 +449,16 @@ public class ClientNoteService {
 
     // ── read helpers ──
 
-    private NoteBookingContext ownedBooking(UUID actorId, UUID bookingId) {
+    private NoteBookingContext writableBooking(UUID actorId, Role role, UUID bookingId) {
         NoteBookingContext booking = repository.findBookingContext(bookingId)
                 .orElseThrow(() -> new NotFoundException("Booking not found"));
-        policy.requireOwner(actorId, booking);
+        policy.requireWriter(actorId, role, booking);
         return booking;
+    }
+
+    private static ClientRef refOf(NoteBookingContext booking) {
+        return booking.clientId() != null
+                ? new ClientRef.Registered(booking.clientId()) : new ClientRef.GuestAnchor(booking.bookingId());
     }
 
     private static boolean isAuthor(UUID actorId, ClientNote note) {
@@ -378,29 +470,33 @@ public class ClientNoteService {
         static final NoteSlice OUT_OF_SCOPE = new NoteSlice(List.of(), 0, false);
     }
 
-    private NoteSlice readableSlice(UUID actorId, NoteBookingContext booking, int limit) {
-        ClientRef ref = booking.clientId() != null
-                ? new ClientRef.Registered(booking.clientId()) : new ClientRef.GuestAnchor(booking.bookingId());
-        try {
-            return readableSlice(actorId, ref, limit);
-        } catch (NotFoundException noIdentityInScope) {
-            return NoteSlice.OUT_OF_SCOPE;
-        }
-    }
-
     /**
-     * The viewer's own notes about the client (CLI-99 identity incl. attached LINK/STAFF bookings), newest booking first,
-     * capped at {@code limit}: ONE statement that reuses the client card's visit predicate and filters the author in SQL.
+     * The viewer's readable notes about the client, newest booking first, capped at {@code limit}: ONE statement that
+     * reuses the client card's visit predicate (CLI-99 identity incl. attached LINK/STAFF bookings). {@code salonId}
+     * {@code null} = a master's own notes (author filtered in SQL); else the salon-wide set, the admin without the
+     * owner's own notes (D2). The block read treats "no identity in scope" as an empty set, the list as 404.
      */
-    private NoteSlice readableSlice(UUID actorId, ClientRef ref, int limit) {
-        ClientScope scope = scopeResolver.forMasterMe(actorId, Role.INDEPENDENT_MASTER);
-        if (!(scope instanceof ClientScope.MasterScope(UUID masterId, UUID ignoredSalonId))) {
-            throw new NotFoundException(CLIENT_NOT_FOUND);
-        }
-        List<ClientNoteRowProjection> rows = switch (ref) {
-            case ClientRef.Registered(UUID userId) -> repository.findReadableNotesOfUser(masterId, userId, actorId, limit);
-            case ClientRef.GuestAnchor(UUID anchorId) ->
-                    repository.findReadableNotesOfGuest(masterId, anchorId, actorId, limit);
+    private NoteSlice readableSlice(UUID actorId, Role role, ClientRef ref, UUID salonId, int limit) {
+        ClientScope scope = salonId != null ? scopeResolver.forSalon(salonId, null)
+                : scopeResolver.forMasterMe(actorId, role);
+        List<ClientNoteRowProjection> rows = switch (scope) {
+            case ClientScope.MasterScope(UUID masterId, UUID ignoredSalonId) -> switch (ref) {
+                case ClientRef.Registered(UUID userId) ->
+                        repository.findReadableNotesOfUser(masterId, userId, actorId, limit);
+                case ClientRef.GuestAnchor(UUID anchorId) ->
+                        repository.findReadableNotesOfGuest(masterId, anchorId, actorId, limit);
+            };
+            case ClientScope.SalonScope(UUID scopedSalonId, UUID ignoredMasterId) -> {
+                boolean hideOwnerNotes = role != Role.SALON_OWNER; // fail closed: only the owner reads the owner's notes
+                yield switch (ref) {
+                    case ClientRef.Registered(UUID userId) -> hideOwnerNotes
+                            ? repository.findReadableNotesOfUserInSalonWithoutOwner(scopedSalonId, userId, limit)
+                            : repository.findReadableNotesOfUserInSalon(scopedSalonId, userId, limit);
+                    case ClientRef.GuestAnchor(UUID anchorId) -> hideOwnerNotes
+                            ? repository.findReadableNotesOfGuestInSalonWithoutOwner(scopedSalonId, anchorId, limit)
+                            : repository.findReadableNotesOfGuestInSalon(scopedSalonId, anchorId, limit);
+                };
+            }
         };
         if (rows.isEmpty() || !Boolean.TRUE.equals(rows.get(0).getClientInScope())) {
             return NoteSlice.OUT_OF_SCOPE;

@@ -206,6 +206,8 @@ class SalonServiceTest {
 
     // Phase 379 D7 — deactivateSalon tombstones the salon slug; @InjectMocks would pass null.
     @Mock private com.beautica.booking.service.DeletedBookingSlugTombstoner deletedBookingSlugTombstoner;
+    // Phase 624 D8 — deactivateSalon deletes the salon's client notes; @InjectMocks would pass null.
+    @Mock private com.beautica.clientnote.service.ClientNoteService clientNoteService;
 
     // Phase 488 — detachDeactivatedSalonsForOwnerDeletion deletes the salons' invites; @InjectMocks would pass null.
     @Mock private com.beautica.user.InviteTokenRepository inviteTokenRepository;
