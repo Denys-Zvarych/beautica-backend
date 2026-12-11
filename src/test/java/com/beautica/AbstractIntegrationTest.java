@@ -121,6 +121,8 @@ public abstract class AbstractIntegrationTest {
         // CASCADE / SET NULL); deleted explicitly, children first, ahead of bookings so cleanup does not rely on CASCADE (§O-7).
         jdbcTemplate.execute("DELETE FROM client_note_photos");
         jdbcTemplate.execute("DELETE FROM client_notes");
+        // Phase 627 (V276): private_blob_purge has no FK (keys outlive their notes by design); plain table, delete explicitly.
+        jdbcTemplate.execute("DELETE FROM private_blob_purge");
         jdbcTemplate.execute("DELETE FROM bookings");
         // BE-1 (V124/V125): bookings.appointment_id FK → appointments(id), so bookings above must
         // be deleted FIRST; appointments in turn FK users(id)/salons(id), so it precedes both.

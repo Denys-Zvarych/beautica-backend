@@ -295,6 +295,12 @@ sentry:
     minimum-breadcrumb-level: info
 
 app:
+  # Phase 627 (MED-71): retry job for private (client-note) blob deletes the after-commit fast path did not confirm.
+  # Both values are the defaults; override per environment only if needed.
+  private-blob-purge:
+    retry:
+      fixed-delay-ms: 300000   # 5 min between ticks (after the previous tick finished)
+      initial-delay-ms: 60000  # first tick 1 min after boot
   # Phase 441 audit-fix: per-(service, reason) Sentry budget for ExternalCallFailure events (ExternalCallSentryThrottle).
   # Only the Sentry events are capped — every failure still writes its ERROR log line. Each key also gets its own
   # fingerprint ["external-call", service, reason], so every distinct (service, reason) opens its own Sentry issue.
