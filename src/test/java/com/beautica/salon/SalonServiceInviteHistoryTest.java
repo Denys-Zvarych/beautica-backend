@@ -180,6 +180,8 @@ class SalonServiceInviteHistoryTest {
     @Mock private com.beautica.booking.service.BookingSlugService bookingSlugService;
     // Phase 379 D7 — deactivateSalon's slug tombstone; not exercised by the invite-history paths.
     @Mock private com.beautica.booking.service.DeletedBookingSlugTombstoner deletedBookingSlugTombstoner;
+    // Phase 624 D8 — deactivateSalon deletes the salon's client notes; @InjectMocks would pass null.
+    @Mock private com.beautica.clientnote.service.ClientNoteService clientNoteService;
     private SalonService salonService;
 
     @BeforeEach
@@ -198,7 +200,7 @@ class SalonServiceInviteHistoryTest {
                 bookingSlugService,
                 new com.beautica.common.cache.SalonBookingInfoCacheEvictor(
                         new com.beautica.common.cache.MasterCachePrefixEvictor(cacheManager), cacheManager),
-                deletedBookingSlugTombstoner);
+                deletedBookingSlugTombstoner, clientNoteService);
     }
 
     // ── the derivation ladder ─────────────────────────────────────────────────

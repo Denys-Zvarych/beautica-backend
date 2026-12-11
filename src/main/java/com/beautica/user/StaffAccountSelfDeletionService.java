@@ -4,6 +4,7 @@ import com.beautica.auth.AuthService;
 import com.beautica.auth.Role;
 import com.beautica.booking.repository.SalonClosureBookingCandidate;
 import com.beautica.booking.service.BookingService;
+import com.beautica.clientnote.service.ClientNoteService;
 import com.beautica.common.exception.BusinessException;
 import com.beautica.common.exception.ForbiddenException;
 import com.beautica.master.entity.Master;
@@ -83,6 +84,7 @@ public class StaffAccountSelfDeletionService {
     private final AccountBlobPurgeRegistrar accountBlobPurgeRegistrar;
     private final ServiceRepository serviceRepository;
     private final ServicePhotoBlobPurger servicePhotoBlobPurger;
+    private final ClientNoteService clientNoteService;
 
     private static final Set<Role> SELF_DELETABLE_ROLES =
             Set.of(Role.SALON_ADMIN, Role.SALON_MASTER, Role.INDEPENDENT_MASTER);
@@ -226,6 +228,20 @@ public class StaffAccountSelfDeletionService {
             // javadoc for why this cannot reuse the shared salon/master-removal decline cascade.
             bookingService.disposeFutureConfirmedForMasterSelfDelete(
                     userId, masterId, salonId, futureBookingCandidates);
+
+            // Step 6b — Phase 622 (CLI-110, D11): an independent master's private client notes on EVERY booking of theirs
+            // die with the account (no salon keeps them, nobody else could read them). Runs AFTER the booking cascade
+            // so the lock order matches client erase / eraseByPhone: master advisory -> header -> booking rows -> note
+            // rows (a client + master deleting at the same moment can no longer deadlock, 40P01). Still inside the master
+            // advisory lock and its 3 s lock_timeout, which also fence a concurrent first-note create. Safe after the
+            // cascade: it only DECLINES + keeps the future bookings (Phase 337, never deletes them) and a note cannot be
+            // created on a not-yet-started booking (ClientNoteAccessPolicy#canCreate, D4), so the note rows and their
+            // photo keys are untouched by it; the keys are read under the note lock and purged after commit only (the
+            // FK cascade would drop rows, never the private-bucket photos). A SALON_MASTER's notes belong to the salon
+            // stage (624).
+            if (user.getRole() == Role.INDEPENDENT_MASTER) {
+                clientNoteService.deleteForMaster(masterId);
+            }
         }
 
         // Step 7 — the account + masters-row hard delete itself (D1/D2), delegated to the SAME

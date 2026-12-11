@@ -46,6 +46,9 @@ class ProdRequiredEnvBootStartupTest {
         vars.put("R2_ENABLED", "true");
         vars.put("CLOUDFLARE_R2_BUCKET", "beautica-media-prod");
         vars.put("CLOUDFLARE_R2_PUBLIC_URL", "https://media.beautica.ua");
+        vars.put("CLOUDFLARE_R2_PRIVATE_BUCKET", "beautica-notes-prod");
+        vars.put("CLOUDFLARE_R2_PRIVATE_ACCESS_KEY_ID", "fixture-private-key-id");
+        vars.put("CLOUDFLARE_R2_PRIVATE_SECRET_ACCESS_KEY", "fixture-private-secret");
         vars.put("FRONTEND_BASE_URL", "https://app.beautica.ua");
         vars.put("PUBLIC_BASE_URL", "https://api.beautica.ua");
         vars.put("SUPPORT_EMAIL", "help@beautica.ua");

@@ -196,6 +196,13 @@ class BookingRateLimitFilterTest {
         SecurityContextHolder.getContext().setAuthentication(auth);
     }
 
+    private static void authenticateAsRole(UUID userId, String springRole) {
+        var auth = new UsernamePasswordAuthenticationToken(
+                "user@example.com", "N/A", List.of(new SimpleGrantedAuthority(springRole)));
+        auth.setDetails(userId);
+        SecurityContextHolder.getContext().setAuthentication(auth);
+    }
+
     private static MockHttpServletRequest postCreate() {
         return new MockHttpServletRequest("POST", CREATE_PATH);
     }
@@ -2383,6 +2390,88 @@ class BookingRateLimitFilterTest {
         filter.doFilterInternal(new MockHttpServletRequest(method, path), second, new MockFilterChain());
 
         assertThat(second.getStatus()).isNotEqualTo(429);
+    }
+
+    // ---- Phase 622 (D8, D12): client-note write bucket covers all four write routes ----
+
+    private static final String NOTE_BASE = "/api/v1/bookings/" + UUID.randomUUID() + "/client-note";
+
+    private BookingRateLimitFilter filterWithClientNoteBuckets(LoadingCache<String, Bucket> buckets) {
+        return BookingRateLimitFilterTestFactory.builder().with(Slot.CLIENT_NOTE_WRITE, buckets).build(OBJECT_MAPPER);
+    }
+
+    private static int send(BookingRateLimitFilter filter, String method, String path) throws Exception {
+        var response = new MockHttpServletResponse();
+        filter.doFilterInternal(new MockHttpServletRequest(method, path), response, new MockFilterChain());
+        return response.getStatus();
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource({
+            "PUT,''",
+            "DELETE,''",
+            "POST,/photos",
+            "DELETE,/photos/6f1c2b9e-0000-4000-8000-000000000001"
+    })
+    @DisplayName("client-note write: text PUT, note DELETE, photo POST and photo DELETE are each charged on the per-user bucket")
+    void should_chargeClientNoteBucket_when_anyOfTheFourWriteRoutes(String method, String suffix) throws Exception {
+        BookingRateLimitFilter filter = filterWithClientNoteBuckets(singleSlotBuckets());
+        authenticateAsRole(UUID.randomUUID(), "ROLE_INDEPENDENT_MASTER");
+
+        int first = send(filter, method, NOTE_BASE + suffix);
+        int second = send(filter, "PUT", NOTE_BASE);
+
+        assertThat(first).isEqualTo(200);
+        assertThat(second).as("the single token was spent by %s %s", method, suffix).isEqualTo(429);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ROLE_SALON_OWNER", "ROLE_SALON_MASTER"})
+    @DisplayName("client-note write (624 D1): SALON_OWNER and SALON_MASTER write notes too, so they are charged on the same bucket (429 on overflow)")
+    void should_chargeClientNoteBucket_when_salonWriterRole(String springRole) throws Exception {
+        BookingRateLimitFilter filter = filterWithClientNoteBuckets(singleSlotBuckets());
+        authenticateAsRole(UUID.randomUUID(), springRole);
+
+        int first = send(filter, "PUT", NOTE_BASE);
+        int second = send(filter, "PUT", NOTE_BASE);
+
+        assertThat(first).isEqualTo(200);
+        assertThat(second).isEqualTo(429);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ROLE_SALON_ADMIN", "ROLE_CLIENT"})
+    @DisplayName("client-note write: a role that may not write a note (SALON_ADMIN, CLIENT) is never charged (role gate beats 429, D8, 624 D1)")
+    void should_passThroughUncharged_when_clientNoteWriteByOtherRole(String springRole) throws Exception {
+        BookingRateLimitFilter filter = filterWithClientNoteBuckets(singleSlotBuckets());
+        authenticateAsRole(UUID.randomUUID(), springRole);
+
+        int first = send(filter, "PUT", NOTE_BASE);
+        int second = send(filter, "PUT", NOTE_BASE);
+
+        assertThat(first).isEqualTo(200);
+        assertThat(second).isEqualTo(200);
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource({
+            "GET,/photos",
+            "PUT,/photos",
+            "POST,''",
+            "POST,/photos/6f1c2b9e-0000-4000-8000-000000000001",
+            "DELETE,/photos/a/b",
+            "DELETE,/photos/",
+            "GET,/photosX"
+    })
+    @DisplayName("client-note write: other methods and the photo sub-path shapes outside the four routes are not charged")
+    void should_notChargeClientNoteBucket_when_notAWriteRoute(String method, String suffix) throws Exception {
+        BookingRateLimitFilter filter = filterWithClientNoteBuckets(singleSlotBuckets());
+        authenticateAsRole(UUID.randomUUID(), "ROLE_INDEPENDENT_MASTER");
+
+        send(filter, method, NOTE_BASE + suffix);
+        int firstWrite = send(filter, "POST", NOTE_BASE + "/photos");
+
+        assertThat(firstWrite).isEqualTo(200);
     }
 
     // ---- Phase 618 (MED-52/MED-53): portfolio per-user bucket ----

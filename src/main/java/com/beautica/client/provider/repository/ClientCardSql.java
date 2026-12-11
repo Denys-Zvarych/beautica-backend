@@ -23,7 +23,7 @@ import com.beautica.review.repository.ReviewSideSql;
  * A visit is {@code COALESCE(appointment_id, id)} over the rows in scope (a SALON_MASTER's scope holds only their own
  * rows of a multi-master visit). {@code :now} is the injected Clock's instant. Three counts only (D3).
  */
-final class ClientCardSql {
+public final class ClientCardSql {
 
     private ClientCardSql() {
     }
@@ -49,6 +49,42 @@ final class ClientCardSql {
                AND b.client_id IS NULL AND b.guest_phone = (SELECT guest_phone FROM anchor)
                AND b.guest_pii_anonymised_at IS NULL AND b.client_detached_at IS NULL)
             """;
+
+    // ── Phase 622 (CLI-108/109, item 5): the booking ids of ONE client's visits in a MASTER scope, for the client-notes
+    //    reads. The prefix is the card's own identity CTE (`scoped`, CLI-99) followed by `visit_bookings` = the ITEMS
+    //    predicate (every in-scope, non-anonymised booking of the visit keys, so an attached LINK/STAFF booking of the
+    //    same appointment counts). The caller appends its own SELECT over `scoped` / `visit_bookings`; no predicate is
+    //    forked. Binds: :masterId + (:userId | :bookingId). ──
+    private static final String VISIT_BOOKINGS_ARM_CLOSE = """
+               AND b.guest_pii_anonymised_at IS NULL
+            """;
+    // Two indexable arms instead of `appointment_id IN (...) OR id IN (...)` (an OR across two columns cannot use
+    // either index): arm 1 = bookings of the visit's appointment (appointment_id index), arm 2 = the standalone
+    // booking itself (primary key). UNION de-duplicates, so the id set is exactly the OR form's.
+    // The visit_bookings CTE over a scope WHERE (compile-time constants: annotation values cannot call a method).
+    private static final String VISIT_BOOKINGS_HEAD = "  , visit_bookings AS (SELECT b.id FROM bookings b\n";
+    private static final String VISIT_BOOKINGS_ARM_1 = "   AND b.appointment_id IN (SELECT visit_key FROM scoped)\n"
+            + "  UNION\n  SELECT b.id FROM bookings b\n";
+    private static final String VISIT_BOOKINGS_ARM_2 = "   AND b.id IN (SELECT visit_key FROM scoped))\n";
+
+    private static final String VISIT_BOOKINGS_MASTER = VISIT_BOOKINGS_HEAD
+            + MASTER_WHERE + VISIT_BOOKINGS_ARM_CLOSE + VISIT_BOOKINGS_ARM_1
+            + MASTER_WHERE + VISIT_BOOKINGS_ARM_CLOSE + VISIT_BOOKINGS_ARM_2;
+    private static final String VISIT_BOOKINGS_SALON = VISIT_BOOKINGS_HEAD
+            + SALON_WHERE + VISIT_BOOKINGS_ARM_CLOSE + VISIT_BOOKINGS_ARM_1
+            + SALON_WHERE + VISIT_BOOKINGS_ARM_CLOSE + VISIT_BOOKINGS_ARM_2;
+
+    public static final String VISIT_BOOKINGS_USER_MASTER =
+            USER_OPEN + MASTER_WHERE + USER_CLOSE + VISIT_BOOKINGS_MASTER;
+    public static final String VISIT_BOOKINGS_GUEST_MASTER = GUEST_OPEN_ANCHOR + MASTER_WHERE + GUEST_CLOSE_ANCHOR
+            + MASTER_WHERE + GUEST_CLOSE + VISIT_BOOKINGS_MASTER;
+
+    // Phase 624 (D5): the same two statements over the SALON scope (binds :salonId + :userId | :bookingId) — the salon
+    // notes reads share the card's identity + wall predicate exactly like the master ones; no predicate is forked.
+    public static final String VISIT_BOOKINGS_USER_SALON =
+            USER_OPEN + SALON_WHERE + USER_CLOSE + VISIT_BOOKINGS_SALON;
+    public static final String VISIT_BOOKINGS_GUEST_SALON = GUEST_OPEN_ANCHOR + SALON_WHERE + GUEST_CLOSE_ANCHOR
+            + SALON_WHERE + GUEST_CLOSE + VISIT_BOOKINGS_SALON;
 
     // ── SALON scope narrowed by ?masterId= (owner/admin master mode): the identity rows are read salon-wide into
     //    `salon_scoped` (the chip row's source) and `scoped` narrows them to the master, so the card aggregate sees

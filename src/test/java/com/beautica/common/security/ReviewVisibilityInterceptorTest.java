@@ -38,7 +38,7 @@ class ReviewVisibilityInterceptorTest {
     @BeforeEach
     void setUp() {
         SecurityContextHolder.clearContext();
-        registry = new ReviewAccountRegistry(repository, new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
+        registry = new ReviewAccountRegistry(repository, new io.micrometer.core.instrument.simple.SimpleMeterRegistry(), java.time.Clock.systemUTC());
         interceptor = new ReviewVisibilityInterceptor(registry, new ReviewViewerSide(registry));
     }
 

@@ -60,6 +60,7 @@ class GuestPiiAnonymisationServiceTest {
     @Mock private TelegramLinkRetentionService telegramLinkRetentionService;
     @Mock private ClientListRemovalService clientListRemovalService;
     @Mock private com.beautica.review.service.ClientRatingSubjectService clientRatingSubjectService;
+    @Mock private com.beautica.clientnote.service.ClientNoteService clientNoteService;
     @Mock private PlatformTransactionManager transactionManager;
 
     private GuestPiiAnonymisationService service;
@@ -69,7 +70,7 @@ class GuestPiiAnonymisationServiceTest {
         service = new GuestPiiAnonymisationService(bookingRepository, appointmentRepository,
                 bookingCancellationService, guestVisitCancellationService, phoneOtpService, clientBlockService,
                 guestReviewRetentionService, telegramLinkRetentionService, clientListRemovalService, clientRatingSubjectService,
-                null, new SimpleMeterRegistry(),
+                clientNoteService, null, new SimpleMeterRegistry(),
                 Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
         lenient().when(telegramLinkRetentionService.eraseForPhone(anyString()))
                 .thenReturn(new TelegramLinkRetentionService.Erasure(0, 0));

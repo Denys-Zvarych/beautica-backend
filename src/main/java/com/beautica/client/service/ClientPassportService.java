@@ -321,7 +321,7 @@ public class ClientPassportService {
      * its uppercase slug — already-uppercase values like {@code "MANICURE"} pass through
      * unchanged; a {@code null} category yields {@code "UNKNOWN"}.
      */
-    private String categoryKey(String category) {
+    public static String categoryKey(String category) {
         if (category == null || category.isBlank()) {
             return UNKNOWN_CATEGORY_KEY;
         }

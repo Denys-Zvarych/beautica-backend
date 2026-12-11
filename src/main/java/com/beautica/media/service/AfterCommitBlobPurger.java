@@ -15,6 +15,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * Hands already-dereferenced R2 keys to the bounded {@code blobPurgeExecutor} strictly after the current
@@ -101,6 +102,32 @@ public class AfterCommitBlobPurger {
     }
 
     /**
+     * Phase 622 — {@link #purgeAfterCommit(Collection, String)} against ANOTHER bucket: the same after-commit
+     * registration, the same bounded {@code blobPurgeExecutor}, the same rejected / failed key counters, with
+     * {@code deleter} (e.g. {@code PrivateBlobStorage::deleteFiles}, returning the keys it could not delete) in place of
+     * the public store. {@link BlobReferenceGuard}s cover public-bucket keys only and are not consulted here. Same
+     * contract: inside a transaction, nothing purged on rollback, never throws.
+     */
+    public void purgeAfterCommit(Collection<String> keys, String context,
+                                 Function<Collection<String>, Set<String>> deleter) {
+        if (keys == null || keys.isEmpty()) {
+            return;
+        }
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            log.warn("Blob purge skipped: no active transaction synchronization (context={}, keyCount={}, "
+                    + "keys=[omitted])", context, keys.size());
+            return;
+        }
+        List<String> snapshot = List.copyOf(keys);
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                dispatchTask(() -> deleteBatch(snapshot, context, deleter), snapshot.size(), context);
+            }
+        });
+    }
+
+    /**
      * Registers ONE purge of {@code keys} that runs when the current transaction ends, whatever its outcome (commit
      * or rollback); with no active synchronization it is dispatched now. Only for keys a {@link BlobReferenceGuard}
      * covers: "delete unless a committed row references it" is then correct after either outcome (B539 — releasing
@@ -170,11 +197,15 @@ public class AfterCommitBlobPurger {
 
     private void deleteUnreferenced(List<String> requested, String context) {
         List<String> keys = requested.stream().filter(key -> !stillReferenced(key, context)).toList();
+        deleteBatch(keys, context, r2::deleteFiles);
+    }
+
+    private void deleteBatch(List<String> keys, String context, Function<Collection<String>, Set<String>> deleter) {
         if (keys.isEmpty()) {
             return;
         }
         try {
-            Set<String> failed = r2.deleteFiles(keys);
+            Set<String> failed = deleter.apply(keys);
             if (failed != null && !failed.isEmpty()) {
                 failedKeys.increment(failed.size());
                 log.warn("R2 blob purge partially failed (context={}, failedCount={}, keys=[omitted])",

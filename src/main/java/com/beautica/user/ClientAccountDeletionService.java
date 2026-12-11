@@ -11,6 +11,7 @@ import com.beautica.booking.repository.AppointmentRepository;
 import com.beautica.booking.repository.BookingRepository;
 import com.beautica.booking.repository.SalonClosureBookingCandidate;
 import com.beautica.booking.service.BookingService;
+import com.beautica.clientnote.service.ClientNoteService;
 import com.beautica.common.cache.UserProfileCacheEvictor;
 import com.beautica.common.exception.BusinessException;
 import com.beautica.common.exception.ForbiddenException;
@@ -98,6 +99,7 @@ public class ClientAccountDeletionService {
     private final ClientReviewRepository clientReviewRepository;
     private final ClientRatingSubjectService clientRatingSubjectService;
     private final MediaRepository mediaRepository;
+    private final ClientNoteService clientNoteService;
     private final TokensValidAfterCache tokensValidAfterCache;
     private final UserProfileCacheEvictor userProfileCacheEvictor;
     private final AuthService authService;
@@ -203,6 +205,11 @@ public class ClientAccountDeletionService {
         if (!futureBookingIds.isEmpty()) {
             bookingService.enqueueClientCancelledPerVisit(futureCandidates);
         }
+
+        // Step 5b — Phase 622 (CLI-110, D11): the providers' private notes (text + photo rows) on every booking still
+        // attached to this client die with the account. MUST run before the detach below: the rows are found through
+        // bookings.client_id, which step 6 nulls. The private-bucket photo keys are purged after commit only.
+        clientNoteService.deleteForClient(clientUserId);
 
         // Step 6 — every visit header still attached to this client is unconditionally DETACHED,
         // never deleted (Phase 338). Since future CONFIRMED legs are now KEPT rather than deleted

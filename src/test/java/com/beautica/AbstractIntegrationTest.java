@@ -117,6 +117,12 @@ public abstract class AbstractIntegrationTest {
         // leak links between tests.
         jdbcTemplate.execute("DELETE FROM telegram_link_tokens");
         jdbcTemplate.execute("DELETE FROM telegram_links");
+        // Phase 622 (V275): client_note_photos FKs client_notes, client_notes FKs bookings/salons/users (all ON DELETE
+        // CASCADE / SET NULL); deleted explicitly, children first, ahead of bookings so cleanup does not rely on CASCADE (§O-7).
+        jdbcTemplate.execute("DELETE FROM client_note_photos");
+        jdbcTemplate.execute("DELETE FROM client_notes");
+        // Phase 627 (V276): private_blob_purge has no FK (keys outlive their notes by design); plain table, delete explicitly.
+        jdbcTemplate.execute("DELETE FROM private_blob_purge");
         jdbcTemplate.execute("DELETE FROM bookings");
         // BE-1 (V124/V125): bookings.appointment_id FK → appointments(id), so bookings above must
         // be deleted FIRST; appointments in turn FK users(id)/salons(id), so it precedes both.

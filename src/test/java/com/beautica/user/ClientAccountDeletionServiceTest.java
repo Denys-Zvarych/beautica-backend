@@ -106,6 +106,9 @@ class ClientAccountDeletionServiceTest {
     @Mock
     private Clock clock;
 
+    @Mock
+    private com.beautica.clientnote.service.ClientNoteService clientNoteService;
+
     @InjectMocks
     private ClientAccountDeletionService service;
 

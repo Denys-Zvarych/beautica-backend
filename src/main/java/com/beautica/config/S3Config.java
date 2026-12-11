@@ -180,7 +180,7 @@ public class S3Config {
                 .maxConnections(R2_MAX_CONNECTIONS);
     }
 
-    private static URI resolveEndpoint(String accountId, String endpointOverride, boolean allowCustomEndpoint) {
+    static URI resolveEndpoint(String accountId, String endpointOverride, boolean allowCustomEndpoint) {
         if (endpointOverride == null || endpointOverride.isBlank()) {
             return URI.create(String.format(R2_ENDPOINT_TEMPLATE, accountId));
         }

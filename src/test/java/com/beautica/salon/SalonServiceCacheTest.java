@@ -133,6 +133,8 @@ class SalonServiceCacheTest {
     @MockBean com.beautica.booking.service.BookingSlugService bookingSlugService;
     // Phase 379 D7 — deactivateSalon tombstones the salon slug.
     @MockBean com.beautica.booking.service.DeletedBookingSlugTombstoner deletedBookingSlugTombstoner;
+    // Phase 624 D8 — deactivateSalon deletes the salon's client notes.
+    @MockBean com.beautica.clientnote.service.ClientNoteService clientNoteService;
     // SalonService constructor-depends on UserProfileCacheEvictor: createSalon (owner locality
     // sync + auto-created owner-master row), removeAdmin and rotateAdmin all write a `users` row
     // and must stale the user-profile cache. This slice asserts the ownerSalons/salon-detail

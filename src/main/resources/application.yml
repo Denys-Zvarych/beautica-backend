@@ -40,6 +40,11 @@ spring:
       # — which is safe because migrations that need longer already SET LOCAL statement_timeout
       # inside their own transaction, overriding this session default; V173 does the same.
       connection-init-sql: SET statement_timeout = '5s'
+      # pgjdbc driver properties: socketTimeout (seconds) bounds a read on a half-open socket after a DB restart
+      # (above the 30 s longest transaction budget / 5 s statement_timeout); tcpKeepAlive detects dead peers.
+      data-source-properties:
+        socketTimeout: 60
+        tcpKeepAlive: true
 
   jpa:
     open-in-view: false
@@ -290,6 +295,12 @@ sentry:
     minimum-breadcrumb-level: info
 
 app:
+  # Phase 627 (MED-71): retry job for private (client-note) blob deletes the after-commit fast path did not confirm.
+  # Both values are the defaults; override per environment only if needed.
+  private-blob-purge:
+    retry:
+      fixed-delay-ms: 300000   # 5 min between ticks (after the previous tick finished)
+      initial-delay-ms: 60000  # first tick 1 min after boot
   # Phase 441 audit-fix: per-(service, reason) Sentry budget for ExternalCallFailure events (ExternalCallSentryThrottle).
   # Only the Sentry events are capped — every failure still writes its ERROR log line. Each key also gets its own
   # fingerprint ["external-call", service, reason], so every distinct (service, reason) opens its own Sentry issue.
@@ -319,6 +330,14 @@ app:
     # Outbound HTTP timeouts (Duration). socket-timeout is per-read INACTIVITY, not a total deadline.
     connection-timeout: 5s
     socket-timeout: 30s
+  # Phase 622 (MED-66) — the PRIVATE bucket for client-note photos: a separate bucket and a separate token (one token
+  # per bucket), no custom domain, r2.dev OFF. Reads go through 15-minute presigned URLs only. Account id, endpoint,
+  # timeouts and the enabled switch are shared with app.cloudflare-r2 (PrivateS3Config); blank credentials: prod fails boot;
+  # off prod both blank = photos disabled (503), only one set = fails boot (R2_ENABLED=true). The bucket name must differ from the public one.
+  cloudflare-r2-private:
+    bucket: ${CLOUDFLARE_R2_PRIVATE_BUCKET:beautica-notes}
+    access-key-id: ${CLOUDFLARE_R2_PRIVATE_ACCESS_KEY_ID:}
+    secret-access-key: ${CLOUDFLARE_R2_PRIVATE_SECRET_ACCESS_KEY:}
   # Phase 417 — Cloudflare edge-cache purge of deleted media (R2StorageService#deleteFiles). Blank zone-id or
   # purge-token = purge disabled (WARN at boot when R2 is enabled): a deleted object then stays edge-cached for
   # up to the 7-day s-maxage. The token is a Cache-Purge-only API token for zone beautica.app.
@@ -718,6 +737,9 @@ app:
     portfolio-upload-user-capacity: 45
     portfolio-upload-ip-capacity: 120
     portfolio-upload-refill-minutes: 15
+    # Phase 622 (D12) — all 4 client-note writes, one per-user bucket: 60 burst, greedy refill over 15 minutes.
+    client-note-write-capacity: 60
+    client-note-write-refill-minutes: 15
     # POST /api/v1/auth/forgot-password — 3/hr per IP (60-min window).
     # Email-bomb surface; kept low. Decoupled from reset-password so a NAT-shared
     # client spamming forgot-password cannot lock out their own reset-confirm.
@@ -782,6 +804,12 @@ app:
     # Phase 435 audit-fix — DECRYPT-ONLY previous key during a rotation (values are sealed v2:<kid>:…, so open picks
     # the key by kid). Empty outside a rotation. Rotation steps: docs/backend-phases/phase-435-guest-sms-copy.md.
     key-previous: ${GUEST_CANCEL_TOKEN_KEY_PREVIOUS:}
+  client-note:
+    # Phase 622 (SUP-78) — Base64 32-byte (AES-256) key sealing client-note text at rest (ClientNoteCipher).
+    # Dedicated, NOT OUTBOX_PAYLOAD_KEY / GUEST_CANCEL_TOKEN_KEY (ClientNoteKeyGuard). Key loss = every note text
+    # unreadable; no rotation yet. Generate with: openssl rand -base64 32. Empty default = boot fails in every
+    # profile that does not set it.
+    key: ${CLIENT_NOTE_KEY:}
   # B501 — optional catalog-only internal key (opens /api/v1/internal/catalog/** only; SVC-54). Blank = disabled, so
   # this base default is safe on every profile; prod and staging (profiles prod,staging) both read INTERNAL_CATALOG_KEY,
   # and EnvironmentFingerprintGuard requires >= 32 chars and != INTERNAL_API_KEY whenever it is set there.

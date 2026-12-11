@@ -1,5 +1,6 @@
 package com.beautica.booking.filter;
 
+import com.beautica.auth.Role;
 import com.beautica.auth.filter.AuthRateLimitFilter;
 import com.beautica.common.ApiResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -110,6 +111,9 @@ import java.util.UUID;
  *   {@code /api/v1/media/portfolio[/{id}]} and {@code /api/v1/salons/{salonId}/portfolio[/{id}]}), phase 618
  *   (MED-52): 45 burst per user id, greedy refill one per 20 s; the per-IP backstop is in
  *   {@code AuthRateLimitFilter}. 429 body/headers come from that filter's shared writer (MED-53).</li>
+ *   <li><b>{@code clientNoteWriteBuckets}:</b> the four client-note writes (text PUT, note DELETE, photo POST, photo DELETE under {@code /api/v1/bookings/{id}/client-note}),
+ *   phase 622 (D12): 30 burst per user id, greedy refill over 15 minutes (one per 30 s); the per-IP backstop is the
+ *   portfolio one in {@code AuthRateLimitFilter}. Same 429 writer as the portfolio bucket.</li>
  *   <li><b>{@code catalogueBrowsePrincipalBuckets}:</b> the {@code permitAll} catalogue-browse and
  *   public-profile GETs ({@code /salons/{id}}, {@code /salons/{id}/masters},
  *   {@code /salons/{id}/services}, {@code /masters/{id}}, {@code /masters/by-salon/{id}},
@@ -370,6 +374,7 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
     private final LoadingCache<String, Bucket> providerClientReadBuckets;
     private final LoadingCache<String, Bucket> favoritesReadBuckets;
     private final LoadingCache<String, Bucket> portfolioUploadUserBuckets;
+    private final LoadingCache<String, Bucket> clientNoteWriteBuckets;
     private final ObjectMapper objectMapper;
 
     public BookingRateLimitFilter(
@@ -388,8 +393,10 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
             LoadingCache<String, Bucket> providerClientReadBuckets,
             LoadingCache<String, Bucket> favoritesReadBuckets,
             LoadingCache<String, Bucket> portfolioUploadUserBuckets,
+            LoadingCache<String, Bucket> clientNoteWriteBuckets,
             ObjectMapper objectMapper) {
         this.portfolioUploadUserBuckets = portfolioUploadUserBuckets;
+        this.clientNoteWriteBuckets = clientNoteWriteBuckets;
         this.bookingWriteBuckets = bookingWriteBuckets;
         this.bookingDeclineBuckets = bookingDeclineBuckets;
         this.scheduleOverrideWriteBuckets = scheduleOverrideWriteBuckets;
@@ -417,7 +424,11 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
             return;
         }
         if (isPortfolioWrite(request)) {
-            applyPortfolioUserLimit(request, response, filterChain);
+            applyGreedyUserLimit(portfolioUploadUserBuckets, request, response, filterChain);
+            return;
+        }
+        if (isClientNoteWrite(request)) {
+            applyClientNoteWriteLimit(request, response, filterChain);
             return;
         }
         BucketRoute route = selectRoute(request);
@@ -440,6 +451,31 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
         }
     }
 
+    /** Phase 622 (D8, D12): the four client-note writes (text PUT, note DELETE, photo POST, photo DELETE). */
+    private boolean isClientNoteWrite(HttpServletRequest request) {
+        return AuthRateLimitFilter.isClientNoteWrite(request.getMethod(), resolveMatchPath(request));
+    }
+
+    /**
+     * Phase 622 (D8, D10) / 624 (D1): the role gate runs BEFORE the 429, so only a role that may write a note
+     * ({@code INDEPENDENT_MASTER}, {@code SALON_MASTER}, {@code SALON_OWNER}) is charged on the client-note bucket;
+     * every other role passes through untouched to method security (403).
+     */
+    private void applyClientNoteWriteLimit(
+            HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
+            throws ServletException, IOException {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        boolean noteWriter = auth != null && auth.getAuthorities().stream()
+                .anyMatch(a -> Role.INDEPENDENT_MASTER.springRole.equals(a.getAuthority())
+                        || Role.SALON_MASTER.springRole.equals(a.getAuthority())
+                        || Role.SALON_OWNER.springRole.equals(a.getAuthority()));
+        if (!noteWriter) {
+            filterChain.doFilter(request, response);
+            return;
+        }
+        applyGreedyUserLimit(clientNoteWriteBuckets, request, response, filterChain);
+    }
+
     private boolean isPortfolioWrite(HttpServletRequest request) {
         String method = request.getMethod();
         return (HttpMethod.POST.matches(method) || HttpMethod.DELETE.matches(method))
@@ -447,21 +483,22 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
     }
 
     /**
-     * Phase 618 (MED-52): portfolio add/delete charged on the caller's own {@code portfolioUploadUserBuckets}
+     * Phase 618 (MED-52) / 622 (D12): portfolio add/delete (and the client-note writes, on {@code clientNoteWriteBuckets}) charged on the caller's own {@code portfolioUploadUserBuckets}
      * entry (45 burst, greedy refill of one per 20 s). No principal -> pass through (security answers 401; the
      * per-IP backstop in {@code AuthRateLimitFilter} already counted the request). The 429 reuses
      * {@code AuthRateLimitFilter}'s writer and probe-based Retry-After so header and body match every other
      * media 429 (MED-53).
      */
-    private void applyPortfolioUserLimit(
-            HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
+    private void applyGreedyUserLimit(
+            LoadingCache<String, Bucket> buckets, HttpServletRequest request, HttpServletResponse response,
+            FilterChain filterChain)
             throws ServletException, IOException {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (!(auth != null && auth.getDetails() instanceof UUID userId)) {
             filterChain.doFilter(request, response);
             return;
         }
-        ConsumptionProbe probe = portfolioUploadUserBuckets.get(userId.toString()).tryConsumeAndReturnRemaining(1L);
+        ConsumptionProbe probe = buckets.get(userId.toString()).tryConsumeAndReturnRemaining(1L);
         if (probe.isConsumed()) {
             filterChain.doFilter(request, response);
         } else {
@@ -602,7 +639,9 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
             return new BucketRoute(notificationFeedBuckets, NOTIFICATION_FEED_RETRY_AFTER_SECONDS);
         }
         // The twelve provider client reads (B507/B508/B526) share ONE per-user bucket.
-        if (isGetOrHead(method) && isProviderClientReadPath(path)) {
+        // Phase 622 audit-fix: the client-note block read (GET /bookings/{id}/client-note) runs the readable-notes
+        // statement + presigns photo URLs, so it shares the same per-user budget as the client-list reads.
+        if (isGetOrHead(method) && (isProviderClientReadPath(path) || AuthRateLimitFilter.isClientNoteBasePath(path))) {
             return new BucketRoute(providerClientReadBuckets, PROVIDER_CLIENT_READ_RETRY_AFTER_SECONDS);
         }
         // The wish-list reads (GET only — toggling a favourite is two cheap statements and stays unthrottled).

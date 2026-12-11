@@ -10,6 +10,7 @@ import com.beautica.booking.repository.GuestBookingSubject;
 import com.beautica.booking.service.BookingCancellationService;
 import com.beautica.booking.service.GuestVisitCancellationService;
 import com.beautica.client.provider.service.ClientListRemovalService;
+import com.beautica.clientnote.service.ClientNoteService;
 import com.beautica.common.util.UkrainianPhoneNormalizer;
 import com.beautica.moderation.service.ClientBlockService;
 import com.beautica.notification.telegram.link.TelegramLinkRetentionService;
@@ -107,6 +108,7 @@ public class GuestPiiAnonymisationService {
     private final TelegramLinkRetentionService telegramLinkRetentionService;
     private final ClientListRemovalService clientListRemovalService;
     private final ClientRatingSubjectService clientRatingSubjectService;
+    private final ClientNoteService clientNoteService;
     private final GuestPiiRetentionProperties properties;
     private final MeterRegistry meterRegistry;
     private final Clock clock;
@@ -123,6 +125,7 @@ public class GuestPiiAnonymisationService {
             TelegramLinkRetentionService telegramLinkRetentionService,
             ClientListRemovalService clientListRemovalService,
             ClientRatingSubjectService clientRatingSubjectService,
+            ClientNoteService clientNoteService,
             GuestPiiRetentionProperties properties,
             MeterRegistry meterRegistry,
             Clock clock,
@@ -137,6 +140,7 @@ public class GuestPiiAnonymisationService {
         this.telegramLinkRetentionService = telegramLinkRetentionService;
         this.clientListRemovalService = clientListRemovalService;
         this.clientRatingSubjectService = clientRatingSubjectService;
+        this.clientNoteService = clientNoteService;
         this.properties = properties;
         this.meterRegistry = meterRegistry;
         this.clock = clock;
@@ -250,6 +254,9 @@ public class GuestPiiAnonymisationService {
         // B546 (REV-40) — a provider's phone-keyed rating of these guests dies with their PII (privacy 188). First: the
         // review-author label update below clears the persistence context.
         clientRatingSubjectService.deleteGuestRatingsOfBookings(bookingIds);
+        // Phase 622 (CLI-110, GST-51, D11) — the providers' private notes (rows + private-bucket photos, purged after
+        // commit) on exactly the bookings anonymised here, LINK and STAFF alike; a guest's younger visit keeps its note.
+        clientNoteService.deleteForBookings(bookingIds);
         Set<UUID> appointmentIds = new LinkedHashSet<>(headerIds);
         List<UUID> singleBookingIds = new ArrayList<>();
         if (!bookingIds.isEmpty()) {
