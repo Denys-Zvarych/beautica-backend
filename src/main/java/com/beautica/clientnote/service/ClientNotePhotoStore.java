@@ -6,6 +6,7 @@ import com.beautica.media.service.MediaService;
 import com.beautica.media.service.MediaService.SniffedUpload;
 import com.beautica.common.exception.BusinessException;
 import com.beautica.common.exception.ServiceUnavailableMessages;
+import com.beautica.media.service.PrivateBlobPurgeQueue;
 import com.beautica.media.service.PrivateBlobStorage;
 import org.springframework.http.HttpStatus;
 import lombok.RequiredArgsConstructor;
@@ -16,6 +17,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -35,6 +37,7 @@ class ClientNotePhotoStore {
     private final MediaService mediaService;
     private final PrivateBlobStorage storage;
     private final AfterCommitBlobPurger purger;
+    private final PrivateBlobPurgeQueue purgeQueue;
     private final ClientNoteRepository repository;
 
     /** One stored blob: the key, its detected MIME and the stored size. */
@@ -84,16 +87,57 @@ class ClientNotePhotoStore {
                         ex.getClass().getSimpleName());
             }
         }
+        if (unreferenced.isEmpty()) {
+            return;
+        }
+        boolean enqueued = enqueueForRetry(unreferenced);
         try {
-            storage.deleteFiles(unreferenced);
+            Set<String> failed = storage.deleteFiles(unreferenced);
+            if (enqueued) {
+                completeQuietly(PrivateBlobPurgeQueue.keysMinus(unreferenced, failed));
+            }
         } catch (RuntimeException ex) {
             log.warn("Client-note blob discard failed; blobs orphaned (keyCount={}): {}", unreferenced.size(),
                     ex.getClass().getSimpleName());
         }
     }
 
-    /** Registers the after-commit purge of removed / deleted photos (nothing is purged on rollback). */
+    /** Phase 627 (D15): durable retry row first, so a failed direct delete is retried by the job. Never throws. */
+    private boolean enqueueForRetry(Collection<String> keys) {
+        try {
+            purgeQueue.enqueueStandalone(keys);
+            return true;
+        } catch (RuntimeException ex) {
+            log.warn("Client-note blob discard: enqueue failed; deleting directly (keyCount={}): {}", keys.size(),
+                    ex.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    private void completeQuietly(Collection<String> deleted) {
+        try {
+            purgeQueue.complete(deleted);
+        } catch (RuntimeException ex) {
+            log.warn("Client-note blob discard: queue row removal failed; the job will re-delete: {}",
+                    ex.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * Phase 627 (MED-71): records the keys in the durable retry queue INSIDE the caller's transaction (MANDATORY: a
+     * non-transactional caller fails loudly), then registers the after-commit fast path; its wrapper drops the queue
+     * rows of the keys R2 confirmed. Failed or never-run deletes are retried by {@code PrivateBlobPurgeRetryJob}.
+     * Nothing is enqueued or purged on rollback.
+     */
     void purgeAfterCommit(Collection<String> keys) {
-        purger.purgeAfterCommit(keys, PURGE_CONTEXT, storage::deleteFiles);
+        if (keys == null || keys.isEmpty()) {
+            return;
+        }
+        purgeQueue.enqueue(keys);
+        purger.purgeAfterCommit(keys, PURGE_CONTEXT, batch -> {
+            Set<String> failed = storage.deleteFiles(batch);
+            purgeQueue.complete(PrivateBlobPurgeQueue.keysMinus(batch, failed));
+            return failed;
+        });
     }
 }
