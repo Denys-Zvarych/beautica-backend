@@ -6,6 +6,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.beautica.config.FirebaseConfig;
 import com.beautica.notification.repository.DeviceTokenRepository;
+import com.google.api.client.json.gson.GsonFactory;
 import com.google.firebase.messaging.FirebaseMessagingException;
 import com.google.firebase.messaging.Message;
 import com.google.firebase.messaging.MessagingErrorCode;
@@ -15,12 +16,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.slf4j.LoggerFactory;
 
 import java.lang.reflect.Field;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -49,7 +52,8 @@ class PushNotificationServiceTest {
     @Mock
     private DeviceTokenRepository deviceTokenRepository;
 
-    @InjectMocks
+    private static final Instant FIXED_NOW = Instant.parse("2026-12-12T10:00:00Z");
+
     private PushNotificationService pushNotificationService;
 
     private final Logger serviceLogger = (Logger) LoggerFactory.getLogger(PushNotificationService.class);
@@ -57,6 +61,8 @@ class PushNotificationServiceTest {
 
     @BeforeEach
     void captureLogs() {
+        pushNotificationService = new PushNotificationService(
+                firebaseSender, deviceTokenRepository, Clock.fixed(FIXED_NOW, ZoneOffset.UTC));
         logAppender.start();
         serviceLogger.addAppender(logAppender);
     }
@@ -296,6 +302,99 @@ class PushNotificationServiceTest {
         Field bodyField = notification.getClass().getDeclaredField("body");
         bodyField.setAccessible(true);
         return (String) bodyField.get(notification);
+    }
+
+    private static String fieldJson(Message message, String fieldName) throws Exception {
+        Field field = Message.class.getDeclaredField(fieldName);
+        field.setAccessible(true);
+        return GsonFactory.getDefaultInstance().toString(field.get(message));
+    }
+
+    // Fixtures captured from the pre-phase-637 code (AndroidConfig serialised via GsonFactory).
+    private static final String ANDROID_WITH_TAG_FIXTURE =
+            "{\"notification\":{\"tag\":\"n-1\"},\"priority\":\"high\",\"ttl\":\"86400s\"}";
+    private static final String ANDROID_NO_TAG_FIXTURE = "{\"priority\":\"high\",\"ttl\":\"86400s\"}";
+
+    private Message sendAndCapture(Map<String, String> data) throws Exception {
+        UUID userId = UUID.randomUUID();
+        DeviceTokenRepository.DeviceTokenSummary token = buildSummary(UUID.randomUUID(), "fcm-token-apns");
+        when(deviceTokenRepository.findActiveTokenSummaryByUserId(userId)).thenReturn(List.of(token));
+        ArgumentCaptor<Message> captor = ArgumentCaptor.forClass(Message.class);
+
+        pushNotificationService.sendToDevices(userId, List.of(token), "Title", "Body", data);
+
+        verify(firebaseSender).send(captor.capture());
+        return captor.getValue();
+    }
+
+    @Test
+    @DisplayName("should add ApnsConfig with collapse id = tag, default sound, alert type and priority 10 when a tag exists")
+    void should_addApnsConfigWithCollapseId_when_tagPresent() throws Exception {
+        Message message = sendAndCapture(Map.of("notificationId", "n-1"));
+
+        String apns = fieldJson(message, "apnsConfig");
+
+        assertThat(apns).contains("\"apns-collapse-id\":\"n-1\"")
+                .contains("\"apns-push-type\":\"alert\"")
+                .contains("\"apns-priority\":\"10\"")
+                .contains("\"sound\":\"default\"")
+                .doesNotContain("badge");
+    }
+
+    @Test
+    @DisplayName("should omit the apns-collapse-id header when there is no tag")
+    void should_omitCollapseId_when_noTag() throws Exception {
+        Message message = sendAndCapture(Map.of());
+
+        String apns = fieldJson(message, "apnsConfig");
+
+        assertThat(apns).doesNotContain("apns-collapse-id")
+                .contains("\"apns-push-type\":\"alert\"")
+                .contains("\"apns-priority\":\"10\"")
+                .contains("\"sound\":\"default\"");
+    }
+
+    @Test
+    @DisplayName("should set apns-expiration to now + 24h epoch seconds")
+    void should_setApnsExpiration_when_sent() throws Exception {
+        Message message = sendAndCapture(Map.of());
+
+        assertThat(fieldJson(message, "apnsConfig"))
+                .contains("\"apns-expiration\":\"" + (FIXED_NOW.getEpochSecond() + 86400) + "\"");
+    }
+
+    @Test
+    @DisplayName("should omit apns-collapse-id when the tag is 65 bytes")
+    void should_omitCollapseId_when_tagOver64Bytes() throws Exception {
+        Message message = sendAndCapture(Map.of("notificationId", "a".repeat(65)));
+
+        assertThat(fieldJson(message, "apnsConfig")).doesNotContain("apns-collapse-id");
+    }
+
+    @Test
+    @DisplayName("should set apns-collapse-id when the tag is exactly 64 bytes")
+    void should_setCollapseId_when_tagIs64Bytes() throws Exception {
+        String tag = "a".repeat(64);
+
+        Message message = sendAndCapture(Map.of("notificationId", tag));
+
+        assertThat(fieldJson(message, "apnsConfig")).contains("\"apns-collapse-id\":\"" + tag + "\"");
+    }
+
+    @Test
+    @DisplayName("should keep the Android config identical to the pre-change fixture when a tag exists")
+    void should_keepAndroidConfigUnchanged_when_tagPresent() throws Exception {
+        Message message = sendAndCapture(Map.of("notificationId", "n-1"));
+
+        assertThat(fieldJson(message, "androidConfig")).isEqualTo(ANDROID_WITH_TAG_FIXTURE);
+    }
+
+    @Test
+    @DisplayName("should keep the Android config identical to the pre-change fixture when there is no tag")
+    void should_keepAndroidConfigUnchanged_when_noTag() throws Exception {
+        Message message = sendAndCapture(Map.of());
+
+        assertThat(fieldJson(message, "androidConfig")).isEqualTo(ANDROID_NO_TAG_FIXTURE);
     }
 
     @Test
