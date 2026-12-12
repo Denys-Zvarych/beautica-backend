@@ -27,11 +27,24 @@ import org.springframework.validation.annotation.Validated;
  * typo'd {@code APP_ANDROID_MIN_VERSION_CODE} can never force-block every installed build), store URL on
  * {@code https://play.google.com/}. A bad value fails boot and is never served; the effective values are logged once
  * at startup by {@link ClientVersionStartupLogger}. The values are in-memory, so the
- * endpoint needs no server cache. An {@code ios} block may be added later (additive).
+ * endpoint needs no server cache.
+ *
+ * <p>Phase 638 — additive {@code ios} block: {@code ios.min-build-number} (env {@code APP_IOS_MIN_BUILD_NUMBER}),
+ * {@code ios.latest-build-number} (env {@code APP_IOS_LATEST_BUILD_NUMBER}), {@code ios.store-url} (env
+ * {@code APP_IOS_STORE_URL}); all default to {@code 0} / {@code 0} / empty. A blank store URL means "iOS not
+ * configured" (the endpoint serves {@code ios: null}); a non-blank one must be on {@code https://apps.apple.com/}.
+ * Same range and {@code latest >= min} rules as Android.
  */
 @Validated
 @ConfigurationProperties(prefix = "app.client-version")
-public record ClientVersionProperties(@Valid @NotNull Android android) {
+public record ClientVersionProperties(@Valid @NotNull Android android, @Valid Ios ios) {
+
+    /** An absent {@code ios} block (e.g. a bare test binder) is the unconfigured default, never {@code null}. */
+    public ClientVersionProperties {
+        if (ios == null) {
+            ios = new Ios(0, 0, "");
+        }
+    }
 
     /** Android build-number window and store link. */
     public record Android(
@@ -51,6 +64,39 @@ public record ClientVersionProperties(@Valid @NotNull Android android) {
                 + " would force-block every installed build")
         public boolean isLatestAtLeastMin() {
             return latestVersionCode >= minVersionCode;
+        }
+    }
+
+    /** iOS build-number window and App Store link; a blank {@code storeUrl} means iOS is not configured. */
+    public record Ios(
+            @Min(0) @Max(MAX_BUILD_NUMBER) int minBuildNumber,
+            @Min(0) @Max(MAX_BUILD_NUMBER) int latestBuildNumber,
+            @NotNull @Pattern(regexp = STORE_URL_REGEX) String storeUrl
+    ) {
+
+        /** Same ceiling as Android's, so a typo'd value can never force-block every build. */
+        public static final int MAX_BUILD_NUMBER = Android.MAX_VERSION_CODE;
+
+        /** Blank (unconfigured) or an absolute App Store URL; printable ASCII only (no whitespace, control or Unicode separators), so a CR/LF or ESC can never reach the client. */
+        static final String STORE_URL_REGEX = "^(https://apps\\.apple\\.com/[\\x21-\\x7E]*)?$";
+
+        /** {@code true} when iOS is configured, i.e. the store URL is non-blank. */
+        public boolean configured() {
+            return !storeUrl.isBlank();
+        }
+
+        @AssertTrue(message = "APP_IOS_LATEST_BUILD_NUMBER (app.client-version.ios.latest-build-number) must be"
+                + " >= APP_IOS_MIN_BUILD_NUMBER (app.client-version.ios.min-build-number); a min above latest"
+                + " would force-block every installed build")
+        public boolean isLatestAtLeastMin() {
+            return latestBuildNumber >= minBuildNumber;
+        }
+
+        @AssertTrue(message = "APP_IOS_STORE_URL (app.client-version.ios.store-url) must be set when"
+                + " APP_IOS_MIN_BUILD_NUMBER or APP_IOS_LATEST_BUILD_NUMBER is non-zero; a non-zero window with a blank"
+                + " store URL is silently dropped (iOS served as not configured)")
+        public boolean isUnconfiguredWindowZero() {
+            return !storeUrl.isBlank() || (minBuildNumber == 0 && latestBuildNumber == 0);
         }
     }
 }
