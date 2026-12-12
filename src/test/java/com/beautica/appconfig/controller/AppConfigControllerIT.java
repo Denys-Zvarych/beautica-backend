@@ -69,7 +69,8 @@ class AppConfigControllerIT extends AbstractIntegrationTest {
         JsonNode body = body(response);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(body.path("success").asBoolean()).isTrue();
-        assertThat(fieldNames(body.path("data"))).containsExactly("android");
+        assertThat(fieldNames(body.path("data"))).containsExactly("android", "ios");
+        assertThat(body.path("data").path("ios").isNull()).as("ios is JSON null until configured").isTrue();
         JsonNode android = body.path("data").path("android");
         assertThat(fieldNames(android)).containsExactlyInAnyOrder("minVersionCode", "latestVersionCode", "storeUrl");
         assertThat(android.path("minVersionCode").isInt()).isTrue();
@@ -77,6 +78,16 @@ class AppConfigControllerIT extends AbstractIntegrationTest {
         assertThat(android.path("latestVersionCode").isInt()).isTrue();
         assertThat(android.path("latestVersionCode").asInt()).isZero();
         assertThat(android.path("storeUrl").asText()).isEqualTo(DEFAULT_STORE_URL);
+    }
+
+    @Test
+    @DisplayName("android block serialises byte-identical to the pre-638 captured fixture (field order, types)")
+    void should_serveAndroidBlockByteIdenticalToFixture_when_defaults() {
+        String raw = get(new HttpHeaders()).getBody();
+
+        assertThat(raw)
+                .contains("\"android\":{\"minVersionCode\":0,\"latestVersionCode\":0,\"storeUrl\":\""
+                        + DEFAULT_STORE_URL + "\"}");
     }
 
     @Test
@@ -196,6 +207,40 @@ class AppConfigControllerIT extends AbstractIntegrationTest {
         }
     }
 
+    /** Phase 638 — ios populated; android block unchanged by the ios properties. */
+    @Nested
+    @TestPropertySource(properties = {
+            "app.client-version.ios.min-build-number=4",
+            "app.client-version.ios.latest-build-number=9",
+            "app.client-version.ios.store-url=https://apps.apple.com/ua/app/beautica/id1234567890"})
+    @DisplayName("with app.client-version.ios set")
+    class WithIosConfigured {
+
+        @Autowired
+        private TestRestTemplate iosRestTemplate;
+
+        @Autowired
+        private ObjectMapper iosObjectMapper;
+
+        @Test
+        @DisplayName("ios block populated; android block keeps its defaults")
+        void should_serveIos_when_storeUrlSet() throws Exception {
+            ResponseEntity<String> response =
+                    iosRestTemplate.exchange(PATH, HttpMethod.GET, new HttpEntity<>(new HttpHeaders()), String.class);
+
+            JsonNode data = iosObjectMapper.readTree(response.getBody()).path("data");
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(fieldNames(data.path("ios")))
+                    .containsExactlyInAnyOrder("minBuildNumber", "latestBuildNumber", "storeUrl");
+            assertThat(data.path("ios").path("minBuildNumber").asInt()).isEqualTo(4);
+            assertThat(data.path("ios").path("latestBuildNumber").asInt()).isEqualTo(9);
+            assertThat(data.path("ios").path("storeUrl").asText())
+                    .isEqualTo("https://apps.apple.com/ua/app/beautica/id1234567890");
+            assertThat(data.path("android").path("minVersionCode").asInt()).isZero();
+            assertThat(data.path("android").path("storeUrl").asText()).isEqualTo(DEFAULT_STORE_URL);
+        }
+    }
+
     /** Same property set as the sibling api-docs contract ITs, so the cached context is reused. */
     @Nested
     @TestPropertySource(properties = {
@@ -216,8 +261,8 @@ class AppConfigControllerIT extends AbstractIntegrationTest {
         private OpenApiWebMvcResource docsOpenApiResource;
 
         @Test
-        @DisplayName("/api-docs exposes GET /api/v1/app/config with every contract field required")
-        void should_markAllFieldsRequired_when_specRendered() throws Exception {
+        @DisplayName("OpenAPI: android block required, ios optional (outside required)")
+        void should_requireAndroidAndKeepIosOptional_when_specRendered() throws Exception {
             SpringDocWarmup.warm(docsOpenApiResource);
             JsonNode spec = docsObjectMapper.readTree(
                     docsRestTemplate.getForEntity("/api-docs", String.class).getBody());
@@ -227,6 +272,10 @@ class AppConfigControllerIT extends AbstractIntegrationTest {
             assertThat(get.path("security").isMissingNode() || get.path("security").isEmpty()).isTrue();
             JsonNode schemas = spec.path("components").path("schemas");
             assertThat(requiredOf(schemas.path("AppConfigResponse"))).containsExactly("android");
+            assertThat(schemas.path("AppConfigResponse").path("properties").path("ios").toString())
+                    .as("ios is an optional (not required => nullable) ref").contains("IosAppConfig");
+            assertThat(requiredOf(schemas.path("IosAppConfig")))
+                    .containsExactlyInAnyOrder("minBuildNumber", "latestBuildNumber", "storeUrl");
             assertThat(requiredOf(schemas.path("AndroidAppConfig")))
                     .containsExactlyInAnyOrder("minVersionCode", "latestVersionCode", "storeUrl");
             assertThat(schemas.path("AndroidAppConfig").path("properties").path("minVersionCode").path("type").asText())

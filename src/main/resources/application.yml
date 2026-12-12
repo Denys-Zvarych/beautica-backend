@@ -388,6 +388,11 @@ app:
       min-version-code: ${APP_ANDROID_MIN_VERSION_CODE:0}
       latest-version-code: ${APP_ANDROID_LATEST_VERSION_CODE:0}
       store-url: ${APP_ANDROID_STORE_URL:https://play.google.com/store/apps/details?id=com.beautica.app}
+    # Phase 638 — iOS block; stays unserved (data.ios = null) until APP_IOS_STORE_URL is set.
+    ios:
+      min-build-number: ${APP_IOS_MIN_BUILD_NUMBER:0}
+      latest-build-number: ${APP_IOS_LATEST_BUILD_NUMBER:0}
+      store-url: ${APP_IOS_STORE_URL:}
   # B546 (REV-41) — providers rate guest / walk-in clients by phone. Default OFF; staging true; prod true only once the
   # privacy bump (website W051) is live (SUP-33). Bound by ClientRatingProperties.
   client-rating:
