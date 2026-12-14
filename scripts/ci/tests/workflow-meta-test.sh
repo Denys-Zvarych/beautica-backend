@@ -211,6 +211,69 @@ ok(idx == 1, "should_detectBeforeGateSteps_when_checkJob", "detection must be th
 det = steps[idx]["run"]
 ok("gate_file=.github/workflows/migration-immutability.yml\n" in det and det.count("grep -qFx \"$gate_file\"") == 2 and "changed=true\n" in det,
    "should_matchExactGateFile_when_detecting", "gate_changed must be the exact file, default true")
+# ---- Phase 659b (R33-R41): the macOS proof workflow contract, its path filter (R38/R39), the guard wiring ----
+import fnmatch, subprocess
+mtext2, mdoc2, mon2 = W[MACOS_WF]
+mjob = mdoc2["jobs"]["scripts-macos"]
+ok(mdoc2.get("permissions") == {"contents": "read"}, "should_grantReadOnlyToken_when_macosWorkflow", "top-level permissions must be exactly contents: read (got %r)" % (mdoc2.get("permissions"),))
+ok(not any("permissions" in j for j in mdoc2["jobs"].values()), "should_notWidenPermissions_when_macosJob", "a job-level permissions block could widen the token")
+ok(all(t in mon2 for t in ("workflow_dispatch", "schedule", "pull_request")) and "push" not in mon2 and "pull_request_target" not in mon2,
+   "should_triggerOnPrDispatchSchedule_when_macosWorkflow", "triggers must be pull_request+dispatch+schedule, never push/pull_request_target: %s" % sorted(mon2))
+ok(re.search(r"pip\S* install\b[^\n]*--require-hashes", mtext2) is not None and re.search(r"pip\S* install\b[^\n]*--only-binary=:all:", mtext2) is not None,
+   "should_installHashPinnedBinaryWheels_when_macosPip", "the pip install line must carry --require-hashes and --only-binary=:all:")
+ok(len(re.findall(r"--hash=sha256:[0-9a-f]{64}", mtext2)) >= 1 and re.search(r"^\s*pyyaml==\d", mtext2, re.M) is not None,
+   "should_pinPyyamlWithHashes_when_macosReq", "requirements must pin pyyaml==X with sha256 hashes")
+ok(all(re.fullmatch(r"[^@\s]+@[0-9a-f]{40}( #.*)?", s["uses"]) for s in mjob["steps"] if "uses" in s),
+   "should_pinActionsBySha_when_macosWorkflow", "every `uses:` must be a 40-hex SHA")
+
+# R38/R39: every file a macOS-run test reads must match a pull_request.paths glob (GitHub glob: ** crosses /, * does not).
+def glob_re(g):
+    out, i = "", 0
+    while i < len(g):
+        if g.startswith("**/", i): out += "(?:.*/)?"; i += 3
+        elif g.startswith("**", i): out += ".*"; i += 2
+        elif g[i] == "*": out += "[^/]*"; i += 1
+        elif g[i] == "?": out += "[^/]"; i += 1
+        else: out += re.escape(g[i]); i += 1
+    return re.compile("^" + out + "$")
+pats = [glob_re(g) for g in mon2["pull_request"]["paths"]]
+tracked = subprocess.run(["git", "-C", root, "ls-files", "-z"], capture_output=True, text=True).stdout.split("\0")
+tracked = [t for t in tracked if t]
+ok(len(tracked) > 100, "should_listTrackedFiles_when_gitAvailable", "git ls-files returned %d (vacuous scan?)" % len(tracked))
+def covered(path): return any(p.match(path) for p in pats)
+inputs = [t for t in tracked if t.startswith((".github/workflows/", "scripts/ci/", "src/main/resources/templates/email/"))
+          or t in ("build.gradle.kts", ".shellcheckrc", "scripts/_portable.sh", "scripts/forbid_gnu_only.sh", "scripts/forbid_th_utext_in_email.sh")]
+inputs += [t for t in tracked if t.startswith("ops/db-backup/") and t.endswith(".sh")]
+inputs += [t for t in tracked if t.startswith("scripts/.gnu_only_allow")]
+ok(len(inputs) > 15, "should_collectInputs_when_pathFilterChecked", "only %d inputs collected" % len(inputs))
+for t in sorted(set(inputs)):
+    ok(covered(t), "should_triggerMacos_when_%s_changes" % t, "test input not in scripts-macos pull_request.paths (R38/R39)")
+
+# pr-validate: the guard + shellcheck run for ordinary PRs (gates) and the guard for ops-only PRs (db-backup-shellcheck)
+gruns = [s.get("run", "") for s in jobs["gates"]["steps"]]
+ok(any("shellcheck -S error" in r and "git ls-files -z '*.sh'" in r for r in gruns), "should_shellcheckAllTrackedScripts_when_gatesJob", "gates lacks `shellcheck -S error` over git ls-files '*.sh'")
+ok(any("forbid_gnu_only.sh --self-test" in r for r in gruns) and any(re.search(r"^bash scripts/forbid_gnu_only\.sh$", r, re.M) for r in gruns),
+   "should_runGnuGuardAndSelfTest_when_gatesJob", "gates must run the guard self-test and the scan")
+bruns = [s.get("run", "") for s in jobs["db-backup-shellcheck"]["steps"]]
+ok(any(r.strip() == "bash scripts/forbid_gnu_only.sh" for r in bruns), "should_runGnuGuard_when_opsOnlyPr", "db-backup-shellcheck must run the guard (ops-only PRs skip gates)")
+
+# .gnu_only_allow: exact path:line:fingerprint, a rationale comment above every entry, no wildcards (R2)
+with open(os.path.join(root, "scripts/.gnu_only_allow"), encoding="utf-8") as f:
+    alines = f.read().splitlines()
+entries = 0
+for n, line in enumerate(alines):
+    if not line.strip() or line.lstrip().startswith("#"): continue
+    entries += 1
+    m = re.fullmatch(r"([^:\s]+):(\d+):(.+)", line)
+    ok(m is not None and not re.search(r"[*?\[\]]", m.group(1)), "should_beExactEntry_when_allowlistLine%d" % (n + 1), "entry must be <path>:<line>:<fingerprint> with no glob in the path: %r" % line)
+    k = n - 1
+    while k >= 0 and alines[k].strip() and not alines[k].lstrip().startswith("#"): k -= 1
+    ok(k >= 0 and alines[k].lstrip().startswith("#"), "should_haveRationale_when_allowlistLine%d" % (n + 1), "no `#` rationale in the block above %r" % line)
+ok(entries >= 10, "should_scanEntries_when_allowlistRead", "only %d entries parsed (vacuous?)" % entries)
+for v in ("scripts/_portable.sh", "scripts/forbid_gnu_only.sh"):
+    with open(os.path.join(root, v), encoding="utf-8") as f:
+        head = "".join(f.readline() for _ in range(2))
+    ok(re.search(r"^# canonical: \S+", head, re.M) is not None, "should_keepCanonicalHeader_when_%s" % v, "vendored copy lost its `# canonical:` header in the first 2 lines")
 print("workflow-meta-test (python): %d passed, %d failed" % (oks, len(fails)))
 sys.exit(1 if fails else 0)
 PY
@@ -253,6 +316,24 @@ detect true should_runSelfTests_when_prBaseEmpty "$prmerge" EVENT_NAME=pull_requ
 detect true should_runSelfTests_when_prDiffAgainstEventBaseTouchesGate "$prmerge" EVENT_NAME=pull_request PR_BASE_SHA="$look"
 detect true should_runSelfTests_when_schedule "$app" EVENT_NAME=schedule
 detect true should_runSelfTests_when_dispatch "$app" EVENT_NAME=workflow_dispatch
+
+# ---- bash < 4 is refused cleanly (rc 2 + brew hint) by the scripts that need `declare -A` (R-bash4) ----
+# Linux/CI bash is 5, so simulate bash 3 in a throw-away tree whose _portable.sh defaults the major to 3; the scripts under test
+# are unmodified copies. A script that lost its pt_require_bash4 call would die on `declare -A` (rc 1) or run on.
+b3=$work/b3; mkdir -p "$b3/scripts/ci/tests" "$b3/ops/db-backup"
+portable=$(<"$ROOT/scripts/_portable.sh")
+patched=${portable/'${BASH_VERSINFO[0]:-0}'/3}
+if [[ "$patched" == "$portable" ]]; then echo "FAIL bash3 simulation: pt_require_bash4 default not found (helper changed?)"; failures=$((failures + 1)); fi
+printf '%s\n' "$patched" >"$b3/scripts/_portable.sh"
+cp "$ROOT/ops/db-backup/resolve-pins.sh" "$b3/ops/db-backup/"; cp "$ROOT/scripts/ci/tests/plan-decide-test.sh" "$b3/scripts/ci/tests/"
+refuse() { # <name> <cmd...>
+  local name=$1 rc=0 err; shift
+  err=$("$@" 2>&1 >/dev/null) || rc=$?
+  if [[ "$rc" == 2 && "$err" == *"bash >= 4 required"* && "$err" == *"brew install bash"* ]]; then echo "ok   $name"
+  else echo "FAIL $name: rc=$rc err=${err:0:120}"; failures=$((failures + 1)); fi
+}
+refuse should_refuseBash3Cleanly_when_resolvePinsRun bash "$b3/ops/db-backup/resolve-pins.sh" /nonexistent/Dockerfile
+refuse should_refuseBash3Cleanly_when_planDecideTestRun bash "$b3/scripts/ci/tests/plan-decide-test.sh"
 
 echo "workflow-meta-test: $failures failed group(s)"
 [[ "$failures" -eq 0 ]]
