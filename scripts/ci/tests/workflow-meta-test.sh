@@ -88,7 +88,8 @@ for f, (text, doc, on) in W.items():
         elif f == MACOS_WF:
             # Phase 659 R24: the real-macOS proof can only run on a macOS image; the Linux fork guard does not apply. It stays
             # pinned to one literal label and carries its own fork-PR `if:` (never a required check, so no ci-gate wiring).
-            ok(r == "macos-15" and "fork" in text.lower() and "head.repo.full_name == github.repository" in str(job.get("if")),
+            ok(r == "macos-15" and "runs-on: macos-15\n" in text
+               and "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository" in str(job.get("if")),
                "should_pinMacosRunnerWithForkGate_when_%s:%s" % (f, jid),
                "macOS job must run on literal macos-15 and gate fork PRs in `if:` (got runs-on %r, if %r)" % (r, job.get("if")))
         else:

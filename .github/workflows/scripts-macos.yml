@@ -13,7 +13,8 @@ on:
       - 'scripts/_portable.sh'
       - 'scripts/forbid_gnu_only.sh'
       - 'scripts/.gnu_only_allow*'
-      - 'scripts/ci/**'
+      - 'scripts/ci/*.sh'
+      - 'scripts/ci/tests/**'
       - 'scripts/forbid_th_utext_in_email.sh'
       - 'ops/db-backup/*.sh'
       - '.shellcheckrc'
@@ -65,7 +66,7 @@ jobs:
         run: |
           # The bash-4 CI tests (plan-decide-test.sh) call pt_require_bash4, so they need the brew bash first on PATH. The runner
           # python3 is brew-managed (PEP 668) and ships no PyYAML, so a venv stays: pinned + hash-checked (macOS arm64 wheels
-          # cp310-cp315 + sdist of PyYAML 6.0.4); any mismatch or install failure fails the step.
+          # cp310-cp315 of PyYAML 6.0.4; --only-binary=:all: forbids an sdist build with unpinned build deps); any mismatch or install failure fails the step.
           set -eu
           brew list bash >/dev/null 2>&1 || brew install bash
           command -v jq >/dev/null || brew install jq
@@ -78,11 +79,10 @@ jobs:
             --hash=sha256:7335809813ec838d9cd334b1744cda33deb141c9ef23a9c0df371c37980d3851 \
             --hash=sha256:93da48af92c84c4236578e330a514ca324362c0bb62894d8d2343363ed57ff03 \
             --hash=sha256:070c22b6f490d6cc30912be9fb9ab1af9c752769b39b53616f6510c3f038ee6a \
-            --hash=sha256:18ea9bda247857fc0de05181675dc116b54c1b04ca3db71de5d2108c882823b7 \
-            --hash=sha256:e24bf71af8a432d7808fabff134d38dfe16d3cbb41f2873bb4b1e42422de0a1a
+            --hash=sha256:18ea9bda247857fc0de05181675dc116b54c1b04ca3db71de5d2108c882823b7
           REQ
           python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install --quiet --require-hashes --no-deps -r "$RUNNER_TEMP/req.txt"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet --require-hashes --only-binary=:all: --no-deps -r "$RUNNER_TEMP/req.txt"
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
           echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
 
