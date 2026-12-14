@@ -7,6 +7,10 @@
 # Complements check-pins.sh (static: are there pins at all?) with the question that check cannot answer.
 set -euo pipefail
 
+# shellcheck source=../../scripts/_portable.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../scripts/_portable.sh"
+pt_require_bash4   # declare -A below
+
 file="${1:?usage: resolve-pins.sh <Dockerfile>}"
 [ -r "$file" ] || { echo "resolve-pins: cannot read $file" >&2; exit 2; }
 

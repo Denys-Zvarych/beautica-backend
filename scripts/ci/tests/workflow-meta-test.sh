@@ -8,6 +8,8 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "${1:-$HERE/../../..}" && pwd)"
+# shellcheck source=../../_portable.sh
+source "$HERE/../../_portable.sh"
 
 # Q7/TC-11: byte pins. Update ONLY in a PR that intends to change the selector/verifier (owner review).
 SELECT_TESTS_SHA256=a38edcb320d32e9387badb787beadb2c93a9cacda488394238f6b566b6541750
@@ -18,7 +20,7 @@ python3 -c 'import yaml' 2>/dev/null || { echo "workflow-meta-test: python3 + Py
 failures=0
 check_sha() { # <file> <want>
   local got
-  got=$(sha256sum "$ROOT/$1" | cut -d' ' -f1)
+  got=$(pt_sha256sum "$ROOT/$1" | cut -d' ' -f1)
   if [[ "$got" == "$2" ]]; then echo "ok   should_matchPin_when_${1##*/}Hashed"
   else echo "FAIL ${1}: sha256 $got != pinned $2 (Q7: selector/verifier must stay byte-identical)"; failures=$((failures + 1)); fi
 }
@@ -65,6 +67,7 @@ def load(name):
         on = {k: None for k in on}
     return text, doc, on or {}
 
+MACOS_WF = "scripts-macos.yml"
 files = sorted(f for f in os.listdir(wf_dir) if f.endswith((".yml", ".yaml")))
 ok(len(files) >= 5, "should_scanWorkflows_when_listed", "only %d workflow files found" % len(files))
 W = {f: load(f) for f in files}
@@ -82,6 +85,12 @@ for f, (text, doc, on) in W.items():
             ok(isinstance(r, str) and r == "ubuntu-latest" and "${{" not in r and "vars." not in r,
                "should_pinHostedRunner_when_%s:%s_isPullRequestTarget" % (f, jid),
                "pull_request_target job runs-on must be literal 'ubuntu-latest' (got %r)" % (r,))
+        elif f == MACOS_WF:
+            # Phase 659 R24: the real-macOS proof can only run on a macOS image; the Linux fork guard does not apply. It stays
+            # pinned to one literal label and carries its own fork-PR `if:` (never a required check, so no ci-gate wiring).
+            ok(r == "macos-15" and "fork" in text.lower() and "head.repo.full_name == github.repository" in str(job.get("if")),
+               "should_pinMacosRunnerWithForkGate_when_%s:%s" % (f, jid),
+               "macOS job must run on literal macos-15 and gate fork PRs in `if:` (got runs-on %r, if %r)" % (r, job.get("if")))
         else:
             ok(r == GUARD, "should_forkGuardRunsOn_when_%s:%s" % (f, jid),
                "runs-on must be the fork-guarded expression byte-for-byte (got %r)" % (r,))
@@ -95,7 +104,8 @@ for f, (text, _, _) in W.items():
 # ---- L9 / Q6: no workflow-level path filters (a required check would never report) ----
 for f, (_, _, on) in W.items():
     for ev, cfg in on.items():
-        bad = isinstance(cfg, dict) and ("paths" in cfg or "paths-ignore" in cfg)
+        # scripts-macos.yml (phase 659 R24) is never a required check, so a pull_request path filter cannot leave a required check unreported.
+        bad = f != MACOS_WF and isinstance(cfg, dict) and ("paths" in cfg or "paths-ignore" in cfg)
         ok(not bad, "should_notPathFilter_when_%s:%s" % (f, ev), "paths/paths-ignore forbidden on triggers")
 
 # ---- required check names unchanged (Q1; the ruleset side is the TC-9 dry run) ----

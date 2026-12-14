@@ -1,0 +1,96 @@
+name: scripts-macos
+
+# Real macOS proof of the vendored portability scripts (phase 659 D7, R9, R24): BSD userland, /bin/bash 3.2.
+# Never a required check: macOS minutes bill at 10x, so it runs only on PRs touching the portability surface, monthly
+# (drift outside the filter) and on demand. No push trigger. If free minutes run low, drop pull_request and keep
+# workflow_dispatch + schedule.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 5 1 * *'
+  pull_request:
+    paths:
+      - 'scripts/_portable.sh'
+      - 'scripts/forbid_gnu_only.sh'
+      - 'scripts/.gnu_only_allow*'
+      - 'scripts/ci/**'
+      - 'scripts/forbid_th_utext_in_email.sh'
+      - 'ops/db-backup/*.sh'
+      - '.shellcheckrc'
+      - '.github/workflows/scripts-macos.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scripts-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scripts-macos:
+    # Fork PRs never burn macOS minutes (same gate as pr-validate.yml).
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: macos-15
+    timeout-minutes: 12
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      HOMEBREW_NO_ANALYTICS: 1
+      HOMEBREW_NO_ENV_HINTS: 1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Guard self-test and scan under /bin/bash 3.2
+        run: |
+          /bin/bash --version | head -n 1
+          /bin/bash scripts/forbid_gnu_only.sh --self-test
+          /bin/bash scripts/forbid_gnu_only.sh
+
+      - name: Syntax of the vendored and CI shell scripts
+        run: |
+          # The vendored helpers must parse under /bin/bash 3.2; the bash-4 scripts are checked with the brew bash.
+          for f in scripts/_portable.sh scripts/forbid_gnu_only.sh; do
+            echo "/bin/bash -n $f"
+            /bin/bash -n "$f"
+          done
+          for f in scripts/forbid_th_utext_in_email.sh scripts/ci/*.sh scripts/ci/tests/*.sh ops/db-backup/*.sh; do
+            echo "bash -n $f"
+            bash -n "$f"
+          done
+
+      - name: Test tools (bash 4, PyYAML in a hash-pinned venv)
+        run: |
+          # The bash-4 CI tests (plan-decide-test.sh) call pt_require_bash4, so they need the brew bash first on PATH. The runner
+          # python3 is brew-managed (PEP 668) and ships no PyYAML, so a venv stays: pinned + hash-checked (macOS arm64 wheels
+          # cp310-cp315 + sdist of PyYAML 6.0.4); any mismatch or install failure fails the step.
+          set -eu
+          brew list bash >/dev/null 2>&1 || brew install bash
+          command -v jq >/dev/null || brew install jq
+          cat > "$RUNNER_TEMP/req.txt" <<'REQ'
+          pyyaml==6.0.4 \
+            --hash=sha256:e39017e1cef43d03b2ba427f60213e4b36dbc6fb092235fa3de3a510ce064d3c \
+            --hash=sha256:730788375056c43d3ac15bd894c9cd2fb7a931a38b302f408620c64b3ef176ed \
+            --hash=sha256:4d30c2f186612bd2f9f07c08a4c96721af59cfc8da3ec7cb27dfa2834e8bb019 \
+            --hash=sha256:9d4211f080920629a90c9e31c51e326fb70cfae38f18d4128b9913c23642bace \
+            --hash=sha256:7335809813ec838d9cd334b1744cda33deb141c9ef23a9c0df371c37980d3851 \
+            --hash=sha256:93da48af92c84c4236578e330a514ca324362c0bb62894d8d2343363ed57ff03 \
+            --hash=sha256:070c22b6f490d6cc30912be9fb9ab1af9c752769b39b53616f6510c3f038ee6a \
+            --hash=sha256:18ea9bda247857fc0de05181675dc116b54c1b04ca3db71de5d2108c882823b7 \
+            --hash=sha256:e24bf71af8a432d7808fabff134d38dfe16d3cbb41f2873bb4b1e42422de0a1a
+          REQ
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet --require-hashes --no-deps -r "$RUNNER_TEMP/req.txt"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
+
+      - name: CI script tests (no Docker or Testcontainers on macOS runners)
+        run: |
+          # GITHUB_PATH entries are prepended in order, so the brew bash precedes /bin/bash here.
+          bash --version | head -n 1
+          for t in scripts/ci/tests/*.sh scripts/forbid_th_utext_in_email.sh; do
+            echo "== $t"
+            bash "$t"
+          done

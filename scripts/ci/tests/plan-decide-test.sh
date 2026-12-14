@@ -6,6 +6,9 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../../_portable.sh
+source "$HERE/../../_portable.sh"
+pt_require_bash4   # declare -A below
 SCRIPT="$(cd "$(dirname "${1:-$HERE/../plan-decide.sh}")" && pwd)/$(basename "${1:-$HERE/../plan-decide.sh}")"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

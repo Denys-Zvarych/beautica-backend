@@ -347,6 +347,23 @@ jobs:
         with:
           persist-credentials: false
 
+      # Phase 659 (D6/D8): portable shell. shellcheck -S error over every tracked *.sh (.shellcheckrc: shell=bash), then the
+      # GNU-only guard. Both run the PR copy: like the th:utext bootstrap step they decide nothing, a failure only turns the gate
+      # red. The runner image ships shellcheck. Skipped with this job (mode none); ops-only PRs get the guard in db-backup-shellcheck.
+      - name: shellcheck (errors block)
+        timeout-minutes: 2
+        run: |
+          command -v shellcheck >/dev/null || { echo "::error::shellcheck is required (expected on the runner image)"; exit 1; }
+          files=()
+          while IFS= read -r -d '' f; do files+=("$f"); done < <(git ls-files -z '*.sh')
+          [ "${#files[@]}" -eq 0 ] || shellcheck -S error "${files[@]}"
+
+      - name: Portability guard (no GNU-only constructs, no home-path literals)
+        timeout-minutes: 2
+        run: |
+          bash scripts/forbid_gnu_only.sh --self-test
+          bash scripts/forbid_gnu_only.sh
+
       # The compile gate and the full build live here (not in plan, not twice): they are skipped
       # when nothing test-relevant changed.
       - name: Set up Java 21
@@ -468,6 +485,11 @@ jobs:
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           persist-credentials: false
+
+      # Phase 659: ops-only PRs are mode none, so the gates job (which also runs this guard) is skipped for them.
+      - name: Portability guard (no GNU-only constructs, no home-path literals)
+        timeout-minutes: 2
+        run: bash scripts/forbid_gnu_only.sh
 
       - name: shellcheck ops/db-backup/*.sh
         run: |
