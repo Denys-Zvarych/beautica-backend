@@ -382,6 +382,24 @@ class PushNotificationServiceTest {
     }
 
     @Test
+    @DisplayName("should omit apns-collapse-id when the tag is 33 two-byte chars (66 UTF-8 bytes, under 64 chars)")
+    void should_omitCollapseId_when_tagOver64BytesButUnder64Chars() throws Exception {
+        Message message = sendAndCapture(Map.of("notificationId", "\u00e9".repeat(33)));
+
+        assertThat(fieldJson(message, "apnsConfig")).doesNotContain("apns-collapse-id");
+    }
+
+    @Test
+    @DisplayName("should set apns-collapse-id when the tag is 32 two-byte chars (exactly 64 UTF-8 bytes)")
+    void should_setCollapseId_when_multibyteTagIsExactly64Bytes() throws Exception {
+        String tag = "\u00e9".repeat(32);
+
+        Message message = sendAndCapture(Map.of("notificationId", tag));
+
+        assertThat(fieldJson(message, "apnsConfig")).contains("apns-collapse-id");
+    }
+
+    @Test
     @DisplayName("should keep the Android config identical to the pre-change fixture when a tag exists")
     void should_keepAndroidConfigUnchanged_when_tagPresent() throws Exception {
         Message message = sendAndCapture(Map.of("notificationId", "n-1"));

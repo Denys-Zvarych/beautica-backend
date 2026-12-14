@@ -140,7 +140,11 @@ class ClientVersionPropertiesValidationTest {
             "https://evil.example/store",
             "https://play.google.com.evil.example/store",
             "javascript:alert(1)",
-            "https://play.google.com/store /x"})
+            "https://play.google.com/store /x",
+            "https://play.google.com/store\u001b/x",
+            "https://play.google.com/store\u0085/x",
+            "https://play.google.com/store\u0000/x",
+            "https://play.google.com/store\u00a0/x"})
     @DisplayName("store URL not on https://play.google.com/ fails boot")
     void should_failBoot_when_storeUrlNotPlay(String storeUrl) {
         with("0", "0", storeUrl).run(ctx -> assertThat(ctx).getFailure()
@@ -246,5 +250,48 @@ class ClientVersionPropertiesValidationTest {
     void should_failBoot_when_iosMinNegative() {
         withIos("-1", "0", APP_STORE_URL).run(ctx -> assertThat(ctx).getFailure()
                 .rootCause().hasMessageContaining("minBuildNumber"));
+    }
+
+    @Test
+    @DisplayName("ios min/latest exactly at the ceiling (2100000000) bind")
+    void should_bindIos_when_atCeiling() {
+        String max = String.valueOf(ClientVersionProperties.Ios.MAX_BUILD_NUMBER);
+
+        withIos(max, max, APP_STORE_URL).run(ctx -> {
+            assertThat(ctx).hasNotFailed();
+            assertThat(ctx.getBean(ClientVersionProperties.class).ios().latestBuildNumber())
+                    .isEqualTo(ClientVersionProperties.Ios.MAX_BUILD_NUMBER);
+        });
+    }
+
+    @Test
+    @DisplayName("ios latest-build-number above the ceiling fails boot")
+    void should_failBoot_when_iosLatestAboveCeiling() {
+        String overMax = String.valueOf(ClientVersionProperties.Ios.MAX_BUILD_NUMBER + 1);
+
+        withIos("0", overMax, APP_STORE_URL).run(ctx -> assertThat(ctx).getFailure()
+                .rootCause().hasMessageContaining("latestBuildNumber"));
+    }
+
+    @Test
+    @DisplayName("ios min-build-number above the ceiling fails boot")
+    void should_failBoot_when_iosMinAboveCeiling() {
+        String overMax = String.valueOf(ClientVersionProperties.Ios.MAX_BUILD_NUMBER + 1);
+
+        withIos(overMax, overMax, APP_STORE_URL).run(ctx -> assertThat(ctx).getFailure()
+                .rootCause().hasMessageContaining("minBuildNumber"));
+    }
+
+    @Test
+    @DisplayName("the effective ios values are logged once at startup at INFO")
+    void should_logEffectiveIosValues_when_contextStarts(CapturedOutput output) {
+        withIos("3", "7", APP_STORE_URL).withUserConfiguration(ClientVersionStartupLogger.class).run(ctx -> {
+            assertThat(ctx).hasNotFailed();
+
+            String expected = "configured=true, minBuildNumber=3, latestBuildNumber=7, storeUrl=" + APP_STORE_URL;
+
+            assertThat(output.getOut().lines().filter(line -> line.contains(expected)))
+                    .singleElement(InstanceOfAssertFactories.STRING).contains(" INFO ");
+        });
     }
 }
