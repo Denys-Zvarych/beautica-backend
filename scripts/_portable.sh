@@ -14,7 +14,7 @@
 #   pt_os (reads cached $_PT_OS)  linux | darwin | <uname -s lower-cased>
 #   pt_require_os <os> <why>    exit 2 with the message unless pt_os == <os>
 #   pt_require_bash4 [major]    exit 2 (brew hint) when bash < 4; `major` exists only so tests can simulate bash 3
-#   pt_timeout [--kill] <secs> cmd…   exit 124 on TERM-timeout, 137 on --kill timeout (run_all.sh depends on both)
+#   pt_timeout [--kill | --kill-after <s>] <secs> cmd…   exit 124 on TERM-timeout, 137 on --kill / KILL-escalation (run_all.sh depends on both)
 #   pt_sha256sum [file…]        prints "<hash>  <file>" (stdin when no file)
 #   pt_stat_size|pt_stat_mtime|pt_stat_mode|pt_stat_uid [-L] <path>   bytes | epoch s | octal (like %a) | numeric uid
 #   pt_have_sha256              true when a SHA-256 tool exists
@@ -62,34 +62,54 @@ pt_require_bash4() {
     return 0
 }
 
-# pt_timeout [--kill] <secs> cmd… — GNU timeout / gtimeout, else a perl watchdog (exit codes identical).
+# pt_timeout [--kill | --kill-after <s>] <secs> cmd… — GNU timeout / gtimeout, else a perl watchdog (exit codes identical).
+# --kill-after <s>: TERM at <secs>, then KILL <s> seconds later if the child is still alive (exit 124 when TERM was enough).
 pt_timeout() {
-    local kill=0
-    if [ "${1:-}" = "--kill" ]; then kill=1; shift; fi
-    local secs="${1:?pt_timeout [--kill] <secs> cmd…}"
+    local kill=0 ka=""
+    while :; do
+        case "${1:-}" in
+            --kill) kill=1; shift ;;
+            --kill-after) ka="${2:?pt_timeout --kill-after <s> <secs> cmd…}"; shift 2 ;;
+            *) break ;;
+        esac
+    done
+    local secs="${1:?pt_timeout [--kill | --kill-after <s>] <secs> cmd…}"
     shift
     if [ "$_PT_OS" = "linux" ]; then
         # --preserve-status: uutils timeout (ubuntu-26.04) exits 124 on a KILL otherwise; GNU already returns 137 (R26)
-        if [ "$kill" = 1 ]; then timeout --preserve-status --signal=KILL "$secs" "$@"; else timeout "$secs" "$@"; fi
+        if [ "$kill" = 1 ]; then timeout --preserve-status --signal=KILL "$secs" "$@"
+        elif [ -n "$ka" ]; then timeout --kill-after="$ka" "$secs" "$@"
+        else timeout "$secs" "$@"; fi
         return $?
     fi
     if command -v gtimeout >/dev/null 2>&1; then
-        if [ "$kill" = 1 ]; then gtimeout --preserve-status --signal=KILL "$secs" "$@"; else gtimeout "$secs" "$@"; fi
+        if [ "$kill" = 1 ]; then gtimeout --preserve-status --signal=KILL "$secs" "$@"
+        elif [ -n "$ka" ]; then gtimeout --kill-after="$ka" "$secs" "$@"
+        else gtimeout "$secs" "$@"; fi
         return $?
     fi
     perl -e '
-        my ($sig, $secs, @cmd) = @ARGV;
+        my ($sig, $ka, $secs, @cmd) = @ARGV;
         my $pid = fork();
         defined $pid or exit 125;
-        if (!$pid) { exec { $cmd[0] } @cmd; exit 127; }
-        my $timed_out = 0;
-        $SIG{ALRM} = sub { $timed_out = 1; kill $sig, $pid; };
+        # child leads its own process group so a timeout reaches grandchildren too (GNU timeout does the same)
+        if (!$pid) { setpgrp(0, 0); exec { $cmd[0] } @cmd; exit 127; }
+        setpgrp($pid, $pid);
+        my $timed_out = 0; my $killed = 0;
+        my $fwd = sub { kill "TERM", -$pid; kill "TERM", $pid; exit 143; };
+        $SIG{TERM} = $fwd; $SIG{INT} = sub { kill "INT", -$pid; kill "INT", $pid; exit 130; };
+        $SIG{ALRM} = sub {
+            if (!$timed_out) {
+                $timed_out = 1; kill $sig, -$pid; kill $sig, $pid;
+                if ($sig eq "TERM" && $ka ne "") { alarm $ka; }
+            } else { $killed = 1; kill "KILL", -$pid; kill "KILL", $pid; }
+        };
         alarm $secs;
-        waitpid($pid, 0);
+        while (waitpid($pid, 0) < 0) { last unless $!{EINTR}; }
         my $st = $?;
-        if ($timed_out) { exit($sig eq "KILL" ? 137 : 124); }
+        if ($timed_out) { exit($sig eq "KILL" || $killed ? 137 : 124); }
         exit($st & 127 ? 128 + ($st & 127) : $st >> 8);
-    ' "$([ "$kill" = 1 ] && echo KILL || echo TERM)" "$secs" "$@"
+    ' "$([ "$kill" = 1 ] && echo KILL || echo TERM)" "$ka" "$secs" "$@"
 }
 
 pt_sha256sum() {
