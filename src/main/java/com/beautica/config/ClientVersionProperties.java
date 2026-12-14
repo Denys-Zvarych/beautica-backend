@@ -56,8 +56,8 @@ public record ClientVersionProperties(@Valid @NotNull Android android, @Valid Io
         /** Google Play's maximum {@code versionCode}; anything above is a typo, never a real build. */
         public static final int MAX_VERSION_CODE = 2_100_000_000;
 
-        /** Absolute Play URL only; no whitespace, so a CR/LF can never reach the client. */
-        static final String STORE_URL_REGEX = "^https://play\\.google\\.com/\\S*$";
+        /** Absolute Play URL only; printable ASCII only (no whitespace, control or Unicode separators), so a CR/LF or ESC can never reach the client. */
+        static final String STORE_URL_REGEX = "^https://play\\.google\\.com/[\\x21-\\x7E]*$";
 
         @AssertTrue(message = "APP_ANDROID_LATEST_VERSION_CODE (app.client-version.android.latest-version-code) must be"
                 + " >= APP_ANDROID_MIN_VERSION_CODE (app.client-version.android.min-version-code); a min above latest"
