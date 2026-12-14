@@ -8,7 +8,7 @@
 #   * .claude/settings.json hook commands                                                 -> all rules
 #   * *.py, *.mjs, .claude/**, CLAUDE.md, ARCHITECTURE-*.md                                               -> absolute home paths only
 #   Skipped: comment lines and trailing comments, `adb shell` lines (/proc is the device's), scripts/_portable.sh (the
-#   one file allowed to branch on the OS), this guard, its test and portable.test.sh (tests of the OS-branch lib), nested repos (a dir with its own .git), build dirs.
+#   one file allowed to branch on the OS), this guard, its test and portable.test.sh (tests of the OS-branch lib), nested repos (a dir with its own .git), build dirs, and (inside a git work tree) every git-ignored path.
 #
 # WHAT IT FLAGS (id in brackets; every id has a planted line in --self-test)
 #   sed-i  sed -i without an attached suffix / --in-place        date-d  date -d / --date        readlink-f  readlink -f
@@ -18,6 +18,8 @@
 #   mktemp-t  mktemp -t / --long      getent  fuser  ip  apt (a file holding `command -v <cmd>` is exempt for that cmd: capability check)   utf8 (C.UTF-8)
 #   uname  shebang (#!/bin/bash)      regex-esc  \s \d \w \+ \? \| in grep/sed without -E/-F
 #   regex-bound  a regex repeat bound above 255 (BSD regcomp limit)
+#   sed-zero-addr  sed '0,/re/' address   sed-repl-newline  \n in an s/…/…/ replacement ('/' delimiter only)   touch-d  touch -d / --date
+#   awk-slash-class  `/` inside [...] in an awk /regex/ literal (escape as \/)   grep-Z  grep -Z (BSD: decompress; use --null)
 #   home-path  /home/<user> or /Users/<user> literal
 #   bash4  declare -A/-n, local -n, mapfile, readarray, ${x,,} ${x^^}, &>>, |&, wait -n, coproc, ${x@Q}, ${a[-1]}
 #          in a file that does not call pt_require_bash4 / _require_bash4, or that is listed in scripts/.bash32_manifest
@@ -44,6 +46,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -173,6 +176,36 @@ def r_sed_i(line):
 def r_date_d(line):
     return any_call(line, "date", lambda tl: any(
         re.fullmatch(r"-d([\"'$@].*)?", t) or re.fullmatch(r"--date(=.*)?", t) for t in tl))
+
+
+@rule("sed-zero-addr", "sed '0,/a/s//b/' file.txt")
+def r_sed_zero_addr(line):
+    # GNU-only `0,/re/` first-match address; BSD sed rejects address 0. Line-level: also catches `sed` inside an eval'd string.
+    return bool(re.search(r"\bsed\b", line) and re.search(r"""(?:^|[\s'"{;])0,\s*[/\\]""", line))
+
+
+@rule("sed-repl-newline", "sed 's/a/b\\nc/' file.txt")
+def r_sed_repl_newline(line):
+    # `\n` in the replacement half of s/…/…/ is a newline on GNU sed, a literal `n` on BSD sed. Only the `/` delimiter is covered.
+    return bool(re.search(r"\bsed\b", line) and re.search(r"\bs/(?:[^/\\]|\\.)*/[^/]*?\\+n", line))
+
+
+@rule("touch-d", "touch -d '30 days ago' file.txt")
+def r_touch_d(line):
+    return any_call(line, "touch", lambda tl: any(
+        re.fullmatch(r"-[A-Za-z]*d([\"'$@].*)?", t) or re.fullmatch(r"--date(=.*)?", t) for t in tl))
+
+
+@rule("awk-slash-class", "awk '$0 ~ /^[/][/]/ { next }' f")
+def r_awk_slash_class(line):
+    # one-true-awk (macOS) ends a /regex/ literal at a `/` inside `[...]`; gawk/mawk accept it. Fix: escape it as `\\/`.
+    return bool(re.search(r"(?:~\s|\(\s*|,\s*|^\s*)/[^/\s']*?\[\^?[^\]\s\\]*?/[^\]\s]*?\][^/\s]*?/", line))
+
+
+@rule("grep-Z", "grep -rlZ x .")
+def r_grep_z(line):
+    # BSD grep -Z means decompress (GNU: --null). `git grep`, zgrep and rg are not command-position `grep`.
+    return any_call(line, "e?grep", lambda tl: any(re.fullmatch(r"-[A-Za-z]*Z[A-Za-z]*", t) for t in tl))
 
 
 @rule("readlink-f", "p=$(readlink -f /tmp/x)")
@@ -379,7 +412,31 @@ def is_bash_file(path, name):
     return first.startswith(b"#!") and b"bash" in first
 
 
+def git_files(root):
+    """Inside a git work tree: tracked + untracked-but-not-ignored files (`git ls-files -co --exclude-standard`), so
+    gitignored generated files (e.g. ios/Flutter/flutter_export_environment.sh) are never scanned. None = not a work tree."""
+    if not os.path.exists(os.path.join(root, ".git")):
+        return None
+    try:
+        r = subprocess.run(["git", "-C", root, "ls-files", "-z", "-co", "--exclude-standard"],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False)
+    except OSError:
+        return None
+    if r.returncode != 0:
+        return None
+    return sorted(set(os.fsdecode(x) for x in r.stdout.split(b"\0") if x))
+
+
 def walk(root):
+    listed = git_files(root)
+    if listed is not None:
+        for rel in listed:
+            if any(part in SKIP_DIRS for part in rel.split("/")[:-1]):
+                continue
+            path = os.path.join(root, rel)
+            if os.path.isfile(path):
+                yield path
+        return
     for dp, dns, fns in os.walk(root):
         keep = []
         for d in sorted(dns):
@@ -631,7 +688,12 @@ def self_test():
         clean = "\n".join([
             "#!/usr/bin/env bash",
             "# sed -i 's/a/b/' commented; /proc/1; timeout 5 x; C.UTF-8; /home/someuser",
-            "sed -i.bak -e 's/a/b/' f && rm -f f.bak",
+            "sed -i.bak -e 's/a/b/' f; rm -f f.bak",
+            "sed -n '10,/re/p' f; sed '/a/,/b/d' f; sed 's/\\n/ /' f",
+            "perl -pi -e 's/a/b\\nc/' f",
+            "awk '$0 ~ /^\\/\\// { next }' f; grep '[/]' f; sed 's|[^/]*$||' f",
+            "grep --null -l x .; git grep -z x; zgrep -l x f.gz",
+            "touch -t 202001010000 f; touch f; perl -e 'utime 1,1,$ARGV[0]' f",
             "tr '[:upper:]' '[:lower:]' <<<\"$x\"",
             "d=$(mktemp \"${TMPDIR:-/tmp}/x.XXXXXX\")",
             "grep -E '[[:space:]]+x|y' f; grep -F 'a\\+b' f; sed -E 's/a|b/c/' f",
@@ -696,6 +758,27 @@ def self_test():
             fails.append("bash4 not flagged for a .bash32_manifest file that calls pt_require_bash4")
         os.remove(os.path.join(sd, ".bash32_manifest"))
         os.remove(os.path.join(sd, "plant_bash4.sh"))
+        # git work tree: a gitignored file holding a hit is NOT reported; un-ignored it IS (the walk is `git ls-files -co`)
+        if shutil.which("git"):
+            gt = tempfile.mkdtemp(prefix="gnu_only_git_")
+            try:
+                os.makedirs(os.path.join(gt, "scripts"))
+                subprocess.run(["git", "-C", gt, "init", "-q"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                open(os.path.join(gt, "scripts", ".gnu_only_allow"), "w").close()
+                with open(os.path.join(gt, "scripts", "gen.sh"), "w") as f:
+                    f.write("#!/usr/bin/env bash\ncd /home/someuser/proj\n")
+                with open(os.path.join(gt, ".gitignore"), "w") as f:
+                    f.write("scripts/gen.sh\n")
+                v, _, _, _ = evaluate(gt)
+                planted += 1
+                if any(x[0] == "scripts/gen.sh" for x in v):
+                    fails.append("gitignored file with a hit was reported")
+                os.remove(os.path.join(gt, ".gitignore"))
+                v, _, _, _ = evaluate(gt)
+                if not any(x[0] == "scripts/gen.sh" and x[2] == "home-path" for x in v):
+                    fails.append("un-ignored file with a hit was not reported")
+            finally:
+                shutil.rmtree(gt, ignore_errors=True)
         # extension-less bash-shebang file is scanned
         w("scripts/noext", "#!/usr/bin/env bash\ntimeout 5 x\n")
         v, _, _, _ = evaluate(tmp)
