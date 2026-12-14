@@ -89,12 +89,15 @@ jobs:
           REQ
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --quiet --require-hashes --only-binary=:all: --no-deps -r "$RUNNER_TEMP/req.txt"
-          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          # GITHUB_PATH entries are prepended in file order, so the LAST line wins PATH: brew first, venv last, otherwise brew's
+          # own python3 (no PyYAML) shadows the venv python3 and plan-select-parity-test.sh dies with "PyYAML required".
           echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
 
       - name: CI script tests (no Docker or Testcontainers on macOS runners)
         run: |
-          # GITHUB_PATH entries are prepended in order, so the brew bash precedes /bin/bash here.
+          # GITHUB_PATH entries are prepended in order (last wins): venv python3, then brew bash, then /bin/bash.
+          python3 -c 'import yaml; print("PyYAML", yaml.__version__, "via", __import__("sys").executable)'
           bash --version | head -n 1
           for t in scripts/ci/tests/*.sh scripts/forbid_th_utext_in_email.sh; do
             echo "== $t"
