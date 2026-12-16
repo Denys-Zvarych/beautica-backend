@@ -93,7 +93,7 @@ public class PhoneOtpService {
 
     /** {@code result} tag of {@value #VERIFY_METRIC}. */
     enum VerifyResult {
-        OK, INVALID, EXHAUSTED, DAILY_CAP;
+        OK, INVALID, EXHAUSTED, DAILY_CAP, UNAVAILABLE;
 
         String tag() {
             return name().toLowerCase(Locale.ROOT);
@@ -475,7 +475,10 @@ public class PhoneOtpService {
      * returns {@code false}. One result for every failure, so the caller answers with one generic error (no oracle).
      * Joins the caller's transaction (the used flag commits with the caller's own write).
      */
-    @Transactional
+    // noRollbackFor: nothing is written in this scope before the PhoneOtpStoreUnavailableException (reads only). Without
+    // it the participating transaction is marked rollback-only and the password-reset caller's noRollbackFor =
+    // VerificationException commit throws UnexpectedRollbackException (500). AUTH-96.
+    @Transactional(noRollbackFor = PhoneOtpStoreUnavailableException.class)
     public boolean consumeCode(String phone, String code, PhoneOtpPurpose purpose) {
         requireOwnerMatchesPurpose(purpose, null);
         Instant now = clock.instant();
@@ -493,7 +496,7 @@ public class PhoneOtpService {
      * issued to {@code userId} for {@code phone} is considered, so one account can never redeem another account's
      * PHONE_ADD / PHONE_CHANGE code (the other account's row is invisible here and counts as "no code").
      */
-    @Transactional
+    @Transactional(noRollbackFor = PhoneOtpStoreUnavailableException.class)
     public boolean consumeCode(String phone, String code, PhoneOtpPurpose purpose, UUID userId) {
         requireOwnerMatchesPurpose(purpose, userId);
         Instant now = clock.instant();
@@ -520,8 +523,14 @@ public class PhoneOtpService {
                 .findTopByPhoneAndPurposeAndUserIdAndUsedFalseAndExpiresAtAfterOrderByIdDesc(
                         phone, purpose, userId, clock.instant());
         active.ifPresent(otp -> {
-            if (attemptRecorder.reserveAttempt(otp.getId(), maxVerifyAttempts)) {
-                attemptRecorder.recordMismatch(otp.getId(), maxVerifyAttempts, clientNetwork.current());
+            switch (attemptRecorder.reserveAttempt(otp.getId(), maxVerifyAttempts)) {
+                case RESERVED -> attemptRecorder.recordMismatch(otp.getId(), maxVerifyAttempts, clientNetwork.current());
+                case REFUSED -> { }
+                case UNAVAILABLE -> {
+                    // AUTH-96: nothing counted on the code, so a wrong password must not answer 400 (password oracle).
+                    countVerify(purpose, VerifyResult.UNAVAILABLE);
+                    throw new PhoneOtpStoreUnavailableException();
+                }
             }
         });
         return active.isPresent();
@@ -567,9 +576,17 @@ public class PhoneOtpService {
             return false;
         }
         Long otpId = active.get().getId();
-        if (!attemptRecorder.reserveAttempt(otpId, maxVerifyAttempts)) {
-            countVerify(purpose, VerifyResult.EXHAUSTED);
-            return false;
+        switch (attemptRecorder.reserveAttempt(otpId, maxVerifyAttempts)) {
+            case RESERVED -> { }
+            case REFUSED -> {
+                countVerify(purpose, VerifyResult.EXHAUSTED);
+                return false;
+            }
+            case UNAVAILABLE -> {
+                // AUTH-96: fail closed (no compare, caller's tx rolls back, code not burnt) but answer 503.
+                countVerify(purpose, VerifyResult.UNAVAILABLE);
+                throw new PhoneOtpStoreUnavailableException();
+            }
         }
         byte[] candidate = sha256Hex(code).getBytes(StandardCharsets.UTF_8);
         byte[] stored = active.get().getCodeHash().getBytes(StandardCharsets.UTF_8);

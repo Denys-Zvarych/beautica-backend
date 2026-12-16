@@ -3,6 +3,7 @@ package com.beautica.auth;
 import com.beautica.auth.dto.VerifyPasswordResetOtpRequest;
 import com.beautica.auth.phoneotp.PhoneOtpPurpose;
 import com.beautica.auth.phoneotp.PhoneOtpService;
+import com.beautica.auth.phoneotp.PhoneOtpStoreUnavailableException;
 import com.beautica.common.util.UaMobilePhone;
 import com.beautica.common.exception.VerificationException;
 import com.beautica.config.PasswordResetOtpPolicyConfig;
@@ -10,6 +11,8 @@ import com.beautica.user.PasswordResetTicket;
 import com.beautica.user.PasswordResetTicketRepository;
 import com.beautica.user.User;
 import com.beautica.user.UserRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -54,6 +57,8 @@ import java.util.UUID;
  */
 @Component
 public class PasswordResetOtpProcessor {
+
+    private static final Logger log = LoggerFactory.getLogger(PasswordResetOtpProcessor.class);
 
     // Fixed same-length decoy for the unknown-email path so it performs the same hashOtp +
     // MessageDigest.isEqual work a real user would, closing the timing oracle (found vs
@@ -137,7 +142,16 @@ public class PasswordResetOtpProcessor {
             decoyCompare();
             throw new VerificationException(VerificationException.Code.INVALID_CODE);
         }
-        if (!phoneOtpService.consumeCode(phone.get(), code, PhoneOtpPurpose.PASSWORD_RESET)) {
+        boolean redeemed;
+        try {
+            redeemed = phoneOtpService.consumeCode(phone.get(), code, PhoneOtpPurpose.PASSWORD_RESET);
+        } catch (PhoneOtpStoreUnavailableException e) {
+            // AUTH-96 / AUTH-12: a 503 here would reveal an existing SMS-channel account; answer the unknown-number
+            // decoy. Not counted toward the reset lockout (the code was neither compared nor burnt).
+            log.warn("Password-reset OTP store unavailable: {}", e.getClass().getSimpleName());
+            throw new VerificationException(VerificationException.Code.INVALID_CODE);
+        }
+        if (!redeemed) {
             // Same resend-surviving cumulative bound as the emailed code (commits through noRollbackFor): the per-code
             // cap alone would let a fresh SMS every window reopen the guess budget.
             registerCumulativeFailure(user);
