@@ -295,6 +295,18 @@ sentry:
     minimum-breadcrumb-level: info
 
 app:
+  # Phase 667 (REL-30): in-app Postgres slow-write probe -> ERROR (service=postgres) -> Sentry issue e-mail.
+  # Every key is env-overridable per environment (APP_DB_LATENCY_MONITOR_*); sentry-cron-slug blank = no check-ins.
+  db-latency-monitor:
+    enabled: true
+    interval-ms: 60000
+    initial-delay-ms: 120000
+    commit-slow-ms: 1000
+    window: 5
+    trips: 3
+    checkpoint-sync-alert-ms: 5000
+    recovery-probes: 10
+    sentry-cron-slug: ""
   # Phase 627 (MED-71): retry job for private (client-note) blob deletes the after-commit fast path did not confirm.
   # Both values are the defaults; override per environment only if needed.
   private-blob-purge:
