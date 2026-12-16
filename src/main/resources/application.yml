@@ -641,6 +641,14 @@ app:
       token: ${SMSCLUB_TOKEN:}
       sender-name: ${SMSCLUB_SENDER_NAME:Beauty}
       base-url: ${SMSCLUB_BASE_URL:https://im.smsclub.mobi/sms/send}
+      # Phase 669 — daily balance check (SmsClubBalanceMonitor, smsclub mode only): ERROR smsclub/balance_low below the
+      # threshold (UAH), Sentry e-mails the owner. SMSCLUB_BALANCE_URL is a test override only — never set it on Railway.
+      balance-url: ${SMSCLUB_BALANCE_URL:https://im.smsclub.mobi/sms/balance}
+      balance-alert-enabled: ${SMSCLUB_BALANCE_ALERT_ENABLED:true}
+      balance-alert-threshold-uah: ${SMSCLUB_BALANCE_ALERT_THRESHOLD_UAH:300}
+      # Read by the @Scheduled placeholder on SmsClubBalanceMonitor (no properties field). `-` disables the cron; prefer
+      # SMSCLUB_BALANCE_ALERT_ENABLED=false.
+      balance-alert-cron: ${SMSCLUB_BALANCE_ALERT_CRON:0 0 9 * * *}
       connect-timeout: 3s
       read-timeout: 5s
       lifetime-minutes: 60       # booking / reminder / review SMS

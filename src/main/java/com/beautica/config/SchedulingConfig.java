@@ -40,6 +40,8 @@ public class SchedulingConfig {
      * constant is simpler than adding a one-field config class for a single ops-tunable number that
      * has never needed tuning in this codebase. Phase 627 adds a 10th job, {@code PrivateBlobPurgeRetryJob}
      * (5-minute fixed delay, short DB transactions, R2 call outside any transaction); pool size unchanged.
+     * Phase 669 adds an 11th job, {@code SmsClubBalanceMonitor} (daily 09:00 Europe/Kyiv cron, one short HTTP read
+     * of the SMSClub balance, smsclub mode only); pool size unchanged.
      */
     private static final int SCHEDULER_POOL_SIZE = 4;
 

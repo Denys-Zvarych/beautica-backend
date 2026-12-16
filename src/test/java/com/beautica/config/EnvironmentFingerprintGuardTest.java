@@ -1804,6 +1804,39 @@ class EnvironmentFingerprintGuardTest {
     }
 
     @Test
+    @DisplayName("phase 669 R4: staging smsclub + token + overridden URLs fails naming each staging rule, no value echoed")
+    void should_failStaging_when_smsClubUrlsOverriddenWithToken() {
+        MockEnvironment env = stagingEnv().withProperty("SMSCLUB_TOKEN", SMSCLUB_TOKEN)
+                .withProperty("app.sms.smsclub.base-url", "http://evil-zq.example/sms/send")
+                .withProperty("app.sms.smsclub.balance-url", "http://evil-zq.example/sms/balance");
+
+        assertThatThrownBy(() -> run(env, DeployEnvironment.STAGING, SmsMode.SMSCLUB))
+                .hasMessageContaining("rule staging-smsclub-base-url")
+                .hasMessageContaining("rule staging-smsclub-balance-url")
+                .message().doesNotContain("evil-zq.example");
+    }
+
+    @Test
+    @DisplayName("phase 669 R4: staging smsclub + token + default URLs passes")
+    void should_passStaging_when_smsClubUrlsAreDefaults() {
+        MockEnvironment env = stagingEnv().withProperty("SMSCLUB_TOKEN", SMSCLUB_TOKEN)
+                .withProperty("app.sms.smsclub.base-url", "https://im.smsclub.mobi/sms/send")
+                .withProperty("app.sms.smsclub.balance-url", "https://im.smsclub.mobi/sms/balance");
+
+        assertThatCode(() -> run(env, DeployEnvironment.STAGING, SmsMode.SMSCLUB)).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("phase 669 R4: staging capture + WireMock URLs stays unpinned and passes")
+    void should_passStaging_when_captureModeUsesWireMockUrls() {
+        MockEnvironment env = stagingEnv()
+                .withProperty("app.sms.smsclub.base-url", "http://127.0.0.1:8089/sms/send")
+                .withProperty("app.sms.smsclub.balance-url", "http://127.0.0.1:8089/sms/balance");
+
+        assertThatCode(() -> run(env, DeployEnvironment.STAGING, SmsMode.CAPTURE)).doesNotThrowAnyException();
+    }
+
+    @Test
     @DisplayName("phase 439: prod-smsclub-sender-blank — an explicitly blank sender name fails; unset uses the default")
     void should_fail_when_prodSmsClubSenderIsBlank() {
         MockEnvironment raw = prodEnv().withProperty("SMSCLUB_TOKEN", SMSCLUB_TOKEN).withProperty("SMSCLUB_SENDER_NAME", "");
@@ -1841,6 +1874,34 @@ class EnvironmentFingerprintGuardTest {
                 .withProperty("app.sms.smsclub.base-url", "https://im.smsclub.mobi/sms/send");
 
         assertThatCode(() -> run(env, DeployEnvironment.PROD, SmsMode.SMSCLUB)).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("phase 669: prod-smsclub-balance-url — any balance endpoint other than the SMSClub one fails, no value echoed")
+    void should_failProdBoot_when_smsClubBalanceUrlOverridden() {
+        MockEnvironment env = prodEnv().withProperty("SMSCLUB_TOKEN", SMSCLUB_TOKEN)
+                .withProperty("app.sms.smsclub.balance-url", "https://evil.example/sms/balance");
+
+        assertThatThrownBy(() -> run(env, DeployEnvironment.PROD, SmsMode.SMSCLUB))
+                .hasMessageContaining("rule prod-smsclub-balance-url")
+                .message().doesNotContain("evil.example");
+    }
+
+    @Test
+    @DisplayName("phase 669: prod-smsclub-balance-url — the default balance URL passes in prod")
+    void should_pass_when_prodSmsClubBalanceUrlIsTheRealEndpoint() {
+        MockEnvironment env = prodEnv().withProperty("SMSCLUB_TOKEN", SMSCLUB_TOKEN)
+                .withProperty("app.sms.smsclub.balance-url", "https://im.smsclub.mobi/sms/balance");
+
+        assertThatCode(() -> run(env, DeployEnvironment.PROD, SmsMode.SMSCLUB)).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("phase 669: a WireMock balance URL passes on staging")
+    void should_pass_when_stagingUsesWireMockBalanceUrl() {
+        MockEnvironment env = stagingEnv().withProperty("app.sms.smsclub.balance-url", "http://127.0.0.1:8089/sms/balance");
+
+        assertThatCode(() -> run(env, DeployEnvironment.STAGING, SmsMode.CAPTURE)).doesNotThrowAnyException();
     }
 
     @Test

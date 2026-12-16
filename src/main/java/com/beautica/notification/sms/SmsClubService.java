@@ -96,6 +96,20 @@ public class SmsClubService implements SmsService {
         if (lifetimeMinutes != null && lifetimeMinutes <= 0) {
             throw new IllegalStateException("app.sms.smsclub lifetime must be positive");
         }
+        this.restClient = restClientBuilder.requestFactory(requestFactory(properties)).build();
+        this.baseUrl = properties.getBaseUrl();
+        this.token = properties.getToken();
+        this.senderName = properties.getSenderName();
+        this.lifetimeMinutes = lifetimeMinutes;
+        this.stagingDailyCap = stagingDailyCap;
+        this.recipientInvalidSpikeAlarm = recipientInvalidSpikeAlarm;
+    }
+
+    /**
+     * The JDK request factory shared with {@link SmsClubBalanceClient}: HTTP/1.1, redirects never followed, explicit
+     * connect / read timeouts from {@code properties}, no retries.
+     */
+    static JdkClientHttpRequestFactory requestFactory(SmsClubProperties properties) {
         HttpClient httpClient = HttpClient.newBuilder()
                 .version(HttpClient.Version.HTTP_1_1)
                 .followRedirects(HttpClient.Redirect.NEVER)
@@ -105,13 +119,7 @@ public class SmsClubService implements SmsService {
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
         requestFactory.setReadTimeout(OutboundTimeouts.requirePositive(
                 "app.sms.smsclub.read-timeout", properties.getReadTimeout()));
-        this.restClient = restClientBuilder.requestFactory(requestFactory).build();
-        this.baseUrl = properties.getBaseUrl();
-        this.token = properties.getToken();
-        this.senderName = properties.getSenderName();
-        this.lifetimeMinutes = lifetimeMinutes;
-        this.stagingDailyCap = stagingDailyCap;
-        this.recipientInvalidSpikeAlarm = recipientInvalidSpikeAlarm;
+        return requestFactory;
     }
 
     @Override
