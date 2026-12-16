@@ -1,5 +1,9 @@
 package com.beautica.notification.service;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.beautica.booking.entity.Booking;
 import com.beautica.booking.repository.BookingRepository;
 import com.beautica.notification.crypto.OutboxPayloadCipher;
@@ -12,7 +16,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.mockito.Spy;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.slf4j.LoggerFactory;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -109,6 +115,20 @@ class NotificationOutboxDrainWorkerTest {
         lenient().when(visitResolver.resolve(any(Booking.class), anyMap()))
                 .thenAnswer(inv -> BookingVisit.single(inv.getArgument(0)));
         lenient().when(requestDecisionLoader.load(any())).thenReturn(RequestDecisionLoader.Snapshot.EMPTY);
+    }
+
+    private final Logger workerLogger = (Logger) LoggerFactory.getLogger(NotificationOutboxDrainWorker.class);
+    private final ListAppender<ILoggingEvent> logAppender = new ListAppender<>();
+
+    @BeforeEach
+    void attachLogAppender() {
+        logAppender.start();
+        workerLogger.addAppender(logAppender);
+    }
+
+    @AfterEach
+    void detachLogAppender() {
+        workerLogger.detachAppender(logAppender);
     }
 
     // ── Helper ────────────────────────────────────────────────────────────────
@@ -1621,5 +1641,96 @@ class NotificationOutboxDrainWorkerTest {
 
         assertThat(row.getStatus()).isEqualTo(OutboxStatus.SENT);
         verify(notificationService).notifyMasterOfProviderReschedule(booking, null);
+    }
+
+    // ── Phase 668 D5: dead-letter ERROR ───────────────────────────────────────
+
+    private List<String> errorLines() {
+        return logAppender.list.stream().filter(e -> e.getLevel() == Level.ERROR)
+                .map(ILoggingEvent::getFormattedMessage).toList();
+    }
+
+    @Test
+    @DisplayName("Phase 668: attempts 1 and 2 of a failing dispatch log no ERROR")
+    void should_logNoError_when_failingDispatchBelowMaxAttempts() {
+        for (int attempts = 0; attempts < 2; attempts++) {
+            UUID bookingId = UUID.randomUUID();
+            NotificationOutboxEntry row = entry(OutboxEventType.NEW_BOOKING, attempts, null, bookingId);
+            Booking booking = mock(Booking.class);
+            when(outboxRepository.claimPendingBatch(50)).thenReturn(List.of(row));
+            when(booking.getId()).thenReturn(bookingId);
+            when(bookingRepository.findAllByIdsWithGraph(anyList())).thenReturn(List.of(booking));
+            doThrow(new RuntimeException("boom")).when(notificationService)
+                    .notifyNewBooking(BookingVisit.single(booking));
+
+            worker.drain();
+        }
+
+        assertThat(errorLines()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Phase 668: attempt 3 on the loop-catch path logs exactly one outbox/dead_letter ERROR without id or error text")
+    void should_logOneDeadLetterError_when_loopCatchPathReachesMaxAttempts() {
+        UUID bookingId = UUID.randomUUID();
+        NotificationOutboxEntry row = entry(OutboxEventType.NEW_BOOKING, 2, null, bookingId);
+        Booking booking = mock(Booking.class);
+        when(outboxRepository.claimPendingBatch(50)).thenReturn(List.of(row));
+        when(booking.getId()).thenReturn(bookingId);
+        when(bookingRepository.findAllByIdsWithGraph(anyList())).thenReturn(List.of(booking));
+        doThrow(new RuntimeException("secret-provider-text")).when(notificationService)
+                .notifyNewBooking(BookingVisit.single(booking));
+
+        worker.drain();
+
+        assertThat(errorLines()).singleElement().satisfies(line -> {
+            assertThat(line).contains("service=outbox", "op=dispatch", "reason=dead_letter",
+                    "event=NEW_BOOKING", "attempts=3");
+            assertThat(line).doesNotContain("secret-provider-text").doesNotContain(String.valueOf(row.getId()));
+        });
+        assertThat(logAppender.list).filteredOn(e -> e.getLevel() == Level.ERROR).singleElement()
+                .satisfies(e -> assertThat(e.getMDCPropertyMap())
+                        .containsEntry("ext_call_service", "outbox").containsEntry("ext_call_reason", "dead_letter"));
+        assertThat(logAppender.list).filteredOn(e -> e.getLevel() == Level.WARN)
+                .anyMatch(e -> e.getFormattedMessage().contains("attempt 3/3: RuntimeException"));
+    }
+
+    @Test
+    @DisplayName("Phase 668: attempt 3 on the failedAttempt path (push prepare throws) logs exactly one dead_letter ERROR")
+    void should_logOneDeadLetterError_when_failedAttemptPathReachesMaxAttempts() {
+        NotificationOutboxEntry pushEntry = entry(OutboxEventType.INAPP_PUSH, 2, null, UUID.randomUUID());
+        when(outboxRepository.claimPendingBatch(50)).thenReturn(List.of(pushEntry));
+        when(bookingRepository.findAllByIdsWithGraph(anyList())).thenReturn(List.of());
+        when(inAppPushDispatcher.prepare(any())).thenThrow(new IllegalStateException("boom"));
+
+        worker.drain();
+
+        assertThat(errorLines()).singleElement().satisfies(line -> {
+            assertThat(line).contains("reason=dead_letter", "event=INAPP_PUSH", "attempts=3");
+            assertThat(line).doesNotContain(String.valueOf(pushEntry.getId()));
+        });
+    }
+
+    @Test
+    @DisplayName("Phase 668: a batch of two rows reaching DEAD logs exactly one dead_letter ERROR per row")
+    void should_logOneErrorPerRow_when_batchHasTwoDeadRows() {
+        UUID firstId = UUID.randomUUID();
+        UUID secondId = UUID.randomUUID();
+        NotificationOutboxEntry first = entry(OutboxEventType.NEW_BOOKING, 2, null, firstId);
+        NotificationOutboxEntry second = entry(OutboxEventType.NEW_BOOKING, 2, null, secondId);
+        Booking firstBooking = mock(Booking.class);
+        Booking secondBooking = mock(Booking.class);
+        when(firstBooking.getId()).thenReturn(firstId);
+        when(secondBooking.getId()).thenReturn(secondId);
+        when(outboxRepository.claimPendingBatch(50)).thenReturn(List.of(first, second));
+        when(bookingRepository.findAllByIdsWithGraph(anyList())).thenReturn(List.of(firstBooking, secondBooking));
+        doThrow(new RuntimeException("boom")).when(notificationService).notifyNewBooking(BookingVisit.single(firstBooking));
+        doThrow(new RuntimeException("boom")).when(notificationService).notifyNewBooking(BookingVisit.single(secondBooking));
+
+        worker.drain();
+
+        assertThat(first.getStatus()).isEqualTo(OutboxStatus.DEAD);
+        assertThat(second.getStatus()).isEqualTo(OutboxStatus.DEAD);
+        assertThat(errorLines()).hasSize(2).allSatisfy(line -> assertThat(line).contains("reason=dead_letter"));
     }
 }

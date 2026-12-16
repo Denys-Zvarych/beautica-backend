@@ -220,6 +220,12 @@ management:
   endpoint:
     health:
       show-details: never
+      group:
+        # Phase 668 D1: Railway's deploy healthcheck. Root (/actuator/health, UptimeRobot) includes outboxBacklog;
+        # this group does not, so a stuck outbox never blocks the deploy that would fix it.
+        deploy:
+          include: "*"
+          exclude: outboxBacklog
   health:
     # Mail health disabled: SMTP (Brevo) failures are non-fatal.
     # The email service degrades gracefully (silent log on MailException).
@@ -310,6 +316,13 @@ app:
     # Phase 670 (REL-33): daily pg_database_size check; volume-size-mb is the Railway volume (0 = off).
     volume-size-mb: 5120
     db-size-alert-percent: 70
+  # Phase 668: outbox backlog monitor + health contributor `outboxBacklog`.
+  outbox-backlog-monitor:
+    enabled: true
+    interval-ms: 60000
+    initial-delay-ms: 120000
+    stuck-after-minutes: 15
+    stale-after-minutes: 5
   # Phase 627 (MED-71): retry job for private (client-note) blob deletes the after-commit fast path did not confirm.
   # Both values are the defaults; override per environment only if needed.
   private-blob-purge:

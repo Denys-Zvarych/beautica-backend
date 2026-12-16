@@ -38,8 +38,10 @@ public class SchedulingConfig {
      * sequential {@code REQUIRES_NEW} batches) holding the other thread. Not yet
      * {@code @ConfigurationProperties}-driven: no other knob on this bean is either, and a plain
      * constant is simpler than adding a one-field config class for a single ops-tunable number that
-     * has never needed tuning in this codebase. Phase 627 adds a 10th job, {@code PrivateBlobPurgeRetryJob}
-     * (5-minute fixed delay, short DB transactions, R2 call outside any transaction); pool size unchanged.
+     * has never needed tuning in this codebase. There are now 29 {@code @Scheduled} methods in {@code src/main/java}
+     * (grep {@code ^\s*@Scheduled}), including {@code PrivateBlobPurgeRetryJob} (5-minute fixed delay, R2 call outside
+     * any transaction), {@code DbLatencyMonitor} (phase 667, 60 s fixed delay, short write probe) and
+     * {@code OutboxBacklogMonitor} (phase 668, 60 s fixed delay, one read-only query, 5 s timeout); pool size unchanged.
      */
     private static final int SCHEDULER_POOL_SIZE = 4;
 
