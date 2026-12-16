@@ -54,7 +54,16 @@ abstract class DbLatencyMonitorTestFixture {
     }
 
     static DbLatencyMonitorProperties props(int window, int trips, String slug) {
-        return new DbLatencyMonitorProperties(true, 60000, 120000, 1000, window, trips, 5000, 10, slug);
+        return props(window, trips, slug, 5120);
+    }
+
+    static DbLatencyMonitorProperties props(int window, int trips, String slug, long volumeSizeMb) {
+        return new DbLatencyMonitorProperties(true, 60000, 120000, 1000, window, trips, 5000, 10, slug, volumeSizeMb,
+                70);
+    }
+
+    static DbLatencyMonitor monitor(DbLatencyProbe probe, Clock clock, long volumeSizeMb) {
+        return new DbLatencyMonitor(props(5, 3, "", volumeSizeMb), probe, clock, c -> { }, Runnable::run);
     }
 
     static DbLatencyMonitor monitor(DbLatencyProbe probe, Clock clock, int window, int trips, String slug,

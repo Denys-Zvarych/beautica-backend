@@ -313,6 +313,9 @@ app:
     checkpoint-sync-alert-ms: 5000
     recovery-probes: 10
     sentry-cron-slug: ""
+    # Phase 670 (REL-33): daily pg_database_size check; volume-size-mb is the Railway volume (0 = off).
+    volume-size-mb: 5120
+    db-size-alert-percent: 70
   # Phase 668: outbox backlog monitor + health contributor `outboxBacklog`.
   outbox-backlog-monitor:
     enabled: true

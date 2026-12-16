@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 import java.sql.Timestamp;
 import java.util.Optional;
+import java.util.OptionalLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -55,5 +56,13 @@ class DbLatencyProbeIT extends AbstractIntegrationTest {
 
         long after = probe.readCheckpointer().orElseThrow().numDone();
         assertThat(after).isGreaterThan(before);
+    }
+
+    @Test
+    void should_returnPositiveSize_when_databaseSizeRead() {
+        OptionalLong size = probe.readDatabaseSizeBytes();
+
+        assertThat(size).isPresent();
+        assertThat(size.getAsLong()).isPositive();
     }
 }

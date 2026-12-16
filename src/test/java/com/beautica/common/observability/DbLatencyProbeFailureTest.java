@@ -13,6 +13,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.concurrent.Executor;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -167,5 +168,51 @@ class DbLatencyProbeFailureTest {
         Optional<CheckpointCounters> counters = probe.readCheckpointer();
 
         assertThat(counters).contains(new CheckpointCounters(42L, 1234.5));
+    }
+
+    @Test
+    @DisplayName("size read applies the probe timeouts and returns the bytes of the first row")
+    void should_returnBytes_when_sizeRowPresent() throws SQLException {
+        ResultSet rs = mock(ResultSet.class);
+        when(statement.executeQuery(anyString())).thenReturn(rs);
+        when(rs.next()).thenReturn(true);
+        when(rs.getLong(1)).thenReturn(123456L);
+
+        OptionalLong size = probe.readDatabaseSizeBytes();
+
+        assertThat(size).hasValue(123456L);
+        verify(connection).setNetworkTimeout(any(Executor.class), eq(DbLatencyProbe.NETWORK_TIMEOUT_MS));
+        verify(statement).setQueryTimeout(DbLatencyProbe.QUERY_TIMEOUT_SECONDS);
+    }
+
+    @Test
+    @DisplayName("empty size when the query throws")
+    void should_returnEmptySize_when_sizeQueryThrows() throws SQLException {
+        when(statement.executeQuery(anyString())).thenThrow(new SQLException("boom", "42501"));
+
+        OptionalLong size = probe.readDatabaseSizeBytes();
+
+        assertThat(size).isEmpty();
+    }
+
+    @Test
+    @DisplayName("a failed size read logs one WARN with exception class and sqlstate only")
+    void should_logWarnWithClassAndSqlState_when_sizeQueryThrows() throws SQLException {
+        ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(DbLatencyProbe.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender =
+                new ch.qos.logback.core.read.ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        when(statement.executeQuery(anyString())).thenThrow(new SQLException("secret detail", "42501"));
+
+        try {
+            probe.readDatabaseSizeBytes();
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        assertThat(appender.list).extracting(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
+                .containsExactly("db-probe db size read failed: SQLException sqlstate=42501");
     }
 }
