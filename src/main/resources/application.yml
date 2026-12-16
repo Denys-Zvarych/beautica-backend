@@ -307,6 +307,9 @@ app:
     checkpoint-sync-alert-ms: 5000
     recovery-probes: 10
     sentry-cron-slug: ""
+    # Phase 670 (REL-33): daily pg_database_size check; volume-size-mb is the Railway volume (0 = off).
+    volume-size-mb: 5120
+    db-size-alert-percent: 70
   # Phase 627 (MED-71): retry job for private (client-note) blob deletes the after-commit fast path did not confirm.
   # Both values are the defaults; override per environment only if needed.
   private-blob-purge:

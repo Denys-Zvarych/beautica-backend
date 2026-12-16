@@ -22,6 +22,7 @@ import java.util.Comparator;
 import java.util.Deque;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
@@ -48,6 +49,9 @@ public class DbLatencyMonitor {
     static final String REASON_SLOW_COMMIT = "slow_commit";
     static final String REASON_SLOW_CHECKPOINT = "slow_checkpoint_sync";
     static final String REASON_PROBE_FAILED = "probe_failed";
+    static final String REASON_DB_SIZE_HIGH = "db_size_high";
+    static final Duration SIZE_CHECK_EVERY = Duration.ofHours(24);
+    private static final long BYTES_PER_MB = 1_048_576L;
     static final long REALERT_MINUTES = 60;
     private static final Duration REALERT = Duration.ofMinutes(REALERT_MINUTES);
     static final int CHECKPOINTER_UNREADABLE_LIMIT = 3;
@@ -75,6 +79,8 @@ public class DbLatencyMonitor {
     private Instant summaryStart;
     private final List<ProbeSample> hourSamples = new ArrayList<>();
     private int hourSlow;
+    private Instant lastSizeCheck;
+    private Long lastDbSizeMb;
 
     @Autowired
     public DbLatencyMonitor(DbLatencyMonitorProperties props, DbLatencyProbe probe, Clock clock) {
@@ -133,6 +139,9 @@ public class DbLatencyMonitor {
         Instant now = clock.instant();
         Optional<CheckpointCounters> counters = checkpointerDue(now) ? probe.readCheckpointer() : Optional.empty();
         record(sample, counters, now);
+        if (sizeCheckDue(now)) {
+            recordDbSize(probe.readDatabaseSizeBytes(), now);
+        }
         sendCheckIn();
     }
 
@@ -143,6 +152,30 @@ public class DbLatencyMonitor {
             recordCheckpointSignal(counters, now);
         }
         recordSummary(sample, now);
+    }
+
+    /** Phase 670: true when the size check is on and none ran yet or the last one is at least 24 h old. */
+    private synchronized boolean sizeCheckDue(Instant now) {
+        return props.volumeSizeMb() > 0
+                && (lastSizeCheck == null || !now.isBefore(lastSizeCheck.plus(SIZE_CHECK_EVERY)));
+    }
+
+    /** Test seam: a failed (empty) read still starts the 24 h wait; the size alert has no state of its own. */
+    synchronized void recordDbSize(OptionalLong bytes, Instant now) {
+        lastSizeCheck = now;
+        if (props.volumeSizeMb() <= 0) {
+            return;
+        }
+        if (bytes.isEmpty()) {
+            return;
+        }
+        long dbMb = bytes.getAsLong() / BYTES_PER_MB;
+        lastDbSizeMb = dbMb;
+        long pct = bytes.getAsLong() * 100 / (props.volumeSizeMb() * BYTES_PER_MB);
+        if (pct >= props.dbSizeAlertPercent()) {
+            String detail = "db_mb=" + dbMb + " volume_mb=" + props.volumeSizeMb() + " pct=" + pct;
+            ExternalCallFailure.of(SERVICE, "db_size").reason(REASON_DB_SIZE_HIGH).detail(detail).log(log);
+        }
     }
 
     synchronized boolean isDegraded() {
@@ -254,9 +287,10 @@ public class DbLatencyMonitor {
             return;
         }
         List<Long> totals = hourSamples.stream().map(ProbeSample::totalMs).sorted().toList();
-        log.info("db-probe hourly samples={} p50_ms={} max_ms={} slow={} ckpt_avg_sync_ms={}", totals.size(),
+        log.info("db-probe hourly samples={} p50_ms={} max_ms={} slow={} ckpt_avg_sync_ms={} db_mb={}", totals.size(),
                 totals.get(totals.size() / 2), totals.get(totals.size() - 1), hourSlow,
-                lastAvgSyncMs == null ? "n/a" : Math.round(lastAvgSyncMs));
+                lastAvgSyncMs == null ? "n/a" : Math.round(lastAvgSyncMs),
+                lastDbSizeMb == null ? "na" : lastDbSizeMb);
         hourSamples.clear();
         hourSlow = 0;
         summaryStart = now;

@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -20,6 +21,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -125,7 +127,7 @@ class DbLatencyMonitorSignalsTest extends DbLatencyMonitorTestFixture {
         }
 
         assertThat(at(Level.INFO)).extracting(ILoggingEvent::getFormattedMessage)
-                .containsExactly("db-probe hourly samples=61 p50_ms=6 max_ms=30000 slow=3 ckpt_avg_sync_ms=2000");
+                .containsExactly("db-probe hourly samples=61 p50_ms=6 max_ms=30000 slow=3 ckpt_avg_sync_ms=2000 db_mb=na");
     }
 
     @Test
@@ -137,7 +139,7 @@ class DbLatencyMonitorSignalsTest extends DbLatencyMonitorTestFixture {
         }
 
         assertThat(at(Level.INFO)).extracting(ILoggingEvent::getFormattedMessage)
-                .containsExactly("db-probe hourly samples=61 p50_ms=8123 max_ms=8123 slow=31 ckpt_avg_sync_ms=n/a");
+                .containsExactly("db-probe hourly samples=61 p50_ms=8123 max_ms=8123 slow=31 ckpt_avg_sync_ms=n/a db_mb=na");
     }
 
     @Test
@@ -148,7 +150,7 @@ class DbLatencyMonitorSignalsTest extends DbLatencyMonitorTestFixture {
             m.record(FAST, Optional.empty(), at(minute));
         }
 
-        assertThat(at(Level.INFO).get(0).getFormattedMessage()).endsWith("ckpt_avg_sync_ms=n/a");
+        assertThat(at(Level.INFO).get(0).getFormattedMessage()).endsWith("ckpt_avg_sync_ms=n/a db_mb=na");
     }
 
     @Test
@@ -171,8 +173,8 @@ class DbLatencyMonitorSignalsTest extends DbLatencyMonitorTestFixture {
         }
 
         assertThat(at(Level.INFO)).extracting(ILoggingEvent::getFormattedMessage)
-                .containsExactly("db-probe hourly samples=61 p50_ms=6 max_ms=30000 slow=1 ckpt_avg_sync_ms=n/a",
-                        "db-probe hourly samples=60 p50_ms=6 max_ms=6 slow=0 ckpt_avg_sync_ms=n/a");
+                .containsExactly("db-probe hourly samples=61 p50_ms=6 max_ms=30000 slow=1 ckpt_avg_sync_ms=n/a db_mb=na",
+                        "db-probe hourly samples=60 p50_ms=6 max_ms=6 slow=0 ckpt_avg_sync_ms=n/a db_mb=na");
     }
 
     @Test
@@ -312,7 +314,125 @@ class DbLatencyMonitorSignalsTest extends DbLatencyMonitorTestFixture {
             m.record(FAST, Optional.empty(), at(minute));
         }
 
-        assertThat(at(Level.INFO).get(0).getFormattedMessage()).endsWith("ckpt_avg_sync_ms=n/a");
+        assertThat(at(Level.INFO).get(0).getFormattedMessage()).endsWith("ckpt_avg_sync_ms=n/a db_mb=na");
+    }
+
+    private static final long MB = 1_048_576L;
+    private static final long VOLUME_MB = 1000;
+
+    private DbLatencyMonitor sizeMonitor(Clock clock, long volumeMb) {
+        when(probe.writeProbe()).thenReturn(FAST);
+        return DbLatencyMonitorTestFixture.monitor(probe, clock, volumeMb);
+    }
+
+    private List<ILoggingEvent> sizeErrors() {
+        return at(Level.ERROR).stream()
+                .filter(e -> "db_size_high".equals(e.getMDCPropertyMap().get(ExternalCallFailure.TAG_REASON))).toList();
+    }
+
+    @Test
+    @DisplayName("69 % of the volume raises no ERROR")
+    void should_notAlert_when_dbSize69Percent() {
+        DbLatencyMonitor m = sizeMonitor(Clock.systemUTC(), VOLUME_MB);
+
+        m.recordDbSize(OptionalLong.of(699 * MB), at(0));
+
+        assertThat(at(Level.ERROR)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("70 % raises exactly one db_size_high ERROR with a numbers-only detail")
+    void should_alertOnce_when_dbSize70Percent() {
+        DbLatencyMonitor m = sizeMonitor(Clock.systemUTC(), VOLUME_MB);
+
+        m.recordDbSize(OptionalLong.of(700 * MB), at(0));
+
+        assertThat(sizeErrors()).hasSize(1);
+        ILoggingEvent event = sizeErrors().get(0);
+        assertThat(event.getMDCPropertyMap()).containsEntry(ExternalCallFailure.TAG_SERVICE, "postgres");
+        assertThat(event.getArgumentArray()[5].toString()).isEqualTo("db_mb=700 volume_mb=1000 pct=70");
+    }
+
+    @Test
+    @DisplayName("two runs 23 h 59 min apart read the size once")
+    void should_readOnce_when_runsLessThan24hApart() {
+        MutableClock clock = new MutableClock(T0);
+        DbLatencyMonitor m = sizeMonitor(clock, VOLUME_MB);
+        when(probe.readDatabaseSizeBytes()).thenReturn(OptionalLong.of(10 * MB));
+        m.evaluate();
+
+        clock.set(T0.plusSeconds(24 * 3600 - 60));
+        m.evaluate();
+
+        verify(probe, times(1)).readDatabaseSizeBytes();
+    }
+
+    @Test
+    @DisplayName("a run exactly 24 h after the previous read reads again")
+    void should_readAgain_when_24hElapsed() {
+        MutableClock clock = new MutableClock(T0);
+        DbLatencyMonitor m = sizeMonitor(clock, VOLUME_MB);
+        when(probe.readDatabaseSizeBytes()).thenReturn(OptionalLong.of(10 * MB));
+        m.evaluate();
+
+        clock.set(T0.plusSeconds(24 * 3600));
+        m.evaluate();
+
+        verify(probe, times(2)).readDatabaseSizeBytes();
+    }
+
+    @Test
+    @DisplayName("volume-size-mb = 0 never calls the size read")
+    void should_neverRead_when_volumeSizeZero() {
+        DbLatencyMonitor m = sizeMonitor(Clock.systemUTC(), 0);
+
+        m.evaluate();
+
+        verify(probe, never()).readDatabaseSizeBytes();
+    }
+
+    @Test
+    @DisplayName("an empty read raises no ERROR and the next read is 24 h later")
+    void should_waitADay_when_readEmpty() {
+        MutableClock clock = new MutableClock(T0);
+        DbLatencyMonitor m = sizeMonitor(clock, VOLUME_MB);
+        when(probe.readDatabaseSizeBytes()).thenReturn(OptionalLong.empty());
+        m.evaluate();
+
+        clock.set(T0.plusSeconds(3600));
+        m.evaluate();
+        clock.set(T0.plusSeconds(24 * 3600));
+        m.evaluate();
+
+        assertThat(sizeErrors()).isEmpty();
+        verify(probe, times(2)).readDatabaseSizeBytes();
+    }
+
+    @Test
+    @DisplayName("the hourly line ends with db_mb=<n> after a read")
+    void should_appendDbMb_when_sizeRead() {
+        DbLatencyMonitor m = sizeMonitor(Clock.systemUTC(), VOLUME_MB);
+        m.recordDbSize(OptionalLong.of(123 * MB), at(0));
+
+        for (int minute = 0; minute <= 60; minute++) {
+            m.record(FAST, Optional.empty(), at(minute));
+        }
+
+        assertThat(at(Level.INFO).get(0).getFormattedMessage()).endsWith("ckpt_avg_sync_ms=n/a db_mb=123");
+    }
+
+    @Test
+    @DisplayName("the size alert leaves the commit and checkpoint cooldowns untouched")
+    void should_keepOtherSignalsIndependent_when_sizeAlerts() {
+        DbLatencyMonitor m = sizeMonitor(Clock.systemUTC(), VOLUME_MB);
+        m.recordDbSize(OptionalLong.of(900 * MB), at(0));
+
+        m.record(SLOW, slowCkpt(0), at(0));
+        m.record(SLOW, slowCkpt(1), at(1));
+        m.record(SLOW, slowCkpt(2), at(2));
+
+        assertThat(at(Level.ERROR)).extracting(e -> e.getMDCPropertyMap().get(ExternalCallFailure.TAG_REASON))
+                .containsExactlyInAnyOrder("db_size_high", "slow_checkpoint_sync", "slow_commit");
     }
 
     private static final class MutableClock extends Clock {

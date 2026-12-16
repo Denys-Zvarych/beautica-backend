@@ -48,8 +48,9 @@ class DbLatencyMonitorPropertiesTest {
                             DbLatencyMonitorProperties::initialDelayMs, DbLatencyMonitorProperties::commitSlowMs,
                             DbLatencyMonitorProperties::window, DbLatencyMonitorProperties::trips,
                             DbLatencyMonitorProperties::checkpointSyncAlertMs,
-                            DbLatencyMonitorProperties::recoveryProbes, DbLatencyMonitorProperties::sentryCronSlug)
-                    .containsExactly(true, 60000L, 120000L, 1000L, 5, 3, 5000L, 10, "");
+                            DbLatencyMonitorProperties::recoveryProbes, DbLatencyMonitorProperties::sentryCronSlug,
+                            DbLatencyMonitorProperties::volumeSizeMb, DbLatencyMonitorProperties::dbSizeAlertPercent)
+                    .containsExactly(true, 60000L, 120000L, 1000L, 5, 3, 5000L, 10, "", 5120L, 70);
         });
     }
 
@@ -148,6 +149,63 @@ class DbLatencyMonitorPropertiesTest {
     void should_start_when_cronSlugValid() {
         runner.withPropertyValues(prop("sentry-cron-slug", "db-write-probe"))
                 .run(ctx -> assertThat(ctx).hasNotFailed());
+    }
+
+    @Test
+    @DisplayName("volume-size-mb and db-size-alert-percent bind from kebab-case keys")
+    void should_bindSizeKeys_when_overridden() {
+        runner.withPropertyValues(prop("volume-size-mb", 10240), prop("db-size-alert-percent", 80)).run(ctx -> {
+            DbLatencyMonitorProperties p = ctx.getBean(DbLatencyMonitorProperties.class);
+
+            assertThat(p.volumeSizeMb()).isEqualTo(10240L);
+            assertThat(p.dbSizeAlertPercent()).isEqualTo(80);
+        });
+    }
+
+    @Test
+    @DisplayName("volume-size-mb = 0 is accepted (size check off)")
+    void should_start_when_volumeSizeZero() {
+        runner.withPropertyValues(prop("volume-size-mb", 0)).run(ctx -> assertThat(ctx).hasNotFailed());
+    }
+
+    @Test
+    @DisplayName("volume-size-mb = -1 fails boot")
+    void should_failBoot_when_volumeSizeNegative() {
+        runner.withPropertyValues(prop("volume-size-mb", -1)).run(ctx -> assertThat(ctx).hasFailed());
+    }
+
+    @Test
+    @DisplayName("volume-size-mb = 16777216 binds (upper boundary)")
+    void should_bind_when_volumeSizeAtUpperBound() {
+        runner.withPropertyValues(prop("volume-size-mb", 16777216)).run(ctx -> {
+            assertThat(ctx).hasNotFailed();
+            assertThat(ctx.getBean(DbLatencyMonitorProperties.class).volumeSizeMb()).isEqualTo(16777216L);
+        });
+    }
+
+    @Test
+    @DisplayName("volume-size-mb = 16777217 fails boot (above the 16 TB cap)")
+    void should_failBoot_when_volumeSizeAboveUpperBound() {
+        runner.withPropertyValues(prop("volume-size-mb", 16777217)).run(ctx -> assertThat(ctx).hasFailed());
+    }
+
+    @Test
+    @DisplayName("db-size-alert-percent = 0 fails boot")
+    void should_failBoot_when_alertPercentZero() {
+        runner.withPropertyValues(prop("db-size-alert-percent", 0)).run(ctx -> assertThat(ctx).hasFailed());
+    }
+
+    @Test
+    @DisplayName("db-size-alert-percent = 101 fails boot")
+    void should_failBoot_when_alertPercentAbove100() {
+        runner.withPropertyValues(prop("db-size-alert-percent", 101)).run(ctx -> assertThat(ctx).hasFailed());
+    }
+
+    @Test
+    @DisplayName("db-size-alert-percent = 1 and 100 are accepted (boundaries)")
+    void should_start_when_alertPercentAtBounds() {
+        runner.withPropertyValues(prop("db-size-alert-percent", 1)).run(ctx -> assertThat(ctx).hasNotFailed());
+        runner.withPropertyValues(prop("db-size-alert-percent", 100)).run(ctx -> assertThat(ctx).hasNotFailed());
     }
 
     @Test

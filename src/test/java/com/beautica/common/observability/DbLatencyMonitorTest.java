@@ -274,7 +274,7 @@ class DbLatencyMonitorTest extends DbLatencyMonitorTestFixture {
         }
 
         assertThat(at(Level.INFO)).extracting(ILoggingEvent::getFormattedMessage)
-                .containsExactly("db-probe hourly samples=61 p50_ms=6 max_ms=6 slow=0 ckpt_avg_sync_ms=n/a");
+                .containsExactly("db-probe hourly samples=61 p50_ms=6 max_ms=6 slow=0 ckpt_avg_sync_ms=n/a db_mb=na");
     }
 
     @Test

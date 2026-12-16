@@ -10,6 +10,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -29,6 +30,7 @@ public class DbLatencyProbe {
             "SET LOCAL statement_timeout = '" + QUERY_TIMEOUT_SECONDS + "s'";
     private static final String SET_SYNC_COMMIT = "SET LOCAL synchronous_commit = on";
     private static final String TOUCH_ROW = "UPDATE db_health_probe SET probed_at = now() WHERE id = 1";
+    private static final String READ_DB_SIZE = "SELECT pg_database_size(current_database())";
     private static final String READ_CHECKPOINTER = "SELECT num_done, sync_time FROM pg_stat_checkpointer";
 
     /** Timings of one probe; {@code failed} when acquire, execute or commit threw (timings then cover what ran). */
@@ -99,6 +101,27 @@ public class DbLatencyProbe {
         } catch (SQLException e) {
             logFailure("checkpointer read", e);
             return Optional.empty();
+        }
+    }
+
+    /**
+     * Phase 670 — size in bytes of the current database (own database, no extra grant). Empty on any SQL failure
+     * (one WARN with class and sqlstate); the monitor retries the next day.
+     */
+    public OptionalLong readDatabaseSizeBytes() {
+        try (Connection connection = dataSource.getConnection();
+             NetworkTimeoutGuard ignored = withProbeTimeouts(connection);
+             Statement statement = connection.createStatement()) {
+            statement.setQueryTimeout(QUERY_TIMEOUT_SECONDS);
+            try (ResultSet rs = statement.executeQuery(READ_DB_SIZE)) {
+                if (!rs.next()) {
+                    return OptionalLong.empty();
+                }
+                return OptionalLong.of(rs.getLong(1));
+            }
+        } catch (SQLException e) {
+            logFailure("db size read", e);
+            return OptionalLong.empty();
         }
     }
 
