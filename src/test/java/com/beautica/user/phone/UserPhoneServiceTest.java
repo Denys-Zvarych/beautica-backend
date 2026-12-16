@@ -4,6 +4,7 @@ import com.beautica.auth.LoginFailureLimiter;
 import com.beautica.auth.Role;
 import com.beautica.auth.phoneotp.PhoneOtpPurpose;
 import com.beautica.auth.phoneotp.PhoneOtpService;
+import com.beautica.auth.phoneotp.PhoneOtpStoreUnavailableException;
 import com.beautica.common.cache.UserProfileCacheEvictor;
 import com.beautica.common.exception.IdentityException;
 import com.beautica.common.exception.VerificationException;
@@ -164,6 +165,39 @@ class UserPhoneServiceTest {
                         .isEqualTo(VerificationException.Code.CURRENT_PASSWORD_INVALID));
 
         verify(phoneOtpService, never()).consumeCode(anyString(), anyString(), any(), any());
+        assertThat(user.getPhoneNumber()).isEqualTo(OLD_PHONE);
+        verifyNoInteractions(contactChangeNotifier);
+    }
+
+    @Test
+    @DisplayName("should_answer503_when_wrongPasswordAndReservationUnavailable")
+    void should_answer503_when_wrongPasswordAndReservationUnavailable() {
+        User user = verifiedUser();
+        stubAccount(user);
+        when(phoneOtpService.recordFailedAttempt(NEW_PHONE, PhoneOtpPurpose.PHONE_CHANGE, USER_ID))
+                .thenThrow(new PhoneOtpStoreUnavailableException());
+
+        assertThatThrownBy(() -> service.verifyCode(USER_ID, NEW_PHONE, "123456", "wrong-password"))
+                .isInstanceOf(PhoneOtpStoreUnavailableException.class)
+                .isNotInstanceOf(VerificationException.class);
+
+        verify(phoneOtpService, never()).consumeCode(anyString(), anyString(), any(), any());
+        assertThat(user.getPhoneNumber()).isEqualTo(OLD_PHONE);
+    }
+
+    @Test
+    @DisplayName("should_answer503_when_rightPasswordAndConsumeCodeStoreUnavailable")
+    void should_answer503_when_rightPasswordAndConsumeCodeStoreUnavailable() {
+        User user = verifiedUser();
+        stubAccount(user);
+        when(phoneOtpService.consumeCode(NEW_PHONE, "123456", PhoneOtpPurpose.PHONE_CHANGE, USER_ID))
+                .thenThrow(new PhoneOtpStoreUnavailableException());
+
+        assertThatThrownBy(() -> service.verifyCode(USER_ID, NEW_PHONE, "123456", PASSWORD))
+                .isInstanceOf(PhoneOtpStoreUnavailableException.class)
+                .isNotInstanceOf(VerificationException.class);
+
+        verify(phoneOtpService, never()).recordFailedAttempt(anyString(), any(), any());
         assertThat(user.getPhoneNumber()).isEqualTo(OLD_PHONE);
         verifyNoInteractions(contactChangeNotifier);
     }

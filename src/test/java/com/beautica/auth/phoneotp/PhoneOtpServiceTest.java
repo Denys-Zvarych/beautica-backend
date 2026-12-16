@@ -1,6 +1,7 @@
 package com.beautica.auth.phoneotp;
 
 import com.beautica.common.exception.BusinessException;
+import com.beautica.common.exception.ServiceUnavailableMessages;
 import com.beautica.config.DeployEnvironment;
 import com.beautica.config.DeploymentProperties;
 import com.beautica.config.SmsMode;
@@ -16,6 +17,8 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -24,12 +27,14 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.HexFormat;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -367,7 +372,7 @@ class PhoneOtpServiceTest {
     private void stubSaveAssigningId(long id) {
         org.mockito.Mockito.doAnswer(inv -> {
             PhoneOtp row = inv.getArgument(0);
-            org.springframework.test.util.ReflectionTestUtils.setField(row, "id", id);
+            ReflectionTestUtils.setField(row, "id", id);
             return row;
         }).when(phoneOtpRepository).save(any());
     }
@@ -436,7 +441,7 @@ class PhoneOtpServiceTest {
     void should_markTheOtpRowUsedNotDelete_when_theOtpSmsCannotBeDelivered() {
         org.mockito.Mockito.doAnswer(inv -> {
             PhoneOtp row = inv.getArgument(0);
-            org.springframework.test.util.ReflectionTestUtils.setField(row, "id", 42L);
+            ReflectionTestUtils.setField(row, "id", 42L);
             return row;
         }).when(phoneOtpRepository).save(any());
         org.mockito.Mockito.doThrow(new com.beautica.notification.sms.SmsDeliveryException("down"))
@@ -484,7 +489,7 @@ class PhoneOtpServiceTest {
         when(phoneOtpRepository
                 .findTopByPhoneAndPurposeAndUsedFalseAndExpiresAtAfterOrderByIdDesc(eq(PHONE), eq(PhoneOtpPurpose.GUEST_BOOKING), any()))
                 .thenReturn(Optional.of(otp));
-        when(attemptRecorder.reserveAttempt(otp.getId(), PhoneOtp.MAX_VERIFY_ATTEMPTS)).thenReturn(true);
+        when(attemptRecorder.reserveAttempt(otp.getId(), PhoneOtp.MAX_VERIFY_ATTEMPTS)).thenReturn(PhoneOtpAttemptRecorder.Reservation.RESERVED);
         when(phoneOtpRepository.markUsedIfUnused(otp.getId())).thenReturn(1);
         when(guestTokenProvider.generate(PHONE)).thenReturn(GUEST_TOKEN);
 
@@ -502,7 +507,7 @@ class PhoneOtpServiceTest {
         when(phoneOtpRepository
                 .findTopByPhoneAndPurposeAndUsedFalseAndExpiresAtAfterOrderByIdDesc(eq(PHONE), eq(PhoneOtpPurpose.GUEST_BOOKING), any()))
                 .thenReturn(Optional.of(otp));
-        when(attemptRecorder.reserveAttempt(otp.getId(), PhoneOtp.MAX_VERIFY_ATTEMPTS)).thenReturn(true);
+        when(attemptRecorder.reserveAttempt(otp.getId(), PhoneOtp.MAX_VERIFY_ATTEMPTS)).thenReturn(PhoneOtpAttemptRecorder.Reservation.RESERVED);
 
         assertThatThrownBy(() -> service.verifyOtp(PHONE, "000000"))
                 .isInstanceOf(BusinessException.class)
@@ -512,6 +517,65 @@ class PhoneOtpServiceTest {
         verify(phoneOtpRepository, never()).markUsedIfUnused(any());
         verify(attemptRecorder).recordMismatch(otp.getId(), PhoneOtp.MAX_VERIFY_ATTEMPTS, OtpClientNetwork.UNKNOWN);
         verifyNoInteractions(guestTokenProvider);
+    }
+
+    @Test
+    @DisplayName("should_return503_when_reserveAttemptUnavailable")
+    void should_return503_when_reserveAttemptUnavailable() throws Exception {
+        String code = "482913";
+        PhoneOtp otp = PhoneOtp.issue(PHONE, sha256Hex(code), FIXED_NOW.plusSeconds(600));
+        when(phoneOtpRepository
+                .findTopByPhoneAndPurposeAndUsedFalseAndExpiresAtAfterOrderByIdDesc(eq(PHONE), eq(PhoneOtpPurpose.GUEST_BOOKING), any()))
+                .thenReturn(Optional.of(otp));
+        when(attemptRecorder.reserveAttempt(otp.getId(), PhoneOtp.MAX_VERIFY_ATTEMPTS))
+                .thenReturn(PhoneOtpAttemptRecorder.Reservation.UNAVAILABLE);
+
+        assertThatThrownBy(() -> service.verifyOtp(PHONE, code))
+                .isInstanceOfSatisfying(BusinessException.class, ex -> {
+                    assertThat(ex.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+                    assertThat(ex.getMessage()).isEqualTo(ServiceUnavailableMessages.GENERIC);
+                });
+
+        verify(attemptRecorder, never()).recordMismatch(any(), anyInt(), any());
+        verify(phoneOtpRepository, never()).markUsedIfUnused(any());
+        assertThat(meterRegistry.counter(PhoneOtpService.VERIFY_METRIC, "purpose", "guest_booking",
+                "result", "unavailable").count()).isEqualTo(1.0);
+    }
+
+    @Test
+    @DisplayName("should_throw503_when_recordFailedAttemptReservationUnavailable")
+    void should_throw503_when_recordFailedAttemptReservationUnavailable() {
+        PhoneOtp live = PhoneOtp.issue(PHONE, "h".repeat(64), FIXED_NOW.plusSeconds(300), PhoneOtpPurpose.PHONE_CHANGE,
+                OWNER);
+        ReflectionTestUtils.setField(live, "id", 7L);
+        when(phoneOtpRepository.findTopByPhoneAndPurposeAndUserIdAndUsedFalseAndExpiresAtAfterOrderByIdDesc(
+                PHONE, PhoneOtpPurpose.PHONE_CHANGE, OWNER, FIXED_NOW)).thenReturn(Optional.of(live));
+        when(attemptRecorder.reserveAttempt(7L, PhoneOtp.MAX_VERIFY_ATTEMPTS))
+                .thenReturn(PhoneOtpAttemptRecorder.Reservation.UNAVAILABLE);
+
+        assertThatThrownBy(() -> service.recordFailedAttempt(PHONE, PhoneOtpPurpose.PHONE_CHANGE, OWNER))
+                .isInstanceOfSatisfying(PhoneOtpStoreUnavailableException.class, ex -> {
+                    assertThat(ex.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+                    assertThat(ex.getMessage()).isEqualTo(ServiceUnavailableMessages.GENERIC);
+                });
+
+        verify(attemptRecorder, never()).recordMismatch(any(), anyInt(), any());
+        assertThat(meterRegistry.counter(PhoneOtpService.VERIFY_METRIC, "purpose", "phone_change",
+                "result", "unavailable").count()).isEqualTo(1.0);
+    }
+
+    @Test
+    // Reflection pin only; the IT is the behaviour guard for the actual no-rollback.
+    @DisplayName("should_declareNoRollbackForStoreUnavailable_on_bothConsumeCodeOverloads")
+    void should_declareNoRollbackForStoreUnavailable_on_bothConsumeCodeOverloads() throws Exception {
+        var plain = PhoneOtpService.class.getMethod("consumeCode", String.class, String.class, PhoneOtpPurpose.class);
+        var bound = PhoneOtpService.class.getMethod("consumeCode", String.class, String.class, PhoneOtpPurpose.class,
+                UUID.class);
+
+        assertThat(plain.getAnnotation(Transactional.class).noRollbackFor())
+                .contains(PhoneOtpStoreUnavailableException.class);
+        assertThat(bound.getAnnotation(Transactional.class).noRollbackFor())
+                .contains(PhoneOtpStoreUnavailableException.class);
     }
 
     @Test
@@ -562,7 +626,7 @@ class PhoneOtpServiceTest {
 
     // ── B516 — user-bound purposes (AUTH-44) ─────────────────────────────────
 
-    private static final java.util.UUID OWNER = java.util.UUID.fromString("11111111-1111-1111-1111-111111111111");
+    private static final UUID OWNER = UUID.fromString("11111111-1111-1111-1111-111111111111");
 
     @Test
     @DisplayName("B516: a PHONE_ADD send persists the owner's user id on the row")
@@ -614,10 +678,10 @@ class PhoneOtpServiceTest {
     void should_recordAttempt_when_liveUserBoundCodeExists() {
         PhoneOtp live = PhoneOtp.issue(PHONE, "h".repeat(64), FIXED_NOW.plusSeconds(300), PhoneOtpPurpose.PHONE_CHANGE,
                 OWNER);
-        org.springframework.test.util.ReflectionTestUtils.setField(live, "id", 7L);
+        ReflectionTestUtils.setField(live, "id", 7L);
         when(phoneOtpRepository.findTopByPhoneAndPurposeAndUserIdAndUsedFalseAndExpiresAtAfterOrderByIdDesc(
                 PHONE, PhoneOtpPurpose.PHONE_CHANGE, OWNER, FIXED_NOW)).thenReturn(Optional.of(live));
-        when(attemptRecorder.reserveAttempt(7L, PhoneOtp.MAX_VERIFY_ATTEMPTS)).thenReturn(true);
+        when(attemptRecorder.reserveAttempt(7L, PhoneOtp.MAX_VERIFY_ATTEMPTS)).thenReturn(PhoneOtpAttemptRecorder.Reservation.RESERVED);
 
         boolean counted = service.recordFailedAttempt(PHONE, PhoneOtpPurpose.PHONE_CHANGE, OWNER);
 
@@ -661,6 +725,28 @@ class PhoneOtpServiceTest {
         assertThat(redeemed).isFalse();
         verify(phoneOtpRepository, never())
                 .findTopByPhoneAndPurposeAndUsedFalseAndExpiresAtAfterOrderByIdDesc(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("AUTH-96: consumeCode on a user-bound code answers 503 and burns nothing when the reservation is unavailable")
+    void should_throw503_when_consumeCodeReservationUnavailable() throws Exception {
+        String code = "482913";
+        PhoneOtp live = PhoneOtp.issue(PHONE, sha256Hex(code), FIXED_NOW.plusSeconds(300), PhoneOtpPurpose.PHONE_CHANGE,
+                OWNER);
+        ReflectionTestUtils.setField(live, "id", 9L);
+        when(phoneOtpRepository.findTopByPhoneAndPurposeAndUserIdAndUsedFalseAndExpiresAtAfterOrderByIdDesc(
+                PHONE, PhoneOtpPurpose.PHONE_CHANGE, OWNER, FIXED_NOW)).thenReturn(Optional.of(live));
+        when(attemptRecorder.reserveAttempt(9L, PhoneOtp.MAX_VERIFY_ATTEMPTS))
+                .thenReturn(PhoneOtpAttemptRecorder.Reservation.UNAVAILABLE);
+
+        assertThatThrownBy(() -> service.consumeCode(PHONE, code, PhoneOtpPurpose.PHONE_CHANGE, OWNER))
+                .isInstanceOfSatisfying(PhoneOtpStoreUnavailableException.class, ex -> {
+                    assertThat(ex.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+                    assertThat(ex.getMessage()).isEqualTo(ServiceUnavailableMessages.GENERIC);
+                });
+
+        verify(attemptRecorder, never()).recordMismatch(any(), anyInt(), any());
+        verify(phoneOtpRepository, never()).markUsedIfUnused(any());
     }
 
     @Test
