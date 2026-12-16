@@ -58,4 +58,23 @@ class ProdActuatorExposureTest {
             assertThat(details).isEqualTo(org.springframework.boot.actuate.endpoint.Show.ALWAYS);
         });
     }
+
+    @Test
+    @DisplayName("should_inheritNeverForDeployGroup_when_noTestProfile")
+    void should_inheritNeverForDeployGroup_when_noTestProfile() {
+        runner().run(ctx -> {
+            var health = Binder.get(ctx.getEnvironment())
+                    .bind("management.endpoint.health", HealthEndpointProperties.class).get();
+            var deploy = health.getGroup().get("deploy");
+
+            assertThat(deploy).as("deploy group").isNotNull();
+            assertThat(deploy.getShowDetails()).as("deploy show-details inherits root").isNull();
+            assertThat(deploy.getShowComponents()).as("deploy show-components inherits root").isNull();
+            assertThat(health.getShowDetails()).isEqualTo(org.springframework.boot.actuate.endpoint.Show.NEVER);
+            assertThat(health.getShowComponents())
+                    .isIn(null, org.springframework.boot.actuate.endpoint.Show.NEVER);
+            assertThat(deploy.getInclude()).containsExactly("*");
+            assertThat(deploy.getExclude()).containsExactly("outboxBacklog");
+        });
+    }
 }

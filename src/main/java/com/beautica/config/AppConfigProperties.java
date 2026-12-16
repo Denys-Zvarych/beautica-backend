@@ -11,6 +11,7 @@ import com.beautica.moderation.config.ModerationActionLinkProperties;
 import com.beautica.moderation.config.ModerationProperties;
 import com.beautica.clientnote.crypto.ClientNoteCipherProperties;
 import com.beautica.notification.crypto.OutboxCipherProperties;
+import com.beautica.notification.service.OutboxBacklogMonitorProperties;
 import com.beautica.review.config.ClientRatingProperties;
 import com.beautica.review.invite.config.ReviewInviteProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -56,7 +57,8 @@ import org.springframework.context.annotation.Configuration;
         InviteSmsPolicyConfig.class,
         AuthLimitsProperties.class,
         CatalogIconProperties.class,
-        ClientRatingProperties.class
+        ClientRatingProperties.class,
+        OutboxBacklogMonitorProperties.class
 })
 public class AppConfigProperties {
 }

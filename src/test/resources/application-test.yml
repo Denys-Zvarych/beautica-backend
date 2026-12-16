@@ -26,6 +26,8 @@ app:
   # Phase 667: the probe never runs mid-test; tests call DbLatencyMonitor#record / DbLatencyProbe directly.
   db-latency-monitor:
     enabled: false
+  outbox-backlog-monitor:
+    enabled: false
   client-phone-attach:
     sweep:
       # B527 audit cycle 2 — the 30-min retry sweep never runs mid-test; its tests call ClientPhoneAttachService#sweep directly.
