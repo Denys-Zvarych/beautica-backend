@@ -684,16 +684,29 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
             violations.add("rule prod-smsclub-sender-blank: SMSCLUB_SENDER_NAME (app.sms.smsclub.sender-name) must not "
                     + "be blank in prod when beautica.sms.mode=smsclub");
         }
-        // Phase 439 audit-fix: the Bearer token rides every call, so only the real SMSClub endpoint may receive it in
-        // prod (same intent as prod-brevo-api-base-url / prod-telegram-api-base-url); unset resolves to the default.
+        checkSmsClubUrls(env, violations, "prod");
+    }
+
+    /**
+     * Phase 439 audit-fix / 669: the Bearer token rides every send and balance call, so only the real SMSClub
+     * endpoints may receive it (same intent as prod-brevo-api-base-url / prod-telegram-api-base-url); unset resolves
+     * to the default. Rules: {@code <env>-smsclub-base-url} and {@code <env>-smsclub-balance-url}.
+     */
+    private static void checkSmsClubUrls(Environment env, List<String> violations, String rulePrefix) {
         String baseUrl = boundOrNull(env, SMSCLUB_BASE_URL_PROPERTY);
         if (baseUrl != null && !SmsClubProperties.DEFAULT_BASE_URL.equals(baseUrl)) {
-            violations.add("rule prod-smsclub-base-url: " + SMSCLUB_BASE_URL_PROPERTY + " must be exactly "
-                    + SmsClubProperties.DEFAULT_BASE_URL + " in prod");
+            violations.add("rule " + rulePrefix + "-smsclub-base-url: " + SMSCLUB_BASE_URL_PROPERTY
+                    + " must be exactly " + SmsClubProperties.DEFAULT_BASE_URL + " in " + rulePrefix);
+        }
+        String balanceUrl = boundOrNull(env, SMSCLUB_BALANCE_URL_PROPERTY);
+        if (balanceUrl != null && !SmsClubProperties.DEFAULT_BALANCE_URL.equals(balanceUrl)) {
+            violations.add("rule " + rulePrefix + "-smsclub-balance-url: " + SMSCLUB_BALANCE_URL_PROPERTY
+                    + " must be exactly " + SmsClubProperties.DEFAULT_BALANCE_URL + " in " + rulePrefix);
         }
     }
 
     static final String SMSCLUB_BASE_URL_PROPERTY = "app.sms.smsclub.base-url";
+    static final String SMSCLUB_BALANCE_URL_PROPERTY = "app.sms.smsclub.balance-url";
 
     private static String smsClubToken(Environment env) {
         return firstNonBlank(readOrNull(env, "SMSCLUB_TOKEN"), readOrNull(env, "app.sms.smsclub.token"));
@@ -1005,6 +1018,11 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
         if (smsMode != SmsMode.SMSCLUB && !isBlank(smsClubToken(env))) {
             violations.add("rule staging-smsclub-token-present: SMSCLUB_TOKEN must be blank in staging unless "
                     + "beautica.sms.mode=smsclub");
+        }
+        // Phase 669 R4: real smsclub mode with a token must send it only to the real endpoints; capture / blank token
+        // stays unpinned so WireMock tests are unaffected.
+        if (smsMode == SmsMode.SMSCLUB && !isBlank(smsClubToken(env))) {
+            checkSmsClubUrls(env, violations, "staging");
         }
         // Phase 382 D7: a REAL secret on staging is a leak risk and would reject the test widget's dummy token.
         String turnstileSecret = boundOrNull(env, "app.turnstile.secret-key");

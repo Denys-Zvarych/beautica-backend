@@ -2,6 +2,11 @@ package com.beautica.config;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.NotNull;
+import org.springframework.validation.annotation.Validated;
+
+import java.math.BigDecimal;
 import java.time.Duration;
 
 /**
@@ -14,6 +19,7 @@ import java.time.Duration;
  *
  * <p>The token is a secret and is never logged.
  */
+@Validated
 @ConfigurationProperties(prefix = "app.sms.smsclub")
 public class SmsClubProperties {
 
@@ -35,6 +41,10 @@ public class SmsClubProperties {
     static final int DEFAULT_RECIPIENT_INVALID_SPIKE_THRESHOLD = 20;
     static final Duration DEFAULT_RECIPIENT_INVALID_SPIKE_WINDOW = Duration.ofMinutes(10);
     static final String DEFAULT_BASE_URL = "https://im.smsclub.mobi/sms/send";
+    /** The only balance endpoint prod may use ({@code EnvironmentFingerprintGuard} rule {@code prod-smsclub-balance-url}). */
+    static final String DEFAULT_BALANCE_URL = "https://im.smsclub.mobi/sms/balance";
+    /** Phase 669 — alert when the SMSClub balance drops below this many UAH. */
+    static final BigDecimal DEFAULT_BALANCE_ALERT_THRESHOLD_UAH = BigDecimal.valueOf(300);
 
     /** Provider API token (Bearer). Blank when SMSClub is unconfigured. */
     private String token = "";
@@ -76,6 +86,41 @@ public class SmsClubProperties {
      */
     private Duration inviteConnectTimeout = Duration.ofSeconds(2);
     private Duration inviteReadTimeout = Duration.ofSeconds(3);
+
+    /** Balance endpoint (phase 669); overridable only so tests can point at WireMock. */
+    private String balanceUrl = DEFAULT_BALANCE_URL;
+
+    /** Master switch of the daily balance check (phase 669). */
+    private boolean balanceAlertEnabled = true;
+
+    /** The balance check raises {@code balance_low} when the balance is strictly below this, UAH. */
+    @NotNull
+    @DecimalMin("0")
+    private BigDecimal balanceAlertThresholdUah = DEFAULT_BALANCE_ALERT_THRESHOLD_UAH;
+
+    public String getBalanceUrl() {
+        return balanceUrl;
+    }
+
+    public void setBalanceUrl(String balanceUrl) {
+        this.balanceUrl = balanceUrl;
+    }
+
+    public boolean isBalanceAlertEnabled() {
+        return balanceAlertEnabled;
+    }
+
+    public void setBalanceAlertEnabled(boolean balanceAlertEnabled) {
+        this.balanceAlertEnabled = balanceAlertEnabled;
+    }
+
+    public BigDecimal getBalanceAlertThresholdUah() {
+        return balanceAlertThresholdUah;
+    }
+
+    public void setBalanceAlertThresholdUah(BigDecimal balanceAlertThresholdUah) {
+        this.balanceAlertThresholdUah = balanceAlertThresholdUah;
+    }
 
     public String getToken() {
         return token;
@@ -190,6 +235,7 @@ public class SmsClubProperties {
         invite.setToken(token);
         invite.setSenderName(senderName);
         invite.setBaseUrl(baseUrl);
+        invite.setBalanceUrl(balanceUrl);
         invite.setConnectTimeout(inviteConnectTimeout);
         invite.setReadTimeout(inviteReadTimeout);
         invite.setLifetimeMinutes(inviteLifetimeMinutes);
