@@ -5,6 +5,7 @@ import com.beautica.config.appcheck.AppCheckProperties;
 import com.beautica.booking.closure.ClosureReminderProperties;
 import com.beautica.booking.crypto.GuestCancelTokenCipherProperties;
 import com.beautica.booking.retention.GuestPiiRetentionProperties;
+import com.beautica.common.observability.DbLatencyMonitorProperties;
 import com.beautica.common.observability.ExternalCallSentryLimitProperties;
 import com.beautica.moderation.config.ModerationActionLinkProperties;
 import com.beautica.moderation.config.ModerationProperties;
@@ -49,6 +50,7 @@ import org.springframework.context.annotation.Configuration;
         CloudflareCdnProperties.class,
         ClientVersionProperties.class,
         ExternalCallSentryLimitProperties.class,
+        DbLatencyMonitorProperties.class,
         AuthConsentProperties.class,
         AppCheckProperties.class,
         InviteSmsPolicyConfig.class,
