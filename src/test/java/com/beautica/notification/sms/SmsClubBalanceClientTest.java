@@ -30,6 +30,10 @@ class SmsClubBalanceClientTest {
 
     private static final String TOKEN = "smsclub-balance-secret-token";
     private static final String PATH = "/sms/balance";
+    /** Generous so a cold JVM / slow CI runner never turns a normal stubbed response into a timeout. */
+    private static final Duration READ_TIMEOUT = Duration.ofSeconds(5);
+    /** Only the timeout test uses this; the stub delays 3s, so it fires deterministically. */
+    private static final Duration SHORT_READ_TIMEOUT = Duration.ofMillis(300);
 
     private WireMockServer wireMock;
     private SmsClubBalanceClient client;
@@ -38,11 +42,21 @@ class SmsClubBalanceClientTest {
     void setUp() {
         wireMock = new WireMockServer(options().dynamicPort());
         wireMock.start();
+        client = clientWithReadTimeout(READ_TIMEOUT);
+    }
+
+    private SmsClubBalanceClient clientWithReadTimeout(Duration readTimeout) {
         SmsClubProperties props = new SmsClubProperties();
         props.setToken(TOKEN);
         props.setBalanceUrl(wireMock.baseUrl() + PATH);
-        props.setReadTimeout(Duration.ofMillis(300));
-        client = new SmsClubBalanceClient(RestClient.builder(), props);
+        props.setReadTimeout(readTimeout);
+        return new SmsClubBalanceClient(RestClient.builder(), props);
+    }
+
+    /** Pays the cold-start cost (class loading, connection) outside the 1s "parse is fast" bound. */
+    private void warmUp() {
+        stub(200, "{\"success_request\":{\"info\":{\"money\":\"1\"}}}");
+        client.fetch();
     }
 
     @AfterEach
@@ -142,7 +156,7 @@ class SmsClubBalanceClientTest {
         wireMock.stubFor(post(urlEqualTo(PATH)).willReturn(aResponse().withStatus(200).withFixedDelay(3000)
                 .withBody("{\"success_request\":{\"info\":{\"money\":\"1\"}}}")));
 
-        BalanceResult result = client.fetch();
+        BalanceResult result = clientWithReadTimeout(SHORT_READ_TIMEOUT).fetch();
 
         assertThat(result).isEqualTo(new Failed("timeout", null));
     }
@@ -151,6 +165,7 @@ class SmsClubBalanceClientTest {
     @ValueSource(strings = {"1e999999999", "1e-999999999", "123456789012345678901234567890123"})
     @DisplayName("R1: an extreme exponent or an oversized money text is Failed(unparseable) without a huge BigDecimal")
     void should_returnUnparseable_when_moneyTextIsExtreme(String money) {
+        warmUp();
         stub(200, "{\"success_request\":{\"info\":{\"money\":\"" + money + "\"}}}");
 
         BalanceResult result = assertTimeoutPreemptively(Duration.ofSeconds(1), () -> client.fetch());
@@ -161,6 +176,7 @@ class SmsClubBalanceClientTest {
     @Test
     @DisplayName("R1: a numeric money 1e999999999 is Failed(unparseable), fast")
     void should_returnUnparseable_when_moneyNumberHasExtremeExponent() {
+        warmUp();
         stub(200, "{\"success_request\":{\"info\":{\"money\":1e999999999}}}");
 
         BalanceResult result = assertTimeoutPreemptively(Duration.ofSeconds(1), () -> client.fetch());
