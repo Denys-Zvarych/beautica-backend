@@ -29,6 +29,7 @@ import org.springframework.test.context.DynamicPropertySource;
 
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -277,10 +278,22 @@ abstract class AbstractWalkInBookingSmsIT extends AbstractStaffBookingIT {
      * by it.
      */
     protected List<String> logMessages() {
-        return logAppender.list.stream()
+        return snapshotLogEvents().stream()
                 .filter(event -> !event.getLoggerName().startsWith("com.beautica.support"))
                 .map(ILoggingEvent::getFormattedMessage)
                 .toList();
+    }
+
+    /**
+     * Copy of the captured events taken under the appender's own monitor. {@code AppenderBase.doAppend}
+     * is {@code synchronized} on the appender, and {@code ListAppender.list} is a plain
+     * {@link ArrayList}, so an unlocked read can overlap an async append and throw
+     * {@code ConcurrentModificationException}.
+     */
+    private List<ILoggingEvent> snapshotLogEvents() {
+        synchronized (logAppender) {
+            return new ArrayList<>(logAppender.list);
+        }
     }
 
     // ── Turbosms wire helpers ─────────────────────────────────────────────────────
