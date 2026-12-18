@@ -166,13 +166,13 @@ class InAppNotificationRepositoryIT extends AbstractDataJpaTest {
     }
 
     private User persistUser(String email, Role role) {
-        User user = new User(email, "$2a$10$hashedpassword", role, "Anna", "Kovalenko", "+380501111111");
+        User user = new User(email, "$2a$10$hashedpassword", role, "Anna", "Kovalenko", "+380501111113");
         em.persist(user);
         return user;
     }
 
     private User persistUser(String email, Role role, UUID salonId) {
-        User user = new User(email, "$2a$10$hashedpassword", role, "Anna", "Kovalenko", "+380501111111", salonId);
+        User user = new User(email, "$2a$10$hashedpassword", role, "Anna", "Kovalenko", "+380501111113", salonId);
         em.persist(user);
         return user;
     }
@@ -1188,7 +1188,7 @@ class InAppNotificationRepositoryIT extends AbstractDataJpaTest {
                 booking.getMaster(), booking.getMasterService(), booking.getSalon(),
                 guestStart, guestStart.plusHours(1),
                 new BigDecimal("450.00"), null, 60, 0,
-                "Оксана", "Гончар", "+380501234567", null);
+                "Оксана", "Гончар", "+380501234560", null);
         em.persist(guestBooking);
 
         OffsetDateTime walkInStart = OffsetDateTime.of(2026, 6, 3, 11, 0, 0, 0, ZoneOffset.UTC);
@@ -1196,7 +1196,7 @@ class InAppNotificationRepositoryIT extends AbstractDataJpaTest {
                 booking.getMaster(), booking.getMasterService(), booking.getSalon(),
                 walkInStart, walkInStart.plusHours(1),
                 new BigDecimal("450.00"), null, 60, 0,
-                "Ірина", "Бондар", "+380509876543", teammate.getId());
+                "Ірина", "Бондар", "+380509876544", teammate.getId());
         em.persist(walkInBooking);
         em.flush();
 

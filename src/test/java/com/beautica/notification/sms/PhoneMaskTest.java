@@ -25,11 +25,11 @@ class PhoneMaskTest {
     @Test
     @DisplayName("a Ukrainian E.164 number keeps only its last four digits")
     void should_keepOnlyTheLastFourDigits_when_thePhoneIsWellFormed() {
-        assertThat(PhoneMask.mask("+380671234567")).isEqualTo("+380***4567");
+        assertThat(PhoneMask.mask("+380671234569")).isEqualTo("+380***4569");
     }
 
     @ParameterizedTest(name = "\"{0}\" is not enough to dial")
-    @ValueSource(strings = {"+380671234567", "+380501234567", "+380931112233"})
+    @ValueSource(strings = {"+380671234569", "+380501234560", "+380931112233"})
     @DisplayName("the masked form never contains the subscriber digits it is meant to hide")
     void should_hideTheSubscriberDigits_when_masking(String phone) {
         String masked = PhoneMask.mask(phone);

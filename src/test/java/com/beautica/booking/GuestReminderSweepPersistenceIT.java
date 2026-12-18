@@ -64,7 +64,7 @@ class GuestReminderSweepPersistenceIT extends AbstractIntegrationTest {
     private static final List<GuestRemindersDueEvent> PUBLISHED = new CopyOnWriteArrayList<>();
 
     private static final String TEST_PASSWORD = "Str0ngP@ss1!";
-    private static final String GUEST_PHONE = "+380501234567";
+    private static final String GUEST_PHONE = "+380501234560";
 
     @Autowired
     private BookingReminderJob bookingReminderJob;

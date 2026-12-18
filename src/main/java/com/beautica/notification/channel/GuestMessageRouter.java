@@ -1,5 +1,6 @@
 package com.beautica.notification.channel;
 
+import com.beautica.common.util.PlaceholderPhone;
 import com.beautica.config.BookingSmsProperties;
 import com.beautica.config.TelegramProperties;
 import com.beautica.notification.sms.SmsService;
@@ -122,9 +123,19 @@ public class GuestMessageRouter {
      * Delivers one fully rendered guest message on the guest's channel. The Telegram text is the SMS text,
      * unchanged (D4). The caller has already applied any night rule (D5).
      *
+     * <p>CLI-135: a placeholder phone ({@code PlaceholderPhone}) is never messaged — the gate applies to every booking
+     * source (fail-closed; this seam has no booking source).
+     *
      * @throws RuntimeException whatever {@link SmsService#send} throws when the SMS leg is used
      */
     public void deliver(GuestMessageKind kind, String phoneE164, String text) {
+        // CLI-135 — a placeholder (fake) walk-in phone is never messaged, on any channel. Guarded here (the one seam
+        // every guest SMS / Telegram goes through), never at the provider level, which would also block the OTP.
+        // Kind only in the log: this seam holds no booking id, and the phone is never logged.
+        if (PlaceholderPhone.isPlaceholder(phoneE164)) {
+            log.info("event=guest_message_suppressed kind={} reason=placeholder_phone", kind.token());
+            return;
+        }
         if (!telegramProperties.enabled()) {
             sms(kind, Reason.FLAG_OFF, phoneE164, text);
             return;

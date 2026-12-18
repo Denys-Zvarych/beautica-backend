@@ -27,7 +27,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class GuestBookingRequestConsentValidationTest {
 
     private static final OffsetDateTime FUTURE = OffsetDateTime.parse("2099-06-10T12:00:00+03:00");
-    private static final String VALID_PHONE = "+380671234567";
+    private static final String VALID_PHONE = "+380671234569";
 
     private static ValidatorFactory factory;
     private static Validator validator;

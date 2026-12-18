@@ -368,7 +368,7 @@ class GuestPiiRetentionIT extends AbstractIntegrationTest {
                         .as(table + ": phone restore").isInstanceOf(DataIntegrityViolationException.class)
                         .hasMessageContaining(constraint);
                 assertThatThrownBy(() -> jdbcTemplate.update(
-                        "UPDATE " + table + " SET client_comment = 'Мій номер 0501234567' WHERE id = ?", id))
+                        "UPDATE " + table + " SET client_comment = 'Мій номер 0501234560' WHERE id = ?", id))
                         .as(table + ": note restore").isInstanceOf(DataIntegrityViolationException.class)
                         .hasMessageContaining(constraint);
                 assertThatThrownBy(() -> jdbcTemplate.update(
@@ -759,7 +759,7 @@ class GuestPiiRetentionIT extends AbstractIntegrationTest {
                     HttpMethod.GET, new HttpEntity<>(headers), String.class);
             assertThat(detail.getStatusCode()).isEqualTo(HttpStatus.OK);
             assertThat(detail.getBody()).contains("\"clientFirstName\":\"" + SENTINEL + "\"")
-                    .doesNotContain("501234567").doesNotContain(GUEST_NAME).doesNotContain(GUEST_SURNAME);
+                    .doesNotContain("501234560").doesNotContain(GUEST_NAME).doesNotContain(GUEST_SURNAME);
         }
 
         private String message(ResponseEntity<String> response) throws Exception {
@@ -867,7 +867,7 @@ class GuestPiiRetentionIT extends AbstractIntegrationTest {
             // PushCopy renders at drain time from the same read-time params → «Гість», never the phone.
             String pushBody = PushCopy.body(InAppNotificationType.BOOKING_CANCELLED_BY_CLIENT, false,
                     views.get(0).params());
-            assertThat(pushBody).contains(SENTINEL).doesNotContain(GUEST_NAME).doesNotContain("501234567");
+            assertThat(pushBody).contains(SENTINEL).doesNotContain(GUEST_NAME).doesNotContain("501234560");
         }
 
         @Test
@@ -928,7 +928,7 @@ class GuestPiiRetentionIT extends AbstractIntegrationTest {
             service.eraseByPhone(PHONE, null);
 
             GuestPiiAnonymisationResult repeat = service.eraseByPhone(PHONE, null);
-            GuestPiiAnonymisationResult unknown = service.eraseByPhone("+380931234567", null);
+            GuestPiiAnonymisationResult unknown = service.eraseByPhone("+380931234568", null);
 
             assertThat(repeat).isEqualTo(new GuestPiiAnonymisationResult(0, 0, 0, 0, 0));
             assertThat(unknown).isEqualTo(new GuestPiiAnonymisationResult(0, 0, 0, 0, 0));
@@ -947,7 +947,7 @@ class GuestPiiRetentionIT extends AbstractIntegrationTest {
         assertThat(output.getAll())
                 .contains("Guest PII retention: anonymised")
                 .contains("Guest PII erase (ticket none):")
-                .doesNotContain("501234567")
+                .doesNotContain("501234560")
                 .doesNotContain(GUEST_NAME)
                 .doesNotContain(GUEST_SURNAME);
     }

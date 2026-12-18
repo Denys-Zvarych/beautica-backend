@@ -241,7 +241,7 @@ class BookingServiceTest {
     // ── helpers ────────────────────────────────────────────────────────────────
 
     private User buildUser(UUID id, Role role) {
-        User u = new User("test@example.com", "hash", role, "First", "Last", "+380501234567");
+        User u = new User("test@example.com", "hash", role, "First", "Last", "+380501234560");
         setField(u, "id", id);
         return u;
     }
@@ -1415,7 +1415,7 @@ class BookingServiceTest {
         UUID item1 = UUID.randomUUID();
         UUID item2 = UUID.randomUUID();
         OffsetDateTime start = OffsetDateTime.now(clock).plusDays(1);
-        when(bookingRepository.findConfirmedFutureLinkGuestByMasterIdAndPhone(eq(masterId), eq("+380501234567"), any()))
+        when(bookingRepository.findConfirmedFutureLinkGuestByMasterIdAndPhone(eq(masterId), eq("+380501234560"), any()))
                 .thenReturn(List.of(
                         new SalonClosureBookingCandidate(bookingId, null, masterId, start),
                         new SalonClosureBookingCandidate(item1, appointmentId, masterId, start.plusDays(1)),
@@ -1430,7 +1430,7 @@ class BookingServiceTest {
         when(appointmentTransitionService.declineAppointmentItemsBulk(any(), any(), any()))
                 .thenReturn(Set.of(item1, item2));
 
-        int declined = bookingService.declineFutureConfirmedForBlockedGuest(actorId, masterId, null, "+380501234567");
+        int declined = bookingService.declineFutureConfirmedForBlockedGuest(actorId, masterId, null, "+380501234560");
 
         assertThat(declined).as("1 standalone + 1 two-item visit = 2 visits, not 3 rows").isEqualTo(2);
         verify(inAppNotificationService).notifyBookingEvent(InAppNotificationType.BOOKING_DECLINED, standalone, actorId);
@@ -1445,10 +1445,10 @@ class BookingServiceTest {
     void should_scanLinkGuestBookingsByPhone_when_guestBlockedInSalonScope() {
         UUID actorId = UUID.randomUUID();
         UUID salonId = UUID.randomUUID();
-        when(bookingRepository.findConfirmedFutureLinkGuestBySalonIdAndPhone(eq(salonId), eq("+380501234567"), any()))
+        when(bookingRepository.findConfirmedFutureLinkGuestBySalonIdAndPhone(eq(salonId), eq("+380501234560"), any()))
                 .thenReturn(List.of());
 
-        int declined = bookingService.declineFutureConfirmedForBlockedGuest(actorId, null, salonId, "+380501234567");
+        int declined = bookingService.declineFutureConfirmedForBlockedGuest(actorId, null, salonId, "+380501234560");
 
         assertThat(declined).isZero();
         verify(bookingRepository, never()).findConfirmedFutureLinkGuestByMasterIdAndPhone(any(), any(), any());
@@ -1462,7 +1462,7 @@ class BookingServiceTest {
         assertThatThrownBy(() -> bookingService.declineFutureConfirmedForBlockedClient(
                 actorId, masterId, UUID.randomUUID(), clientId)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> bookingService.declineFutureConfirmedForBlockedGuest(
-                actorId, null, null, "+380501234567")).isInstanceOf(IllegalArgumentException.class);
+                actorId, null, null, "+380501234560")).isInstanceOf(IllegalArgumentException.class);
     }
 
     // ── declineFutureConfirmedBookingsForMasterRemoval (Phase 298 — master-removal sibling of the
@@ -5058,7 +5058,7 @@ class BookingServiceTest {
 
     // ── getBooking — GST-80 / CLI-D08 / BOOK-78: booking detail carries no phone for any role ───────
 
-    private static final String GUEST_PHONE = "+380671234567";
+    private static final String GUEST_PHONE = "+380671234569";
 
     @Test
     @DisplayName("should_returnNoPhone_when_providerViewsGuestBookingDetail - the phone is on the client card only")
@@ -5501,7 +5501,7 @@ class BookingServiceTest {
     /** Builds a master whose own User row carries an avatar + address + role. */
     private Master buildEnrichedMaster(MasterType type, Role userRole, String avatarUrl,
                                        UUID cityId, UUID districtId, String street, String buildingNo) {
-        User masterUser = new User("master@example.com", "hash", userRole, "Olena", "Koval", "+380509999999");
+        User masterUser = new User("master@example.com", "hash", userRole, "Olena", "Koval", "+380509999990");
         setField(masterUser, "id", UUID.randomUUID());
         masterUser.setAvatarUrl(avatarUrl);
         masterUser.setCityId(cityId);

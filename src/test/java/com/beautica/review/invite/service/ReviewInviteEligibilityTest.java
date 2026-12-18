@@ -41,7 +41,7 @@ import static org.mockito.Mockito.when;
 class ReviewInviteEligibilityTest {
 
     private static final String PEPPER = "unit-test-phone-hash-pepper-min-32-chars!";
-    private static final String PHONE = "+380501234567";
+    private static final String PHONE = "+380501234560";
     private static final String POLICY = ReviewInviteTestProperties.MIN_POLICY_VERSION;
     private static final Instant NOW = Instant.parse("2026-06-10T09:00:00Z");
     private static final long WINDOW_SECONDS = ReviewInviteProperties.DEFAULT_STAFF_PHONE_WINDOW.toSeconds();
@@ -245,13 +245,13 @@ class ReviewInviteEligibilityTest {
     @Test
     @DisplayName("VisitSnapshot.toString never prints the phone")
     void should_redactPhone_when_snapshotPrinted() {
-        assertThat(linkVisit().toString()).doesNotContain(PHONE).doesNotContain("501234567");
+        assertThat(linkVisit().toString()).doesNotContain(PHONE).doesNotContain("501234560");
     }
 
     @Test
     @DisplayName("batch preload: ONE query for the whole batch; the predicate answers by hash value, not identity")
     void should_queryOnceAndMatchByValue_when_preloadingOptOuts() {
-        String otherPhone = "+380509876543";
+        String otherPhone = "+380509876544";
         byte[] optedOutKey = phoneHasher.hash(PHONE).hash();
         when(smsOptOutRepository.findExistingHashes(any())).thenReturn(List.of(optedOutKey));
         ReviewInviteEligibility eligibility = eligibility(ReviewInviteTestProperties.enabled(), smsOn);
@@ -305,7 +305,7 @@ class ReviewInviteEligibilityTest {
     @Test
     @DisplayName("audit cycle 2 — send path hashes each phone ONCE per tick (preload + evaluateInBatch), not twice")
     void should_hashEachPhoneOnce_when_batchPreloadedAndEvaluated() {
-        String otherPhone = "+380509876543";
+        String otherPhone = "+380509876544";
         PhoneHasher spyHasher = spy(phoneHasher);
         when(smsOptOutRepository.findExistingHashes(any())).thenReturn(List.of());
         ReviewInviteEligibility eligibility = new ReviewInviteEligibility(
@@ -325,7 +325,7 @@ class ReviewInviteEligibilityTest {
     @Test
     @DisplayName("audit cycle 2 — evaluateInBatch gives the same verdict as the per-row path for every gate")
     void should_matchPerRowVerdicts_when_evaluatedInBatch() {
-        String optedOutPhone = "+380509876543";
+        String optedOutPhone = "+380509876544";
         when(smsOptOutRepository.findExistingHashes(any()))
                 .thenReturn(List.of(phoneHasher.hash(optedOutPhone).hash()));
         ReviewInviteEligibility eligibility = eligibility(ReviewInviteTestProperties.enabled(), smsOn);
@@ -416,7 +416,7 @@ class ReviewInviteEligibilityTest {
         UUID bookingId = UUID.randomUUID();
         VisitSnapshot walkIn = new VisitSnapshot(null, bookingId, BookingSource.STAFF, false, PHONE, false, null, true);
         when(reviewInviteRepository.findProviderAccountPhones(null, bookingId))
-                .thenReturn(List.of("+380509876543", "050 123 45 67"));
+                .thenReturn(List.of("+380509876544", "050 123 45 60"));
 
         Verdict verdict = eligibility(ReviewInviteTestProperties.enabled(), smsOn).evaluate(walkIn);
 
@@ -453,8 +453,8 @@ class ReviewInviteEligibilityTest {
             + "the provider-phones lookup alongside the performing master's) → PROVIDER_OWN_PHONE")
     void should_skipProviderOwnPhone_when_walkInPhoneIsColleagueSalonMaster() {
         UUID appointmentId = UUID.randomUUID();
-        String performingMasterPhone = "+380509876543";
-        String colleaguePhone = "050 123 45 67";
+        String performingMasterPhone = "+380509876544";
+        String colleaguePhone = "050 123 45 60";
         when(reviewInviteRepository.findProviderAccountPhones(appointmentId, null))
                 .thenReturn(List.of(performingMasterPhone, colleaguePhone));
 

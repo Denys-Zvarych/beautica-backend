@@ -83,7 +83,7 @@ class SmsSendExecutorProfileOverrideTest {
                 Thread caller = Thread.currentThread();
 
                 dispatcher.dispatch(BookingSmsDispatcher.Kind.WALK_IN_CONFIRMATION, false,
-                        "+380501234567", "Beautica: Запис підтверджено!");
+                        "+380501234560", "Beautica: Запис підтверджено!");
 
                 assertThat(sms.sendingThread.get())
                         .as("the type assertion alone would not catch a stand-in that delegates to a "

@@ -49,8 +49,8 @@ class UserPhoneServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-11-20T10:00:00Z");
     private static final UUID USER_ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
-    private static final String OLD_PHONE = "+380671111111";
-    private static final String NEW_PHONE = "+380502222222";
+    private static final String OLD_PHONE = "+380671111112";
+    private static final String NEW_PHONE = "+380502222223";
     private static final String PASSWORD = "test-password";
     private static final BCryptPasswordEncoder ENCODER = new BCryptPasswordEncoder(4);
     private static final String PASSWORD_HASH = ENCODER.encode(PASSWORD);
@@ -83,7 +83,7 @@ class UserPhoneServiceTest {
     }
 
     private static User legacyUser() {
-        User user = new User("legacy@beautica.test", PASSWORD_HASH, Role.CLIENT, "Olena", null, "0671111111");
+        User user = new User("legacy@beautica.test", PASSWORD_HASH, Role.CLIENT, "Olena", null, "0671111112");
         ReflectionTestUtils.setField(user, "id", USER_ID);
         return user;
     }
@@ -100,7 +100,7 @@ class UserPhoneServiceTest {
     void should_sendPhoneAddBoundToCaller_when_accountHasNoVerifiedPhone() {
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(legacyUser()));
 
-        service.sendCode(USER_ID, "050 222 22 22", "PLAIN");
+        service.sendCode(USER_ID, "050 222 22 23", "PLAIN");
 
         verify(phoneOtpService).sendCode(NEW_PHONE, "PLAIN", PhoneOtpPurpose.PHONE_ADD, USER_ID);
     }
@@ -118,7 +118,7 @@ class UserPhoneServiceTest {
     @Test
     @DisplayName("send to a landline is 400 PHONE_NOT_UA_MOBILE before any lookup or SMS")
     void should_reject400_when_numberIsLandline() {
-        assertThatThrownBy(() -> service.sendCode(USER_ID, "+380441234567", null))
+        assertThatThrownBy(() -> service.sendCode(USER_ID, "+380441234568", null))
                 .isInstanceOfSatisfying(IdentityException.class,
                         e -> assertThat(e.getCode()).isEqualTo(IdentityException.Code.PHONE_NOT_UA_MOBILE));
 

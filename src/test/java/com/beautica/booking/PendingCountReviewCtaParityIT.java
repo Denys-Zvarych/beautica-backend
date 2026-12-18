@@ -49,7 +49,7 @@ class PendingCountReviewCtaParityIT extends AbstractIntegrationTest {
     private static final String BOOKINGS_URL = "/api/v1/bookings";
     private static final String ME_COUNT_URL = BOOKINGS_URL + "/me/pending-actions/count";
     private static final String CLIENT_REVIEWS_URL = "/api/v1/client-reviews";
-    private static final String GUEST_PHONE = "+380501234567";
+    private static final String GUEST_PHONE = "+380501234560";
     private static final OffsetDateTime NOW = OffsetDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.SECONDS);
 
     /** Every client-identity shape {@code chk_bookings_guest_fields} (V260) admits, per source. */

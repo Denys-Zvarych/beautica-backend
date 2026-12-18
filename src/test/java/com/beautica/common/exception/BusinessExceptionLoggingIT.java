@@ -58,7 +58,7 @@ class BusinessExceptionLoggingIT extends AbstractIntegrationTest {
     private static final String SEEDED_CATEGORY = "HAIRDRESSING";
     private static final String SUGGESTED_TYPE = "Qzlogging Ritual Phasefive";
     private static final String PENDING_MESSAGE = "A matching suggestion is already pending review";
-    private static final String PHONE = "+380671234567";
+    private static final String PHONE = "+380671234569";
     private static final String PHONE_DIGITS = "671234567";
     private static final String BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
     private static final Pattern EMAIL_SHAPE = Pattern.compile("[\\w.+-]+@[\\w-]+\\.[\\w.]+");

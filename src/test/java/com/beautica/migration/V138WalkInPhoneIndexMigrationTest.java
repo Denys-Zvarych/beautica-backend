@@ -37,8 +37,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 class V138WalkInPhoneIndexMigrationTest extends AbstractIntegrationTest {
 
     private static final String INDEX = "idx_bookings_staff_walkin_phone";
-    private static final String PHONE = "+380501234567";
-    private static final String OTHER_PHONE = "+380509876543";
+    private static final String PHONE = "+380501234560";
+    private static final String OTHER_PHONE = "+380509876544";
 
     private static final String INDEX_DEF_QUERY = """
             SELECT indexdef FROM pg_indexes WHERE tablename = 'bookings' AND indexname = ?

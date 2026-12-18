@@ -352,7 +352,7 @@ class SalonAdminBookingViewIT extends AbstractIntegrationTest {
                         + "buffer_minutes_at_booking, booking_source, guest_name, guest_surname, guest_phone, "
                         + "created_at, updated_at) "
                         + "VALUES (?, NULL, ?, ?, ?, 'COMPLETED', NOW() - interval '2 hours', "
-                        + "NOW() - interval '1 hour', 500.00, 60, 0, 'LINK', 'Guesta', 'Visitor', '+380501234567', "
+                        + "NOW() - interval '1 hour', 500.00, 60, 0, 'LINK', 'Guesta', 'Visitor', '+380501234560', "
                         + "NOW(), NOW())",
                 bookingId, salon.masterId(), serviceId, salon.salonId());
 

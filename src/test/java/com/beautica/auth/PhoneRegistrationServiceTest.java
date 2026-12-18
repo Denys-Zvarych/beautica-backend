@@ -36,7 +36,7 @@ import static org.mockito.Mockito.when;
 class PhoneRegistrationServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-11-17T10:00:00Z");
-    private static final String PHONE = "+380501234567";
+    private static final String PHONE = "+380501234560";
 
     @Mock
     private RegistrationTicketService ticketService;

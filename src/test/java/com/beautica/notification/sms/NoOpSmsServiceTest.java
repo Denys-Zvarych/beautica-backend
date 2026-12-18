@@ -29,7 +29,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 @DisplayName("NoOpSmsService — suppressed sends are logged, never delivered")
 class NoOpSmsServiceTest {
 
-    private static final String PHONE = "+380671234567";
+    private static final String PHONE = "+380671234569";
     /** Deliberately shaped like a real walk-in body: master, service, date, time. */
     private static final String BODY = "Beautica: Запис підтверджено!\nМарія Левченко, Манікюр\n10.06.2026 о 12:00";
 
@@ -99,7 +99,7 @@ class NoOpSmsServiceTest {
         service.send(PHONE, BODY);
 
         assertThat(formattedMessages()).hasSize(1).allSatisfy(line -> {
-            assertThat(line).contains("+380***4567");
+            assertThat(line).contains("+380***4569");
             assertThat(line).as("the full number is PII and must never reach a log").doesNotContain(PHONE);
             assertThat(line).as("the subscriber digits must not leak").doesNotContain("671234");
         });

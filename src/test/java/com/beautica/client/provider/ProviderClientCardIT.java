@@ -65,7 +65,7 @@ class ProviderClientCardIT extends AbstractIntegrationTest {
     private static final String SALON_URL = "/api/v1/salons/%s/clients";
     private static final String ME_URL = "/api/v1/masters/me/clients";
     private static final String GUEST_PHONE = "+380501112233";
-    private static final String ACCOUNT_PHONE = "+380671234567";
+    private static final String ACCOUNT_PHONE = "+380671234569";
 
     @Autowired private TestRestTemplate restTemplate;
     @Autowired private ObjectMapper objectMapper;
@@ -1545,5 +1545,110 @@ class ProviderClientCardIT extends AbstractIntegrationTest {
         assertThat(nextVisit.toString()).as("nullable ref: %s", nextVisit)
                 .contains("#/components/schemas/ClientVisitResponse").contains("null");
         assertThat(schema.path("required")).extracting(JsonNode::asText).doesNotContain("nextVisit");
+    }
+
+    // ── CLI-134: the guest card is named from the booking it was opened with ─────────
+
+    private void assertNamePair(JsonNode card, String firstName, String lastName, String displayName) {
+        assertThat(card.path("firstName").asText()).as("firstName of %s", card).isEqualTo(firstName);
+        if (lastName == null) {
+            assertThat(card.path("lastName").isNull()).as("lastName null in %s", card).isTrue();
+        } else {
+            assertThat(card.path("lastName").asText()).as("lastName of %s", card).isEqualTo(lastName);
+        }
+        assertThat(card.path("displayName").asText()).isEqualTo(displayName);
+    }
+
+    @Test
+    @DisplayName("CLI-134 master scope: two guests sharing one phone — each booking opens the card under its OWN name (prod bug)")
+    void should_nameCardFromOpenedBooking_when_masterScopeGuestsShareAPhone() throws Exception {
+        Independent indep = fx.independent();
+        UUID older = fx.guestBooking(indep.masterId(), null, GUEST_PHONE, "Марія", "Петренко", "COMPLETED", fx.at(-10));
+        UUID newer = fx.guestBooking(indep.masterId(), null, GUEST_PHONE, "Оля", "Іваненко", "COMPLETED", fx.at(-2));
+        String token = fx.token(indep.email());
+
+        JsonNode viaOlder = ok(fx.get(token, ME_URL + "/guests/" + older));
+        JsonNode viaNewer = ok(fx.get(token, ME_URL + "/guests/" + newer));
+
+        assertNamePair(viaOlder, "Марія", "Петренко", "Марія Петренко");
+        assertNamePair(viaNewer, "Оля", "Іваненко", "Оля Іваненко");
+        assertThat(viaOlder.path("stats").path("totalVisits").asInt()).as("grouping unchanged (CLI-64)").isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("CLI-134 salon scope: two guests sharing one phone — each booking opens the card under its OWN name")
+    void should_nameCardFromOpenedBooking_when_salonScopeGuestsShareAPhone() throws Exception {
+        Salon s = fx.salon();
+        UUID older = fx.guestBooking(s.masterId(), s.salonId(), GUEST_PHONE, "Марія", "Петренко", "COMPLETED", fx.at(-10));
+        UUID newer = fx.guestBooking(s.masterId(), s.salonId(), GUEST_PHONE, "Оля", "Іваненко", "COMPLETED", fx.at(-2));
+        String token = fx.token(s.ownerEmail());
+
+        JsonNode viaOlder = ok(fx.get(token, guestCard(s.salonId(), older)));
+        JsonNode viaNewer = ok(fx.get(token, guestCard(s.salonId(), newer)));
+
+        assertNamePair(viaOlder, "Марія", "Петренко", "Марія Петренко");
+        assertNamePair(viaNewer, "Оля", "Іваненко", "Оля Іваненко");
+        assertThat(viaOlder.path("guestBookingId").asText()).as("canonical handle unchanged").isEqualTo(newer.toString());
+    }
+
+    @Test
+    @DisplayName("CLI-134 salon scope narrowed by masterId: each booking opens the card under its OWN name")
+    void should_nameCardFromOpenedBooking_when_salonScopeNarrowedByMaster() throws Exception {
+        Salon s = fx.salon();
+        UUID older = fx.guestBooking(s.masterId(), s.salonId(), GUEST_PHONE, "Марія", "Петренко", "COMPLETED", fx.at(-10));
+        UUID newer = fx.guestBooking(s.masterId(), s.salonId(), GUEST_PHONE, "Оля", "Іваненко", "COMPLETED", fx.at(-2));
+        String token = fx.token(s.ownerEmail());
+        String chip = "?masterId=" + s.masterId();
+
+        JsonNode viaOlder = ok(fx.get(token, guestCard(s.salonId(), older) + chip));
+        JsonNode viaNewer = ok(fx.get(token, guestCard(s.salonId(), newer) + chip));
+
+        assertNamePair(viaOlder, "Марія", "Петренко", "Марія Петренко");
+        assertNamePair(viaNewer, "Оля", "Іваненко", "Оля Іваненко");
+    }
+
+    @Test
+    @DisplayName("CLI-134: the name pair never mixes two bookings — the opened booking's missing surname stays missing")
+    void should_neverMixNamePairs_when_openedBookingHasNoSurname() throws Exception {
+        Salon s = fx.salon();
+        UUID older = fx.guestBooking(s.masterId(), s.salonId(), GUEST_PHONE, "Оля", null, "COMPLETED", fx.at(-10));
+        fx.guestBooking(s.masterId(), s.salonId(), GUEST_PHONE, "Марія", "Петренко", "COMPLETED", fx.at(-2));
+
+        JsonNode card = ok(fx.get(fx.token(s.ownerEmail()), guestCard(s.salonId(), older)));
+
+        assertNamePair(card, "Оля", null, "Оля");
+    }
+
+    @Test
+    @DisplayName("CLI-134 fallback: an opened booking outside the card's scope (anchor on master B, chip A) falls back to the "
+            + "newest named booking in scope, name pair from that one booking")
+    void should_fallBackToNewestNamedBookingInScope_when_openedBookingIsNotInTheNarrowedScope() throws Exception {
+        Salon s = fx.salon();
+        UUID masterB = (UUID) fx.secondMaster(s.salonId(), "Друга")[0];
+        fx.guestBooking(s.masterId(), s.salonId(), GUEST_PHONE, "Марія", "Петренко", "COMPLETED", fx.at(-9));
+        UUID newestA = fx.guestBooking(s.masterId(), s.salonId(), GUEST_PHONE, "Катя", "Шевчук", "COMPLETED", fx.at(-4));
+        UUID anchorB = fx.guestBooking(masterB, s.salonId(), GUEST_PHONE, "Оля", "Іваненко", "COMPLETED", fx.at(-2));
+
+        JsonNode card = ok(fx.get(fx.token(s.ownerEmail()),
+                guestCard(s.salonId(), anchorB) + "?masterId=" + s.masterId()));
+
+        assertNamePair(card, "Катя", "Шевчук", "Катя Шевчук");
+        assertThat(card.path("guestBookingId").asText()).isEqualTo(newestA.toString());
+    }
+
+    @Test
+    @DisplayName("CLI-134: a registered client's card keeps the account name in master and salon scope")
+    void should_keepAccountName_when_registeredClientCardRead() throws Exception {
+        Salon s = fx.salon();
+        Independent indep = fx.independent();
+        UUID c = fx.client("Анна Марія", "Коваль");
+        fx.booking(s.masterId(), s.salonId(), c, "COMPLETED", fx.at(-5));
+        fx.booking(indep.masterId(), null, c, "COMPLETED", fx.at(-4));
+
+        JsonNode salonCard = ok(fx.get(fx.token(s.ownerEmail()), userCard(s.salonId(), c)));
+        JsonNode masterCard = ok(fx.get(fx.token(indep.email()), ME_URL + "/users/" + c));
+
+        assertNamePair(salonCard, "Анна Марія", "Коваль", "Анна Марія Коваль");
+        assertNamePair(masterCard, "Анна Марія", "Коваль", "Анна Марія Коваль");
     }
 }

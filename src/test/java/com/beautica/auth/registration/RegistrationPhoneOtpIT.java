@@ -69,7 +69,7 @@ class RegistrationPhoneOtpIT extends AbstractPhoneIdentityIT {
     @Test
     @DisplayName("a landline or foreign number is 400 PHONE_NOT_UA_MOBILE and no SMS goes out")
     void should_return400PhoneNotUaMobileAndSendNoSms_when_landlineOrForeign() {
-        ResponseEntity<String> landline = sendCode("+380441234567");
+        ResponseEntity<String> landline = sendCode("+380441234568");
         ResponseEntity<String> foreign = sendCode("+48501234567");
 
         assertThat(landline.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);

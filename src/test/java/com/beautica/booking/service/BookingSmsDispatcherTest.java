@@ -86,7 +86,7 @@ class BookingSmsDispatcherTest {
             BookingSmsDispatcher.Kind.WALK_IN_CONFIRMATION;
     private static final BookingSmsDispatcher.Kind GUEST_KIND =
             BookingSmsDispatcher.Kind.GUEST_PROVIDER_CANCELLATION;
-    private static final String PHONE = "+380501234567";
+    private static final String PHONE = "+380501234560";
     private static final String TEXT = "Beautica: Запис підтверджено!";
     private static final long CHAT_ID = 42L;
 

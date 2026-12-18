@@ -87,8 +87,8 @@ class StaffBookingIT extends AbstractIntegrationTest {
 
     private static final int DURATION_MINUTES = 60;
     private static final BigDecimal PRICE = new BigDecimal("350.00");
-    private static final String RAW_PHONE = "050 123 45 67";
-    private static final String E164_PHONE = "+380501234567";
+    private static final String RAW_PHONE = "050 123 45 60";
+    private static final String E164_PHONE = "+380501234560";
 
     /** Outcome tags for the concurrency race — see {@code WalkInPhoneBudgetConcurrency}. */
     private static final String CREATED = "CREATED";

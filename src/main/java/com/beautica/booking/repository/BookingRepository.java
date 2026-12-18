@@ -1,5 +1,6 @@
 package com.beautica.booking.repository;
 
+import com.beautica.common.util.PlaceholderPhone;
 import com.beautica.common.repository.TransactionLockTimeout;
 import com.beautica.booking.dto.GuestCancelTokenTarget;
 import com.beautica.booking.entity.Booking;
@@ -2375,6 +2376,7 @@ public interface BookingRepository extends JpaRepository<Booking, UUID>, Booking
                        AND b.guest_pii_anonymised_at IS NULL
                        AND b.client_detached_at IS NULL
                        AND b.booking_source IN ('LINK', 'STAFF')
+                       AND NOT\s""" + PlaceholderPhone.SQL_B_GUEST_PHONE + """
                        AND NOT EXISTS (SELECT 1 FROM masters rm
                                          LEFT JOIN users rmu ON rmu.id = rm.user_id
                                          LEFT JOIN salons rs ON rs.id = rm.salon_id

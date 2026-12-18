@@ -394,7 +394,7 @@ class ReviewLoopIT extends AbstractIntegrationTest {
                         "starts_at, ends_at, price_at_booking, duration_minutes_at_booking, buffer_minutes_at_booking, " +
                         "booking_source, guest_name, guest_phone, cancel_token, created_at, updated_at) " +
                         "VALUES (?, NULL, ?, ?, NULL, 'CONFIRMED', NOW() - interval '2 hours', NOW() - interval '1 hour', " +
-                        "500.00, 60, 0, 'LINK', 'Guest', '+380501234567', ?, NOW(), NOW())",
+                        "500.00, 60, 0, 'LINK', 'Guest', '+380501234560', ?, NOW(), NOW())",
                 bookingId, masterId, masterServiceId, UUID.randomUUID());
         return bookingId;
     }

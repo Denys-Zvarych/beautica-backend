@@ -89,8 +89,8 @@ class StaffBookingServiceTest {
     /** Low-entropy fake origin for the walk-in cancel link (phase 412). */
     private static final String CANCEL_BASE_URL = "https://beautica.test";
     private static final OffsetDateTime START = OffsetDateTime.parse("2026-06-10T12:00:00+03:00");
-    private static final String RAW_PHONE = "050 123 45 67";
-    private static final String E164_PHONE = "+380501234567";
+    private static final String RAW_PHONE = "050 123 45 60";
+    private static final String E164_PHONE = "+380501234560";
     private static final BigDecimal BASE_PRICE = new BigDecimal("350.00");
 
     /** The platform-curated {@code ServiceType.nameUk} — the ONLY service string the SMS may carry. */
@@ -246,6 +246,41 @@ class StaffBookingServiceTest {
 
             verify(clientPhoneAttachService, org.mockito.Mockito.never()).attachNew(any(com.beautica.user.User.class),
                     any(Booking.class));
+            verify(smsService).send(eq(E164_PHONE), any(String.class));
+        }
+
+        @Test
+        @DisplayName("CLI-135: a placeholder phone is never attached, never SMS-budgeted and never messaged, even when a verified CLIENT owns it; the phone lock is kept")
+        void should_keepGuestAndSkipLookupBudgetAndSms_when_phoneIsPlaceholder() {
+            String placeholderRaw = "050 999 99 99";
+            String placeholderE164 = "+380509999999";
+            stubHappyPath(salonMaster(), assignment(null, null));
+            lenient().when(clientPhoneAttachService.findAccountUnderHeldLock(placeholderE164))
+                    .thenReturn(Optional.of(org.mockito.Mockito.mock(com.beautica.user.User.class)));
+
+            create(command(guest(placeholderRaw)));
+
+            Booking saved = captureSaved();
+            assertThat(saved.getClient()).as("stays a guest booking").isNull();
+            assertThat(saved.getGuestPhone()).as("guest_phone kept").isEqualTo(placeholderE164);
+            verify(clientPhoneAttachService, never()).findAccountUnderHeldLock(any());
+            verify(clientPhoneAttachService, never()).attachNew(any(com.beautica.user.User.class), any(Booking.class));
+            verify(bookingRepository, never()).countStaffWalkInVisitsForPhoneSince(any(), any());
+            verify(bookingRepository, never()).countStaffVisitsForClientSince(any(), any());
+            verifyNoInteractions(smsService);
+            verify(bookingRepository).acquireWalkInPhoneLock(placeholderE164);
+        }
+
+        @Test
+        @DisplayName("CLI-135 control: a normal phone still takes the account lookup, the SMS budget and sends the SMS")
+        void should_lookUpAccountChargeBudgetAndSendSms_when_phoneIsNotPlaceholder() {
+            stubHappyPath(salonMaster(), assignment(null, null));
+
+            create(command(guest(RAW_PHONE)));
+
+            assertThat(captureSaved().getGuestPhone()).isEqualTo(E164_PHONE);
+            verify(clientPhoneAttachService).findAccountUnderHeldLock(E164_PHONE);
+            verify(bookingRepository).countStaffWalkInVisitsForPhoneSince(eq(E164_PHONE), any());
             verify(smsService).send(eq(E164_PHONE), any(String.class));
         }
 
@@ -877,7 +912,7 @@ class StaffBookingServiceTest {
 
             create(command(guest(RAW_PHONE)));
 
-            // E.164, not the "050 123 45 67" the staff member typed — the SMS must reach the same
+            // E.164, not the "050 123 45 60" the staff member typed — the SMS must reach the same
             // number the DB stored, or the client is told nothing and nobody notices.
             verify(smsService).send(eq(E164_PHONE), any(String.class));
         }
@@ -1216,7 +1251,7 @@ class StaffBookingServiceTest {
 
             create(command(guest(RAW_PHONE)));
 
-            // Counting "050 123 45 67" verbatim would let the same number be alternated between
+            // Counting "050 123 45 60" verbatim would let the same number be alternated between
             // spellings to buy a second budget — the cap must key on what the DB actually stores.
             verify(bookingRepository).countStaffWalkInVisitsForPhoneSince(eq(E164_PHONE), any());
         }

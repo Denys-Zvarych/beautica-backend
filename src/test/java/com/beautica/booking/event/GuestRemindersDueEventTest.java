@@ -25,7 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("GuestRemindersDueEvent — PII redaction and payload immutability")
 class GuestRemindersDueEventTest {
 
-    private static final String PHONE = "+380501234567";
+    private static final String PHONE = "+380501234560";
     private static final String BODY = "Нагадуємо: Манікюр у Марія Левченко завтра о 10:00";
 
     @Test
@@ -37,7 +37,7 @@ class GuestRemindersDueEventTest {
                 .as("record toString() prints every component verbatim by default, and framework error "
                         + "handling logs exactly this string, actual=%s", rendered)
                 .doesNotContain(PHONE)
-                .doesNotContain("380501234567")
+                .doesNotContain("380501234560")
                 .doesNotContain(BODY)
                 .doesNotContain("Манікюр");
     }
@@ -64,14 +64,14 @@ class GuestRemindersDueEventTest {
     void should_leakNothing_when_theEventIsFormattedAsALogArgument() {
         GuestRemindersDueEvent event = new GuestRemindersDueEvent(List.of(
                 new GuestReminderSms(PHONE, BODY),
-                new GuestReminderSms("+380509999999", BODY)));
+                new GuestReminderSms("+380509999990", BODY)));
 
         String logLine = "Resolved arguments: " + Arrays.toString(new Object[] {event});
 
         assertThat(logLine)
                 .as("this is the literal line TaskUtils.LoggingErrorHandler emits, actual=%s", logLine)
                 .doesNotContain(PHONE)
-                .doesNotContain("+380509999999")
+                .doesNotContain("+380509999990")
                 .doesNotContain(BODY);
     }
 

@@ -29,7 +29,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @DisplayName("Client blocks — phase 397 IT")
 class ClientBlockIT extends AbstractModerationIT {
 
-    private static final String GUEST_PHONE = "+380501234567";
+    private static final String GUEST_PHONE = "+380501234560";
 
     @Autowired
     private PhoneHasher phoneHasher;
@@ -280,10 +280,10 @@ class ClientBlockIT extends AbstractModerationIT {
         assertThat(row.get("blocked_user_id")).isNull();
         assertThat((byte[]) row.get("phone_hash")).hasSize(32)
                 .isEqualTo(phoneHasher.hash(GUEST_PHONE).hash());
-        assertThat(row.get("phone_last4")).isEqualTo("4567");
+        assertThat(row.get("phone_last4")).isEqualTo("4560");
         assertThat(row.get("display_name")).isEqualTo("Марія Ш.");
         assertThat(data(resp).path("kind").asText()).isEqualTo("GUEST");
-        assertThat(data(resp).path("maskedPhone").asText()).isEqualTo("+380 •• ••• 45 67");
+        assertThat(data(resp).path("maskedPhone").asText()).isEqualTo("+380 •• ••• 45 60");
         assertThat(resp.getBody()).doesNotContain(GUEST_PHONE).doesNotContain("phoneHash");
     }
 

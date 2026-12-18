@@ -38,7 +38,7 @@ import static org.mockito.Mockito.verify;
 @DisplayName("Phone OTP endpoints — integration")
 class PhoneOtpIntegrationTest extends AbstractIntegrationTest {
 
-    private static final String PHONE = "+380671234567";
+    private static final String PHONE = "+380671234569";
 
     @Autowired
     private TestRestTemplate restTemplate;

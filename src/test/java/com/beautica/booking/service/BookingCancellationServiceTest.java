@@ -65,7 +65,7 @@ class BookingCancellationServiceTest {
     /** V206: repositories are keyed by the token's SHA-256 hash, never the raw token. */
     private static final String TOKEN_HASH = CancelTokenHasher.hash(TOKEN);
     private static final UUID BOOKING_ID = UUID.randomUUID();
-    private static final String GUEST_PHONE = "+380501234567";
+    private static final String GUEST_PHONE = "+380501234560";
     private static final OffsetDateTime NOW = OffsetDateTime.parse("2026-06-01T10:00:00Z");
 
     @Mock private GuestVisitCancellationService guestVisitCancellationService;

@@ -12,7 +12,7 @@ import static org.mockito.Mockito.verify;
 @DisplayName("SmsClubOtpSmsSender — verbatim delegation to its own SmsClubService (phase 439)")
 class SmsClubOtpSmsSenderTest {
 
-    private static final String PHONE = "+380671234567";
+    private static final String PHONE = "+380671234569";
     private static final String TEXT = "Ваш код 482913";
 
     @Test

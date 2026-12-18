@@ -201,7 +201,7 @@ class GuestPrivacyConsentIT extends AbstractIntegrationTest {
         headers.setContentType(MediaType.APPLICATION_JSON);
         String body = "{\"masterServiceIds\":[\"" + master.masterServiceId() + "\"],\"startsAt\":\""
                 + slot(5, 12).toOffsetDateTime() + "\",\"guest\":{\"name\":\"Оксана\",\"surname\":\"Гончар\","
-                + "\"phone\":\"+380501234567\"}}";
+                + "\"phone\":\"+380501234560\"}}";
 
         ResponseEntity<String> response = restTemplate.exchange("/api/v1/masters/" + master.masterId() + "/bookings",
                 HttpMethod.POST, new HttpEntity<>(body, headers), String.class);
