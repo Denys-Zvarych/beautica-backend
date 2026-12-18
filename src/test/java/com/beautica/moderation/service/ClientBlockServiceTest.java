@@ -202,14 +202,14 @@ class ClientBlockServiceTest {
 
     @Test
     void should_storePhoneHashAndLast4Only_when_guestBooking() {
-        given(guestBooking(independentMaster(actorId), "+380501234567"));
+        given(guestBooking(independentMaster(actorId), "+380501234560"));
         ArgumentCaptor<byte[]> hash = ArgumentCaptor.forClass(byte[].class);
 
         service.block(actorId, Role.INDEPENDENT_MASTER, bookingId);
 
         verify(clientBlockRepository).insertIgnoringDuplicate(any(), any(), any(), isNull(), hash.capture(),
-                eq("4567"), eq("Марія Ш."), any(), any());
-        assertThat(hash.getValue()).isEqualTo(phoneHasher.hash("0501234567").hash());
+                eq("4560"), eq("Марія Ш."), any(), any());
+        assertThat(hash.getValue()).isEqualTo(phoneHasher.hash("0501234560").hash());
     }
 
     @Test
@@ -251,7 +251,7 @@ class ClientBlockServiceTest {
 
     @Test
     void should_returnExisting_when_guestReblockedBySamePhone() {
-        given(guestBooking(independentMaster(actorId), "+380501234567"));
+        given(guestBooking(independentMaster(actorId), "+380501234560"));
         UUID existingId = UUID.randomUUID();
         when(clientBlockRepository.findIdByGuestPhone(eq(masterId), isNull(), any()))
                 .thenReturn(Optional.of(existingId));
@@ -462,7 +462,7 @@ class ClientBlockServiceTest {
 
     @Test
     void should_reportBlockableNotBlocked_when_noRow() {
-        Booking booking = guestBooking(independentMaster(actorId), "+380501234567");
+        Booking booking = guestBooking(independentMaster(actorId), "+380501234560");
 
         ClientBlockState state = service.blockStateFor(actorId, Role.INDEPENDENT_MASTER, booking);
 
@@ -593,7 +593,7 @@ class ClientBlockServiceTest {
 
     @Test
     void should_probeGuestRowsOnly_when_isGuestPhoneBlocked() {
-        PhoneHasher.HashedPhone phone = phoneHasher.hash("+380501234567");
+        PhoneHasher.HashedPhone phone = phoneHasher.hash("+380501234560");
         when(clientBlockRepository.findIdByGuestPhone(null, salonId, phone.hash()))
                 .thenReturn(Optional.of(UUID.randomUUID()));
 
@@ -603,7 +603,7 @@ class ClientBlockServiceTest {
 
     @Test
     void should_returnFalse_when_noGuestRowForPhone() {
-        assertThat(service.isGuestPhoneBlocked(BlockScope.master(masterId), phoneHasher.hash("+380501234567")))
+        assertThat(service.isGuestPhoneBlocked(BlockScope.master(masterId), phoneHasher.hash("+380501234560")))
                 .isFalse();
     }
 
@@ -623,7 +623,7 @@ class ClientBlockServiceTest {
     void should_returnBlockedAccountsAndPhones_when_blockedAmongMixedInputs() {
         UUID blockedUser = UUID.randomUUID();
         UUID freeUser = UUID.randomUUID();
-        PhoneHasher.HashedPhone blockedPhone = phoneHasher.hash("+380501234567");
+        PhoneHasher.HashedPhone blockedPhone = phoneHasher.hash("+380501234560");
         PhoneHasher.HashedPhone freePhone = phoneHasher.hash("+380671112233");
         when(clientBlockRepository.findBlockedAmong(any(), any(), any(), any())).thenReturn(List.of(
                 new ClientBlockKeyRow(blockedUser, null),
@@ -643,10 +643,10 @@ class ClientBlockServiceTest {
     @Test
     void should_notCrossMatchTypes_when_blockedAmongRowsOfTheOtherType() {
         UUID user = UUID.randomUUID();
-        PhoneHasher.HashedPhone phone = phoneHasher.hash("+380501234567");
+        PhoneHasher.HashedPhone phone = phoneHasher.hash("+380501234560");
         // a GUEST row for a hash we did not ask for, and a CLIENT row for a user we did not ask for
         when(clientBlockRepository.findBlockedAmong(any(), any(), any(), any())).thenReturn(List.of(
-                new ClientBlockKeyRow(null, phoneHasher.hash("+380990000000").hash()),
+                new ClientBlockKeyRow(null, phoneHasher.hash("+380990000001").hash()),
                 new ClientBlockKeyRow(UUID.randomUUID(), null)));
 
         ClientBlockService.BlockedAmong result =
@@ -672,10 +672,10 @@ class ClientBlockServiceTest {
 
     @Test
     void should_renameGuestBlocksByPhoneHash_when_anonymiseGuestBlocks() {
-        byte[] hash = phoneHasher.hash("+380501234567").hash();
+        byte[] hash = phoneHasher.hash("+380501234560").hash();
         when(clientBlockRepository.renameGuestBlocksByPhone(hash, "Гість")).thenReturn(2);
 
-        int renamed = service.anonymiseGuestBlocks("0501234567", "Гість");
+        int renamed = service.anonymiseGuestBlocks("0501234560", "Гість");
 
         assertThat(renamed).isEqualTo(2);
     }
@@ -706,7 +706,7 @@ class ClientBlockServiceTest {
 
     @Test
     void should_returnCanonicalGuestPhone_when_guestBlockCreatedInSalonScope() {
-        Booking booking = guestBooking(salonMaster(), "050 123 45 67");
+        Booking booking = guestBooking(salonMaster(), "050 123 45 60");
         Salon salon = salon(actorId);
         when(booking.getSalon()).thenReturn(salon);
         given(booking);
@@ -715,9 +715,9 @@ class ClientBlockServiceTest {
 
         assertThat(result.newBlock()).isNotNull();
         assertThat(result.newBlock().scope()).isEqualTo(BlockScope.salon(salonId));
-        assertThat(result.newBlock().guestPhone()).isEqualTo("+380501234567");
+        assertThat(result.newBlock().guestPhone()).isEqualTo("+380501234560");
         assertThat(result.newBlock().clientId()).isNull();
-        assertThat(result.newBlock().toString()).doesNotContain("380501234567");
+        assertThat(result.newBlock().toString()).doesNotContain("380501234560");
     }
 
     @Test

@@ -47,7 +47,7 @@ import static org.mockito.Mockito.when;
 class StaffWalkInInviteGuardTest {
 
     private static final String PEPPER = "unit-test-phone-hash-pepper-min-32-chars!";
-    private static final String PHONE = "+380501234567";
+    private static final String PHONE = "+380501234560";
     private static final Instant NOW = Instant.parse("2026-06-10T09:00:00Z");
     private static final long PHONE_WINDOW_SECONDS = ReviewInviteProperties.DEFAULT_STAFF_PHONE_WINDOW.toSeconds();
     private static final long PROVIDER_WINDOW_SECONDS = StaffWalkInInviteGuard.PROVIDER_CAP_WINDOW.toSeconds();
@@ -93,7 +93,7 @@ class StaffWalkInInviteGuardTest {
             + "no repeat / global-cap / provider-cap query runs")
     void should_skipProviderOwnPhone_when_walkInPhoneIsProviderAccountPhone() {
         when(reviewInviteRepository.findProviderAccountPhones(appointmentId, null))
-                .thenReturn(List.of("+380509876543", "050 123 45 67"));
+                .thenReturn(List.of("+380509876544", "050 123 45 60"));
 
         Optional<ReviewInviteSkipReason> reason = guard.check(staffWalkIn(), phone);
 
@@ -179,7 +179,7 @@ class StaffWalkInInviteGuardTest {
 
     private void stubAllGatesClearExceptProviderCount(long providerCount) {
         when(reviewInviteRepository.findProviderAccountPhones(appointmentId, null))
-                .thenReturn(List.of("+380509876543", "not-a-phone"));
+                .thenReturn(List.of("+380509876544", "not-a-phone"));
         when(reviewInviteRepository.existsPriorInviteForPhoneAndProvider(phone.hash(), appointmentId, null, NOW,
                 PHONE_WINDOW_SECONDS)).thenReturn(false);
         when(reviewInviteRepository.countPriorStaffInvitesForPhone(phone.hash(), appointmentId, null, NOW,

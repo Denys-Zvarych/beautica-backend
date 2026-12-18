@@ -714,7 +714,7 @@ class AppointmentTransitionServiceTest {
         clientId = UUID.randomUUID();
         master = Master.builder().id(masterId).build();
         msa = MasterServiceAssignment.builder().id(masterServiceId).build();
-        itemClient = new User("client@example.com", "hash", Role.CLIENT, "First", "Last", "+380501234567");
+        itemClient = new User("client@example.com", "hash", Role.CLIENT, "First", "Last", "+380501234560");
         setIdViaReflection(itemClient, clientId); // User has no @Builder — id needs reflection
     }
 
@@ -1234,7 +1234,7 @@ class AppointmentTransitionServiceTest {
         UUID targetId = UUID.randomUUID();
         OffsetDateTime start = OffsetDateTime.parse("2026-08-10T09:00:00Z");
         User mismatchedClient = new User(
-                "mismatch@example.com", "hash", Role.CLIENT, "Mis", "Match", "+380509999999");
+                "mismatch@example.com", "hash", Role.CLIENT, "Mis", "Match", "+380509999990");
         setIdViaReflection(mismatchedClient, UUID.randomUUID());
         Booking target = Booking.builder()
                 .id(targetId)

@@ -91,7 +91,7 @@ class V139AppointmentsStaffSourceMigrationTest extends AbstractIntegrationTest {
     @DisplayName("created_by_user_id is a real FK — an id that is not a users row is rejected")
     void should_rejectStaffHeader_when_createdByUserIdIsNotAUser() {
         assertThatThrownBy(() -> jdbcTemplate.update(INSERT_WITH_IDENTITY,
-                UUID.randomUUID(), null, "STAFF", "Олена", "Коваль", "+380501234567", null,
+                UUID.randomUUID(), null, "STAFF", "Олена", "Коваль", "+380501234560", null,
                 UUID.randomUUID()))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("fk_appointments_created_by");
@@ -248,7 +248,7 @@ class V139AppointmentsStaffSourceMigrationTest extends AbstractIntegrationTest {
         BookingMigrationFixtures.Ids ids = BookingMigrationFixtures.seedBookingGraph(jdbcTemplate);
 
         assertThatThrownBy(() -> jdbcTemplate.update(INSERT_WITH_IDENTITY,
-                UUID.randomUUID(), null, "KIOSK", "Олена", "Коваль", "+380501234567", null,
+                UUID.randomUUID(), null, "KIOSK", "Олена", "Коваль", "+380501234560", null,
                 ids.staffUserId()))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("chk_appointment_guest_fields");
@@ -294,7 +294,7 @@ class V139AppointmentsStaffSourceMigrationTest extends AbstractIntegrationTest {
         BookingMigrationFixtures.Ids ids = BookingMigrationFixtures.seedBookingGraph(jdbcTemplate);
         UUID id = UUID.randomUUID();
 
-        jdbcTemplate.update(INSERT_WITH_IDENTITY, id, null, "STAFF", "Олена", "Коваль", "+380501234567",
+        jdbcTemplate.update(INSERT_WITH_IDENTITY, id, null, "STAFF", "Олена", "Коваль", "+380501234560",
                 UUID.randomUUID(), ids.staffUserId());
 
         assertThat(jdbcTemplate.queryForObject("SELECT cancel_token_hash FROM appointments WHERE id = ?", String.class, id))
@@ -315,7 +315,7 @@ class V139AppointmentsStaffSourceMigrationTest extends AbstractIntegrationTest {
         BookingMigrationFixtures.Ids ids = BookingMigrationFixtures.seedBookingGraph(jdbcTemplate);
 
         assertThatThrownBy(() -> jdbcTemplate.update(INSERT_WITH_IDENTITY,
-                UUID.randomUUID(), ids.clientId(), "STAFF", "Олена", "Коваль", "+380501234567", null,
+                UUID.randomUUID(), ids.clientId(), "STAFF", "Олена", "Коваль", "+380501234560", null,
                 ids.staffUserId()))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("chk_appointment_guest_fields");
@@ -324,7 +324,7 @@ class V139AppointmentsStaffSourceMigrationTest extends AbstractIntegrationTest {
     @Test
     @DisplayName("a STAFF walk-in header missing guest_name (NULL)")
     void should_rejectStaffHeader_when_guestNameNull() {
-        assertStaffRowRejected(null, null, "Коваль", "+380501234567", null);
+        assertStaffRowRejected(null, null, "Коваль", "+380501234560", null);
     }
 
     /**
@@ -336,7 +336,7 @@ class V139AppointmentsStaffSourceMigrationTest extends AbstractIntegrationTest {
     @Test
     @DisplayName("a STAFF walk-in header whose guest_name is the empty string")
     void should_rejectStaffHeader_when_guestNameBlank() {
-        assertStaffRowRejected(null, "", "Коваль", "+380501234567", null);
+        assertStaffRowRejected(null, "", "Коваль", "+380501234560", null);
     }
 
     /**
@@ -346,13 +346,13 @@ class V139AppointmentsStaffSourceMigrationTest extends AbstractIntegrationTest {
     @Test
     @DisplayName("a STAFF walk-in header whose guest_name is whitespace only")
     void should_rejectStaffHeader_when_guestNameWhitespaceOnly() {
-        assertStaffRowRejected(null, "   ", "Коваль", "+380501234567", null);
+        assertStaffRowRejected(null, "   ", "Коваль", "+380501234560", null);
     }
 
     @Test
     @DisplayName("a STAFF walk-in header missing guest_surname (stricter than the LINK branch)")
     void should_rejectStaffHeader_when_guestSurnameMissing() {
-        assertStaffRowRejected(null, "Олена", null, "+380501234567", null);
+        assertStaffRowRejected(null, "Олена", null, "+380501234560", null);
     }
 
     /**
@@ -365,7 +365,7 @@ class V139AppointmentsStaffSourceMigrationTest extends AbstractIntegrationTest {
     @Test
     @DisplayName("a STAFF walk-in header whose guest_surname is the empty string")
     void should_rejectStaffHeader_when_guestSurnameBlank() {
-        assertStaffRowRejected(null, "Олена", "", "+380501234567", null);
+        assertStaffRowRejected(null, "Олена", "", "+380501234560", null);
     }
 
     /**
@@ -376,7 +376,7 @@ class V139AppointmentsStaffSourceMigrationTest extends AbstractIntegrationTest {
     @Test
     @DisplayName("a STAFF walk-in header whose guest_surname is whitespace only")
     void should_rejectStaffHeader_when_guestSurnameWhitespaceOnly() {
-        assertStaffRowRejected(null, "Олена", "   ", "+380501234567", null);
+        assertStaffRowRejected(null, "Олена", "   ", "+380501234560", null);
     }
 
     @Test
@@ -405,7 +405,7 @@ class V139AppointmentsStaffSourceMigrationTest extends AbstractIntegrationTest {
         UUID appointmentId = UUID.randomUUID();
 
         jdbcTemplate.update(INSERT_WITH_IDENTITY,
-                appointmentId, null, "LINK", "Олена", "Коваль", "+380501234567", UUID.randomUUID(), null);
+                appointmentId, null, "LINK", "Олена", "Коваль", "+380501234560", UUID.randomUUID(), null);
 
         assertThat(sourceOf(appointmentId)).isEqualTo("LINK");
     }
@@ -424,7 +424,7 @@ class V139AppointmentsStaffSourceMigrationTest extends AbstractIntegrationTest {
         jdbcTemplate.update("""
                 INSERT INTO appointments (id, client_id, status, booking_source,
                     guest_name, guest_surname, guest_phone, cancel_token, created_at, updated_at)
-                VALUES (?, NULL, 'CANCELLED', 'LINK', 'Олена', 'Коваль', '+380501234567', NULL, NOW(), NOW())
+                VALUES (?, NULL, 'CANCELLED', 'LINK', 'Олена', 'Коваль', '+380501234560', NULL, NOW(), NOW())
                 """, appointmentId);
 
         assertThat(sourceOf(appointmentId)).isEqualTo("LINK");
@@ -435,7 +435,7 @@ class V139AppointmentsStaffSourceMigrationTest extends AbstractIntegrationTest {
     private UUID insertStaffWalkIn(UUID createdByUserId) {
         UUID appointmentId = UUID.randomUUID();
         jdbcTemplate.update(INSERT_WITH_IDENTITY,
-                appointmentId, null, "STAFF", "Олена", "Коваль", "+380501234567", null, createdByUserId);
+                appointmentId, null, "STAFF", "Олена", "Коваль", "+380501234560", null, createdByUserId);
         return appointmentId;
     }
 

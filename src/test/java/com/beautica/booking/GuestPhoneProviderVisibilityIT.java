@@ -37,7 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("Booking detail carries no phone for any role (GST-80 / CLI-D08); a registered user's phone never leaks")
 class GuestPhoneProviderVisibilityIT extends AbstractIntegrationTest {
 
-    private static final String GUEST_PHONE = "+380671234567";
+    private static final String GUEST_PHONE = "+380671234569";
     private static final String GUEST_DIGITS = "671234567";
     private static final String ACCOUNT_PHONE = "+380991112233";
     private static final String ACCOUNT_DIGITS = "991112233";

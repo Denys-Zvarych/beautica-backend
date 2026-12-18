@@ -112,7 +112,7 @@ class V263GuestPhoneScopeIndexMigrationTest extends AbstractIntegrationTest {
         // Act — applicability probe: on the near-empty shared table idx_bookings_guest_pii_due (same partial
         // predicate) ties with the phone index and the pick is stats-dependent, so only the survivor is left.
         String plan = explain("""
-                SELECT id FROM bookings WHERE guest_phone = '+380501234567' AND client_id IS NULL
+                SELECT id FROM bookings WHERE guest_phone = '+380501234560' AND client_id IS NULL
                    AND guest_pii_anonymised_at IS NULL AND client_detached_at IS NULL""", true);
 
         // Assert
@@ -171,7 +171,7 @@ class V263GuestPhoneScopeIndexMigrationTest extends AbstractIntegrationTest {
                 .addValue("salonId", UUID.randomUUID())
                 .addValue("masterId", UUID.randomUUID())
                 .addValue("bookingId", UUID.randomUUID())
-                .addValue("phone", "+380501234567")
+                .addValue("phone", "+380501234560")
                 .addValue("actorUserId", UUID.randomUUID())
                 .addValue("requireActiveMaster", true)
                 .addValue("now", OffsetDateTime.parse("2026-06-02T09:00:00Z"));

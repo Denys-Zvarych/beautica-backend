@@ -73,8 +73,8 @@ abstract class AbstractStaffBookingIT extends AbstractIntegrationTest {
     protected static final BigDecimal PRICE = new BigDecimal("350.00");
 
     /** The staff-typed number; the service normalises it before the insert and before the send. */
-    protected static final String RAW_PHONE = "050 123 45 67";
-    protected static final String E164_PHONE = "+380501234567";
+    protected static final String RAW_PHONE = "050 123 45 60";
+    protected static final String E164_PHONE = "+380501234560";
 
     /** The PROVIDER's custom {@code service_definitions.name} — free text, shown in API responses. */
     protected static final String SERVICE_NAME = "Манікюр";

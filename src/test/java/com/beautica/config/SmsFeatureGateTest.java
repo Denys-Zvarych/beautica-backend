@@ -76,8 +76,8 @@ class SmsFeatureGateTest {
     private static final String MODE = "beautica.sms.mode";
 
     private static final String SMSCLUB_PATH = "/sms/send";
-    private static final String SMSCLUB_PHONE = "+380671234567";
-    private static final String SMSCLUB_DIGITS = "380671234567";
+    private static final String SMSCLUB_PHONE = "+380671234569";
+    private static final String SMSCLUB_DIGITS = "380671234569";
     private static final int SPIKE_THRESHOLD = 3;
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()

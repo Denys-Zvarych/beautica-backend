@@ -46,7 +46,7 @@ import static org.mockito.Mockito.when;
 @DisplayName("ClientReviewService — create (B546 guest / walk-in subjects, B547 one rating per booking)")
 class ClientReviewServiceTest {
 
-    private static final String PHONE = "+380671234567";
+    private static final String PHONE = "+380671234569";
     private static final UUID ACTOR = UUID.randomUUID();
 
     @Mock private ClientReviewRepository clientReviewRepository;

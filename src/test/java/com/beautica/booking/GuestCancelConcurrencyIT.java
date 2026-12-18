@@ -56,7 +56,7 @@ import static org.mockito.Mockito.verify;
 class GuestCancelConcurrencyIT {
 
     private static final ZoneId KYIV = ZoneId.of("Europe/Kyiv");
-    private static final String GUEST_PHONE = "+380501234567";
+    private static final String GUEST_PHONE = "+380501234560";
     private static final int THREAD_COUNT = 2;
 
     private static final PostgreSQLContainer<?> POSTGRES =

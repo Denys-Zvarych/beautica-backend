@@ -79,7 +79,7 @@ class PhoneOtpControllerTest {
     @MockBean
     private com.beautica.auth.filter.VisitorIpResolver visitorIpResolver;
 
-    private static final String VALID_PHONE = "+380671234567";
+    private static final String VALID_PHONE = "+380671234569";
 
     @Test
     @DisplayName("POST /book/otp/send — 200 without auth, delegates to service")
@@ -224,11 +224,11 @@ class PhoneOtpControllerTest {
 
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {
-            "{\"phone\":\"+380671234567\"}",
-            "{\"phone\":\"+380671234567\",\"privacyAccepted\":false,\"privacyPolicyVersion\":\"2026-10-20\"}",
-            "{\"phone\":\"+380671234567\",\"privacyAccepted\":true}",
-            "{\"phone\":\"+380671234567\",\"privacyAccepted\":true,\"privacyPolicyVersion\":\"v1\"}",
-            "{\"phone\":\"+380671234567\",\"privacyAccepted\":true,\"privacyPolicyVersion\":\"2026-10-20; DROP\"}"
+            "{\"phone\":\"+380671234569\"}",
+            "{\"phone\":\"+380671234569\",\"privacyAccepted\":false,\"privacyPolicyVersion\":\"2026-10-20\"}",
+            "{\"phone\":\"+380671234569\",\"privacyAccepted\":true}",
+            "{\"phone\":\"+380671234569\",\"privacyAccepted\":true,\"privacyPolicyVersion\":\"v1\"}",
+            "{\"phone\":\"+380671234569\",\"privacyAccepted\":true,\"privacyPolicyVersion\":\"2026-10-20; DROP\"}"
     })
     @DisplayName("POST /book/otp/send — 400 and no SMS when consent is missing, false or the version is malformed (Phase 381)")
     void should_return400AndNotSend_when_consentMissingOrInvalid(String body) throws Exception {

@@ -92,7 +92,7 @@ class ClientBookingDetailProjectionTest extends AbstractDataJpaTest {
                 Role.CLIENT,
                 "Client",
                 "User",
-                "+380501111111"
+                "+380501111113"
         );
         em.persist(clientUser);
         em.flush();
@@ -194,7 +194,7 @@ class ClientBookingDetailProjectionTest extends AbstractDataJpaTest {
                 role,
                 "Master",
                 "Person",
-                "+380502222222"
+                "+380502222223"
         );
         u.setCityId(cityId);
         u.setDistrictId(districtId);
@@ -435,7 +435,7 @@ class ClientBookingDetailProjectionTest extends AbstractDataJpaTest {
 
         User ownerUser = new User(
                 "owner-" + UUID.randomUUID() + "@test.com",
-                "$2a$10$hash", Role.SALON_OWNER, "Owner", "Person", "+380503333333");
+                "$2a$10$hash", Role.SALON_OWNER, "Owner", "Person", "+380503333335");
         em.persist(ownerUser);
 
         Salon salon = Salon.builder()
@@ -519,7 +519,7 @@ class ClientBookingDetailProjectionTest extends AbstractDataJpaTest {
 
         User ownerUser = new User(
                 "owner-" + UUID.randomUUID() + "@test.com",
-                "$2a$10$hash", Role.SALON_OWNER, "Owner", "Person", "+380503333333");
+                "$2a$10$hash", Role.SALON_OWNER, "Owner", "Person", "+380503333335");
         em.persist(ownerUser);
 
         Salon bookedSalon = Salon.builder()
@@ -600,7 +600,7 @@ class ClientBookingDetailProjectionTest extends AbstractDataJpaTest {
     void should_returnNullFields_when_salonEmployedAndSalonFieldsAreNull() {
         User ownerUser = new User(
                 "owner-" + UUID.randomUUID() + "@test.com",
-                "$2a$10$hash", Role.SALON_OWNER, "Owner", "Person", "+380503333333");
+                "$2a$10$hash", Role.SALON_OWNER, "Owner", "Person", "+380503333335");
         em.persist(ownerUser);
 
         // Salon deliberately leaves districtId/street/buildingNo/locationNote unset (NULL) —
@@ -661,7 +661,7 @@ class ClientBookingDetailProjectionTest extends AbstractDataJpaTest {
     void should_matchEntityPathValues_when_salonEmployedAndSalonNoteIsNull() {
         User ownerUser = new User(
                 "owner-" + UUID.randomUUID() + "@test.com",
-                "$2a$10$hash", Role.SALON_OWNER, "Owner", "Person", "+380504444444");
+                "$2a$10$hash", Role.SALON_OWNER, "Owner", "Person", "+380504444445");
         em.persist(ownerUser);
 
         Salon salon = Salon.builder()
@@ -750,7 +750,7 @@ class ClientBookingDetailProjectionTest extends AbstractDataJpaTest {
 
         User ownerUser = new User(
                 "owner-" + UUID.randomUUID() + "@test.com",
-                "$2a$10$hash", Role.SALON_OWNER, "Owner", "Person", "+380505555555");
+                "$2a$10$hash", Role.SALON_OWNER, "Owner", "Person", "+380505555556");
         em.persist(ownerUser);
 
         // Salon sets cityId/districtId/street/buildingNo but deliberately leaves

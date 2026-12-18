@@ -57,13 +57,13 @@ class ReviewInviteSendJobTest {
     @Test
     @DisplayName("daytime tick: expiry sweep, then claim, then one send per prepared SMS")
     void should_sweepClaimAndSend_when_daytime() {
-        PreparedInviteSms sms = new PreparedInviteSms(UUID.randomUUID(), "+380501234567", "text");
+        PreparedInviteSms sms = new PreparedInviteSms(UUID.randomUUID(), "+380501234560", "text");
         when(sendService.claimAndPrepare(MIDDAY)).thenReturn(List.of(sms));
 
         job.run();
 
         verify(sendService).expireSent(MIDDAY);
-        verify(smsService).send("+380501234567", "text");
+        verify(smsService).send("+380501234560", "text");
         verify(sendService, never()).recordFailedSend(any());
     }
 
@@ -74,7 +74,7 @@ class ReviewInviteSendJobTest {
         String token = new SecureTokenGenerator(new OtpPepperConfig("unit-test-otp-pepper-min-32-characters!"))
                 .generateToken(ReviewInviteSendService.TOKEN_BYTES);
         String rendered = new ReviewInviteSmsText(origin).render(token);
-        PreparedInviteSms sms = new PreparedInviteSms(UUID.randomUUID(), "+380501234567", rendered);
+        PreparedInviteSms sms = new PreparedInviteSms(UUID.randomUUID(), "+380501234560", rendered);
         when(sendService.claimAndPrepare(MIDDAY)).thenReturn(List.of(sms));
         GuestMessageRouter router = mock(GuestMessageRouter.class);
         ReviewInviteSendJob routedJob = new ReviewInviteSendJob(sendService,
@@ -83,7 +83,7 @@ class ReviewInviteSendJobTest {
 
         routedJob.run();
 
-        verify(router).deliver(GuestMessageKind.GUEST_REVIEW_INVITE, "+380501234567",
+        verify(router).deliver(GuestMessageKind.GUEST_REVIEW_INVITE, "+380501234560",
                 ReviewInviteProperties.SMS_COPY + origin + ReviewInviteProperties.REVIEW_PATH + token);
         verify(sendService, never()).recordFailedSend(any());
     }
@@ -101,39 +101,39 @@ class ReviewInviteSendJobTest {
     @Test
     @DisplayName("a provider failure is recorded for that invite only; the rest of the batch still goes out")
     void should_recordFailureAndContinue_when_oneSendFails() {
-        PreparedInviteSms failing = new PreparedInviteSms(UUID.randomUUID(), "+380501111111", "a");
-        PreparedInviteSms ok = new PreparedInviteSms(UUID.randomUUID(), "+380502222222", "b");
+        PreparedInviteSms failing = new PreparedInviteSms(UUID.randomUUID(), "+380501111113", "a");
+        PreparedInviteSms ok = new PreparedInviteSms(UUID.randomUUID(), "+380502222223", "b");
         when(sendService.claimAndPrepare(MIDDAY)).thenReturn(List.of(failing, ok));
-        doThrow(new SmsDeliveryException("boom")).when(smsService).send("+380501111111", "a");
+        doThrow(new SmsDeliveryException("boom")).when(smsService).send("+380501111113", "a");
 
         job.tick(MIDDAY);
 
         verify(sendService).recordFailedSend(failing.inviteId());
-        verify(smsService).send("+380502222222", "b");
+        verify(smsService).send("+380502222223", "b");
         verify(sendService, never()).recordFailedSend(ok.inviteId());
     }
 
     @Test
     @DisplayName("a failing failure write-back does not abort the remaining sends")
     void should_continueBatch_when_failureWriteBackThrows() {
-        PreparedInviteSms failing = new PreparedInviteSms(UUID.randomUUID(), "+380501111111", "a");
-        PreparedInviteSms ok = new PreparedInviteSms(UUID.randomUUID(), "+380502222222", "b");
+        PreparedInviteSms failing = new PreparedInviteSms(UUID.randomUUID(), "+380501111113", "a");
+        PreparedInviteSms ok = new PreparedInviteSms(UUID.randomUUID(), "+380502222223", "b");
         when(sendService.claimAndPrepare(MIDDAY)).thenReturn(List.of(failing, ok));
-        doThrow(new SmsDeliveryException("boom")).when(smsService).send("+380501111111", "a");
+        doThrow(new SmsDeliveryException("boom")).when(smsService).send("+380501111113", "a");
         doThrow(new IllegalStateException("db down")).when(sendService).recordFailedSend(failing.inviteId());
 
         job.tick(MIDDAY);
 
-        verify(smsService).send("+380502222222", "b");
+        verify(smsService).send("+380502222223", "b");
     }
 
     @Test
     @DisplayName("an UNKNOWN provider outcome (read timeout) is recorded as ambiguous — never as a retryable failure")
     void should_recordAmbiguousNotRetry_when_providerOutcomeUnknown() {
-        PreparedInviteSms sms = new PreparedInviteSms(UUID.randomUUID(), "+380501111111", "a");
+        PreparedInviteSms sms = new PreparedInviteSms(UUID.randomUUID(), "+380501111113", "a");
         when(sendService.claimAndPrepare(MIDDAY)).thenReturn(List.of(sms));
         doThrow(new SmsDeliveryAmbiguousException("unknown", new RuntimeException()))
-                .when(smsService).send("+380501111111", "a");
+                .when(smsService).send("+380501111113", "a");
 
         job.tick(MIDDAY);
 
@@ -144,9 +144,9 @@ class ReviewInviteSendJobTest {
     @Test
     @DisplayName("send budget exhausted mid-batch: the rest is released back to SCHEDULED, never sent")
     void should_releaseUnsentRows_when_sendBudgetExhausted() {
-        PreparedInviteSms first = new PreparedInviteSms(UUID.randomUUID(), "+380501111111", "a");
-        PreparedInviteSms second = new PreparedInviteSms(UUID.randomUUID(), "+380502222222", "b");
-        PreparedInviteSms third = new PreparedInviteSms(UUID.randomUUID(), "+380503333333", "c");
+        PreparedInviteSms first = new PreparedInviteSms(UUID.randomUUID(), "+380501111113", "a");
+        PreparedInviteSms second = new PreparedInviteSms(UUID.randomUUID(), "+380502222223", "b");
+        PreparedInviteSms third = new PreparedInviteSms(UUID.randomUUID(), "+380503333335", "c");
         Duration budget = ReviewInviteTestProperties.enabled().sendBudget();
         // tick start, before send #1 (in budget), before send #2 (budget spent)
         ReviewInviteSendJob budgeted = new ReviewInviteSendJob(sendService,
@@ -157,23 +157,23 @@ class ReviewInviteSendJobTest {
 
         budgeted.tick(MIDDAY);
 
-        verify(smsService).send("+380501111111", "a");
-        verify(smsService, never()).send("+380502222222", "b");
-        verify(smsService, never()).send("+380503333333", "c");
+        verify(smsService).send("+380501111113", "a");
+        verify(smsService, never()).send("+380502222223", "b");
+        verify(smsService, never()).send("+380503333335", "c");
         verify(sendService).releaseUnsent(List.of(second.inviteId(), third.inviteId()));
     }
 
     @Test
     @DisplayName("within the send budget the whole batch goes out and nothing is released")
     void should_releaseNothing_when_batchFitsBudget() {
-        PreparedInviteSms first = new PreparedInviteSms(UUID.randomUUID(), "+380501111111", "a");
-        PreparedInviteSms second = new PreparedInviteSms(UUID.randomUUID(), "+380502222222", "b");
+        PreparedInviteSms first = new PreparedInviteSms(UUID.randomUUID(), "+380501111113", "a");
+        PreparedInviteSms second = new PreparedInviteSms(UUID.randomUUID(), "+380502222223", "b");
         when(sendService.claimAndPrepare(MIDDAY)).thenReturn(List.of(first, second));
 
         job.tick(MIDDAY);
 
-        verify(smsService).send("+380501111111", "a");
-        verify(smsService).send("+380502222222", "b");
+        verify(smsService).send("+380501111113", "a");
+        verify(smsService).send("+380502222223", "b");
         verify(sendService, never()).releaseUnsent(any());
     }
 

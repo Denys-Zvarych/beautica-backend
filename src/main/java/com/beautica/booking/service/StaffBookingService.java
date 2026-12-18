@@ -17,6 +17,7 @@ import com.beautica.client.service.ClientPhoneAttachService;
 import com.beautica.common.exception.BusinessException;
 import com.beautica.common.exception.ForbiddenException;
 import com.beautica.common.exception.NotFoundException;
+import com.beautica.common.util.PlaceholderPhone;
 import com.beautica.common.util.Placeholders;
 import com.beautica.common.util.UkrainianPhoneNormalizer;
 import com.beautica.config.BookingSmsProperties;
@@ -328,9 +329,14 @@ public class StaffBookingService {
         // account's own STAFF visits or it would never trip for a registered client's phone.
         // B589 (CLI-103, GST-89, D4) — a review provider's walk-in phone is never trusted: no attach lookup (the
         // walk-in stays a plain guest) and, below, no SMS / Telegram, even when the number belongs to a real account.
-        User account = reviewProvider ? null
+        // CLI-135 — a placeholder (fake) phone typed to satisfy the required field is accepted but never attached to an
+        // account, never SMS-budgeted and never SMS'd; the per-phone lock above is kept.
+        boolean placeholderPhone = PlaceholderPhone.isPlaceholder(guestPhone);
+        User account = reviewProvider || placeholderPhone ? null
                 : clientPhoneAttachService.findAccountUnderHeldLock(guestPhone).orElse(null);
-        assertWalkInSmsBudgetForPhone(guestPhone, account);
+        if (!placeholderPhone) {
+            assertWalkInSmsBudgetForPhone(guestPhone, account);
+        }
         // B527 audit cycle 2 — per-actor walk-in create budget (30/h), charged for EVERY create, matched phone or not, so
         // that its 429 carries no "this phone is a client" signal. After the per-phone cap and every validation above,
         // so a request that fails them burns no token. Same 429 shape as the per-phone cap; nothing created.
@@ -408,7 +414,7 @@ public class StaffBookingService {
         // after the persistence context closes, so touching a lazy association from there would be a
         // LazyInitializationException. EXACTLY ONE SMS for the whole visit (Phase 22.13); since phase
         // 435 it names no service at all, only the visit start and the master.
-        if (account == null && !reviewProvider) {
+        if (account == null && !reviewProvider && !placeholderPhone) {
             registerWalkInConfirmationSms(
                     reviewProvider, guestPhone,
                     buildWalkInConfirmationSms(saved.get(0), firstStart, lastEnd,

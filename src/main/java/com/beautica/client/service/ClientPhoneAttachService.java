@@ -5,6 +5,7 @@ import com.beautica.booking.entity.Booking;
 import com.beautica.booking.enums.AttachReason;
 import com.beautica.booking.repository.AppointmentRepository;
 import com.beautica.booking.repository.BookingRepository;
+import com.beautica.common.util.PlaceholderPhone;
 import com.beautica.client.provider.service.ClientListRemovalService;
 import com.beautica.client.event.ClientBookingsAttachedEvent;
 import com.beautica.review.service.ClientRatingSubjectService;
@@ -252,6 +253,10 @@ public class ClientPhoneAttachService {
 
     /** Headers first, then rows, under the per-phone lock the caller already holds; writes no notification. */
     private int attachRows(UUID clientId, String phoneE164, AttachReason reason) {
+        // CLI-135 — a placeholder (fake) phone never joins an account: no attach, no rating move, no list-removal purge.
+        if (PlaceholderPhone.isPlaceholder(phoneE164)) {
+            return 0;
+        }
         Instant at = clock.instant();
         appointmentRepository.attachGuestVisitsByPhone(phoneE164, clientId, reason.name(), at);
         int attached = bookingRepository.attachGuestRowsByPhone(phoneE164, clientId, reason.name(), at);

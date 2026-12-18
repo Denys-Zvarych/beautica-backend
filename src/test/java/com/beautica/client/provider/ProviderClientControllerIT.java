@@ -391,7 +391,7 @@ class ProviderClientControllerIT extends AbstractIntegrationTest {
         Salon s = fx.salon();
         fx.guestBooking(s.masterId(), s.salonId(), "LINK", GUEST_PHONE, "Гість", "Один", "COMPLETED", fx.at(-5));
         UUID c = fx.client("Реєстрований", "Клієнт");
-        jdbcTemplate.update("UPDATE users SET phone_number = ? WHERE id = ?", "+380671234567", c);
+        jdbcTemplate.update("UPDATE users SET phone_number = ? WHERE id = ?", "+380671234569", c);
         fx.booking(s.masterId(), s.salonId(), c, "COMPLETED", fx.at(-4));
 
         for (ResponseEntity<String> resp : List.of(salonList(fx.token(s.ownerEmail()), s.salonId(), null),
@@ -660,7 +660,7 @@ class ProviderClientControllerIT extends AbstractIntegrationTest {
     @DisplayName("B550: a guest is found by its phone digits typed as '067 123'")
     void should_matchGuestByPhoneDigits_when_qIsPhone() throws Exception {
         Salon s = fx.salon();
-        fx.guestBooking(s.masterId(), s.salonId(), "STAFF", "+380671234567", "Оля", "Гостя", "COMPLETED", fx.at(-5));
+        fx.guestBooking(s.masterId(), s.salonId(), "STAFF", "+380671234569", "Оля", "Гостя", "COMPLETED", fx.at(-5));
         fx.guestBooking(s.masterId(), s.salonId(), "STAFF", "+380501112299", "Інша", "Гостя", "COMPLETED", fx.at(-4));
 
         List<JsonNode> rows = search(fx.token(s.ownerEmail()), SALON_URL.formatted(s.salonId()), "067 123");
@@ -701,7 +701,7 @@ class ProviderClientControllerIT extends AbstractIntegrationTest {
     @DisplayName("B550 D3: a SALON_MASTER gets no phone search (empty) although the own guest has that phone")
     void should_ignorePhoneMode_when_salonMaster() throws Exception {
         Salon s = fx.salon();
-        fx.guestBooking(s.masterId(), s.salonId(), "STAFF", "+380671234567", "Оля", "Гостя", "COMPLETED", fx.at(-5));
+        fx.guestBooking(s.masterId(), s.salonId(), "STAFF", "+380671234569", "Оля", "Гостя", "COMPLETED", fx.at(-5));
 
         List<JsonNode> asMaster = search(fx.token(s.masterEmail()), ME_URL, "0671234");
         List<JsonNode> asOwner = search(fx.token(s.ownerEmail()), SALON_URL.formatted(s.salonId()), "0671234");
@@ -775,7 +775,7 @@ class ProviderClientControllerIT extends AbstractIntegrationTest {
     @DisplayName("B550: a mixed q ('Оля 067') is a name search, never a phone search")
     void should_treatMixedQueryAsName() throws Exception {
         Salon s = fx.salon();
-        fx.guestBooking(s.masterId(), s.salonId(), "STAFF", "+380671234567", "Оля", "Петренко", "COMPLETED",
+        fx.guestBooking(s.masterId(), s.salonId(), "STAFF", "+380671234569", "Оля", "Петренко", "COMPLETED",
                 fx.at(-5));
         String token = fx.token(s.ownerEmail());
 

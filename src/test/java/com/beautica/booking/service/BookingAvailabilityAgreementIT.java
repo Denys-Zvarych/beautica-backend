@@ -1388,7 +1388,7 @@ class BookingAvailabilityAgreementIT extends AbstractIntegrationTest {
                         + "buffer_minutes_at_booking, booking_source, guest_name, guest_phone, "
                         + "cancel_token, created_at, updated_at) "
                         + "VALUES (?, NULL, ?, ?, 'CONFIRMED', ?, ?, ?, ?, 0, 'LINK', 'Guest', "
-                        + "'+380501234567', ?, NOW(), NOW())",
+                        + "'+380501234560', ?, NOW(), NOW())",
                 UUID.randomUUID(), masterId, masterServiceId, startsAt, endsAt, PRICE, minutes,
                 cancelToken);
         return cancelToken;

@@ -13,6 +13,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -37,7 +39,7 @@ import static org.mockito.Mockito.when;
 @DisplayName("ClientPhoneAttachService — B527")
 class ClientPhoneAttachServiceTest {
 
-    private static final String PHONE = "+380671234567";
+    private static final String PHONE = "+380671234569";
     private static final Instant NOW = Instant.parse("2026-11-20T10:00:00Z");
 
     @Mock private BookingRepository bookingRepository;
@@ -435,5 +437,40 @@ class ClientPhoneAttachServiceTest {
 
         assertThatThrownBy(() -> service.attachNew(account(), appBooking))
                 .isInstanceOf(IllegalStateException.class);
+    }
+
+    @ParameterizedTest
+    @EnumSource(AttachReason.class)
+    @DisplayName("CLI-135: a placeholder phone attaches nothing, moves no rating, purges nothing and publishes nothing, for every reason")
+    void should_attachNothingAtAll_when_phoneIsPlaceholder(AttachReason reason) {
+        String placeholderPhone = "+380679999999";
+        User user = accountWithId();
+        when(userRepository.findAttachableClientByVerifiedPhone(placeholderPhone)).thenReturn(Optional.of(user));
+
+        int attached = service.attachByPhone(placeholderPhone, reason);
+
+        assertThat(attached).isZero();
+        verify(appointmentRepository, never()).attachGuestVisitsByPhone(any(), any(), any(), any());
+        verify(bookingRepository, never()).attachGuestRowsByPhone(any(), any(), any(), any());
+        verify(clientListRemovalService, never()).purgeGuestPhones(any());
+        verify(clientRatingSubjectService, never()).moveGuestRatingsToAccount(any());
+        verify(eventPublisher, never()).publishEvent(any(Object.class));
+    }
+
+    @ParameterizedTest
+    @EnumSource(AttachReason.class)
+    @DisplayName("CLI-135 control: a normal phone still attaches headers and rows, purges, moves ratings and publishes, for every reason")
+    void should_stillAttach_when_phoneIsNotPlaceholder(AttachReason reason) {
+        User user = accountWithId();
+        when(userRepository.findAttachableClientByVerifiedPhone(PHONE)).thenReturn(Optional.of(user));
+        when(bookingRepository.attachGuestRowsByPhone(PHONE, user.getId(), reason.name(), NOW)).thenReturn(2);
+
+        int attached = service.attachByPhone(PHONE, reason);
+
+        assertThat(attached).isEqualTo(2);
+        verify(appointmentRepository).attachGuestVisitsByPhone(PHONE, user.getId(), reason.name(), NOW);
+        verify(clientListRemovalService).purgeGuestPhones(java.util.List.of(PHONE));
+        verify(clientRatingSubjectService).moveGuestRatingsToAccount(user.getId());
+        verify(eventPublisher).publishEvent(new ClientBookingsAttachedEvent(user.getId()));
     }
 }

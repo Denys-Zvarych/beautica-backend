@@ -25,6 +25,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("Guest ratings move to the account on attach — B546 REV-D11")
 class ClientReviewAttachIT extends AbstractClientRatingSubjectIT {
 
+    /** Real Ukrainian operator codes (the OTP endpoint rejects unknown ones); random so reruns never collide. */
+    private static final String[] VALID_OPERATORS = {"50", "63", "67", "68"};
+
     @Autowired private ClientPhoneAttachService attachService;
     @Autowired private GuestPiiAnonymisationService anonymisationService;
     @Autowired private TransactionTemplate transactionTemplate;
@@ -162,5 +165,27 @@ class ClientReviewAttachIT extends AbstractClientRatingSubjectIT {
 
         assertMovedTo(walkIn, account, null);
         assertMyRating(accessToken(phone), 1, "5");
+    }
+
+    @Test
+    @DisplayName("CLI-135: a STAFF walk-in on a placeholder phone is rated, then a CLIENT verifies that phone -> the booking "
+            + "stays unattached and its guest rating stays phone-keyed (does not move)")
+    void should_keepBookingUnattachedAndRatingPhoneKeyed_when_clientVerifiesAPlaceholderPhone() throws Exception {
+        ProviderClientFixtures.Salon s = fx.salon();
+        String placeholder = "+380" + VALID_OPERATORS[(int) Math.floorMod(System.nanoTime(), 4L)] + "7777777";
+        UUID walkIn = completedGuest(s, "STAFF", placeholder);
+        rateOk(fx.token(s.ownerEmail()), walkIn, 2, "Пунктуальна");
+
+        register(placeholder);
+        attachService.sweep(200);
+
+        Map<String, Object> booking = jdbcTemplate.queryForMap(
+                "SELECT client_id, client_link_reason, guest_phone FROM bookings WHERE id = ?", walkIn);
+        assertThat(booking.get("client_id")).as("booking never attaches").isNull();
+        assertThat(booking.get("client_link_reason")).isNull();
+        assertThat(booking.get("guest_phone")).as("guest_phone kept").isEqualTo(placeholder);
+        Map<String, Object> rating = reviewRow(walkIn);
+        assertThat(rating.get("subject_client_id")).as("rating does not move to the account").isNull();
+        assertThat(rating.get("subject_guest_phone")).isEqualTo(placeholder);
     }
 }

@@ -105,7 +105,7 @@ public final class ClientCardSql {
     // `scoped` CTE instead of three per-aggregate array builds.
     // B530 (CLI-89): nextVisitKey = the visit of the earliest CONFIRMED row starting after :now (tie: lowest booking
     // id, the nextVisitAt order); a scalar top-1 over the same `scoped` CTE, so ?masterId= narrowing holds.
-    private static final String CARD_AGG = """
+    private static final String CARD_AGG_PRE = """
             SELECT agg.*, lt.id AS anchorBookingId, nm.guest_name AS guestName, nm.guest_surname AS guestSurname,
                    (SELECT s2.visit_key FROM scoped s2
                      WHERE s2.status = 'CONFIRMED' AND s2.starts_at > :now
@@ -122,8 +122,13 @@ public final class ClientCardSql {
               LEFT JOIN LATERAL (SELECT id FROM scoped ORDER BY starts_at DESC, id DESC LIMIT 1) lt ON TRUE
               LEFT JOIN LATERAL (SELECT guest_name, guest_surname FROM scoped
                                   WHERE guest_name IS NOT NULL OR guest_surname IS NOT NULL
-                                  ORDER BY starts_at DESC, id DESC LIMIT 1) nm ON TRUE
-            """;
+                                  ORDER BY\s""";
+    private static final String CARD_AGG_POST = " LIMIT 1) nm ON TRUE\n";
+    // Compile-time constants (they sit inside @Query annotations): PRE + name order + POST.
+    private static final String CARD_AGG = CARD_AGG_PRE + "starts_at DESC, id DESC" + CARD_AGG_POST;
+    // Guest card only: the name pair is read from the booking the card was opened with (:bookingId) when it carries a
+    // name, else from the newest named row. The registered-client card keeps CARD_AGG byte-identical (no :bookingId).
+    private static final String CARD_AGG_GUEST = CARD_AGG_PRE + "(id = :bookingId) DESC, starts_at DESC, id DESC" + CARD_AGG_POST;
 
     // ── served-by masters (CLI-73), one extra column of the SALON card statements (no statement of its own: it
     //    reads the identity CTE the aggregate already reads; referenced twice, Postgres materialises it once).
@@ -161,7 +166,7 @@ public final class ClientCardSql {
     // B546 (CLI-43, REV-36) — the guest's cross-provider rating rides the card statement: the shared
     // GuestRatingSql aggregate keyed on the anchor's phone (always one row; NULL / 0 when unrated or the anchor is
     // invalid, which the service turns into the uniform 404 anyway).
-    private static final String CARD_GUEST_FROM = "\n  FROM (" + CARD_AGG + ") a\n"
+    private static final String CARD_GUEST_FROM = "\n  FROM (" + CARD_AGG_GUEST + ") a\n"
             + "  CROSS JOIN LATERAL (" + GuestRatingSql.AGGREGATE
             + "   AND cr.subject_guest_phone = (SELECT guest_phone FROM anchor)\n"
             + ReviewSideSql.AUTHOR_ON_BOUND_BOOKING_SIDE + "  ) gr\n";

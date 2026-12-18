@@ -299,7 +299,7 @@ class AsyncConfigTest {
                     .contains("queuedTasksAbandoned=3")
                     .contains("inFlightTasksKilled=1")
                     .contains("graceSeconds=" + TEST_GRACE_SECONDS)
-                    .doesNotContain("+380501234567")
+                    .doesNotContain("+380501234560")
                     .doesNotContain("скасовано");
         }
 
@@ -338,7 +338,7 @@ class AsyncConfigTest {
 
                 @Override
                 public String toString() {
-                    return "+380501234567 Beautica: Ваш запис скасовано.";
+                    return "+380501234560 Beautica: Ваш запис скасовано.";
                 }
             };
         }
@@ -777,7 +777,7 @@ class AsyncConfigTest {
 
             assertThat(lossEvent.getFormattedMessage())
                     .as("counts identify how much was lost; rendering the queue would leak who")
-                    .doesNotContain("+380501234567")
+                    .doesNotContain("+380501234560")
                     .doesNotContain("Манікюр");
         }
 
@@ -879,7 +879,7 @@ class AsyncConfigTest {
 
                 @Override
                 public String toString() {
-                    return "+380501234567 Манікюр о 10:00";
+                    return "+380501234560 Манікюр о 10:00";
                 }
             };
         }

@@ -41,7 +41,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("GuestTelegramLinkController — channel off (phase 407)")
 class GuestTelegramLinkDisabledIT extends AbstractIntegrationTest {
 
-    private static final String PHONE = "+380501234567";
+    private static final String PHONE = "+380501234560";
     private static final ZoneId KYIV = ZoneId.of("Europe/Kyiv");
     private static final AtomicInteger IP_SEQUENCE = new AtomicInteger(1);
 

@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
@@ -49,7 +50,7 @@ import static org.mockito.Mockito.when;
 @DisplayName("GuestMessageRouter — Telegram when linked, SMS otherwise, SMS on every Telegram failure")
 class GuestMessageRouterTest {
 
-    private static final String PHONE = "+380501234567";
+    private static final String PHONE = "+380501234560";
     private static final String TEXT = "Beautica: Нагадуємо!\nМанікюр у Олена\nЗавтра о 10:00";
     private static final long CHAT_ID = 7_100_000_001L;
     private static final UUID LINK_ID = UUID.fromString("00000000-0000-0000-0000-000000000408");
@@ -367,6 +368,31 @@ class GuestMessageRouterTest {
                 .and().doNotHaveFullyQualifiedName(BookingSmsDispatcher.Kind.class.getName())
                 .should().accessField(BookingSmsDispatcher.Kind.class, "GUEST_PROVIDER_CANCELLATION")
                 .check(production());
+    }
+
+    @ParameterizedTest
+    @EnumSource(GuestMessageKind.class)
+    @DisplayName("CLI-135: a placeholder phone gets no SMS, no Telegram and no link lookup, for every kind, and returns normally")
+    void should_sendNothingAndReturnNormally_when_phoneIsPlaceholder(GuestMessageKind kind) {
+        String placeholderPhone = "+380999999999";
+
+        router.deliver(kind, placeholderPhone, FINAL_TEXTS.get(kind));
+
+        verifyNoInteractions(smsService, telegramMessenger, linkService);
+        assertThat(meters.find(GuestMessageRouter.METRIC).counters().stream().mapToDouble(c -> c.count()).sum())
+                .as("no routing counter incremented for a suppressed message").isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"+380501111112", "+380501234568", "+441111111111"})
+    @DisplayName("CLI-135: near-miss and non-+380 phones are NOT placeholders, so the SMS still goes out")
+    void should_stillSendSms_when_phoneIsPlaceholderNearMiss(String nearMissPhone) {
+        when(linkService.findActiveForPhone(nearMissPhone)).thenReturn(Optional.empty());
+
+        router.deliver(KIND, nearMissPhone, TEXT);
+
+        verify(smsService).send(nearMissPhone, TEXT);
+        verifyNoInteractions(telegramMessenger);
     }
 
     private static JavaClasses production() {

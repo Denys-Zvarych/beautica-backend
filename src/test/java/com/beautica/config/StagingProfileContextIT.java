@@ -121,13 +121,13 @@ class StagingProfileContextIT extends AbstractStagingProfileIT {
         headers.setContentType(MediaType.APPLICATION_JSON);
 
         ResponseEntity<String> response = restTemplate.postForEntity("/api/v1/book/otp/send",
-                new HttpEntity<>("{\"phone\":\"+380671234567\",\"privacyAccepted\":true,\"privacyPolicyVersion\":\"2026-10-20\",\"turnstileToken\":\"XXXX.DUMMY.TOKEN.XXXX\"}", headers), String.class);
+                new HttpEntity<>("{\"phone\":\"+380671234569\",\"privacyAccepted\":true,\"privacyPolicyVersion\":\"2026-10-20\",\"turnstileToken\":\"XXXX.DUMMY.TOKEN.XXXX\"}", headers), String.class);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         ArgumentCaptor<MimeMessage> sent = ArgumentCaptor.forClass(MimeMessage.class);
         verify(mailSender).send(sent.capture());
         assertThat(sent.getValue().getRecipients(Message.RecipientType.TO)[0].toString())
-                .isEqualTo("sms+380671234567@sms.staging.invalid");
+                .isEqualTo("sms+380671234569@sms.staging.invalid");
         Matcher code = CODE.matcher(sent.getValue().getContent().toString());
         assertThat(code.find()).as("six-digit OTP in the mail body").isTrue();
         assertThat(turbosmsStub().getAllServeEvents()).as("no call reached the Turbosms stub").isEmpty();

@@ -777,7 +777,7 @@ class NotificationOutboxDrainWorkerTest {
         when(outboxRepository.claimPendingBatch(50)).thenReturn(List.copyOf(rows));
         when(bookingRepository.findAllByIdsWithGraph(anyList())).thenReturn(List.of());
         when(cipher.open(anyString())).thenAnswer(inv -> "v1:PHONE".equals(inv.getArgument(0))
-                ? "+380501234567" : "https://app.beautica.ua/invite/accept?token=A");
+                ? "+380501234560" : "https://app.beautica.ua/invite/accept?token=A");
         return rows;
     }
 
@@ -834,7 +834,7 @@ class NotificationOutboxDrainWorkerTest {
         batch.add(sms.get(3));
         when(outboxRepository.claimPendingBatch(50)).thenReturn(batch);
         when(bookingRepository.findAllByIdsWithGraph(anyList())).thenReturn(List.of());
-        when(cipher.open(anyString())).thenReturn("+380501234567");
+        when(cipher.open(anyString())).thenReturn("+380501234560");
         doThrow(new com.beautica.notification.sms.SmsDeliveryException("SMS delivery failed", null, true))
                 .when(notificationService).sendStaffInviteSms(any(), any(), any());
 
@@ -863,7 +863,7 @@ class NotificationOutboxDrainWorkerTest {
         batch.add(emails.get(3));
         when(outboxRepository.claimPendingBatch(50)).thenReturn(batch);
         when(bookingRepository.findAllByIdsWithGraph(anyList())).thenReturn(List.of());
-        when(cipher.open(anyString())).thenReturn("+380501234567");
+        when(cipher.open(anyString())).thenReturn("+380501234560");
         doThrow(new EmailDeliveryException("decided", true)).when(notificationService).notifyRequestDecided(any(), any(), any());
 
         w.drain();
@@ -949,12 +949,12 @@ class NotificationOutboxDrainWorkerTest {
         when(outboxRepository.claimPendingBatch(50)).thenReturn(List.of(outboxEntry));
         // INVITE entries are excluded from the bookingIds set — stub returns empty to be safe.
         when(bookingRepository.findAllByIdsWithGraph(anyList())).thenReturn(List.of());
-        when(cipher.open("v1:PHONE")).thenReturn("+380501234567");
+        when(cipher.open("v1:PHONE")).thenReturn("+380501234560");
         when(cipher.open("v1:URL")).thenReturn(decryptedUrl);
 
         realMapperWorker().drain();
 
-        verify(notificationService).sendStaffInviteSms("+380501234567", decryptedUrl, "Beauty");
+        verify(notificationService).sendStaffInviteSms("+380501234560", decryptedUrl, "Beauty");
         assertThat(outboxEntry.getStatus()).isEqualTo(OutboxStatus.SENT);
     }
 
@@ -966,7 +966,7 @@ class NotificationOutboxDrainWorkerTest {
         NotificationOutboxEntry outboxEntry = entry(OutboxEventType.INVITE, 0, payload, UUID.randomUUID());
         when(outboxRepository.claimPendingBatch(50)).thenReturn(List.of(outboxEntry));
         when(bookingRepository.findAllByIdsWithGraph(anyList())).thenReturn(List.of());
-        when(cipher.open(anyString())).thenReturn("+380501234567", "https://app.beautica.ua/invite/accept?token=A");
+        when(cipher.open(anyString())).thenReturn("+380501234560", "https://app.beautica.ua/invite/accept?token=A");
         doThrow(new com.beautica.notification.sms.SmsDeliveryException("provider down"))
                 .when(notificationService).sendStaffInviteSms(any(), any(), any());
 
