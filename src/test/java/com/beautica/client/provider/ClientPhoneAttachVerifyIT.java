@@ -43,10 +43,14 @@ class ClientPhoneAttachVerifyIT extends AbstractPhoneIdentityIT {
     private static final String PHONE_SEND_URL = "/api/v1/users/me/phone/otp/send";
     private static final String PHONE_VERIFY_URL = "/api/v1/users/me/phone/otp/verify";
 
+    /** Real Ukrainian operator codes (the OTP endpoint rejects unknown ones); random so reruns never collide. */
+    private static final String[] VALID_OPERATORS = {"50", "63", "67", "68"};
+
     @Autowired private PhoneHasher phoneHasher;
     @Autowired private TransactionTemplate transactionTemplate;
     @Autowired private ClientPhoneAttachService attachService;
     @Autowired private GuestPiiAnonymisationService anonymisationService;
+    @Autowired private com.beautica.booking.repository.BookingRepository bookingRepository;
 
     private ProviderClientFixtures fx;
     /** CONFIRMED rows must not overlap (no_overlapping_bookings): every future row gets its own day. */
@@ -487,5 +491,24 @@ class ClientPhoneAttachVerifyIT extends AbstractPhoneIdentityIT {
         assertThatThrownBy(() -> jdbcTemplate.update("UPDATE bookings SET guest_name = '   ' WHERE id = ?", staff))
                 .as("attached STAFF, blank name").isInstanceOf(DataIntegrityViolationException.class);
         assertThat(row(link).get("guest_name")).isEqualTo("Іванна");
+    }
+
+    @Test
+    @DisplayName("CLI-135 sweep: findAttachableGuestPhones skips a placeholder phone (STAFF and LINK rows) and still returns a normal phone")
+    void should_excludePlaceholderPhonesFromTheSweepList_when_verifiedClientsOwnThem() {
+        ProviderClientFixtures.Salon s = fx.salon();
+        String staffPlaceholder = "+380" + VALID_OPERATORS[(int) Math.floorMod(System.nanoTime(), 4L)] + "3333333";
+        String linkPlaceholder = "+380" + VALID_OPERATORS[(int) Math.floorMod(System.nanoTime(), 4L)] + "5555555";
+        String normal = newPhone();
+        seedUser("CLIENT", null, false, staffPlaceholder, null);
+        seedUser("CLIENT", null, false, linkPlaceholder, null);
+        seedUser("CLIENT", null, false, normal, null);
+        fx.guestBooking(s.masterId(), s.salonId(), "STAFF", staffPlaceholder, "Іванна", "Коваль", "COMPLETED", fx.at(-5));
+        fx.guestBooking(s.masterId(), s.salonId(), "LINK", linkPlaceholder, "Іванна", "Коваль", "COMPLETED", fx.at(-6));
+        fx.guestBooking(s.masterId(), s.salonId(), "STAFF", normal, "Іванна", "Коваль", "COMPLETED", fx.at(-7));
+
+        List<String> phones = bookingRepository.findAttachableGuestPhones(1000);
+
+        assertThat(phones).contains(normal).doesNotContain(staffPlaceholder, linkPlaceholder);
     }
 }

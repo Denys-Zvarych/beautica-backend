@@ -166,7 +166,7 @@ class GuestPiiAnonymisationServiceIT extends AbstractIntegrationTest {
                     cutoff.minus(Duration.ofMinutes(1)));
             UUID youngBlocked = rows.link(otherPhoneHash, OTHER_CHAT, TelegramLinkStatus.BLOCKED,
                     cutoff.plus(Duration.ofMinutes(1)));
-            UUID oldActive = rows.link(phoneHasher.hash("+380931234567").hash(), 777_000_333L,
+            UUID oldActive = rows.link(phoneHasher.hash("+380931234568").hash(), 777_000_333L,
                     TelegramLinkStatus.ACTIVE, cutoff.minus(Duration.ofDays(90)));
 
             telegramLinkRetentionService.purgeBlockedLinks(now, 500, 200);
@@ -210,7 +210,7 @@ class GuestPiiAnonymisationServiceIT extends AbstractIntegrationTest {
                     .minusSeconds(60));
             UUID booked = rows.link(otherPhoneHash, OTHER_CHAT, TelegramLinkStatus.ACTIVE,
                     now.minus(Duration.ofDays(400)));
-            UUID fresh = rows.link(phoneHasher.hash("+380931234567").hash(), 777_000_333L,
+            UUID fresh = rows.link(phoneHasher.hash("+380931234568").hash(), 777_000_333L,
                     TelegramLinkStatus.ACTIVE, now.minus(Duration.ofHours(23)));
 
             int deleted = backstop.deleteOrphanLinks(now);

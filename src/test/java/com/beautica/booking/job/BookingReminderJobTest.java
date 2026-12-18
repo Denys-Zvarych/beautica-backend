@@ -95,15 +95,15 @@ class BookingReminderJobTest {
     @DisplayName("should publish one reminder per due booking and claim them via the native UPDATE, "
             + "without a redundant entity write")
     void should_publishRemindersAndMark_when_bookingsDue() {
-        Booking b1 = guestBooking("+380501111111");
-        Booking b2 = guestBooking("+380502222222");
+        Booking b1 = guestBooking("+380501111113");
+        Booking b2 = guestBooking("+380502222223");
         when(bookingRepository.findGuestBookingsForReminder(any(), any(), anyBoolean())).thenReturn(List.of(b1, b2));
 
         job.sendReminders();
 
         assertThat(publishedEvent().reminders())
                 .extracting(GuestRemindersDueEvent.GuestReminderSms::phoneE164)
-                .containsExactly("+380501111111", "+380502222222");
+                .containsExactly("+380501111113", "+380502222223");
         verify(bookingRepository).claimRemindersByIds(org.mockito.ArgumentMatchers.argThat(ids -> ids.size() == 2));
         // The native claim persists reminder_sent; the entity flag is deliberately NOT touched, so
         // Hibernate's dirty check issues no second UPDATE per row at commit.
@@ -114,7 +114,7 @@ class BookingReminderJobTest {
     @Test
     @DisplayName("B589 (GST-89): a review provider's guest booking is claimed but never reminded")
     void should_publishNoReminder_when_providerIsAReviewAccount() {
-        Booking b1 = guestBooking("+380501111111");
+        Booking b1 = guestBooking("+380501111113");
         when(bookingRepository.findGuestBookingsForReminder(any(), any(), anyBoolean())).thenReturn(List.of(b1));
         when(wall.isReviewProvider(any(com.beautica.master.entity.Master.class))).thenReturn(true);
 
@@ -135,7 +135,7 @@ class BookingReminderJobTest {
     @DisplayName("should not re-save managed rows — dirty checking flushes reminderSent at commit")
     void should_notCallSaveAll_when_bookingsDue() {
         when(bookingRepository.findGuestBookingsForReminder(any(), any(), anyBoolean()))
-                .thenReturn(List.of(guestBooking("+380501111111")));
+                .thenReturn(List.of(guestBooking("+380501111113")));
 
         job.sendReminders();
 
@@ -165,9 +165,9 @@ class BookingReminderJobTest {
     @DisplayName("the sweep must log the DISPATCHED reminder count, not the dedup-inflated row count")
     void should_logTheDispatchedReminderCount_when_aVisitDedupesRows() {
         UUID appointmentId = UUID.randomUUID();
-        Booking single = guestBooking("+380501111111");
-        Booking visitItem1 = guestBooking("+380502222222");
-        Booking visitItem2 = guestBooking("+380502222222");
+        Booking single = guestBooking("+380501111113");
+        Booking visitItem1 = guestBooking("+380502222223");
+        Booking visitItem2 = guestBooking("+380502222223");
         visitItem1.setAppointment(Appointment.builder().id(appointmentId).build());
         visitItem2.setAppointment(Appointment.builder().id(appointmentId).build());
         when(bookingRepository.findGuestBookingsForReminder(any(), any(), anyBoolean()))
@@ -208,7 +208,7 @@ class BookingReminderJobTest {
     @Test
     @DisplayName("the claim must precede the hand-off, so a lost dispatch never duplicates")
     void should_markReminderSentBeforePublishing_when_bookingsDue() {
-        Booking due = guestBooking("+380501111111");
+        Booking due = guestBooking("+380501111113");
         when(bookingRepository.findGuestBookingsForReminder(any(), any(), anyBoolean())).thenReturn(List.of(due));
         List<String> order = new ArrayList<>();
         doAnswer(inv -> {
@@ -225,8 +225,8 @@ class BookingReminderJobTest {
     @Test
     @DisplayName("should remind nobody and flag nothing when another instance already claimed the rows")
     void should_remindNobody_when_anotherInstanceWonTheClaim() {
-        Booking single = guestBooking("+380501111111");
-        Booking visitItem = guestBooking("+380502222222");
+        Booking single = guestBooking("+380501111113");
+        Booking visitItem = guestBooking("+380502222223");
         visitItem.setAppointment(Appointment.builder().id(UUID.randomUUID()).build());
         when(bookingRepository.findGuestBookingsForReminder(any(), any(), anyBoolean())).thenReturn(List.of(single, visitItem));
         org.mockito.Mockito.doReturn(List.of()).when(bookingRepository).claimRemindersByIds(any());
@@ -246,7 +246,7 @@ class BookingReminderJobTest {
         // provider-controlled free text, so a provider naming a service "Манікюр {time}" rendered a
         // SECOND, provider-positioned time inside copy the guest reads as platform text — and SMS is
         // the only channel a guest has.
-        Booking due = guestBooking("+380501111111", "Манікюр {time}");
+        Booking due = guestBooking("+380501111113", "Манікюр {time}");
         when(bookingRepository.findGuestBookingsForReminder(any(), any(), anyBoolean())).thenReturn(List.of(due));
 
         job.sendReminders();
@@ -288,14 +288,14 @@ class BookingReminderJobTest {
                 new io.micrometer.core.instrument.simple.SimpleMeterRegistry(), com.beautica.booking.crypto.GuestCancelTokenCipherFixtures.testPageLinks("https://beautica.app"),
                 new RegisteredBookingReminderSweep(bookingRepository, outboxService, inAppNotificationService),
                 transactionManager, org.mockito.Mockito.mock(com.beautica.common.security.ReviewAccountWall.class));
-        Booking walkIn = walkInBooking("+380503333333", "Акція! пишіть на example.test");
+        Booking walkIn = walkInBooking("+380503333335", "Акція! пишіть на example.test");
         when(bookingRepository.findGuestBookingsForReminder(any(), any(), org.mockito.ArgumentMatchers.eq(true)))
                 .thenReturn(List.of(walkIn));
 
         job.sendReminders();
 
         GuestRemindersDueEvent.GuestReminderSms sms = publishedEvent().reminders().get(0);
-        assertThat(sms.phoneE164()).isEqualTo("+380503333333");
+        assertThat(sms.phoneE164()).isEqualTo("+380503333335");
         assertThat(sms.text()).contains("Манікюр класичний").doesNotContain("example.test");
     }
 
@@ -334,7 +334,7 @@ class BookingReminderJobTest {
                 .isActive(true).build();
         Booking booking = sealed(Booking.guestBooking(master, msa, salon,
                 OffsetDateTime.parse("2026-06-02T14:00:00+03:00"), OffsetDateTime.parse("2026-06-02T15:00:00+03:00"),
-                new BigDecimal("350.00"), null, 60, 0, "Олена", "Коваль", "+380501111111", null));
+                new BigDecimal("350.00"), null, 60, 0, "Олена", "Коваль", "+380501111113", null));
         when(bookingRepository.findGuestBookingsForReminder(any(), any(), anyBoolean())).thenReturn(List.of(booking));
 
         // Act
@@ -363,7 +363,7 @@ class BookingReminderJobTest {
                 .locationNote(locationNote).isActive(true).build();
         return sealed(Booking.guestBooking(master, msa, salon,
                 OffsetDateTime.parse("2026-06-02T10:00:00+03:00"), OffsetDateTime.parse("2026-06-02T11:00:00+03:00"),
-                new BigDecimal("350.00"), null, 60, 0, "Олена", "Коваль", "+380501111111", null));
+                new BigDecimal("350.00"), null, 60, 0, "Олена", "Коваль", "+380501111113", null));
     }
 
     private static Booking sealed(Booking booking) {
@@ -389,9 +389,9 @@ class BookingReminderJobTest {
                 .name("Beauty Room").isActive(true).build();
         OffsetDateTime start = OffsetDateTime.parse("2026-06-02T10:00:00+03:00");
         Booking independent = Booking.guestBooking(master, msa, null, start, start.plusHours(1),
-                new BigDecimal("350.00"), null, 60, 0, "Олена", "Коваль", "+380501111111", null);
+                new BigDecimal("350.00"), null, 60, 0, "Олена", "Коваль", "+380501111113", null);
         Booking atSalon = Booking.guestBooking(master, msa, salon, start, start.plusHours(1),
-                new BigDecimal("350.00"), null, 60, 0, "Олена", "Коваль", "+380502222222", null);
+                new BigDecimal("350.00"), null, 60, 0, "Олена", "Коваль", "+380502222223", null);
         when(bookingRepository.findGuestBookingsForReminder(any(), any(), anyBoolean()))
                 .thenReturn(List.of(independent, atSalon));
 
@@ -507,9 +507,9 @@ class BookingReminderJobTest {
     void should_publishGuestReminder_when_registeredDayBeforeLegThrows() {
         // Arrange
         when(bookingRepository.findRegisteredBookingsForReminder(any(), any(), any()))
-                .thenThrow(new IllegalStateException("secret +380501111111"));
+                .thenThrow(new IllegalStateException("secret +380501111113"));
         when(bookingRepository.findGuestBookingsForReminder(any(), any(), anyBoolean()))
-                .thenReturn(List.of(guestBooking("+380501111111")));
+                .thenReturn(List.of(guestBooking("+380501111113")));
 
         // Act
         job.sendReminders();

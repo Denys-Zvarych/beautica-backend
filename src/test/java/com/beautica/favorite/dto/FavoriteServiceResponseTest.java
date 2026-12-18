@@ -54,7 +54,7 @@ class FavoriteServiceResponseTest {
                                                       Integer durationOverrideMinutes,
                                                       String avatarUrl) {
         User user = new User("master@beautica.test", "hash",
-                com.beautica.auth.Role.INDEPENDENT_MASTER, "Maria", "Levchenko", "+380501234567");
+                com.beautica.auth.Role.INDEPENDENT_MASTER, "Maria", "Levchenko", "+380501234560");
         user.setAvatarUrl(avatarUrl);
 
         Master master = Master.builder().id(MASTER_ID).user(user).build();

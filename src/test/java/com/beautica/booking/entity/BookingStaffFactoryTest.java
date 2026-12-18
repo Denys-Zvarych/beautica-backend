@@ -34,13 +34,13 @@ class BookingStaffFactoryTest {
     @Test
     @DisplayName("should build a CONFIRMED STAFF booking when the full walk-in identity is supplied")
     void should_buildConfirmedStaffBooking_when_walkInIdentityComplete() {
-        Booking booking = staffBooking("Олена", "Коваль", "+380501234567", STAFF_ID);
+        Booking booking = staffBooking("Олена", "Коваль", "+380501234560", STAFF_ID);
 
         assertThat(booking.getStatus()).isEqualTo(BookingStatus.CONFIRMED);
         assertThat(booking.getBookingSource()).isEqualTo(BookingSource.STAFF);
         assertThat(booking.getGuestName()).isEqualTo("Олена");
         assertThat(booking.getGuestSurname()).isEqualTo("Коваль");
-        assertThat(booking.getGuestPhone()).isEqualTo("+380501234567");
+        assertThat(booking.getGuestPhone()).isEqualTo("+380501234560");
         assertThat(booking.getCreatedByUserId()).isEqualTo(STAFF_ID);
     }
 
@@ -52,7 +52,7 @@ class BookingStaffFactoryTest {
     @Test
     @DisplayName("should leave cancelToken and client null when a STAFF walk-in booking is built")
     void should_leaveCancelTokenAndClientNull_when_walkInBookingBuilt() {
-        Booking booking = staffBooking("Олена", "Коваль", "+380501234567", STAFF_ID);
+        Booking booking = staffBooking("Олена", "Коваль", "+380501234560", STAFF_ID);
 
         assertThat(booking.getCancelTokenHash()).isNull();
         assertThat(booking.getClient()).isNull();
@@ -61,7 +61,7 @@ class BookingStaffFactoryTest {
     @Test
     @DisplayName("should freeze the price band and duration snapshot passed by the caller")
     void should_freezeSnapshotFields_when_walkInBookingBuilt() {
-        Booking booking = staffBooking("Олена", "Коваль", "+380501234567", STAFF_ID);
+        Booking booking = staffBooking("Олена", "Коваль", "+380501234560", STAFF_ID);
 
         assertThat(booking.getPriceAtBooking()).isEqualByComparingTo("350.00");
         assertThat(booking.getPriceMaxAtBooking()).isEqualByComparingTo("500.00");
@@ -77,7 +77,7 @@ class BookingStaffFactoryTest {
     @Test
     @DisplayName("should not pre-mark the reminder as sent when a STAFF walk-in booking is built")
     void should_leaveReminderUnsent_when_walkInBookingBuilt() {
-        Booking booking = staffBooking("Олена", "Коваль", "+380501234567", STAFF_ID);
+        Booking booking = staffBooking("Олена", "Коваль", "+380501234560", STAFF_ID);
 
         assertThat(booking.isReminderSent())
                 .as("a brand-new booking must still be eligible for its reminder")
@@ -95,7 +95,7 @@ class BookingStaffFactoryTest {
         Booking booking = Booking.staffBooking(
                 null, null, null, STARTS_AT, ENDS_AT,
                 new BigDecimal("350.00"), null, 60, 15,
-                "Олена", "Коваль", "+380501234567", STAFF_ID);
+                "Олена", "Коваль", "+380501234560", STAFF_ID);
 
         assertThat(booking.getPriceMaxAtBooking()).isNull();
         assertThat(booking.getPriceAtBooking()).isEqualByComparingTo("350.00");
@@ -104,7 +104,7 @@ class BookingStaffFactoryTest {
     @Test
     @DisplayName("should reject a blank guestName")
     void should_reject_when_guestNameBlank() {
-        assertThatThrownBy(() -> staffBooking("  ", "Коваль", "+380501234567", STAFF_ID))
+        assertThatThrownBy(() -> staffBooking("  ", "Коваль", "+380501234560", STAFF_ID))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("guestName")
                 .extracting(e -> ((BusinessException) e).getStatus())
@@ -120,7 +120,7 @@ class BookingStaffFactoryTest {
     @Test
     @DisplayName("should reject a null guestName")
     void should_reject_when_guestNameNull() {
-        assertThatThrownBy(() -> staffBooking(null, "Коваль", "+380501234567", STAFF_ID))
+        assertThatThrownBy(() -> staffBooking(null, "Коваль", "+380501234560", STAFF_ID))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("guestName")
                 .extracting(e -> ((BusinessException) e).getStatus())
@@ -130,7 +130,7 @@ class BookingStaffFactoryTest {
     @Test
     @DisplayName("should reject a blank guestSurname")
     void should_reject_when_guestSurnameBlank() {
-        assertThatThrownBy(() -> staffBooking("Олена", "   ", "+380501234567", STAFF_ID))
+        assertThatThrownBy(() -> staffBooking("Олена", "   ", "+380501234560", STAFF_ID))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("guestSurname")
                 .extracting(e -> ((BusinessException) e).getStatus())
@@ -155,7 +155,7 @@ class BookingStaffFactoryTest {
     @Test
     @DisplayName("should reject a null guestSurname (unlike the LINK guest factory)")
     void should_reject_when_guestSurnameNull() {
-        assertThatThrownBy(() -> staffBooking("Олена", null, "+380501234567", STAFF_ID))
+        assertThatThrownBy(() -> staffBooking("Олена", null, "+380501234560", STAFF_ID))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("guestSurname")
                 .extracting(e -> ((BusinessException) e).getStatus())
@@ -175,7 +175,7 @@ class BookingStaffFactoryTest {
     @Test
     @DisplayName("should reject a null createdByUserId")
     void should_reject_when_createdByUserIdNull() {
-        assertThatThrownBy(() -> staffBooking("Олена", "Коваль", "+380501234567", null))
+        assertThatThrownBy(() -> staffBooking("Олена", "Коваль", "+380501234560", null))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("createdByUserId")
                 .extracting(e -> ((BusinessException) e).getStatus())
@@ -214,7 +214,7 @@ class BookingStaffFactoryTest {
     @Test
     @DisplayName("should still reject a blank identity when called through Booking's own factory")
     void should_stillRejectBlankIdentity_when_calledThroughBookingFactory() {
-        assertThatThrownBy(() -> staffBooking("", "Коваль", "+380501234567", STAFF_ID))
+        assertThatThrownBy(() -> staffBooking("", "Коваль", "+380501234560", STAFF_ID))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("guestName")
                 .extracting(e -> ((BusinessException) e).getStatus())

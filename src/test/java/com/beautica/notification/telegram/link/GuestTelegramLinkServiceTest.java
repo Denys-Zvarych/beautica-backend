@@ -55,7 +55,7 @@ import static org.mockito.Mockito.when;
 class GuestTelegramLinkServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-10-30T10:00:00Z");
-    private static final String PHONE = "+380501234567";
+    private static final String PHONE = "+380501234560";
     private static final UUID BOOKING_ID = UUID.fromString("5f0c3c1e-0000-4000-8000-000000000407");
     private static final String TOKEN = "00000000-0000-4000-8000-000000000001";
     private static final OffsetDateTime FUTURE = OffsetDateTime.parse("2026-11-02T12:00:00Z");

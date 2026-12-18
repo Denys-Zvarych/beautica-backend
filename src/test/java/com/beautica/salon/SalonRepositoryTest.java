@@ -35,7 +35,7 @@ class SalonRepositoryTest extends AbstractDataJpaTest {
                 Role.SALON_OWNER,
                 "Olena",
                 "Kovalenko",
-                "+380501234567"
+                "+380501234560"
         );
         em.persist(owner);
 
@@ -45,7 +45,7 @@ class SalonRepositoryTest extends AbstractDataJpaTest {
                 Role.SALON_OWNER,
                 "Ivan",
                 "Petrenko",
-                "+380509876543"
+                "+380509876544"
         );
         em.persist(otherOwner);
 
@@ -98,7 +98,7 @@ class SalonRepositoryTest extends AbstractDataJpaTest {
                 Role.SALON_OWNER,
                 "Olena",
                 "Kovalenko",
-                "+380501234567"
+                "+380501234560"
         );
         em.persist(owner);
 
@@ -128,7 +128,7 @@ class SalonRepositoryTest extends AbstractDataJpaTest {
                 Role.SALON_OWNER,
                 "Olena",
                 "Kovalenko",
-                "+380501111111"
+                "+380501111113"
         );
         em.persist(owner);
 
@@ -170,7 +170,7 @@ class SalonRepositoryTest extends AbstractDataJpaTest {
                 Role.SALON_OWNER,
                 "Olena",
                 "Kovalenko",
-                "+380502222222"
+                "+380502222223"
         );
         em.persist(owner);
         em.flush();
@@ -202,7 +202,7 @@ class SalonRepositoryTest extends AbstractDataJpaTest {
                 Role.SALON_OWNER,
                 "Olena",
                 "Kovalenko",
-                "+380503333333"
+                "+380503333335"
         );
         em.persist(owner);
 
@@ -233,7 +233,7 @@ class SalonRepositoryTest extends AbstractDataJpaTest {
                 Role.SALON_OWNER,
                 "Olena",
                 "Marchenko",
-                "+380501111111"
+                "+380501111113"
         );
         em.persist(owner);
 
@@ -269,7 +269,7 @@ class SalonRepositoryTest extends AbstractDataJpaTest {
                 Role.SALON_OWNER,
                 "Anna",
                 "Shevchenko",
-                "+380502222222"
+                "+380502222223"
         );
         User ownerB = new User(
                 "owner-b-" + UUID.randomUUID() + "@beautica.test",
@@ -277,7 +277,7 @@ class SalonRepositoryTest extends AbstractDataJpaTest {
                 Role.SALON_OWNER,
                 "Bohdan",
                 "Kravchenko",
-                "+380503333333"
+                "+380503333335"
         );
         em.persist(ownerA);
         em.persist(ownerB);

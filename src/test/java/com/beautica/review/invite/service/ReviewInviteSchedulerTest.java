@@ -44,7 +44,7 @@ class ReviewInviteSchedulerTest {
 
     private static final Instant COMPLETED_AT = Instant.parse("2026-06-10T09:00:00Z"); // 12:00 Kyiv
     private static final Instant NOW = COMPLETED_AT.plusSeconds(1);
-    private static final String PHONE = "+380501234567";
+    private static final String PHONE = "+380501234560";
     private static final PhoneHasher PHONE_HASHER =
             new PhoneHasher(new PhoneHashPepperConfig("unit-test-phone-hash-pepper-min-32-chars!"));
 

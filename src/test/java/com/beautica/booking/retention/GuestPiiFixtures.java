@@ -19,8 +19,8 @@ import java.util.UUID;
  */
 final class GuestPiiFixtures {
 
-    static final String PHONE = "+380501234567";
-    static final String PHONE_LOCAL = "0501234567";
+    static final String PHONE = "+380501234560";
+    static final String PHONE_LOCAL = "0501234560";
     static final String OTHER_PHONE = "+380671112233";
     static final String GUEST_NAME = "Олена";
     static final String GUEST_SURNAME = "Шевчук";
@@ -97,7 +97,7 @@ final class GuestPiiFixtures {
         UUID id = UUID.randomUUID();
         jdbc.update("INSERT INTO appointments (id, status, booking_source, guest_name, guest_surname, guest_phone, "
                         + "cancel_token, client_comment, created_by_user_id, created_at, updated_at) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, 'Зателефонуйте 0501234567', ?, NOW(), NOW())",
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, 'Зателефонуйте 0501234560', ?, NOW(), NOW())",
                 id, status, source, GUEST_NAME, GUEST_SURNAME, phone, cancelToken, createdBy);
         return id;
     }

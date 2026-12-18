@@ -39,7 +39,7 @@ class MasterDetailResponseTest {
      * {@code fromPublic}. Deliberately a different value from {@link #SALON_BUSINESS_PHONE} so a
      * swap between the two halves of the masking asymmetry cannot pass silently.
      */
-    private static final String MASTER_PERSONAL_PHONE = "+380671234567";
+    private static final String MASTER_PERSONAL_PHONE = "+380671234569";
 
     /** The salon's published business contact — NOT masked; see the asymmetry test below. */
     private static final String SALON_BUSINESS_PHONE = "+380442223344";
@@ -330,7 +330,7 @@ class MasterDetailResponseTest {
     @DisplayName("fromPublic passes the already-normalised null through unchanged")
     void should_keepNullAvgRating_when_maskingForPublicCaller() {
         MasterDetailResponse full = new MasterDetailResponse(
-                UUID.randomUUID(), "Oksana", "Kovalenko", "+380671234567", "Київ",
+                UUID.randomUUID(), "Oksana", "Kovalenko", "+380671234569", "Київ",
                 "вул. Хрещатик", "1A", "green door", "Nail artist", "@oksana.nails",
                 PROFESSIONAL_TITLE, "https://cdn.beautica.test/a.png",
                 null, 0, MasterType.SALON_MASTER, null, List.of(), null, null, null,

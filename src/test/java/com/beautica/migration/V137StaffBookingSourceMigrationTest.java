@@ -119,7 +119,7 @@ class V137StaffBookingSourceMigrationTest extends AbstractIntegrationTest {
 
         assertThatThrownBy(() -> jdbcTemplate.update(INSERT_WITH_IDENTITY,
                 UUID.randomUUID(), null, ids.masterId(), ids.masterServiceId(),
-                "STAFF", "Олена", "Коваль", "+380501234567", null, UUID.randomUUID()))
+                "STAFF", "Олена", "Коваль", "+380501234560", null, UUID.randomUUID()))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("fk_bookings_created_by");
     }
@@ -215,7 +215,7 @@ class V137StaffBookingSourceMigrationTest extends AbstractIntegrationTest {
 
         assertThatThrownBy(() -> jdbcTemplate.update(INSERT_WITH_IDENTITY,
                 UUID.randomUUID(), null, ids.masterId(), ids.masterServiceId(),
-                "KIOSK", "Олена", "Коваль", "+380501234567", null, ids.staffUserId()))
+                "KIOSK", "Олена", "Коваль", "+380501234560", null, ids.staffUserId()))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("chk_bookings_guest_fields");
     }
@@ -302,7 +302,7 @@ class V137StaffBookingSourceMigrationTest extends AbstractIntegrationTest {
         UUID id = UUID.randomUUID();
 
         jdbcTemplate.update(INSERT_WITH_IDENTITY, id, null, ids.masterId(), ids.masterServiceId(),
-                "STAFF", "Олена", "Коваль", "+380501234567", UUID.randomUUID(), ids.staffUserId());
+                "STAFF", "Олена", "Коваль", "+380501234560", UUID.randomUUID(), ids.staffUserId());
 
         assertThat(jdbcTemplate.queryForObject("SELECT cancel_token_hash FROM bookings WHERE id = ?", String.class, id))
                 .as("stored as its hash only (V206 trigger)").matches("^[0-9a-f]{64}$");
@@ -323,7 +323,7 @@ class V137StaffBookingSourceMigrationTest extends AbstractIntegrationTest {
 
         assertThatThrownBy(() -> jdbcTemplate.update(INSERT_WITH_IDENTITY,
                 UUID.randomUUID(), ids.clientId(), ids.masterId(), ids.masterServiceId(),
-                "STAFF", "Олена", "Коваль", "+380501234567", null, ids.staffUserId()))
+                "STAFF", "Олена", "Коваль", "+380501234560", null, ids.staffUserId()))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("chk_bookings_guest_fields");
     }
@@ -331,7 +331,7 @@ class V137StaffBookingSourceMigrationTest extends AbstractIntegrationTest {
     @Test
     @DisplayName("a STAFF walk-in row missing guest_name")
     void should_rejectStaffWalkIn_when_guestNameMissing() {
-        assertStaffRowRejected(null, null, "Коваль", "+380501234567", null);
+        assertStaffRowRejected(null, null, "Коваль", "+380501234560", null);
     }
 
     /**
@@ -344,13 +344,13 @@ class V137StaffBookingSourceMigrationTest extends AbstractIntegrationTest {
     @Test
     @DisplayName("a STAFF walk-in row whose guest_name is blank (present but empty)")
     void should_rejectStaffWalkIn_when_guestNameBlank() {
-        assertStaffRowRejected(null, "   ", "Коваль", "+380501234567", null);
+        assertStaffRowRejected(null, "   ", "Коваль", "+380501234560", null);
     }
 
     @Test
     @DisplayName("a STAFF walk-in row whose guest_surname is blank (present but empty)")
     void should_rejectStaffWalkIn_when_guestSurnameBlank() {
-        assertStaffRowRejected(null, "Олена", "   ", "+380501234567", null);
+        assertStaffRowRejected(null, "Олена", "   ", "+380501234560", null);
     }
 
     /**
@@ -360,13 +360,13 @@ class V137StaffBookingSourceMigrationTest extends AbstractIntegrationTest {
     @Test
     @DisplayName("a STAFF walk-in row whose guest_name is the empty string")
     void should_rejectStaffWalkIn_when_guestNameEmptyString() {
-        assertStaffRowRejected(null, "", "Коваль", "+380501234567", null);
+        assertStaffRowRejected(null, "", "Коваль", "+380501234560", null);
     }
 
     @Test
     @DisplayName("a STAFF walk-in row missing guest_surname (stricter than the LINK branch)")
     void should_rejectStaffWalkIn_when_guestSurnameMissing() {
-        assertStaffRowRejected(null, "Олена", null, "+380501234567", null);
+        assertStaffRowRejected(null, "Олена", null, "+380501234560", null);
     }
 
     @Test
@@ -404,7 +404,7 @@ class V137StaffBookingSourceMigrationTest extends AbstractIntegrationTest {
 
         jdbcTemplate.update(INSERT_WITH_IDENTITY,
                 bookingId, null, ids.masterId(), ids.masterServiceId(),
-                "LINK", "Олена", "Коваль", "+380501234567", UUID.randomUUID(), null);
+                "LINK", "Олена", "Коваль", "+380501234560", UUID.randomUUID(), null);
 
         assertThat(sourceOf(bookingId)).isEqualTo("LINK");
     }
@@ -426,7 +426,7 @@ class V137StaffBookingSourceMigrationTest extends AbstractIntegrationTest {
                     price_at_booking, duration_minutes_at_booking, buffer_minutes_at_booking,
                     booking_source, guest_name, guest_surname, guest_phone, cancel_token, created_at, updated_at)
                 VALUES (?, ?, ?, 'CANCELLED', NOW() + INTERVAL '1 day', NOW() + INTERVAL '1 day 1 hour',
-                    350.00, 60, 0, 'LINK', 'Олена', 'Коваль', '+380501234567', NULL, NOW(), NOW())
+                    350.00, 60, 0, 'LINK', 'Олена', 'Коваль', '+380501234560', NULL, NOW(), NOW())
                 """, bookingId, ids.masterId(), ids.masterServiceId());
 
         assertThat(sourceOf(bookingId)).isEqualTo("LINK");
@@ -438,7 +438,7 @@ class V137StaffBookingSourceMigrationTest extends AbstractIntegrationTest {
         UUID bookingId = UUID.randomUUID();
         jdbcTemplate.update(INSERT_WITH_IDENTITY,
                 bookingId, null, ids.masterId(), ids.masterServiceId(),
-                "STAFF", "Олена", "Коваль", "+380501234567", null, createdByUserId);
+                "STAFF", "Олена", "Коваль", "+380501234560", null, createdByUserId);
         return bookingId;
     }
 

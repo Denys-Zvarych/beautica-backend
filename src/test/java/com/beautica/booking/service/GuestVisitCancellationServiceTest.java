@@ -81,7 +81,7 @@ class GuestVisitCancellationServiceTest {
     private static final String TOKEN_HASH = CancelTokenHasher.hash(TOKEN);
     private static final UUID APPOINTMENT_ID = UUID.randomUUID();
     private static final UUID BOOKING_ID = UUID.randomUUID();
-    private static final String GUEST_PHONE = "+380501234567";
+    private static final String GUEST_PHONE = "+380501234560";
     private static final OffsetDateTime NOW = OffsetDateTime.parse("2026-06-01T10:00:00Z");
     /** Comfortably outside the 2h window: 15:00Z → 18:00 Kyiv on 01.06.2026. */
     private static final OffsetDateTime CANCELLABLE_START = NOW.plusHours(5);

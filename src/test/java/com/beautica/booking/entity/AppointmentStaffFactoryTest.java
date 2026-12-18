@@ -33,7 +33,7 @@ class AppointmentStaffFactoryTest {
     @DisplayName("should build a CONFIRMED STAFF header when the full walk-in identity is supplied")
     void should_buildConfirmedStaffHeader_when_allWalkInFieldsPresent() {
         Appointment appointment = Appointment.staffAppointment(
-                null, "Олена", "Коваль", "+380501234567", STAFF_ID);
+                null, "Олена", "Коваль", "+380501234560", STAFF_ID);
 
         assertThat(appointment.getStatus()).isEqualTo(BookingStatus.CONFIRMED);
         assertThat(appointment.getBookingSource()).isEqualTo(BookingSource.STAFF);
@@ -41,7 +41,7 @@ class AppointmentStaffFactoryTest {
         assertThat(appointment.getCancelTokenHash()).isNull();
         assertThat(appointment.getGuestName()).isEqualTo("Олена");
         assertThat(appointment.getGuestSurname()).isEqualTo("Коваль");
-        assertThat(appointment.getGuestPhone()).isEqualTo("+380501234567");
+        assertThat(appointment.getGuestPhone()).isEqualTo("+380501234560");
         assertThat(appointment.getCreatedByUserId()).isEqualTo(STAFF_ID);
     }
 
@@ -51,7 +51,7 @@ class AppointmentStaffFactoryTest {
         UUID token = UUID.fromString("22222222-2222-2222-2222-222222222222");
 
         Appointment appointment = Appointment.staffAppointment(
-                null, "Олена", "Коваль", "+380501234567", GuestCancelToken.of(token), STAFF_ID);
+                null, "Олена", "Коваль", "+380501234560", GuestCancelToken.of(token), STAFF_ID);
 
         assertThat(appointment.getCancelToken()).isEqualTo(GuestCancelToken.of(token));
         assertThat(appointment.getCancelTokenHash())
@@ -63,7 +63,7 @@ class AppointmentStaffFactoryTest {
     @DisplayName("should throw BusinessException(BAD_REQUEST) when guestName is blank")
     void should_throwBusinessExceptionBadRequest_when_guestNameBlank() {
         assertThatThrownBy(() -> Appointment.staffAppointment(
-                null, "  ", "Коваль", "+380501234567", STAFF_ID))
+                null, "  ", "Коваль", "+380501234560", STAFF_ID))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("guestName")
                 .extracting(e -> ((BusinessException) e).getStatus())
@@ -79,7 +79,7 @@ class AppointmentStaffFactoryTest {
     @DisplayName("should throw BusinessException(BAD_REQUEST) when guestSurname is blank")
     void should_throwBusinessExceptionBadRequest_when_guestSurnameBlank() {
         assertThatThrownBy(() -> Appointment.staffAppointment(
-                null, "Олена", "   ", "+380501234567", STAFF_ID))
+                null, "Олена", "   ", "+380501234560", STAFF_ID))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("guestSurname")
                 .extracting(e -> ((BusinessException) e).getStatus())
@@ -101,7 +101,7 @@ class AppointmentStaffFactoryTest {
     @DisplayName("should throw BusinessException(BAD_REQUEST) when createdByUserId is null")
     void should_throwBusinessExceptionBadRequest_when_createdByUserIdNull() {
         assertThatThrownBy(() -> Appointment.staffAppointment(
-                null, "Олена", "Коваль", "+380501234567", null))
+                null, "Олена", "Коваль", "+380501234560", null))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("createdByUserId")
                 .extracting(e -> ((BusinessException) e).getStatus())
@@ -119,7 +119,7 @@ class AppointmentStaffFactoryTest {
     @DisplayName("should never surface IllegalArgumentException for an invalid walk-in identity")
     void should_notThrowIllegalArgumentException_when_identityInvalid() {
         assertThatThrownBy(() -> Appointment.staffAppointment(
-                null, null, "Коваль", "+380501234567", STAFF_ID))
+                null, null, "Коваль", "+380501234560", STAFF_ID))
                 .isInstanceOf(BusinessException.class)
                 .isNotInstanceOf(IllegalArgumentException.class)
                 .extracting(e -> ((BusinessException) e).getStatus())
@@ -130,7 +130,7 @@ class AppointmentStaffFactoryTest {
     @DisplayName("should accept a null salon for an independent-master visit")
     void should_acceptNullSalon_when_independentMaster() {
         Appointment appointment = Appointment.staffAppointment(
-                null, "Олена", "Коваль", "+380501234567", STAFF_ID);
+                null, "Олена", "Коваль", "+380501234560", STAFF_ID);
 
         assertThat(appointment.getSalon()).isNull();
     }
@@ -153,7 +153,7 @@ class AppointmentStaffFactoryTest {
                 .cityId(TestConstants.DEFAULT_TEST_CITY_ID).id(UUID.randomUUID()).isActive(true).build();
 
         Appointment appointment = Appointment.staffAppointment(
-                salon, "Олена", "Коваль", "+380501234567", STAFF_ID);
+                salon, "Олена", "Коваль", "+380501234560", STAFF_ID);
 
         assertThat(appointment.getSalon())
                 .as("the header must carry the booked salon, not drop it — a salon-less header is "

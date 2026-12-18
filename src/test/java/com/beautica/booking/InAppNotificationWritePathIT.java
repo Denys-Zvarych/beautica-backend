@@ -155,7 +155,7 @@ class InAppNotificationWritePathIT extends AbstractIntegrationTest {
     private UUID createWalkIn(String staffToken, UUID masterId, UUID masterServiceId, ZonedDateTime startsAt) {
         String body = """
                 {"masterServiceIds":["%s"],"startsAt":"%s",
-                 "guest":{"name":"Оксана","surname":"Гончар","phone":"+380501234567"}}
+                 "guest":{"name":"Оксана","surname":"Гончар","phone":"+380501234560"}}
                 """.formatted(masterServiceId, startsAt.toOffsetDateTime());
         ResponseEntity<String> resp = restTemplate.exchange(
                 "/api/v1/masters/" + masterId + "/bookings", HttpMethod.POST,
@@ -542,7 +542,7 @@ class InAppNotificationWritePathIT extends AbstractIntegrationTest {
         SalonRig rig = seedSalonRig();
         String slug = "guest-link-" + System.nanoTime();
         jdbcTemplate.update("UPDATE masters SET booking_slug = ? WHERE id = ?", slug, rig.masterId());
-        String guestToken = guestTokenProvider.generate("+380501234567");
+        String guestToken = guestTokenProvider.generate("+380501234560");
         String body = objectMapper.writeValueAsString(Map.of(
                 "serviceId", rig.masterServiceId().toString(),
                 "startsAt", tomorrowAtNoon().toOffsetDateTime().toString(),
@@ -584,7 +584,7 @@ class InAppNotificationWritePathIT extends AbstractIntegrationTest {
         fixtures.addWorkingHoursForEveryDay(guestMasterId);
         String guestSlug = "self-del-guest-" + System.nanoTime();
         jdbcTemplate.update("UPDATE masters SET booking_slug = ? WHERE id = ?", guestSlug, guestMasterId);
-        String guestToken = guestTokenProvider.generate("+380509999999");
+        String guestToken = guestTokenProvider.generate("+380509999990");
         String guestBody = objectMapper.writeValueAsString(Map.of(
                 "serviceId", guestMasterServiceId.toString(),
                 "startsAt", tomorrowAtNoon().toOffsetDateTime().toString(),

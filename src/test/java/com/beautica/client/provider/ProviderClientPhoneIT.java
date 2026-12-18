@@ -38,7 +38,7 @@ class ProviderClientPhoneIT extends AbstractIntegrationTest {
     private static final String SALON_URL = "/api/v1/salons/%s/clients";
     private static final String ME_URL = "/api/v1/masters/me/clients";
     private static final String BOOKINGS = "/api/v1/bookings";
-    private static final String VERIFIED_PHONE = "+380671234567";
+    private static final String VERIFIED_PHONE = "+380671234569";
     private static final String UNVERIFIED_PHONE = "+380931112233";
     private static final String GUEST_PHONE = "+380501112233";
 

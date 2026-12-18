@@ -103,7 +103,7 @@ class InternalCatalogKeyFilterIT extends AbstractIntegrationTest {
     @Test
     @DisplayName("catalog key → 401 on POST /internal/guest-pii/erase, generic body")
     void should_return401_when_catalogKeyUsedOnGuestPiiErase() throws Exception {
-        String body = objectMapper.writeValueAsString(Map.of("phone", "+380501234567"));
+        String body = objectMapper.writeValueAsString(Map.of("phone", "+380501234560"));
 
         ResponseEntity<String> response = call(HttpMethod.POST, GUEST_PII_URL, CATALOG_KEY, body);
 

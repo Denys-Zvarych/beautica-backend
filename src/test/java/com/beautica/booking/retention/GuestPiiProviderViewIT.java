@@ -48,7 +48,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class GuestPiiProviderViewIT extends AbstractIntegrationTest {
 
     private static final String INTERNAL_KEY = "test-internal-api-key";
-    private static final String PHONE_DIGITS = "501234567";
+    private static final String PHONE_DIGITS = "501234560";
 
     @Autowired private GuestPiiAnonymisationService service;
     @Autowired private TestRestTemplate restTemplate;

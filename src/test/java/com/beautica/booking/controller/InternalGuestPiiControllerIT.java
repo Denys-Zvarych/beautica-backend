@@ -38,7 +38,7 @@ class InternalGuestPiiControllerIT extends AbstractIntegrationTest {
 
     private static final String URL = "/api/v1/internal/guest-pii/erase";
     private static final String KEY = "test-internal-api-key";
-    private static final String PHONE = "+380501234567";
+    private static final String PHONE = "+380501234560";
 
     @Autowired private TestRestTemplate restTemplate;
     @Autowired private JwtTokenProvider jwtTokenProvider;
@@ -58,7 +58,7 @@ class InternalGuestPiiControllerIT extends AbstractIntegrationTest {
     @Test
     @DisplayName("401 without the internal key")
     void should_return401_when_keyMissing() {
-        ResponseEntity<String> response = post("{\"phone\":\"0501234567\"}", new HttpHeaders());
+        ResponseEntity<String> response = post("{\"phone\":\"0501234560\"}", new HttpHeaders());
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
     }
@@ -66,7 +66,7 @@ class InternalGuestPiiControllerIT extends AbstractIntegrationTest {
     @Test
     @DisplayName("401 with a wrong internal key")
     void should_return401_when_keyWrong() {
-        ResponseEntity<String> response = post("{\"phone\":\"0501234567\"}", withKey("not-the-key"));
+        ResponseEntity<String> response = post("{\"phone\":\"0501234560\"}", withKey("not-the-key"));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
     }
@@ -78,7 +78,7 @@ class InternalGuestPiiControllerIT extends AbstractIntegrationTest {
         headers.setBearerAuth(jwtTokenProvider.generateAccessToken(
                 UUID.randomUUID(), "owner@beautica.test", Role.SALON_OWNER));
 
-        ResponseEntity<String> response = post("{\"phone\":\"0501234567\"}", headers);
+        ResponseEntity<String> response = post("{\"phone\":\"0501234560\"}", headers);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
     }
@@ -104,7 +104,7 @@ class InternalGuestPiiControllerIT extends AbstractIntegrationTest {
     @DisplayName("200 with a valid ticketRef, which is logged with the counts and never the phone")
     void should_logTicketRef_when_valid(CapturedOutput output) {
         ResponseEntity<String> response = post(
-                "{\"phone\":\"0931234567\",\"ticketRef\":\"SUP-20260042\"}", withKey(KEY));
+                "{\"phone\":\"0931234568\",\"ticketRef\":\"SUP-20260042\"}", withKey(KEY));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(output.getAll())
@@ -118,7 +118,7 @@ class InternalGuestPiiControllerIT extends AbstractIntegrationTest {
     @DisplayName("400 for an invalid ticketRef, never echoing it")
     void should_return400_when_ticketRefInvalid(String ticketRef) throws Exception {
         String body = objectMapper.writeValueAsString(
-                java.util.Map.of("phone", "0931234567", "ticketRef", ticketRef));
+                java.util.Map.of("phone", "0931234568", "ticketRef", ticketRef));
 
         ResponseEntity<String> response = post(body, withKey(KEY));
 
@@ -129,22 +129,22 @@ class InternalGuestPiiControllerIT extends AbstractIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"0501234567", "380501234567", "+380501234567", "050-1234567"})
+    @ValueSource(strings = {"0501234560", "380501234560", "+380501234560", "050-1234567"})
     @DisplayName("400 when the ticketRef is a phone number (digits only / phone-shaped), never echoing it")
     void should_return400_when_ticketRefIsDigitsOnly(String ticketRef) throws Exception {
         String body = objectMapper.writeValueAsString(
-                java.util.Map.of("phone", "0931234567", "ticketRef", ticketRef));
+                java.util.Map.of("phone", "0931234568", "ticketRef", ticketRef));
 
         ResponseEntity<String> response = post(body, withKey(KEY));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-        assertThat(response.getBody()).doesNotContain("501234567");
+        assertThat(response.getBody()).doesNotContain("501234560");
     }
 
     @Test
     @DisplayName("200 with zeros for an unknown phone")
     void should_returnZeros_when_phoneUnknown() throws Exception {
-        ResponseEntity<String> response = post("{\"phone\":\"0931234567\"}", withKey(KEY));
+        ResponseEntity<String> response = post("{\"phone\":\"0931234568\"}", withKey(KEY));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         JsonNode data = objectMapper.readTree(response.getBody()).path("data");
@@ -167,14 +167,14 @@ class InternalGuestPiiControllerIT extends AbstractIntegrationTest {
         UUID other = seedCompletedLink(masterId, masterServiceId, now.minusDays(4), "+380671112233");
         jdbcTemplate.update("INSERT INTO phone_otps (phone, code_hash, expires_at) VALUES (?, 'h', NOW())", PHONE);
 
-        ResponseEntity<String> response = post("{\"phone\":\"050 123 45 67\"}", withKey(KEY));
-        ResponseEntity<String> repeat = post("{\"phone\":\"0501234567\"}", withKey(KEY));
+        ResponseEntity<String> response = post("{\"phone\":\"050 123 45 60\"}", withKey(KEY));
+        ResponseEntity<String> repeat = post("{\"phone\":\"0501234560\"}", withKey(KEY));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         JsonNode data = objectMapper.readTree(response.getBody()).path("data");
         assertThat(data.path("bookingsAnonymised").asInt()).isEqualTo(2);
         assertThat(data.path("otpRowsDeleted").asInt()).isEqualTo(1);
-        assertThat(response.getBody()).doesNotContain("501234567");
+        assertThat(response.getBody()).doesNotContain("501234560");
         for (UUID id : new UUID[]{old, recent}) {
             assertThat(jdbcTemplate.queryForObject("SELECT guest_phone FROM bookings WHERE id = ?", String.class, id))
                     .isNull();

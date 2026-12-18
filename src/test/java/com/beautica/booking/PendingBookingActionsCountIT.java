@@ -546,7 +546,7 @@ class PendingBookingActionsCountIT extends AbstractIntegrationTest {
                         + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 500.00, ?, 0, ?, ?, ?, ?, NOW(), NOW())",
                 id, clientId, masterId, serviceId, salonId, status, startsAt, endsAt, minutes, source,
                 guest ? "Guest" : null, guest && "STAFF".equals(source) ? "Walkin" : null,
-                guest ? "+380501234567" : null);
+                guest ? "+380501234560" : null);
         return id;
     }
 

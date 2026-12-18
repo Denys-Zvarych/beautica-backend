@@ -65,7 +65,7 @@ class NotificationServiceTest {
 
     private NotificationService service;
 
-    private static final String GUEST_PHONE = "+380501234567";
+    private static final String GUEST_PHONE = "+380501234560";
     private static final BookingSmsDispatcher.Kind KIND = BookingSmsDispatcher.Kind.GUEST_PROVIDER_CANCELLATION;
     /** Kyiv 10:00 on 01.08.2026 — the start every guest mock below carries. */
     private static final String BODY_0108 = "Beautica: Ваш запис 01.08.2026 о 10:00 скасовано.";
@@ -945,7 +945,7 @@ class NotificationServiceTest {
         // LINK case keeps describing a genuine LINK booking rather than "some null-client row".
         lenient().when(booking.getBookingSource()).thenReturn(BookingSource.LINK);
         when(booking.getStatus()).thenReturn(BookingStatus.DECLINED);
-        lenient().when(booking.getGuestPhone()).thenReturn("+380501234567");
+        lenient().when(booking.getGuestPhone()).thenReturn("+380501234560");
         lenient().when(booking.getStartsAt()).thenReturn(OffsetDateTime.parse("2026-08-01T10:00:00+03:00"));
         lenient().when(booking.getProviderComment()).thenReturn(providerComment);
 
@@ -979,7 +979,7 @@ class NotificationServiceTest {
         when(booking.getClient()).thenReturn(null);
         when(booking.getBookingSource()).thenReturn(BookingSource.STAFF);
         lenient().when(booking.getStatus()).thenReturn(BookingStatus.DECLINED);
-        lenient().when(booking.getGuestPhone()).thenReturn("+380501234567");
+        lenient().when(booking.getGuestPhone()).thenReturn("+380501234560");
         lenient().when(booking.getGuestName()).thenReturn("Олена");
         lenient().when(booking.getGuestSurname()).thenReturn("Коваль");
         lenient().when(booking.getStartsAt()).thenReturn(OffsetDateTime.parse("2026-08-01T10:00:00+03:00"));
@@ -1020,7 +1020,7 @@ class NotificationServiceTest {
         lenient().when(booking.getId()).thenReturn(UUID.randomUUID());
         when(booking.getClient()).thenReturn(null);
         when(booking.getBookingSource()).thenReturn(BookingSource.LINK);
-        lenient().when(booking.getGuestPhone()).thenReturn("+380501234567");
+        lenient().when(booking.getGuestPhone()).thenReturn("+380501234560");
         lenient().when(booking.getStartsAt()).thenReturn(startsAt);
 
         ServiceDefinition sd = mock(ServiceDefinition.class);

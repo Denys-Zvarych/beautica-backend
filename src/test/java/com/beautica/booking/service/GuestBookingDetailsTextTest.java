@@ -53,7 +53,7 @@ class GuestBookingDetailsTextTest {
     private static final OffsetDateTime STARTS_AT = OffsetDateTime.parse("2026-11-03T08:00:00Z");
     private static final UUID BOOKING_ID = UUID.fromString("11111111-2222-3333-4444-555555555555");
     private static final UUID APPOINTMENT_ID = UUID.fromString("99999999-2222-3333-4444-555555555555");
-    private static final String GUEST_PHONE = "+380501234567";
+    private static final String GUEST_PHONE = "+380501234560";
     private static final PhoneHasher PHONE_HASHER =
             new PhoneHasher(new PhoneHashPepperConfig("unit-test-pepper-unit-test-pepper-0123456789"));
     private static final byte[] PROVEN = PHONE_HASHER.hash(GUEST_PHONE).hash();

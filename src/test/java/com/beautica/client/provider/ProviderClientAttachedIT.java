@@ -40,7 +40,7 @@ class ProviderClientAttachedIT extends AbstractIntegrationTest {
 
     private static final String SALON_URL = "/api/v1/salons/%s/clients";
     private static final String BOOKINGS = "/api/v1/bookings";
-    private static final String PHONE = "+380671234567";
+    private static final String PHONE = "+380671234569";
 
     @Autowired private TestRestTemplate restTemplate;
     @Autowired private ObjectMapper objectMapper;

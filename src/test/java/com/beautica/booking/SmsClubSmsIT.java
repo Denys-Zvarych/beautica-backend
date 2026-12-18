@@ -56,7 +56,7 @@ class SmsClubSmsIT extends AbstractWalkInBookingSmsIT {
     private static final String SENDER_NAME_ENV = "SMSCLUB_SENDER_NAME";
     private static final int HTTP_BAD_REQUEST = 400;
     /** {@code OTP_PHONE} as SMSClubService masks it in the {@code to=} field. */
-    private static final String MASKED_OTP_PHONE = "+380***6543";
+    private static final String MASKED_OTP_PHONE = "+380***6544";
     private static final org.slf4j.Logger log = LoggerFactory.getLogger(SmsClubSmsIT.class);
 
     /** Started once per JVM, like the base class's Turbosms server (same cached-context reasoning). */
@@ -200,7 +200,7 @@ class SmsClubSmsIT extends AbstractWalkInBookingSmsIT {
                 .satisfies(e -> {
                     assertThat(e.getLevel()).isEqualTo(Level.WARN);
                     assertThat(e.getFormattedMessage()).isEqualTo(
-                            "SMS send status=FAILED provider=smsclub to=+380***4567 reason=RECIPIENT_INVALID");
+                            "SMS send status=FAILED provider=smsclub to=+380***4560 reason=RECIPIENT_INVALID");
                 });
         assertThat(appEvents).as("the dispatcher still records the failed send at WARN")
                 .anyMatch(e -> e.getLevel() == Level.WARN
@@ -269,7 +269,7 @@ class SmsClubSmsIT extends AbstractWalkInBookingSmsIT {
      * or personal in the body or the log.
      */
     @ParameterizedTest(name = "SMSClub reply #{index}")
-    @ValueSource(strings = {"200:{\"success_request\":{\"add_info\":{\"380509876543\":\"This number is in the black list\"}}}",
+    @ValueSource(strings = {"200:{\"success_request\":{\"add_info\":{\"380509876544\":\"This number is in the black list\"}}}",
             "200:{\"success_request\":{\"add_info\":{\"src_addr\":\"Sender name is incorrect\"}}}",
             "400:{\"success_request\":{\"add_info\":{\"src_addr\":\"Sender name is incorrect\"}}}",
             "401:{}", "429:{}", "453:{}", "503:provider down"})

@@ -298,7 +298,7 @@ class InAppNotificationLifecycleIT extends AbstractIntegrationTest {
 
         String createBody = """
                 {"masterServiceIds":["%s","%s"],"startsAt":"%s",
-                 "guest":{"name":"Оксана","surname":"Гончар","phone":"+380501234567"}}
+                 "guest":{"name":"Оксана","surname":"Гончар","phone":"+380501234560"}}
                 """.formatted(rig.masterServiceId(), secondService, day2At(12).toOffsetDateTime());
         ResponseEntity<String> created = restTemplate.exchange("/api/v1/masters/" + rig.masterId() + "/bookings",
                 HttpMethod.POST, new HttpEntity<>(createBody, headers(admin)), String.class);

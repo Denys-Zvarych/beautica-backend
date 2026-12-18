@@ -59,7 +59,7 @@ import static org.mockito.Mockito.when;
 class GuestBookingServiceTest {
 
     private static final String SLUG = "marija-l-cd34";
-    private static final String GUEST_PHONE = "+380501234567";
+    private static final String GUEST_PHONE = "+380501234560";
     private static final GuestTokenProvider.GuestTokenClaims GUEST_CLAIMS =
             new GuestTokenProvider.GuestTokenClaims(GUEST_PHONE, "guest-jti-1");
     private static final String FRONTEND = "https://app.beautica.test";

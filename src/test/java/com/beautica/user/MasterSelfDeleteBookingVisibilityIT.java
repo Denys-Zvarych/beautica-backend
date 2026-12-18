@@ -60,7 +60,7 @@ class MasterSelfDeleteBookingVisibilityIT extends AbstractIntegrationTest {
     void should_renderDeclinedBookingToClient_withoutLeakingDeletedMasterContactInfo() throws Exception {
         ClientSelfDeleteTestFixtures.Salon salon = csd.createSalon();
         String masterEmail = emailOf(salon.masterUserId());
-        String masterPhone = "+380671234567";
+        String masterPhone = "+380671234569";
         jdbcTemplate.update("UPDATE users SET phone_number = ? WHERE id = ?",
                 masterPhone, salon.masterUserId());
 

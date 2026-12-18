@@ -97,11 +97,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 abstract class AbstractWalkInBookingSmsIT extends AbstractStaffBookingIT {
 
     /** The subscriber digits alone — a partial leak is still a leak (Anti-Bug §I-3). */
-    protected static final String PHONE_SUBSCRIBER_DIGITS = "501234567";
-    protected static final String MASKED_PHONE = "+380***4567";
+    protected static final String PHONE_SUBSCRIBER_DIGITS = "501234560";
+    protected static final String MASKED_PHONE = "+380***4560";
 
     /** A separate number for OTP rows, so an OTP send can never be mistaken for the walk-in one. */
-    protected static final String OTP_PHONE = "+380509876543";
+    protected static final String OTP_PHONE = "+380509876544";
     protected static final String OTP_SUBSCRIBER_DIGITS = "509876543";
 
     /** A third number, for the guest (LINK) booking — distinct from both of the above. */
