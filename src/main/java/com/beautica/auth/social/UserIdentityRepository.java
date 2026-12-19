@@ -1,0 +1,21 @@
+package com.beautica.auth.social;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * B671 — data access for {@link UserIdentity}. Unscoped: callers own the authorisation (a user may only list or
+ * unlink their own identities). Entity has no associations, so no graph is needed; per-user lists are at most one
+ * row per provider (2).
+ */
+public interface UserIdentityRepository extends JpaRepository<UserIdentity, UUID> {
+
+    Optional<UserIdentity> findByProviderAndSubject(SocialProvider provider, String subject);
+
+    List<UserIdentity> findAllByUserId(UUID userId);
+
+    long countByUserId(UUID userId);
+}

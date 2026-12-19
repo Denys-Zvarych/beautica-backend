@@ -21,7 +21,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 import java.sql.Timestamp;
@@ -162,7 +161,7 @@ class AppCheckGuardIT extends AbstractPhoneIdentityIT {
     @Test
     @DisplayName("with Google's keys down and nothing cached the send is 503 APP_CHECK_UNAVAILABLE")
     void should_return503Unavailable_when_jwksDownAndCacheEmpty() {
-        ReflectionTestUtils.setField(appCheckJwks, "snapshot", null);
+        appCheckJwks.clearCacheForTest();
         JWKS.resetAll();
         JWKS.stubFor(get(urlEqualTo(JWKS_PATH)).willReturn(aResponse().withStatus(500)));
         String phone = newPhone();

@@ -1,0 +1,82 @@
+package com.beautica.auth.social;
+
+import com.beautica.common.security.jwks.JwksKeyCache;
+import io.jsonwebtoken.JwtParser;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.util.Set;
+
+/**
+ * B671 (D7, D9) — everything provider-specific the verifier needs, plus the {@link JwtParser} built ONCE from it
+ * (RS256 pinned, key located from {@link #keys()}, time from {@link #clock()}). Build one spec per provider at
+ * startup, not per request; {@link #withExpectedNonce} derives a per-request variant that shares the parser.
+ */
+public final class OidcSpec {
+
+    private final Set<String> issuers;
+    private final JwksKeyCache keys;
+    private final String audience;
+    private final Duration maxAge;
+    private final String expectedNonce;
+    private final Clock clock;
+    private final JwtParser parser;
+
+    /**
+     * @param issuers       accepted {@code iss} values
+     * @param keys          the provider's JWKS cache (one per URI)
+     * @param audience      the single accepted {@code aud} (this environment's client ID)
+     * @param maxAge        the {@code iat} freshness limit
+     * @param expectedNonce the required {@code nonce} claim, or null when none is expected
+     * @param clock         time source (test seam)
+     */
+    public OidcSpec(Set<String> issuers, JwksKeyCache keys, String audience, Duration maxAge, String expectedNonce,
+                    Clock clock) {
+        this(Set.copyOf(issuers), keys, audience, maxAge, expectedNonce, clock,
+                OidcIdTokenVerifier.newParser(keys, clock));
+    }
+
+    private OidcSpec(Set<String> issuers, JwksKeyCache keys, String audience, Duration maxAge, String expectedNonce,
+                     Clock clock, JwtParser parser) {
+        this.issuers = issuers;
+        this.keys = keys;
+        this.audience = audience;
+        this.maxAge = maxAge;
+        this.expectedNonce = expectedNonce;
+        this.clock = clock;
+        this.parser = parser;
+    }
+
+    /** Same provider, a required nonce; reuses the already-built parser. */
+    public OidcSpec withExpectedNonce(String nonce) {
+        return new OidcSpec(issuers, keys, audience, maxAge, nonce, clock, parser);
+    }
+
+    public Set<String> issuers() {
+        return issuers;
+    }
+
+    public JwksKeyCache keys() {
+        return keys;
+    }
+
+    public String audience() {
+        return audience;
+    }
+
+    public Duration maxAge() {
+        return maxAge;
+    }
+
+    public String expectedNonce() {
+        return expectedNonce;
+    }
+
+    public Clock clock() {
+        return clock;
+    }
+
+    JwtParser parser() {
+        return parser;
+    }
+}

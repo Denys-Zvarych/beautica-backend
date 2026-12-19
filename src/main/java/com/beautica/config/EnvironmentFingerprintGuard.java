@@ -644,6 +644,7 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
         }
         checkProdTurnstile(env, violations);
         checkProdAppCheck(env, violations);
+        checkProdSocialJwksUrl(env, violations);
         checkProdReviewInviteLink(env, violations);
         // The EFFECTIVE recipient: APP_ADMIN_EMAIL (relaxed binding of app.admin-email) overrides ADMIN_EMAIL.
         String effective = readOrNull(env, "app.admin-email");
@@ -834,6 +835,15 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
         if (jwksUrl != null && !AppCheckProperties.GOOGLE_JWKS_URL.equals(jwksUrl.strip())) {
             violations.add("rule prod-app-check-jwks-url: app.auth.app-check.jwks-url must be exactly "
                     + AppCheckProperties.GOOGLE_JWKS_URL + " in prod");
+        }
+    }
+
+    /** B671 — prod verifies Google ID tokens only against Google's own signing keys. */
+    private static void checkProdSocialJwksUrl(Environment env, List<String> violations) {
+        String jwksUrl = boundOrNull(env, "app.auth.social.google.jwks-url");
+        if (jwksUrl != null && !SocialAuthProperties.GOOGLE_JWKS_URL.equals(jwksUrl.strip())) {
+            violations.add("rule prod-google-jwks-url: app.auth.social.google.jwks-url must be exactly "
+                    + SocialAuthProperties.GOOGLE_JWKS_URL + " in prod");
         }
     }
 

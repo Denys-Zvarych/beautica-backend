@@ -173,6 +173,11 @@ public abstract class AbstractIntegrationTest {
         jdbcTemplate.execute("DELETE FROM phone_registration_tickets");
         // B516 (V245): user_pending_emails.user_id -> users(id) ON DELETE CASCADE; deleted explicitly first (§O-7).
         jdbcTemplate.execute("DELETE FROM user_pending_emails");
+        // B671 (V278/V279): user_identity and social_signup_ticket.matched_user_id FK users(id) ON DELETE CASCADE; deleted
+        // explicitly, before users (§O-7). auth_replay_guard has no FK. pending_provider_revocation joins here in B674.
+        jdbcTemplate.execute("DELETE FROM auth_replay_guard");
+        jdbcTemplate.execute("DELETE FROM social_signup_ticket");
+        jdbcTemplate.execute("DELETE FROM user_identity");
         jdbcTemplate.execute("DELETE FROM users");
         // Phase 368 (V195): singleton environment stamp; no FK. Only staging/prod boots write it.
         jdbcTemplate.execute("DELETE FROM deployment_environment");
