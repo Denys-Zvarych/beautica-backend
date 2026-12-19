@@ -58,7 +58,8 @@ import org.springframework.context.annotation.Configuration;
         AuthLimitsProperties.class,
         CatalogIconProperties.class,
         ClientRatingProperties.class,
-        OutboxBacklogMonitorProperties.class
+        OutboxBacklogMonitorProperties.class,
+        SocialAuthProperties.class
 })
 public class AppConfigProperties {
 }

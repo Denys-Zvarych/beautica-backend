@@ -401,6 +401,18 @@ app:
       # exp): OFF ignore, LOG_ONLY count appcheck.verify{result=replay} + WARN, ENFORCE 403 APP_CHECK_FAILED.
       # LOG_ONLY in every env until build 14 is the Play minimum; the boot guard refuses ENFORCE below it (AUTH-D29).
       replay-mode: ${APP_AUTH_APP_CHECK_REPLAY:LOG_ONLY}
+    # B671 (D6, D7, D8) — social sign-in. Both providers OFF by default. Exactly ONE Google Web client ID per
+    # environment (no comma, no whitespace); boot fails when google.enabled=true with an empty ID. Apple built, OFF (B674).
+    social:
+      google:
+        enabled: ${APP_AUTH_GOOGLE_ENABLED:false}
+        client-id: ${APP_AUTH_GOOGLE_CLIENT_ID:}
+      apple:
+        enabled: ${APP_AUTH_APPLE_ENABLED:false}
+      max-token-age: 10m
+      reauth-max-age: 5m
+      ticket-ttl: 15m
+      ticket-max-failed-attempts: 5
   # Phone-first hardening — per-phone SMS-code controls (AuthLimitsProperties; the other app.auth-limits keys keep their
   # code defaults). Outside local they may only tighten (EnvironmentFingerprintGuard rule auth-limits-not-loosened).
   auth-limits:

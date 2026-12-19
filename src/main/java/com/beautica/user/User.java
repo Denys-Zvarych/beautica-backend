@@ -49,7 +49,8 @@ public class User extends AuditableEntity {
     @Column(name = "email", unique = true)
     private String email;
 
-    @Column(name = "password_hash", nullable = false)
+    /** Nullable since B671 (V278): a social-only account has no password. Null-hash readers are hardened in B672. */
+    @Column(name = "password_hash")
     private String passwordHash;
 
     @Enumerated(EnumType.STRING)
@@ -366,6 +367,11 @@ public class User extends AuditableEntity {
     @JsonIgnore
     public String getPasswordHash() {
         return passwordHash;
+    }
+
+    /** {@code false} for a social-only account (B671, D3). */
+    public boolean hasPassword() {
+        return passwordHash != null && !passwordHash.isBlank();
     }
 
     /**

@@ -2014,6 +2014,29 @@ class EnvironmentFingerprintGuardTest {
     }
 
     @Test
+    @DisplayName("prod with a non-Google social JWKS URL fails naming prod-google-jwks-url")
+    void should_fail_when_prodGoogleJwksUrlRedirected() {
+        MockEnvironment env = prodEnv().withProperty("app.auth.social.google.jwks-url", "https://evil.example/certs");
+
+        assertThatThrownBy(() -> run(env, DeployEnvironment.PROD, SmsMode.TURBOSMS))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("prod-google-jwks-url");
+    }
+
+    @Test
+    @DisplayName("prod with the default Google certs URL passes the social JWKS rule")
+    void should_notViolateGoogleJwksRule_when_prodUsesGoogleCerts() {
+        MockEnvironment env = prodEnv().withProperty("app.auth.social.google.jwks-url",
+                "https://www.googleapis.com/oauth2/v3/certs");
+
+        try {
+            run(env, DeployEnvironment.PROD, SmsMode.TURBOSMS);
+        } catch (IllegalStateException e) {
+            assertThat(e.getMessage()).doesNotContain("prod-google-jwks-url");
+        }
+    }
+
+    @Test
     @DisplayName("audit-fix: prod,local profile pair fails the local-profile rule")
     void should_fail_when_localProfileActiveWithProd() {
         MockEnvironment env = prodEnv();

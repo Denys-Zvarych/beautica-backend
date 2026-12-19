@@ -1,0 +1,29 @@
+package com.beautica.auth.social;
+
+import java.time.Instant;
+import java.util.Map;
+
+/**
+ * B671 — an ID token that passed {@link OidcIdTokenVerifier}. {@code claims} is an unmodifiable copy for the
+ * provider-specific mappers; it is never logged.
+ */
+public record VerifiedIdToken(String subject, Instant issuedAt, Instant expiresAt, Map<String, Object> claims) {
+
+    public VerifiedIdToken {
+        claims = Map.copyOf(claims);
+    }
+
+    /**
+     * The ONLY valid {@code expires_at} for a {@code GOOGLE_ID_TOKEN} / {@code APPLE_ID_TOKEN} replay-guard row:
+     * {@code exp} plus the verifier's clock skew. The verifier still accepts the token that long after {@code exp}, so
+     * a guard row that expired at {@code exp} would let a replay through in the skew window.
+     */
+    public Instant replayGuardExpiry() {
+        return expiresAt.plusSeconds(OidcIdTokenVerifier.CLOCK_SKEW_SECONDS);
+    }
+
+    /** The claim as a string, or null when absent or not a string. */
+    public String stringClaim(String name) {
+        return claims.get(name) instanceof String s ? s : null;
+    }
+}
