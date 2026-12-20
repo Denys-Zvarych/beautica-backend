@@ -2076,6 +2076,7 @@ class EnvironmentFingerprintGuardTest {
                 Arguments.of("login-max-failures", (long) d.loginMaxFailures()),
                 Arguments.of("otp-verify-ip-capacity", d.otpVerifyIpCapacity()),
                 Arguments.of("guest-booking-ip-capacity", d.guestBookingIpCapacity()),
+                Arguments.of("social-signin-ip-capacity", d.socialSigninIpCapacity()),
                 Arguments.of("phone-failed-verifies-per-day", (long) d.phoneFailedVerifiesPerDay()));
     }
 

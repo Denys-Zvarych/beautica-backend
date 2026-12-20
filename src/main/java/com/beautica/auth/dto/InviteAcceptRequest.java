@@ -6,6 +6,8 @@ import com.beautica.common.validation.PhoneRegistrationShape;
 import com.beautica.common.validation.PolicyVersionDate;
 import com.beautica.common.validation.TermsConsentComplete;
 import com.beautica.common.validation.TermsConsentPayload;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.AssertTrue;
 import com.beautica.common.validation.StrongPassword;
 import jakarta.validation.constraints.NotBlank;
@@ -25,7 +27,8 @@ public record InviteAcceptRequest(
         // Replaced with @StrongPassword (same policy as RegisterRequest and
         // ResetPasswordRequest) so all three auth paths enforce identical strength rules
         // and can never diverge on a future policy change.
-        @NotBlank(message = "Password is required")
+        // B672 (AUTH-104): optional at the field level — exactly one of password / socialTicket is required
+        // (isExactlyOneCredential below), the same 400 VALIDATION_ERROR for "neither" and "both".
         @StrongPassword
         String password,
 
@@ -70,7 +73,12 @@ public record InviteAcceptRequest(
         // @PhoneRegistrationShape decides which shape is complete. Base64url, ~43 chars.
         @Size(max = 128, message = "Registration ticket is invalid")
         @Pattern(regexp = "^[A-Za-z0-9_-]*$", message = "Registration ticket is invalid")
-        String registrationTicket
+        String registrationTicket,
+
+        // B672 (AUTH-104) — a SIGNUP social ticket from POST /auth/social/{provider} in place of the password. No
+        // format @Pattern: a malformed ticket must get the one byte-identical SOCIAL_TICKET_INVALID (D4d).
+        @Size(max = 128, message = "Social ticket is invalid")
+        String socialTicket
 ) implements TermsConsentPayload, PhoneRegistrationPayload {
 
     /**
@@ -86,6 +94,30 @@ public record InviteAcceptRequest(
                                Boolean termsAccepted, String termsVersion, String privacyPolicyVersion) {
         this(token, password, firstName, lastName, phoneNumber, termsAccepted, termsVersion, privacyPolicyVersion,
                 null);
+    }
+
+    /** The pre-B672 shape (no {@code socialTicket}). */
+    public InviteAcceptRequest(String token, String password, String firstName, String lastName, String phoneNumber,
+                               Boolean termsAccepted, String termsVersion, String privacyPolicyVersion,
+                               String registrationTicket) {
+        this(token, password, firstName, lastName, phoneNumber, termsAccepted, termsVersion, privacyPolicyVersion,
+                registrationTicket, null);
+    }
+
+    public boolean hasSocialTicket() {
+        return socialTicket != null && !socialTicket.isBlank();
+    }
+
+    /**
+     * B672 (AUTH-104) Bean Validation hook: exactly one of {@code password} / {@code socialTicket}. Reported as the
+     * ordinary 400 {@code VALIDATION_ERROR} (the message names no field value).
+     */
+    @JsonIgnore
+    @Schema(hidden = true)
+    @AssertTrue(message = "Exactly one of password and socialTicket is required")
+    public boolean isExactlyOneCredential() {
+        boolean hasPassword = password != null && !password.isBlank();
+        return hasPassword != hasSocialTicket();
     }
 
     /**

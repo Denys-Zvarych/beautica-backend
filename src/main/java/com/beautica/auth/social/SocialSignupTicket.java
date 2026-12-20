@@ -130,12 +130,18 @@ public class SocialSignupTicket {
         this.matchedUserId = userId;
     }
 
-    /** Counts a wrong link-login password; burns the ticket at {@code maxAttempts}. */
-    public void recordFailedAttempt(int maxAttempts, Instant now) {
-        this.failedAttempts++;
-        if (failedAttempts >= maxAttempts && consumedAt == null) {
-            this.consumedAt = now;
+    /**
+     * Reserves one password attempt up front (BCrypt runs later, outside any transaction): refuses when the cap is
+     * already reached, otherwise counts it. Never burns the ticket (the cap itself refuses the next attempt; the TTL expires it).
+     *
+     * @return false when the cap was already reached (nothing counted)
+     */
+    public boolean reserveAttempt(int maxAttempts) {
+        if (failedAttempts >= maxAttempts) {
+            return false;
         }
+        this.failedAttempts++;
+        return true;
     }
 
     public UUID getId() {

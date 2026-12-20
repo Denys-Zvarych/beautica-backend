@@ -9,6 +9,12 @@ import java.util.Map;
  */
 public record VerifiedIdToken(String subject, Instant issuedAt, Instant expiresAt, Map<String, Object> claims) {
 
+    /** Never the subject or the claims. */
+    @Override
+    public String toString() {
+        return "VerifiedIdToken[]";
+    }
+
     public VerifiedIdToken {
         claims = Map.copyOf(claims);
     }

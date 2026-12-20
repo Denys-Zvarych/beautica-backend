@@ -1,0 +1,107 @@
+package com.beautica.auth.social;
+
+import com.beautica.auth.AuthResponseBuilder;
+import com.beautica.auth.dto.AuthResponse;
+import com.beautica.auth.social.dto.SocialSignInResponse;
+import com.beautica.common.exception.InvalidCredentialsException;
+import com.beautica.common.util.ContactMask;
+import com.beautica.user.User;
+import com.beautica.user.UserRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Locale;
+import java.util.Optional;
+
+/**
+ * B672 (D1, D4a, D6, D11, AUTH-101 / AUTH-102) — the provider-neutral core of {@code POST /auth/social/{provider}}
+ * (B674 reuses it for Apple). The provider token was already verified by the caller; this decides the outcome:
+ *
+ * <ol>
+ *   <li>replay guard: the token is single use ({@code firstUse} AFTER full verification, expiring at
+ *       {@code exp + skew}, D6) — a replay is a 401;</li>
+ *   <li>a linked {@code (provider, sub)} signs in (inactive account: the same 401 as password login, D11);</li>
+ *   <li>otherwise a provider-verified email equal to a CONFIRMED account email → an {@code ACCOUNT_EXISTS} ticket
+ *       bound to that account; anything else → a {@code SIGNUP} ticket. Nothing is created or linked here.</li>
+ * </ol>
+ * Email is never an account key: only the exact, case-insensitive, verified-vs-confirmed match above is looked up.
+ */
+@Service
+public class SocialSignInService {
+
+    private final AuthReplayGuard replayGuard;
+    private final UserIdentityRepository identityRepository;
+    private final UserRepository userRepository;
+    private final SocialSignupTicketService ticketService;
+    private final AuthResponseBuilder authResponseBuilder;
+    private final Clock clock;
+
+    public SocialSignInService(AuthReplayGuard replayGuard, UserIdentityRepository identityRepository,
+                               UserRepository userRepository, SocialSignupTicketService ticketService,
+                               AuthResponseBuilder authResponseBuilder, Clock clock) {
+        this.replayGuard = replayGuard;
+        this.identityRepository = identityRepository;
+        this.userRepository = userRepository;
+        this.ticketService = ticketService;
+        this.authResponseBuilder = authResponseBuilder;
+        this.clock = clock;
+    }
+
+    /**
+     * @param profile  the verified provider identity
+     * @param rawToken the ID token it came from (hashed by the guard, never stored raw)
+     * @param guard    which replay-guard namespace the token belongs to
+     * @throws SocialTokenInvalidException 401 on a replayed token
+     * @throws InvalidCredentialsException 401 for an inactive account (as password login)
+     */
+    @Transactional
+    public SocialSignInResponse signIn(SocialProfile profile, String rawToken, ReplayGuardKind guard) {
+        if (!replayGuard.firstUse(guard, rawToken, profile.replayGuardExpiry())) {
+            throw new SocialTokenInvalidException();
+        }
+        Optional<UserIdentity> linked = identityRepository.findByProviderAndSubject(profile.provider(),
+                profile.subject());
+        return linked.isPresent() ? signInLinked(linked.get(), profile) : newIdentityOutcome(profile);
+    }
+
+    private SocialSignInResponse signInLinked(UserIdentity identity, SocialProfile profile) {
+        User user = userRepository.findById(identity.getUserId()).orElseThrow(SocialTokenInvalidException::new);
+        if (!user.isActive()) {
+            throw new InvalidCredentialsException();
+        }
+        // AUTH-E07: the provider's current email is a display snapshot only; users.email is never touched.
+        Instant now = clock.instant();
+        if (identity.needsLoginRecord(profile.email(), profile.emailVerified(), now)) {
+            identity.recordLogin(profile.email(), profile.emailVerified(), now);
+        }
+        AuthResponse auth = authResponseBuilder.buildAuthResponse(user);
+        return SocialSignInResponse.signedIn(auth);
+    }
+
+    private SocialSignInResponse newIdentityOutcome(SocialProfile profile) {
+        SocialTicketIdentity identity = SocialTicketIdentity.of(profile);
+        String maskedEmail = ContactMask.email(profile.email());
+        Optional<User> match = confirmedAccountWithEmail(profile);
+        if (match.isPresent()) {
+            String ticket = ticketService.issueAccountExists(identity, match.get().getId());
+            return SocialSignInResponse.accountExists(ticket, maskedEmail);
+        }
+        String ticket = ticketService.issueSignup(identity);
+        return SocialSignInResponse.signupRequired(ticket, SuggestedName.of(profile), maskedEmail);
+    }
+
+    /**
+     * D4a — only when the provider says {@code email_verified=true}; matched against {@code users.email} rows that are
+     * themselves confirmed. Stored emails are lower-case (every writer normalises), so the lower-cased lookup is
+     * exact and case-insensitive; a plus-tag is a different address.
+     */
+    private Optional<User> confirmedAccountWithEmail(SocialProfile profile) {
+        if (!profile.emailVerified() || profile.email() == null || profile.email().isBlank()) {
+            return Optional.empty();
+        }
+        String email = profile.email().strip().toLowerCase(Locale.ROOT);
+        return userRepository.findByEmail(email).filter(User::hasConfirmedEmail);
+    }
+}

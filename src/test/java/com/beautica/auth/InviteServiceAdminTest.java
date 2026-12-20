@@ -73,7 +73,10 @@ class InviteServiceAdminTest {
                 new BCryptPasswordEncoder(4), tokenGenerator, masterService, authResponseBuilder,
                 invitePersistenceService, "https://beautica.app", 48L, Clock.fixed(NOW, ZoneOffset.UTC),
                 inAppNotificationService, registrationTicketService,
-                new InviteConflictProbeBudget(Clock.fixed(NOW, ZoneOffset.UTC)));
+                new InviteConflictProbeBudget(Clock.fixed(NOW, ZoneOffset.UTC)),
+                org.mockito.Mockito.mock(com.beautica.auth.social.SocialSignupTicketService.class),
+                org.mockito.Mockito.mock(com.beautica.auth.social.SocialProviderGate.class),
+                org.mockito.Mockito.mock(com.beautica.auth.social.SocialIdentityLinker.class));
     }
 
     @Test

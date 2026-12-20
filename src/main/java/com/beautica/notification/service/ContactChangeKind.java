@@ -7,5 +7,9 @@ public enum ContactChangeKind {
     /** The notifications email was changed (sent to the PREVIOUS confirmed email). */
     EMAIL,
     /** AUTH-D26 (a) — the password was reset (sent to the account's confirmed email); no new value is shown. */
-    PASSWORD
+    PASSWORD,
+    /** B672 (D14, AUTH-117) — a sign-in provider was linked to the account (sent to the confirmed email). */
+    IDENTITY_LINKED,
+    /** B672 (D14, AUTH-117) — a sign-in provider was unlinked from the account (sent to the confirmed email). */
+    IDENTITY_UNLINKED
 }

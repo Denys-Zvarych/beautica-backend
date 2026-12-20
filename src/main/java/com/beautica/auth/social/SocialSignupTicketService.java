@@ -54,8 +54,8 @@ public class SocialSignupTicketService {
     }
 
     /**
-     * Locks and validates a ticket without consuming it — for the steps that must read it first (promote, count a
-     * wrong password). {@code MANDATORY}: the row lock must live as long as the caller's transaction.
+     * Locks and validates a ticket without consuming it — for the steps that must read it first (promote, reserve a
+     * link-login password attempt). {@code MANDATORY}: the row lock must live as long as the caller's transaction.
      *
      * @param expectedProvider null = any provider
      * @throws SocialTicketInvalidException for every unredeemable ticket
@@ -96,12 +96,15 @@ public class SocialSignupTicketService {
     }
 
     /**
-     * Counts a wrong link-login password on a ticket obtained from {@link #lock}; the ticket is burned at
-     * {@code ticket-max-failed-attempts}. The caller must COMMIT this (its wrong-password exception must not roll the
-     * transaction back), and must not open a second transaction on the row — it holds the lock.
+     * Link-login step 1: counts one password attempt BEFORE the (transaction-free) BCrypt check, so a parallel burst
+     * cannot exceed the cap. {@code MANDATORY}, on a ticket obtained from {@link #lock}.
+     *
+     * @throws SocialTicketInvalidException when the cap is already reached
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public void recordFailedAttempt(SocialSignupTicket ticket) {
-        ticket.recordFailedAttempt(properties.ticketMaxFailedAttempts(), clock.instant());
+    public void reserveAttempt(SocialSignupTicket ticket) {
+        if (!ticket.reserveAttempt(properties.ticketMaxFailedAttempts())) {
+            throw new SocialTicketInvalidException();
+        }
     }
 }

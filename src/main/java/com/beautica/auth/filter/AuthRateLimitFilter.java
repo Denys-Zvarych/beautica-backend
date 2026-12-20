@@ -64,6 +64,14 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     private static final String REGISTER_PATH = "/api/v1/auth/register";
     private static final String REGISTER_IM_PATH = "/api/v1/auth/register/independent-master";
     private static final String LOGIN_PATH = "/api/v1/auth/login";
+    // B672 (D9, AUTH-98) — social sign-in. google / apple share ONE per-IP bucket (20 / 15 min); register shares the
+    // /auth/register bucket and link-login shares the /auth/login bucket, so a client cannot dodge a limit by switching
+    // endpoint (a link-login is a password guess, exactly like a login).
+    private static final String SOCIAL_GOOGLE_PATH = "/api/v1/auth/social/google";
+    private static final String SOCIAL_APPLE_PATH = "/api/v1/auth/social/apple";
+    private static final String SOCIAL_REGISTER_PATH = "/api/v1/auth/social/register";
+    private static final String SOCIAL_LINK_LOGIN_PATH = "/api/v1/auth/social/link-login";
+    private static final int SOCIAL_SIGNIN_RETRY_AFTER_SECONDS = 900;
     private static final String REFRESH_PATH = "/api/v1/auth/refresh";
     private static final String VERIFY_EMAIL_PATH = "/api/v1/auth/verify-email";
     private static final String RESEND_VERIFICATION_PATH = "/api/v1/auth/resend-verification";
@@ -856,6 +864,9 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     private final LoadingCache<String, Bucket> telegramLinkIssueBuckets;
     private final LoadingCache<String, Bucket> telegramLinkReadBuckets;
 
+    // B672 (D9) — per-IPv6-/64 bucket of POST /auth/social/google|apple, capacity app.auth-limits.social-signin-ip-capacity.
+    private final LoadingCache<String, Bucket> socialSignInBuckets;
+
     // Configured website-Worker secret for the info reads, or null when the feature is off (blank config).
     // A secret: never logged.
     private final String bookingInfoWorkerKey;
@@ -1140,6 +1151,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
                 .build(key -> Bucket.builder()
                         .addLimit(otpVerifyBandwidth(authLimits.otpVerifyIpCapacity()))
                         .build());
+        this.socialSignInBuckets = socialSignInBuckets(authLimits.socialSigninIpCapacity());
         this.guestBookingBuckets = Caffeine.newBuilder()
                 .maximumSize(100_000)
                 .expireAfterAccess(GUEST_BOOKING_WINDOW.plusMinutes(5))
@@ -1235,6 +1247,20 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
                         .addLimit(BandwidthBuilder.builder()
                                 .capacity(capacity)
                                 .refillIntervally(capacity, MODERATION_ACTION_WINDOW)
+                                .build())
+                        .build());
+    }
+
+    /** B672 (D9): the social sign-in bucket cache — {@code capacity} per 15 min per client key. */
+    private static LoadingCache<String, Bucket> socialSignInBuckets(long capacity) {
+        return Caffeine.newBuilder()
+                .maximumSize(RateLimitConfig.SOCIAL_SIGNIN_BUCKET_CACHE_SIZE)
+                .expireAfterAccess(RateLimitConfig.SOCIAL_SIGNIN_WINDOW.plusMinutes(5))
+                .build(key -> Bucket.builder()
+                        .addLimit(BandwidthBuilder.builder()
+                                .capacity(capacity)
+                                .refillIntervally(capacity,
+                                        RateLimitConfig.SOCIAL_SIGNIN_WINDOW)
                                 .build())
                         .build());
     }
@@ -1969,9 +1995,13 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
 
         int retryAfterSeconds = RETRY_AFTER_SECONDS;
 
-        if (REGISTER_PATH.equals(path) || REGISTER_IM_PATH.equals(path)) {
+        if (REGISTER_PATH.equals(path) || REGISTER_IM_PATH.equals(path) || SOCIAL_REGISTER_PATH.equals(path)) {
             cache = registerBuckets;
-        } else if (LOGIN_PATH.equals(path)) {
+        } else if (SOCIAL_GOOGLE_PATH.equals(path) || SOCIAL_APPLE_PATH.equals(path)) {
+            applyRateLimit(request, response, filterChain, socialSignInBuckets,
+                    SOCIAL_SIGNIN_RETRY_AFTER_SECONDS, 1L, perIpv6Prefix(resolveBucketKey(request)));
+            return;
+        } else if (LOGIN_PATH.equals(path) || SOCIAL_LINK_LOGIN_PATH.equals(path)) {
             // AUTH-D27 (e): keyed per IPv6 /64 (IPv4 unchanged), the key the AUTH-08 lockout uses too.
             applyRateLimit(request, response, filterChain, loginBuckets,
                     RETRY_AFTER_SECONDS, 1L, perIpv6Prefix(resolveBucketKey(request)));

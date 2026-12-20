@@ -12,6 +12,7 @@ import com.beautica.auth.dto.VerifyEmailRequest;
 import com.beautica.common.exception.BusinessException;
 import com.beautica.common.exception.EmailAlreadyRegisteredException;
 import com.beautica.common.exception.EmailNotVerifiedException;
+import com.beautica.common.exception.InvalidCredentialsException;
 import com.beautica.common.exception.ResendThrottledException;
 import com.beautica.common.exception.VerificationException;
 import com.beautica.common.util.UaMobilePhone;
@@ -371,6 +372,40 @@ public class AuthService {
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public AuthResponse login(LoginRequest request, String clientKey) {
+        VerifiedCredentials verified = verifyCredentials(request, clientKey, null);
+        loginFailureLimiter.reset(verified.lockKey(), clientKey);
+        return writeTx.execute(status -> buildAuthResponse(verified.user()));
+    }
+
+    /**
+     * The account a successful {@link #login} credential check names, plus the lockout key it was counted under.
+     * Never logged: it carries the entity.
+     */
+    public record VerifiedCredentials(User user, String lockKey) {
+        @Override
+        public String toString() {
+            return "VerifiedCredentials[]";
+        }
+    }
+
+    /**
+     * The AUTH-08 credential check shared by {@link #login} and social link-login (B672 D5): locked pair, dummy-hash
+     * timing, wrong password, inactive account and legacy unverified account — every refusal is the same 401 (except
+     * the documented 403 for a legacy account) and counts toward the same {@link LoginFailureLimiter}. Issues no
+     * tokens and does NOT reset the lockout: the caller does that once it has accepted the account. Deliberately NOT
+     * transactional itself — it joins the caller's transaction if there is one (link-login's, with
+     * {@code noRollbackFor InvalidCredentialsException}) and runs bare under {@link #login} (BCrypt holds no
+     * connection).
+     *
+     * <p>An account with NO password (AUTH-107, D7) is compared against the dummy hash, so it costs the same BCrypt
+     * time as a wrong password, and always fails — even for the password that happens to equal the dummy's.
+     *
+     * @param requiredUserId when non-null, a correct password of ANY OTHER account is treated exactly as a wrong
+     *                       password (counted, same 401) — link-login's matched-user binding (D5 step 3)
+     * @throws InvalidCredentialsException 401
+     * @throws EmailNotVerifiedException   403, legacy account with neither verified phone nor confirmed email
+     */
+    public VerifiedCredentials verifyCredentials(LoginRequest request, String clientKey, UUID requiredUserId) {
         String key = lockKey(request.loginIdentifier().strip());
         if (loginFailureLimiter.isLocked(key, clientKey)) {
             // AUTH-08: a locked reply costs the same BCrypt time as any other 401, so its speed is no oracle.
@@ -385,7 +420,11 @@ public class AuthService {
             passwordEncoder.matches(request.password(), DUMMY_PASSWORD_HASH);
             throw invalidCredentials();
         }
-        if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+        boolean hasPassword = user.hasPassword();
+        boolean matches = passwordEncoder.matches(request.password(),
+                hasPassword ? user.getPasswordHash() : DUMMY_PASSWORD_HASH);
+        boolean boundAccount = requiredUserId == null || requiredUserId.equals(user.getId());
+        if (!hasPassword || !matches || !boundAccount) {
             loginFailureLimiter.recordFailure(key, clientKey);
             throw invalidCredentials();
         }
@@ -402,9 +441,12 @@ public class AuthService {
         if (!user.hasVerifiedIdentity()) {
             throw new EmailNotVerifiedException(user.getEmail());
         }
+        return new VerifiedCredentials(user, key);
+    }
 
-        loginFailureLimiter.reset(key, clientKey);
-        return writeTx.execute(status -> buildAuthResponse(user));
+    /** Clears the AUTH-08 lockout of a pair the caller has accepted (link-login, after {@link #verifyCredentials}). */
+    public void resetLoginFailures(String lockKey, String clientKey) {
+        loginFailureLimiter.reset(lockKey, clientKey);
     }
 
     /**
@@ -429,7 +471,7 @@ public class AuthService {
     }
 
     private static BusinessException invalidCredentials() {
-        return new BusinessException(HttpStatus.UNAUTHORIZED, "Invalid email or password");
+        return new InvalidCredentialsException();
     }
 
     @Transactional

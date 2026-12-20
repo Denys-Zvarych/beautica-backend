@@ -625,6 +625,11 @@ public class RateLimitConfig {
     /** Window of every phase 407 bucket; {@code GuestTelegramLinkService} derives its Retry-After fallback from it. */
     public static final Duration TELEGRAM_LINK_WINDOW = Duration.ofMinutes(10);
 
+    /** B672 (D9, AUTH-98) — {@code POST /auth/social/google|apple}: 20 per 15 min per client IP. */
+    public static final long SOCIAL_SIGNIN_CAPACITY = 20;
+    public static final Duration SOCIAL_SIGNIN_WINDOW = Duration.ofMinutes(15);
+    public static final long SOCIAL_SIGNIN_BUCKET_CACHE_SIZE = DEFAULT_BUCKET_CACHE_SIZE;
+
     // Per-IP cap for POST /api/v1/book/otp/send (15-minute window). Every successful
     // request dispatches an SMS via Turbosms — a billable, outbound-quota / SMS-bomb
     // surface — so this is the IP-layer defence that complements the per-phone rate

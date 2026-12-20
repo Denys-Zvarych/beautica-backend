@@ -4,6 +4,7 @@ import com.beautica.auth.PhoneRegistrationService;
 import com.beautica.auth.Role;
 import com.beautica.auth.phoneotp.PhoneOtpPurpose;
 import com.beautica.auth.phoneotp.PhoneOtpService;
+import com.beautica.auth.social.dto.ReauthTokenDto;
 import com.beautica.booking.enums.AttachReason;
 import com.beautica.client.service.ClientPhoneAttachService;
 import com.beautica.common.cache.UserProfileCacheEvictor;
@@ -15,7 +16,7 @@ import com.beautica.user.CurrentPasswordRow;
 import com.beautica.user.User;
 import com.beautica.user.UserRepository;
 import com.beautica.user.security.ContactChangeNotifier;
-import com.beautica.user.security.CurrentPasswordCheck;
+import com.beautica.user.security.ReauthCheck;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
@@ -49,7 +50,7 @@ public class UserPhoneService {
     private final PhoneOtpService phoneOtpService;
     private final UserRepository userRepository;
     private final UserProfileCacheEvictor userProfileCacheEvictor;
-    private final CurrentPasswordCheck currentPasswordCheck;
+    private final ReauthCheck reauthCheck;
     private final ContactChangeNotifier contactChangeNotifier;
     private final ClientPhoneAttachService clientPhoneAttachService;
     private final TransactionTemplate transactionTemplate;
@@ -58,7 +59,7 @@ public class UserPhoneService {
     public UserPhoneService(PhoneOtpService phoneOtpService,
                             UserRepository userRepository,
                             UserProfileCacheEvictor userProfileCacheEvictor,
-                            CurrentPasswordCheck currentPasswordCheck,
+                            ReauthCheck reauthCheck,
                             ContactChangeNotifier contactChangeNotifier,
                             ClientPhoneAttachService clientPhoneAttachService,
                             PlatformTransactionManager transactionManager,
@@ -66,7 +67,7 @@ public class UserPhoneService {
         this.phoneOtpService = phoneOtpService;
         this.userRepository = userRepository;
         this.userProfileCacheEvictor = userProfileCacheEvictor;
-        this.currentPasswordCheck = currentPasswordCheck;
+        this.reauthCheck = reauthCheck;
         this.contactChangeNotifier = contactChangeNotifier;
         this.clientPhoneAttachService = clientPhoneAttachService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
@@ -99,23 +100,48 @@ public class UserPhoneService {
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void verifyCode(UUID userId, String rawPhone, String code, String currentPassword) {
+        verifyCode(userId, rawPhone, code, currentPassword, null);
+    }
+
+    /**
+     * As above, plus B672 (D8, AUTH-108): an account with NO password proves a CHANGE with a fresh provider
+     * {@code reauthToken} instead of the password. A token on the request is verified and consumed HERE, before the
+     * row lock, whatever the pre-read says (the JWKS fetch never runs under the lock), and the result is passed in
+     * like the password pre-check.
+     *
+     * @throws VerificationException 400 {@code REAUTH_INVALID} for a missing / stale / foreign / reused token on an
+     *                               account with no password (counted as a failed try on the live code)
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public void verifyCode(UUID userId, String rawPhone, String code, String currentPassword,
+                           ReauthTokenDto reauthToken) {
         String phone = UaMobilePhone.require(rawPhone);
         CurrentPasswordRow preRead = userRepository.findCurrentPasswordRow(userId)
                 .orElseThrow(() -> new NotFoundException("User not found"));
-        // BCrypt (80–150 ms) on the non-locking pre-read, outside any transaction and never under the row lock.
-        Boolean passwordOk = preRead.phoneVerified()
-                ? currentPasswordCheck.verify(userId, preRead.passwordHash(), currentPassword) : null;
-        transactionTemplate.executeWithoutResult(status -> verifyLocked(userId, phone, code, currentPassword, passwordOk));
+        // BCrypt / the token check on the non-locking pre-read, outside any transaction and never under the row lock.
+        ReauthCheck.Result preChecked = needsPreCheck(preRead, reauthToken)
+                ? reauthCheck.verify(userId, preRead.passwordHash(), currentPassword, reauthToken) : null;
+        transactionTemplate.executeWithoutResult(status -> verifyLocked(userId, phone, code, currentPassword, preChecked));
+    }
+
+    /** A CHANGE needs the proof; so does any request carrying a token for a no-password account (D8: before the lock). */
+    private static boolean needsPreCheck(CurrentPasswordRow preRead, ReauthTokenDto reauthToken) {
+        boolean noPassword = preRead.passwordHash() == null || preRead.passwordHash().isBlank();
+        return preRead.phoneVerified() || (reauthToken != null && noPassword);
     }
 
     /** The row-locked part, inside the transaction {@link #verifyCode} opens; any exception rolls it back. */
-    private void verifyLocked(UUID userId, String phone, String code, String currentPassword, Boolean passwordOk) {
+    private void verifyLocked(UUID userId, String phone, String code, String currentPassword,
+                              ReauthCheck.Result preChecked) {
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new NotFoundException("User not found"));
         boolean change = user.isPhoneVerified();
         PhoneOtpPurpose purpose = purposeFor(user);
-        if (change && !passwordAccepted(passwordOk, user, currentPassword)) {
-            throw wrongPassword(phone, userId);
+        if (change) {
+            ReauthCheck.Result proof = proofUnderLock(preChecked, user, currentPassword);
+            if (!proof.accepted()) {
+                throw failedProof(phone, userId, proof);
+            }
         }
         if (!phoneOtpService.consumeCode(phone, code, purpose, userId)) {
             throw new VerificationException(VerificationException.Code.INVALID_CODE);
@@ -138,24 +164,27 @@ public class UserPhoneService {
 
     /**
      * The pre-read result; only when a concurrent first add verified the phone between the pre-read and the lock
-     * (the pre-read saw "add", the locked row says "change") is the password checked here, under the lock — rare,
-     * and failing closed beats skipping the AUTH-D19 check.
+     * (the pre-read saw "add", the locked row says "change") is the proof checked here, under the lock — rare, and
+     * failing closed beats skipping the AUTH-D19 check. A password account re-checks its password; a no-password
+     * account with no pre-verified token fails closed as {@code REAUTH_INVALID} (D8: the provider token is never
+     * verified under the lock — the client retries with a fresh one).
      */
-    private boolean passwordAccepted(Boolean preChecked, User lockedUser, String currentPassword) {
-        return preChecked != null
-                ? preChecked
-                : currentPasswordCheck.verify(lockedUser.getId(), lockedUser.getPasswordHash(), currentPassword);
+    private ReauthCheck.Result proofUnderLock(ReauthCheck.Result preChecked, User lockedUser, String currentPassword) {
+        if (preChecked != null) {
+            return preChecked;
+        }
+        return lockedUser.hasPassword()
+                ? reauthCheck.verifyPasswordOnly(lockedUser.getId(), lockedUser.getPasswordHash(), currentPassword)
+                : ReauthCheck.Result.REAUTH_INVALID;
     }
 
     /**
-     * AUTH-D19: the wrong password burns one try of the live code (max 5, then the code is gone). With no live code
+     * AUTH-D19 / AUTH-108: a wrong password (or a bad reauth token) burns one try of the live code (max 5, then the code is gone). With no live code
      * there is nothing to guess against, so the answer is the code error — the password is never an unbounded oracle.
      */
-    private VerificationException wrongPassword(String phone, UUID userId) {
+    private VerificationException failedProof(String phone, UUID userId, ReauthCheck.Result proof) {
         boolean counted = phoneOtpService.recordFailedAttempt(phone, PhoneOtpPurpose.PHONE_CHANGE, userId);
-        return new VerificationException(counted
-                ? VerificationException.Code.CURRENT_PASSWORD_INVALID
-                : VerificationException.Code.INVALID_CODE);
+        return new VerificationException(counted ? proof.failureCode() : VerificationException.Code.INVALID_CODE);
     }
 
     private static PhoneOtpPurpose purposeFor(User user) {

@@ -579,12 +579,23 @@ public class EmailNotificationService {
      * only) and dropped, the change itself is already committed.
      */
     public void sendContactChangedEmail(String to, ContactChangeKind kind, String maskedNewValue) {
+        sendContactChangedEmail(to, kind, maskedNewValue, null);
+    }
+
+    /**
+     * B672 (D14, AUTH-117) — as above; for {@link ContactChangeKind#IDENTITY_LINKED} / {@code IDENTITY_UNLINKED} the
+     * value is «<Provider> <masked provider email>» and {@code atLabel} is the time of the change (Kyiv time).
+     */
+    public void sendContactChangedEmail(String to, ContactChangeKind kind, String maskedNewValue, String atLabel) {
         if (lacksRecipient(to, "sendContactChangedEmail")) {
             return;
         }
         var ctx = new Context();
         ctx.setVariable("phone", kind == ContactChangeKind.PHONE);
         ctx.setVariable("password", kind == ContactChangeKind.PASSWORD);
+        ctx.setVariable("identityLinked", kind == ContactChangeKind.IDENTITY_LINKED);
+        ctx.setVariable("identityUnlinked", kind == ContactChangeKind.IDENTITY_UNLINKED);
+        ctx.setVariable("atLabel", atLabel);
         ctx.setVariable("maskedValue", maskedNewValue);
         try {
             send(to, contactChangedSubject(kind), "email/contact-changed", ctx);
@@ -598,6 +609,8 @@ public class EmailNotificationService {
             case PHONE -> "Beautica: номер телефону змінено";
             case EMAIL -> "Beautica: email для сповіщень змінено";
             case PASSWORD -> "Beautica: пароль змінено";
+            case IDENTITY_LINKED -> "Beautica: додано спосіб входу";
+            case IDENTITY_UNLINKED -> "Beautica: спосіб входу відключено";
         };
     }
 

@@ -1,5 +1,6 @@
 package com.beautica.user.security;
 
+import com.beautica.auth.social.SocialProvider;
 import com.beautica.common.util.ContactMask;
 import com.beautica.notification.inapp.entity.InAppNotificationType;
 import com.beautica.notification.inapp.service.InAppNotificationService;
@@ -16,6 +17,9 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.UUID;
 
 /**
@@ -33,6 +37,9 @@ import java.util.UUID;
 public class ContactChangeNotifier {
 
     private static final Logger log = LoggerFactory.getLogger(ContactChangeNotifier.class);
+    private static final String MASK_ONLY = "***";
+    private static final ZoneId KYIV = ZoneId.of("Europe/Kyiv");
+    private static final DateTimeFormatter KYIV_TIME = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm");
 
     private final InAppNotificationService inAppNotificationService;
     private final EmailNotificationService emailNotificationService;
@@ -87,6 +94,45 @@ public class ContactChangeNotifier {
         if (user.hasConfirmedEmail()) {
             mailAfterCommit(user.getEmail(), ContactChangeKind.PASSWORD, null);
         }
+    }
+
+    /**
+     * B672 (D14, AUTH-117, R-BS1) — a sign-in provider was linked to an EXISTING account (link-login; B673's Settings
+     * link). Inside the linking transaction: the feed row (+ push) always, the email after commit to the confirmed
+     * email when there is one. Never an SMS (AUTH-D10). The notice names the provider, the MASKED provider email and
+     * the time. Sign-up and invite accept create new accounts and send none.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void identityLinked(User user, SocialProvider provider, String providerEmail) {
+        identityNotice(user, InAppNotificationType.SECURITY_IDENTITY_LINKED, ContactChangeKind.IDENTITY_LINKED,
+                provider, providerEmail);
+    }
+
+    /** B672 (D14) — as {@link #identityLinked}, after a provider was unlinked (B673). */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void identityUnlinked(User user, SocialProvider provider, String providerEmail) {
+        identityNotice(user, InAppNotificationType.SECURITY_IDENTITY_UNLINKED, ContactChangeKind.IDENTITY_UNLINKED,
+                provider, providerEmail);
+    }
+
+    private void identityNotice(User user, InAppNotificationType type, ContactChangeKind kind,
+                                SocialProvider provider, String providerEmail) {
+        Instant now = clock.instant();
+        String masked = maskedProviderContact(provider, providerEmail);
+        inAppNotificationService.notifySecurityNotice(type, user.getId(), masked, now);
+        if (user.hasConfirmedEmail()) {
+            String at = KYIV_TIME.format(now.atZone(KYIV));
+            AfterCommitHandOff.submit(emailExecutor,
+                    () -> emailNotificationService.sendContactChangedEmail(user.getEmail(), kind, masked, at),
+                    log, "contact-changed email");
+        }
+    }
+
+    /** «Google o***@gmail.com»; when the provider sent no email «Google ***» (the CHECK needs the mask marker). */
+    static String maskedProviderContact(SocialProvider provider, String providerEmail) {
+        String name = provider == SocialProvider.APPLE ? "Apple" : "Google";
+        String maskedEmail = ContactMask.email(providerEmail);
+        return name + " " + (maskedEmail == null ? MASK_ONLY : maskedEmail);
     }
 
     private void mailAfterCommit(String to, ContactChangeKind kind, String maskedNewValue) {

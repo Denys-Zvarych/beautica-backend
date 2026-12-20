@@ -57,11 +57,19 @@ public enum InAppNotificationType {
      * Phone-first hardening (AUTH-D26 a, V256) — as {@link #SECURITY_PHONE_CHANGED}, after a successful password reset;
      * carries no masked contact. Appended last.
      */
-    SECURITY_PASSWORD_RESET;
+    SECURITY_PASSWORD_RESET,
+    /**
+     * B672 (D14, AUTH-117, V280) — as {@link #SECURITY_PHONE_CHANGED}, after a sign-in provider (Google / Apple) was
+     * linked to an EXISTING account. {@code masked_contact} = «<Provider> <masked provider email>». Appended last.
+     */
+    SECURITY_IDENTITY_LINKED,
+    /** B672 (D14, V280) — as {@link #SECURITY_IDENTITY_LINKED}, after a provider was unlinked (B673). Appended last. */
+    SECURITY_IDENTITY_UNLINKED;
 
     /** B516 — the account security notices; each carries only {@code subject_user_id} (= the recipient). */
     public boolean isSecurityNotice() {
-        return this == SECURITY_PHONE_CHANGED || this == SECURITY_EMAIL_CHANGED || this == SECURITY_PASSWORD_RESET;
+        return this == SECURITY_PHONE_CHANGED || this == SECURITY_EMAIL_CHANGED || this == SECURITY_PASSWORD_RESET
+                || this == SECURITY_IDENTITY_LINKED || this == SECURITY_IDENTITY_UNLINKED;
     }
 
     /** Phase 415 — the moderation-outcome types; each carries {@code moderated_target_type} and no other referent. */

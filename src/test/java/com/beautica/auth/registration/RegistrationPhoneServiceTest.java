@@ -38,7 +38,8 @@ class RegistrationPhoneServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new RegistrationPhoneService(phoneOtpService, ticketService, userRepository);
+        service = new RegistrationPhoneService(phoneOtpService, ticketService, userRepository,
+                org.mockito.Mockito.mock(com.beautica.auth.social.SocialTicketPromoter.class));
     }
 
     @Test

@@ -97,6 +97,10 @@ public class SecurityConfig {
                             "/api/v1/auth/register/phone/otp/send",
                             "/api/v1/auth/register/phone/otp/verify",
                             "/api/v1/auth/login",
+                            // B672 (AUTH-98) — social sign-in: the caller has no session yet. Apple joins in B674.
+                            "/api/v1/auth/social/google",
+                            "/api/v1/auth/social/register",
+                            "/api/v1/auth/social/link-login",
                             "/api/v1/auth/refresh",
                             "/api/v1/auth/invite/accept",
                             "/api/v1/auth/verify-email",

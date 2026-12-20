@@ -77,6 +77,36 @@ class SentryPiiScrubberTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"idToken", "id_token", "authorizationCode", "authorization_code", "rawNonce", "nonce",
+            "socialTicket", "social_ticket", "ticket", "sub", "email", "Authorization"})
+    @DisplayName("B672 D19 — every social sign-in key is sensitive, but «subject» and «substance» are not")
+    void should_flagSocialSignInKeysAsSensitive(String key) {
+        assertThat(PiiRedactor.isSensitiveKey(key)).as(key).isTrue();
+    }
+
+    @Test
+    @DisplayName("B672 D19 — «sub» is matched as an exact key only")
+    void should_notFlagKeysThatMerelyContainSub() {
+        assertThat(PiiRedactor.isSensitiveKey("subject")).isFalse();
+        assertThat(PiiRedactor.isSensitiveKey("substance")).isFalse();
+    }
+
+    @Test
+    @DisplayName("B672 D19 — social values in event extras are scrubbed")
+    void should_scrubSocialExtras_when_eventCarriesThem() {
+        SentryEvent event = new SentryEvent();
+        event.setExtra("idToken", "TOKEN-CANARY-672");
+        event.setExtra("socialTicket", "TICKET-CANARY-672");
+        event.setExtra("sub", "SUB-CANARY-672");
+        event.setExtra("nonce", "NONCE-CANARY-672");
+        event.setExtra("authorizationCode", "CODE-CANARY-672");
+
+        SentryEvent scrubbed = scrubber.execute(event, new Hint());
+
+        assertThat(String.valueOf(scrubbed.getExtras())).doesNotContain("CANARY-672");
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {PHONE_INTL_CANARY, PHONE_LOCAL_CANARY, "+380 50 111 22 33", "380501112233", "1234567890123"})
     @DisplayName("each phone shape alone — redacted to [phone]")
     void should_redactPhone_when_valueIsAPhoneShape(String phone) {

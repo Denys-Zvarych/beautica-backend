@@ -6,6 +6,11 @@ import com.beautica.auth.dto.InvitePreviewResponse;
 import com.beautica.auth.dto.InviteRequest;
 import com.beautica.auth.dto.InviteResponse;
 import com.beautica.auth.registration.RegistrationTicketService;
+import com.beautica.auth.social.SocialIdentityLinker;
+import com.beautica.auth.social.SocialProviderGate;
+import com.beautica.auth.social.SocialSignupTicket;
+import com.beautica.auth.social.SocialSignupTicketService;
+import com.beautica.auth.social.SocialTicketPurpose;
 import com.beautica.common.exception.ForbiddenException;
 import com.beautica.common.exception.IdentityException;
 import com.beautica.common.exception.InviteTokenException;
@@ -72,6 +77,10 @@ public class InviteService {
     private final RegistrationTicketService registrationTicketService;
     // B520 audit-fix — bounds the free 409 PHONE_ALREADY_REGISTERED answers per inviter.
     private final InviteConflictProbeBudget conflictProbeBudget;
+    // B672 (AUTH-104) — a SIGNUP social ticket in place of the password.
+    private final SocialSignupTicketService socialTicketService;
+    private final SocialProviderGate socialProviderGate;
+    private final SocialIdentityLinker socialIdentityLinker;
 
     public InviteService(
             InviteTokenRepository inviteTokenRepository,
@@ -87,7 +96,10 @@ public class InviteService {
             Clock clock,
             InAppNotificationService inAppNotificationService,
             RegistrationTicketService registrationTicketService,
-            InviteConflictProbeBudget conflictProbeBudget
+            InviteConflictProbeBudget conflictProbeBudget,
+            SocialSignupTicketService socialTicketService,
+            SocialProviderGate socialProviderGate,
+            SocialIdentityLinker socialIdentityLinker
     ) {
         this.inviteTokenRepository = inviteTokenRepository;
         this.userRepository = userRepository;
@@ -103,6 +115,9 @@ public class InviteService {
         this.inAppNotificationService = inAppNotificationService;
         this.registrationTicketService = registrationTicketService;
         this.conflictProbeBudget = conflictProbeBudget;
+        this.socialTicketService = socialTicketService;
+        this.socialProviderGate = socialProviderGate;
+        this.socialIdentityLinker = socialIdentityLinker;
     }
 
     /**
@@ -296,13 +311,18 @@ public class InviteService {
             throw new IdentityException(IdentityException.Code.PHONE_ALREADY_REGISTERED);
         }
 
+        // B672 (AUTH-104): a SIGNUP social ticket replaces the password. Consumed in THIS transaction after every invite
+        // refusal above, so a failed accept (or a refused provider flag, D15) rolls the consume back; an
+        // ACCOUNT_EXISTS ticket is the generic 400 SOCIAL_TICKET_INVALID.
+        SocialSignupTicket socialTicket = request.hasSocialTicket() ? consumeSocialTicket(request) : null;
+
         token.markUsed();
         inviteTokenRepository.save(token);
 
         Instant now = clock.instant();
         var user = User.createFromPhoneInvite(
                 verifiedPhone,
-                passwordEncoder.encode(request.password()),
+                socialTicket == null ? passwordEncoder.encode(request.password()) : null,
                 token.getRole(),
                 request.firstName(),
                 request.lastName(),
@@ -313,6 +333,9 @@ public class InviteService {
         // A ticket-verified phone can lose a race to a concurrent claim: flush through the shared claim path so the
         // partial unique index surfaces as 409 PHONE_ALREADY_REGISTERED, not a 500 at commit.
         var savedUser = PhoneRegistrationService.saveClaimingPhone(userRepository, user);
+        if (socialTicket != null) {
+            socialIdentityLinker.linkNewUser(savedUser.getId(), socialTicket);
+        }
 
         if (token.getRole() == Role.SALON_MASTER) {
             masterService.createMasterFromInvite(savedUser.getId(), token.getSalonId());
@@ -324,6 +347,12 @@ public class InviteService {
         inAppNotificationService.notifyInviteAccepted(token.getSalonId(), savedUser.getId());
 
         return buildAuthResponse(savedUser);
+    }
+
+    private SocialSignupTicket consumeSocialTicket(InviteAcceptRequest request) {
+        SocialSignupTicket ticket = socialTicketService.consume(request.socialTicket(), SocialTicketPurpose.SIGNUP, null);
+        socialProviderGate.requireEnabled(ticket.getProvider());
+        return ticket;
     }
 
     /**

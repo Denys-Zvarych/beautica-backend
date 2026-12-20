@@ -33,6 +33,24 @@ public final class SecurityNoticeExpectedCopy {
     /** Email subject after an email change (sent to the PREVIOUS confirmed email). */
     public static final String EMAIL_SUBJECT_EMAIL = "Beautica: email для сповіщень змінено";
 
+    /** Push / feed title of {@code SECURITY_IDENTITY_LINKED} (B672 D14); the mobile ARB copies it byte for byte. */
+    public static final String PUSH_TITLE_IDENTITY_LINKED = "Додано спосіб входу";
+
+    /** Push / feed title of {@code SECURITY_IDENTITY_UNLINKED} (B672 D14). */
+    public static final String PUSH_TITLE_IDENTITY_UNLINKED = "Спосіб входу відключено";
+
+    /** Email subject after a sign-in provider was linked (sent to the confirmed email). */
+    public static final String EMAIL_SUBJECT_IDENTITY_LINKED = "Beautica: додано спосіб входу";
+
+    /** Email subject after a sign-in provider was unlinked. */
+    public static final String EMAIL_SUBJECT_IDENTITY_UNLINKED = "Beautica: спосіб входу відключено";
+
+    /** The Settings section the identity notice email points to (B672 D14). */
+    public static final String EMAIL_IDENTITY_SETTINGS_POINTER = "«Налаштування — Вхід і безпека»";
+
+    /** The recovery pointer of the identity notice email (B672 D14). */
+    public static final String EMAIL_IDENTITY_FORGOT_POINTER = "«Забули пароль?»";
+
     private SecurityNoticeExpectedCopy() {
     }
 

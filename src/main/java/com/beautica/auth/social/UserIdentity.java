@@ -10,7 +10,9 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 
+import java.time.Duration;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -25,6 +27,9 @@ import java.util.UUID;
         @UniqueConstraint(name = "ux_user_identity_user_provider", columnNames = {"user_id", "provider"})
 })
 public class UserIdentity {
+
+    /** A sign-in whose snapshot is unchanged writes the identity row at most this often. */
+    private static final Duration LOGIN_RECORD_INTERVAL = Duration.ofHours(1);
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -84,6 +89,14 @@ public class UserIdentity {
     public static UserIdentity link(UUID userId, SocialProvider provider, String subject, String email,
                                     boolean emailVerified, boolean privateEmail, Instant now) {
         return new UserIdentity(userId, provider, subject, email, emailVerified, privateEmail, now);
+    }
+
+    /** Snapshot changed, or the last login stamp is an hour old or more — otherwise a sign-in writes no identity row. */
+    public boolean needsLoginRecord(String newEmail, boolean newEmailVerified, Instant now) {
+        return lastLoginAt == null
+                || !Objects.equals(email, newEmail)
+                || emailVerified != newEmailVerified
+                || !lastLoginAt.isAfter(now.minus(LOGIN_RECORD_INTERVAL));
     }
 
     /** Refreshes the display snapshot and stamps the login. */

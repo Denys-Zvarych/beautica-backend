@@ -136,6 +136,9 @@ public final class PushCopy {
             case SECURITY_EMAIL_CHANGED -> "Email для сповіщень змінено";
             // AUTH-D26 (a) — the mobile ARB title must match (mobile follow-up).
             case SECURITY_PASSWORD_RESET -> "Пароль змінено";
+            // B672 (D14, AUTH-117) — the mobile ARB titles must match (M677).
+            case SECURITY_IDENTITY_LINKED -> "Додано спосіб входу";
+            case SECURITY_IDENTITY_UNLINKED -> "Спосіб входу відключено";
         };
     }
 

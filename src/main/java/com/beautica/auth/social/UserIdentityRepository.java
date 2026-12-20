@@ -18,4 +18,7 @@ public interface UserIdentityRepository extends JpaRepository<UserIdentity, UUID
     List<UserIdentity> findAllByUserId(UUID userId);
 
     long countByUserId(UUID userId);
+
+    /** B672 (D16) — the account already has an identity of {@code provider} (fast path before the unique index). */
+    boolean existsByUserIdAndProvider(UUID userId, SocialProvider provider);
 }

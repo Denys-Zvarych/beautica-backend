@@ -156,7 +156,7 @@ class RegistrationPhoneControllerTest {
     @Test
     @DisplayName("should_returnTicket_when_codeVerified")
     void should_returnTicket_when_codeVerified() throws Exception {
-        when(registrationPhoneService.verifyCode(PHONE, "123456")).thenReturn("ticket-1");
+        when(registrationPhoneService.verifyCode(PHONE, "123456", null)).thenReturn("ticket-1");
 
         verify("123456").andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.registrationTicket").value("ticket-1"));
@@ -165,7 +165,7 @@ class RegistrationPhoneControllerTest {
     @Test
     @DisplayName("should_return400InvalidCode_when_codeWrongExpiredOrDailyCapped")
     void should_return400InvalidCode_when_codeWrongExpiredOrDailyCapped() throws Exception {
-        when(registrationPhoneService.verifyCode(PHONE, "123456"))
+        when(registrationPhoneService.verifyCode(PHONE, "123456", null))
                 .thenThrow(new VerificationException(VerificationException.Code.INVALID_CODE));
 
         verify("123456").andExpect(status().isBadRequest())
@@ -175,7 +175,7 @@ class RegistrationPhoneControllerTest {
     @Test
     @DisplayName("should_return409PhoneAlreadyRegistered_when_verifiedAccountHoldsPhone")
     void should_return409PhoneAlreadyRegistered_when_verifiedAccountHoldsPhone() throws Exception {
-        when(registrationPhoneService.verifyCode(PHONE, "123456"))
+        when(registrationPhoneService.verifyCode(PHONE, "123456", null))
                 .thenThrow(new IdentityException(IdentityException.Code.PHONE_ALREADY_REGISTERED));
 
         verify("123456").andExpect(status().isConflict())

@@ -46,4 +46,28 @@ class SecurityNoticePushCopyTest {
         assertThat(body).isEqualTo(SecurityNoticeExpectedCopy.PUSH_BODY_PASSWORD)
                 .doesNotContainPattern("\\d{6}");
     }
+
+    @Test
+    @DisplayName("an identity-linked push reads «Додано спосіб входу» + the support line, never the provider email (D14, NTF-D01)")
+    void should_renderIdentityLinkedNotice_when_providerLinked() {
+        var params = NotificationParams.securityNotice("Google o***@gmail.com");
+
+        assertThat(PushCopy.title(InAppNotificationType.SECURITY_IDENTITY_LINKED, true))
+                .isEqualTo(SecurityNoticeExpectedCopy.PUSH_TITLE_IDENTITY_LINKED);
+        assertThat(PushCopy.body(InAppNotificationType.SECURITY_IDENTITY_LINKED, true, params))
+                .isEqualTo(SecurityNoticeExpectedCopy.PUSH_BODY)
+                .doesNotContain("gmail");
+    }
+
+    @Test
+    @DisplayName("an identity-unlinked push reads «Спосіб входу відключено» + the support line, never the provider email (D14, NTF-D01)")
+    void should_renderIdentityUnlinkedNotice_when_providerUnlinked() {
+        var params = NotificationParams.securityNotice("Google o***@gmail.com");
+
+        assertThat(PushCopy.title(InAppNotificationType.SECURITY_IDENTITY_UNLINKED, false))
+                .isEqualTo(SecurityNoticeExpectedCopy.PUSH_TITLE_IDENTITY_UNLINKED);
+        assertThat(PushCopy.body(InAppNotificationType.SECURITY_IDENTITY_UNLINKED, false, params))
+                .isEqualTo(SecurityNoticeExpectedCopy.PUSH_BODY)
+                .doesNotContain("gmail");
+    }
 }

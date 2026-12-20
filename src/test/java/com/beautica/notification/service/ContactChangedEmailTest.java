@@ -100,4 +100,27 @@ class ContactChangedEmailTest {
                 .doesNotContain("Новий номер").doesNotContain("+380*****4567")
                 .doesNotContainPattern("\\b\\d{6}\\b");
     }
+
+    @Test
+    @DisplayName("an identity-linked email carries the linked subject, provider + masked email, the time, and both pointers (D14)")
+    void should_renderProviderMaskAndPointers_when_identityLinked() throws Exception {
+        service.sendContactChangedEmail("olena@beautica.test", ContactChangeKind.IDENTITY_LINKED,
+                "Google o***@gmail.com", "20.12.2026 12:00");
+
+        assertThat(message.getSubject()).isEqualTo(SecurityNoticeExpectedCopy.EMAIL_SUBJECT_IDENTITY_LINKED);
+        assertThat(renderedHtml()).contains("Google o***@gmail.com").contains("20.12.2026 12:00")
+                .contains(SecurityNoticeExpectedCopy.EMAIL_IDENTITY_SETTINGS_POINTER)
+                .contains(SecurityNoticeExpectedCopy.EMAIL_IDENTITY_FORGOT_POINTER);
+    }
+
+    @Test
+    @DisplayName("an identity-unlinked email carries the unlinked subject and the provider mask, with no email-change body")
+    void should_renderUnlinkedSubject_when_identityUnlinked() throws Exception {
+        service.sendContactChangedEmail("olena@beautica.test", ContactChangeKind.IDENTITY_UNLINKED, "Google ***",
+                "20.12.2026 12:00");
+
+        assertThat(message.getSubject()).isEqualTo(SecurityNoticeExpectedCopy.EMAIL_SUBJECT_IDENTITY_UNLINKED);
+        assertThat(renderedHtml()).contains("Google ***")
+                .contains(SecurityNoticeExpectedCopy.EMAIL_IDENTITY_SETTINGS_POINTER);
+    }
 }
