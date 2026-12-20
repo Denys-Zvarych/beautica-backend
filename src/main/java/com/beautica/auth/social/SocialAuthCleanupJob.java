@@ -16,7 +16,7 @@ import java.time.Instant;
  * B671 — hourly hard-delete of expired social tickets and replay-guard rows. Same shape as
  * {@code RegistrationTicketCleanupJob}: bounded {@code DELETE}s, cutoff from the injected {@link Clock}; an expired
  * row can never be redeemed, so deletion is lossless. An expired ticket holding an Apple refresh token is handed to
- * the {@link ExpiredAppleTokenRevocationHook} first (R-BS15; a no-op until B674).
+ * the {@link ExpiredAppleTokenRevocationHook} first (R-BS15, B674: queued for revocation in this transaction).
  */
 @Component
 public class SocialAuthCleanupJob {
@@ -57,7 +57,9 @@ public class SocialAuthCleanupJob {
             slice = ticketRepository.findExpiredWithAppleToken(cutoff, page);
             if (slice.hasContent()) {
                 revocationHook.enqueue(slice.getContent().stream()
-                        .map(SocialSignupTicketRepository.AppleTokenRow::getToken).toList());
+                        .map(row -> new ExpiredAppleTokenRevocationHook.ExpiredToken(row.getSubject(), row.getToken(),
+                                row.getClientId()))
+                        .toList());
             }
             page = slice.nextPageable();
         } while (slice.hasNext());

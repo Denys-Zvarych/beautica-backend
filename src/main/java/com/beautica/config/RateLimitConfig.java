@@ -631,6 +631,13 @@ public class RateLimitConfig {
     public static final Duration SOCIAL_SIGNIN_WINDOW = Duration.ofMinutes(15);
     public static final long SOCIAL_SIGNIN_BUCKET_CACHE_SIZE = DEFAULT_BUCKET_CACHE_SIZE;
 
+    /** B674 (D1, R-BS18) — {@code POST /auth/social/apple/nonce}: 20 per 15 min per client. */
+    public static final long APPLE_NONCE_CAPACITY = 20;
+    public static final Duration APPLE_NONCE_WINDOW = Duration.ofMinutes(15);
+    /** B674 (D8, R-BS17) — {@code POST /auth/apple/notifications}: 120 per minute per IP. */
+    public static final long APPLE_NOTIFICATION_CAPACITY = 120;
+    public static final Duration APPLE_NOTIFICATION_WINDOW = Duration.ofMinutes(1);
+
     /**
      * B673 (D8, S1, S5) — {@code POST /users/me/identities/**} (link, unlink): 10 per 15 min per (account, client
      * network), in {@code BookingRateLimitFilter} (post-JWT) only.

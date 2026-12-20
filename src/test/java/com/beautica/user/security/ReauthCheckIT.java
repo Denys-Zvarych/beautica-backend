@@ -2,11 +2,15 @@ package com.beautica.user.security;
 
 import com.beautica.auth.social.SocialProvider;
 import com.beautica.auth.social.dto.ReauthTokenDto;
-import com.beautica.auth.social.support.AbstractSocialAuthIT;
+import com.beautica.auth.social.AbstractAppleIT;
+import com.beautica.auth.social.SocialProviderGate;
+import com.beautica.auth.social.support.OidcTokenFixture;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -15,12 +19,22 @@ import java.util.UUID;
 import java.util.concurrent.Callable;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.reset;
 
 @DisplayName("ReauthCheck — password or fresh provider token proves the caller (B672, D8)")
-class ReauthCheckIT extends AbstractSocialAuthIT {
+class ReauthCheckIT extends AbstractAppleIT {
 
     @Autowired
     private ReauthCheck reauthCheck;
+
+    @MockitoSpyBean
+    private SocialProviderGate gate;
+
+    @AfterEach
+    void flagBackOn() {
+        reset(gate);
+    }
 
     private UUID linked(String sub, String password) {
         UUID id = seedAccount("CLIENT", null, false, newPhone(), password);
@@ -97,6 +111,114 @@ class ReauthCheckIT extends AbstractSocialAuthIT {
         assertThat(reauthCheck.verify(id, hash, FIXTURE_PASSWORD, null)).isEqualTo(ReauthCheck.Result.OK);
         assertThat(reauthCheck.verify(id, hash, "Wrong!Passw0rd#", null))
                 .isEqualTo(ReauthCheck.Result.PASSWORD_INVALID);
+    }
+
+    // ── Apple (B674, ruling X5d): the Apple verifier, replay kind APPLE_ID_TOKEN ───────────────────────────────
+
+    private static ReauthTokenDto apple(String token) {
+        return new ReauthTokenDto(SocialProvider.APPLE, token);
+    }
+
+    private UUID appleLinked(String sub) {
+        UUID id = seedAccount("CLIENT", null, false, newPhone(), null);
+        linkAppleIdentity(id, sub, "a-" + UUID.randomUUID() + "@privaterelay.appleid.com");
+        return id;
+    }
+
+    private String appleTokenIssuedSecondsAgo(String sub, long secondsAgo) {
+        long now = clock.instant().getEpochSecond();
+        return OidcTokenFixture.apple(clock.instant()).claim("sub", sub).claim("iat", now - secondsAgo)
+                .claim("exp", now + 600).claim("jti", UUID.randomUUID().toString()).rs256();
+    }
+
+    @Test
+    @DisplayName("Apple: a fresh token of an identity linked to the account is accepted for a no-password account")
+    void should_acceptAppleToken_when_freshAndLinked() {
+        String sub = "apple-" + UUID.randomUUID();
+        UUID id = appleLinked(sub);
+
+        ReauthCheck.Result result = reauthCheck.verify(id, null, null, apple(appleTokenIssuedSecondsAgo(sub, 0)));
+
+        assertThat(result).isEqualTo(ReauthCheck.Result.OK);
+        assertThat(count("SELECT count(*) FROM auth_replay_guard WHERE kind = 'APPLE_ID_TOKEN'")).isOne();
+    }
+
+    @Test
+    @DisplayName("Apple: 4:59 old is accepted, 5:01 old is REAUTH_INVALID (5-minute window)")
+    void should_applyFiveMinuteWindow_when_appleToken() {
+        String sub = "apple-" + UUID.randomUUID();
+        UUID id = appleLinked(sub);
+
+        ReauthCheck.Result stale = reauthCheck.verify(id, null, null, apple(appleTokenIssuedSecondsAgo(sub, 5 * 60 + 1)));
+        ReauthCheck.Result edge = reauthCheck.verify(id, null, null, apple(appleTokenIssuedSecondsAgo(sub, 4 * 60 + 59)));
+
+        assertThat(stale).isEqualTo(ReauthCheck.Result.REAUTH_INVALID);
+        assertThat(edge).isEqualTo(ReauthCheck.Result.OK);
+    }
+
+    @Test
+    @DisplayName("Apple: a token whose sub is linked to ANOTHER account is REAUTH_INVALID and is not remembered")
+    void should_refuseAppleToken_when_subBelongsToAnotherAccount() {
+        String sub = "apple-" + UUID.randomUUID();
+        appleLinked(sub);
+        UUID other = seedAccount("CLIENT", null, false, newPhone(), null);
+
+        ReauthCheck.Result result = reauthCheck.verify(other, null, null, apple(appleTokenIssuedSecondsAgo(sub, 0)));
+
+        assertThat(result).isEqualTo(ReauthCheck.Result.REAUTH_INVALID);
+        assertThat(count("SELECT count(*) FROM auth_replay_guard WHERE kind = 'APPLE_ID_TOKEN'")).isZero();
+    }
+
+    @Test
+    @DisplayName("Apple: a token whose sub is not linked at all is REAUTH_INVALID")
+    void should_refuseAppleToken_when_subNotLinked() {
+        UUID id = appleLinked("apple-" + UUID.randomUUID());
+
+        ReauthCheck.Result result = reauthCheck.verify(id, null, null,
+                apple(appleTokenIssuedSecondsAgo("apple-" + UUID.randomUUID(), 0)));
+
+        assertThat(result).isEqualTo(ReauthCheck.Result.REAUTH_INVALID);
+    }
+
+    @Test
+    @DisplayName("Apple: a reused token is REAUTH_INVALID the second time")
+    void should_refuseAppleToken_when_reused() {
+        String sub = "apple-" + UUID.randomUUID();
+        UUID id = appleLinked(sub);
+        String token = appleTokenIssuedSecondsAgo(sub, 0);
+
+        ReauthCheck.Result first = reauthCheck.verify(id, null, null, apple(token));
+        ReauthCheck.Result replay = reauthCheck.verify(id, null, null, apple(token));
+
+        assertThat(first).isEqualTo(ReauthCheck.Result.OK);
+        assertThat(replay).isEqualTo(ReauthCheck.Result.REAUTH_INVALID);
+    }
+
+    @Test
+    @DisplayName("Apple: a forged signature and a foreign audience are REAUTH_INVALID")
+    void should_refuseAppleToken_when_forgedOrWrongAudience() {
+        String sub = "apple-" + UUID.randomUUID();
+        UUID id = appleLinked(sub);
+        OidcTokenFixture.Builder forged = OidcTokenFixture.apple(clock.instant()).claim("sub", sub);
+        OidcTokenFixture.Builder foreignAud = OidcTokenFixture.apple(clock.instant()).claim("sub", sub)
+                .claim("aud", "com.other.app");
+
+        assertThat(reauthCheck.verify(id, null, null, apple(forged.rs256ByForeignKey())))
+                .isEqualTo(ReauthCheck.Result.REAUTH_INVALID);
+        assertThat(reauthCheck.verify(id, null, null, apple(foreignAud.rs256())))
+                .isEqualTo(ReauthCheck.Result.REAUTH_INVALID);
+    }
+
+    @Test
+    @DisplayName("Apple: with the Apple flag OFF a fresh linked token is still accepted (AUTH-119: re-auth is not a sign-in path)")
+    void should_acceptAppleToken_when_flagOff() {
+        String sub = "apple-" + UUID.randomUUID();
+        UUID id = appleLinked(sub);
+        doReturn(false).when(gate).isEnabled(SocialProvider.APPLE);
+
+        ReauthCheck.Result result = reauthCheck.verify(id, null, null, apple(appleTokenIssuedSecondsAgo(sub, 0)));
+
+        assertThat(result).isEqualTo(ReauthCheck.Result.OK);
     }
 
     // ── HTTP level: /users/me/phone/otp/verify and /users/me/email/verify (D8, AUTH-108, AUTH-D19) ─────────────────

@@ -68,6 +68,9 @@ public class SocialSignupTicket {
     @Column(name = "apple_refresh_token_enc", updatable = false)
     private byte[] appleRefreshTokenEnc;
 
+    @Column(name = "apple_client_id", length = 255, updatable = false)
+    private String appleClientId;
+
     @Column(name = "failed_attempts", nullable = false)
     private int failedAttempts;
 
@@ -97,6 +100,7 @@ public class SocialSignupTicket {
         this.givenName = identity.givenName();
         this.familyName = identity.familyName();
         this.appleRefreshTokenEnc = identity.appleRefreshTokenEnc();
+        this.appleClientId = identity.appleClientId();
         this.createdAt = now;
         this.expiresAt = expiresAt;
     }
@@ -182,6 +186,10 @@ public class SocialSignupTicket {
 
     public String getFamilyName() {
         return familyName;
+    }
+
+    public String getAppleClientId() {
+        return appleClientId;
     }
 
     public byte[] getAppleRefreshTokenEnc() {

@@ -54,7 +54,7 @@ public class OidcIdTokenVerifier {
         Instant now = spec.clock().instant();
         requireIssuer(claims, spec);
         requireAudience(claims, spec.audience());
-        String subject = requireSubject(claims);
+        String subject = spec.subjectRequired() ? requireSubject(claims) : claims.getSubject();
         Instant issuedAt = requireFreshIssuedAt(claims, now, spec.maxAge());
         Instant expiresAt = requireExpiry(claims);
         requireNonce(claims, spec.expectedNonce());

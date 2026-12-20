@@ -99,6 +99,10 @@ public class SecurityConfig {
                             "/api/v1/auth/login",
                             // B672 (AUTH-98) — social sign-in: the caller has no session yet. Apple joins in B674.
                             "/api/v1/auth/social/google",
+                            // B674 — Apple (built, flag-gated in the controller) and its server-to-server notifications.
+                            "/api/v1/auth/social/apple",
+                            "/api/v1/auth/social/apple/nonce",
+                            "/api/v1/auth/apple/notifications",
                             "/api/v1/auth/social/register",
                             "/api/v1/auth/social/link-login",
                             "/api/v1/auth/refresh",

@@ -119,4 +119,122 @@ class SocialAuthPropertiesTest {
     void should_acceptJwksUrl(String url) {
         runner.withPropertyValues("app.auth.social.google.jwks-url=" + url).run(ctx -> assertThat(ctx).hasNotFailed());
     }
+
+    // ---- B674 (D9, D10): the Apple block -------------------------------------------------------------------------
+
+    private static String p8Pem() {
+        try {
+            java.security.KeyPairGenerator generator = java.security.KeyPairGenerator.getInstance("EC");
+            generator.initialize(new java.security.spec.ECGenParameterSpec("secp256r1"));
+            return "-----BEGIN PRIVATE KEY-----\n" + java.util.Base64.getMimeEncoder(64, "\n".getBytes())
+                    .encodeToString(generator.generateKeyPair().getPrivate().getEncoded())
+                    + "\n-----END PRIVATE KEY-----";
+        } catch (java.security.GeneralSecurityException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private org.springframework.boot.test.context.runner.ApplicationContextRunner appleRunner(boolean enabled,
+            String teamId, String keyId, String privateKey, String clientIds) {
+        return runner.withPropertyValues("app.auth.social.apple.enabled=" + enabled,
+                "app.auth.social.apple.team-id=" + teamId, "app.auth.social.apple.key-id=" + keyId,
+                "app.auth.social.apple.private-key=" + privateKey.replace("\n", "\\n"),
+                "app.auth.social.apple.client-ids=" + clientIds);
+    }
+
+    @Test
+    @DisplayName("Apple defaults: off, unconfigured, Apple's own URLs, token-key-version 1")
+    void should_bindAppleDefaults_when_nothingSet() {
+        runner.run(ctx -> {
+            SocialAuthProperties.Apple apple = ctx.getBean(SocialAuthProperties.class).apple();
+            assertThat(apple.enabled()).isFalse();
+            assertThat(apple.configured()).isFalse();
+            assertThat(apple.clientIds()).isEmpty();
+            assertThat(apple.jwksUrl()).isEqualTo(SocialAuthProperties.APPLE_JWKS_URL);
+            assertThat(ctx.getBean(SocialAuthProperties.class).tokenKeyVersion()).isEqualTo(1);
+        });
+    }
+
+    @Test
+    @DisplayName("enabled with every key set boots; the first bundle ID is the primary one")
+    void should_boot_when_appleEnabledAndComplete() {
+        appleRunner(true, "TEAM123456", "KEYID12345", p8Pem(), "com.beautica.app,com.beautica.app.staging").run(ctx -> {
+            assertThat(ctx).hasNotFailed();
+            SocialAuthProperties.Apple apple = ctx.getBean(SocialAuthProperties.class).apple();
+            assertThat(apple.clientIds()).containsExactly("com.beautica.app", "com.beautica.app.staging");
+            assertThat(apple.primaryClientId()).isEqualTo("com.beautica.app");
+            assertThat(apple.configured()).isTrue();
+        });
+    }
+
+    @Test
+    @DisplayName("configured (team-id) with the full set but switched off boots")
+    void should_boot_when_appleConfiguredCompleteButOff() {
+        appleRunner(false, "TEAM123456", "KEYID12345", p8Pem(), "com.beautica.app")
+                .run(ctx -> assertThat(ctx).hasNotFailed());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "team-id set, switched off, without {0} fails the boot")
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"key-id", "private-key", "client-ids"})
+    void should_failBoot_when_appleConfiguredOffAndPartial(String missing) {
+        String pem = p8Pem();
+        appleRunner(false, "TEAM123456", missing.equals("key-id") ? "" : "KEYID12345",
+                missing.equals("private-key") ? "" : pem, missing.equals("client-ids") ? "" : "com.beautica.app")
+                .run(ctx -> assertThat(ctx).hasFailed());
+    }
+
+    @Test
+    @DisplayName("team-id alone (nothing else) fails the boot")
+    void should_failBoot_when_onlyTeamIdSet() {
+        runner.withPropertyValues("app.auth.social.apple.team-id=TEAM123456")
+                .run(ctx -> assertThat(ctx).hasFailed());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "enabled without {0} fails the boot")
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"team-id", "key-id", "private-key", "client-ids"})
+    void should_failBoot_when_appleEnabledAndKeyMissing(String missing) {
+        String pem = p8Pem();
+        appleRunner(true, missing.equals("team-id") ? "" : "TEAM123456", missing.equals("key-id") ? "" : "KEYID12345",
+                missing.equals("private-key") ? "" : pem, missing.equals("client-ids") ? "" : "com.beautica.app")
+                .run(ctx -> assertThat(ctx).hasFailed());
+    }
+
+    @Test
+    @DisplayName("an unparsable private key fails the boot, enabled or not")
+    void should_failBoot_when_applePrivateKeyUnparsable() {
+        appleRunner(true, "TEAM123456", "KEYID12345", "not-a-key", "com.beautica.app")
+                .run(ctx -> assertThat(ctx).hasFailed());
+        runner.withPropertyValues("app.auth.social.apple.private-key=not-a-key")
+                .run(ctx -> assertThat(ctx).hasFailed());
+    }
+
+    @Test
+    @DisplayName("an RSA key (not EC P-256) fails the boot")
+    void should_failBoot_when_applePrivateKeyIsRsa() throws Exception {
+        java.security.KeyPairGenerator generator = java.security.KeyPairGenerator.getInstance("RSA");
+        generator.initialize(2048);
+        String rsa = "-----BEGIN PRIVATE KEY-----\n" + java.util.Base64.getEncoder()
+                .encodeToString(generator.generateKeyPair().getPrivate().getEncoded())
+                + "\n-----END PRIVATE KEY-----";
+
+        appleRunner(true, "TEAM123456", "KEYID12345", rsa, "com.beautica.app")
+                .run(ctx -> assertThat(ctx).hasFailed());
+    }
+
+    @Test
+    @DisplayName("token-key-version outside 1..255 fails the boot")
+    void should_failBoot_when_tokenKeyVersionOutOfRange() {
+        runner.withPropertyValues("app.auth.social.token-key-version=0").run(ctx -> assertThat(ctx).hasFailed());
+        runner.withPropertyValues("app.auth.social.token-key-version=256").run(ctx -> assertThat(ctx).hasFailed());
+    }
+
+    @Test
+    @DisplayName("toString never prints a key")
+    void should_redactSecrets_inToString() {
+        appleRunner(true, "TEAM123456", "KEYID12345", p8Pem(), "com.beautica.app")
+                .withPropertyValues("app.auth.social.token-key=c2VjcmV0LWtleS12YWx1ZQ==").run(ctx -> {
+                    String text = ctx.getBean(SocialAuthProperties.class).toString();
+                    assertThat(text).doesNotContain("c2VjcmV0LWtleS12YWx1ZQ==").doesNotContain("BEGIN");
+                });
+    }
 }

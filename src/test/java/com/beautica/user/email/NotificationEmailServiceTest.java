@@ -95,6 +95,7 @@ class NotificationEmailServiceTest {
                 emailNotificationService, emailExecutor, policy, userProfileCacheEvictor,
                 new com.beautica.user.security.ReauthCheck(sharedPasswordCheck,
                 org.mockito.Mockito.mock(com.beautica.auth.social.GoogleTokenVerifier.class),
+                org.mockito.Mockito.mock(com.beautica.auth.social.apple.AppleTokenVerifier.class),
                 org.mockito.Mockito.mock(com.beautica.auth.social.UserIdentityRepository.class),
                 org.mockito.Mockito.mock(com.beautica.auth.social.AuthReplayGuard.class)), contactChangeNotifier,
                 org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class),

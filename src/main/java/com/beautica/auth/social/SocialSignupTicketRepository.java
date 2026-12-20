@@ -33,15 +33,29 @@ public interface SocialSignupTicketRepository
     interface AppleTokenRow {
         UUID getId();
 
+        String getSubject();
+
         byte[] getToken();
+
+        String getClientId();
     }
 
-    /** Cleanup: expired tickets that still hold an Apple refresh token (handed to the B674 revocation hook), paged. */
+    /** Cleanup: expired, UNCONSUMED tickets (N1: a consumed ticket's token was copied to the identity and is live) that still hold an Apple refresh token (handed to the B674 revocation hook), paged. */
     @Query("""
-            SELECT t.id AS id, t.appleRefreshTokenEnc AS token FROM SocialSignupTicket t
-            WHERE t.expiresAt < :cutoff AND t.appleRefreshTokenEnc IS NOT NULL ORDER BY t.id
+            SELECT t.id AS id, t.subject AS subject, t.appleRefreshTokenEnc AS token,
+                   t.appleClientId AS clientId FROM SocialSignupTicket t
+            WHERE t.expiresAt < :cutoff AND t.appleRefreshTokenEnc IS NOT NULL AND t.consumedAt IS NULL
+            ORDER BY t.id
             """)
     Slice<AppleTokenRow> findExpiredWithAppleToken(@Param("cutoff") Instant cutoff, Pageable pageable);
+
+    /** B674 (ruling M1) — an unconsumed, unexpired ticket of {@code (provider, subject)} exists: its token is still redeemable. */
+    @Query("""
+            SELECT COUNT(t) > 0 FROM SocialSignupTicket t
+            WHERE t.provider = :provider AND t.subject = :subject AND t.consumedAt IS NULL AND t.expiresAt > :now
+            """)
+    boolean existsRedeemableBySubject(@Param("provider") SocialProvider provider, @Param("subject") String subject,
+                                      @Param("now") Instant now);
 
     /** Cleanup: hard-deletes tickets that expired before {@code cutoff}; rides the expires_at index. */
     @Modifying

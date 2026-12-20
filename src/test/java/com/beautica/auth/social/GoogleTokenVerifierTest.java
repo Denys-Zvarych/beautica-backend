@@ -26,8 +26,8 @@ class GoogleTokenVerifierTest {
     private GoogleTokenVerifier verifier(String clientId) {
         SocialAuthProperties props = new SocialAuthProperties(
                 new SocialAuthProperties.Google(false, clientId, SocialAuthProperties.GOOGLE_JWKS_URL),
-                new SocialAuthProperties.Apple(false), Duration.ofMinutes(10), Duration.ofMinutes(5),
-                Duration.ofMinutes(15), 5);
+                SocialAuthProperties.Apple.off(), Duration.ofMinutes(10), Duration.ofMinutes(5),
+                Duration.ofMinutes(15), 5, "", "", 1);
         JwksKeyCache keys = new JwksKeyCache("google", () -> JwksKeyCache.Fetched.withoutMaxAge(
                 Map.of(OidcTokenFixture.KID, OidcTokenFixture.publicKey())), JwksKeyCache.Options.cacheControl(),
                 clock);
