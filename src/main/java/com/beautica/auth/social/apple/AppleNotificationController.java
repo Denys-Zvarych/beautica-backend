@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/api/v1/auth/apple/notifications")
-@Tag(name = "Social sign-in", description = "Apple server-to-server notifications (public, signed)")
+@Tag(name = "Social sign-in", description = "Sign in with Google or Apple (public)")
 public class AppleNotificationController {
 
     private final SocialAuthProperties properties;
@@ -30,7 +30,7 @@ public class AppleNotificationController {
         this.service = service;
     }
 
-    @Operation(summary = "Apple server-to-server notification",
+    @Operation(operationId = "appleNotification", summary = "Apple server-to-server notification",
             description = "Body {payload: <JWT>}. 200 (also for an unknown account, an unknown type or an already "
                     + "processed event); 400 on a malformed or badly signed payload; 404 when Apple is not configured; "
                     + "429; 503 when Apple's keys are unreachable.")

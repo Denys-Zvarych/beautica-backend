@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/api/v1/auth/social")
-@Tag(name = "Social sign-in", description = "Continue with Google (public)")
+@Tag(name = "Social sign-in", description = "Sign in with Google or Apple (public)")
 public class SocialAuthController {
 
     private final SocialProviderGate gate;
@@ -47,7 +47,7 @@ public class SocialAuthController {
         this.clientIpResolver = clientIpResolver;
     }
 
-    @Operation(summary = "Continue with Google",
+    @Operation(operationId = "socialGoogleSignIn", summary = "Continue with Google",
             description = "Always 200 with outcome SIGNED_IN (auth), SIGNUP_REQUIRED (socialTicket, suggestedName, "
                     + "maskedEmail) or ACCOUNT_EXISTS (socialTicket, maskedEmail). 401 SOCIAL_TOKEN_INVALID (bad, "
                     + "stale or replayed token); 403 SOCIAL_PROVIDER_DISABLED; 503 SOCIAL_PROVIDER_UNAVAILABLE "
@@ -60,7 +60,7 @@ public class SocialAuthController {
         return ResponseEntity.ok(ApiResponse.ok(response));
     }
 
-    @Operation(summary = "Finish a social sign-up",
+    @Operation(operationId = "socialRegister", summary = "Finish a social sign-up",
             description = "Needs the SIGNUP socialTicket and the registrationTicket of the SMS phone step. Creates "
                     + "the account with no password and signs in. 201; 400 SOCIAL_TICKET_INVALID; 403 "
                     + "SOCIAL_PROVIDER_DISABLED; 409 PHONE_ALREADY_REGISTERED / IDENTITY_IN_USE; 429.")
@@ -69,7 +69,7 @@ public class SocialAuthController {
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok(registrationService.register(request)));
     }
 
-    @Operation(summary = "Link a provider to an existing account with its password",
+    @Operation(operationId = "socialLinkLogin", summary = "Link a provider to an existing account with its password",
             description = "Needs the ACCOUNT_EXISTS socialTicket plus the account's identifier and password "
                     + "(checked exactly like login, shared lockout). 200 AuthResponse; 400 SOCIAL_TICKET_INVALID; "
                     + "401 as login; 403 SOCIAL_PROVIDER_DISABLED; 409 IDENTITY_IN_USE / IDENTITY_ALREADY_LINKED; 429.")
