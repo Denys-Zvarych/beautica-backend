@@ -10,7 +10,7 @@ import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
 
-public interface RefreshTokenRepository extends JpaRepository<RefreshToken, UUID> {
+public interface RefreshTokenRepository extends JpaRepository<RefreshToken, UUID>, RefreshTokenRepositoryCustom {
 
     Optional<RefreshToken> findByToken(String token);
 

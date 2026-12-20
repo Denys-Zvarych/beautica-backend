@@ -3,6 +3,7 @@ package com.beautica.common.validation;
 import jakarta.validation.ConstraintValidator;
 import jakarta.validation.ConstraintValidatorContext;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -14,8 +15,9 @@ import java.util.regex.Pattern;
  *
  * <p>Rules (a strict superset of the mobile {@code validateNewPassword} policy):
  * <ul>
- *   <li>Length 8–128 (the historical bound; below 8 is rejected, above 128 guards the
- *       BCrypt 72-byte-relevant input and oversized payloads).</li>
+ *   <li>Length 8 characters minimum and at most 72 UTF-8 bytes (BCrypt's input limit: {@code encode}
+ *       throws above it, which would be a 500). So 72 ASCII characters, fewer with non-Latin letters.
+ *       The 128-character cap stays as a cheap oversize guard.</li>
  *   <li>At least one digit {@code [0-9]} — mirrors the mobile registration validator.</li>
  *   <li>At least one uppercase ASCII letter {@code [A-Z]} — mirrors the mobile validator.</li>
  *   <li>Case-insensitive denylist of the most trivially-guessable values (OWASP ASVS 2.1
@@ -32,6 +34,8 @@ public class StrongPasswordValidator implements ConstraintValidator<StrongPasswo
 
     static final int MIN_LENGTH = 8;
     static final int MAX_LENGTH = 128;
+    /** BCrypt hashes at most 72 bytes; {@code encode} throws above that, so longer input must be a 400. */
+    static final int MAX_UTF8_BYTES = 72;
 
     /** Precompiled once — finds at least one ASCII digit anywhere in the string. */
     private static final Pattern HAS_DIGIT = Pattern.compile("[0-9]");
@@ -69,7 +73,8 @@ public class StrongPasswordValidator implements ConstraintValidator<StrongPasswo
         if (value == null || value.isBlank()) {
             return true;
         }
-        if (value.length() < MIN_LENGTH || value.length() > MAX_LENGTH) {
+        if (value.length() < MIN_LENGTH || value.length() > MAX_LENGTH
+                || value.getBytes(StandardCharsets.UTF_8).length > MAX_UTF8_BYTES) {
             return false;
         }
         if (!HAS_DIGIT.matcher(value).find() || !HAS_UPPERCASE.matcher(value).find()) {

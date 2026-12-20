@@ -115,7 +115,7 @@ class ContactChangeNotifierTest {
     @Test
     @DisplayName("password reset with a confirmed email — feed notice plus contact-changed email")
     void should_notifyFeedAndConfirmedEmail_when_passwordReset() {
-        notifier.passwordReset(phoneUser("olena@beautica.test"));
+        notifier.passwordReset(phoneUser("olena@beautica.test"), java.util.List.of());
 
         verify(inAppNotificationService).notifySecurityNotice(
                 InAppNotificationType.SECURITY_PASSWORD_RESET, USER_ID, null, NOW);
@@ -126,10 +126,22 @@ class ContactChangeNotifierTest {
     @Test
     @DisplayName("password reset without a confirmed email — feed notice only, no email")
     void should_notifyFeedOnly_when_passwordResetWithoutConfirmedEmail() {
-        notifier.passwordReset(phoneUser(null));
+        notifier.passwordReset(phoneUser(null), java.util.List.of());
 
         verify(inAppNotificationService).notifySecurityNotice(
                 InAppNotificationType.SECURITY_PASSWORD_RESET, USER_ID, null, NOW);
         verifyNoInteractions(emailNotificationService);
+    }
+
+    @Test
+    @DisplayName("password reset lists the kept sign-in providers (masked) in the email, which has no action link")
+    void should_listLinkedProvidersInEmail_when_passwordResetKeepsIdentities() {
+        var google = com.beautica.auth.social.UserIdentity.link(USER_ID, com.beautica.auth.social.SocialProvider.GOOGLE,
+                "sub-1", "olena@gmail.com", true, false, NOW);
+
+        notifier.passwordReset(phoneUser("olena@beautica.test"), java.util.List.of(google));
+
+        verify(emailNotificationService).sendContactChangedEmail(
+                "olena@beautica.test", ContactChangeKind.PASSWORD, "Google o***@gmail.com");
     }
 }

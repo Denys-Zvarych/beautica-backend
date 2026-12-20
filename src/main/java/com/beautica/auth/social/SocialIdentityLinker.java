@@ -37,13 +37,33 @@ public class SocialIdentityLinker {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public UserIdentity link(UUID userId, SocialSignupTicket ticket) {
-        if (identityRepository.findByProviderAndSubject(ticket.getProvider(), ticket.getSubject()).isPresent()) {
+        assertFree(userId, ticket.getProvider(), ticket.getSubject());
+        return linkNewUser(userId, ticket);
+    }
+
+    /**
+     * B673 (D2, D11) — the signed-in Settings link: the same pre-checks and the same {@code saveAndFlush} claim as the
+     * ticket path, for a freshly verified provider token instead of a ticket. The caller holds the user row lock.
+     *
+     * @throws SocialAuthException 409 {@code IDENTITY_IN_USE} / {@code IDENTITY_ALREADY_LINKED}
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public UserIdentity link(UUID userId, SocialProfile profile) {
+        assertFree(userId, profile.provider(), profile.subject());
+        Instant now = clock.instant();
+        UserIdentity identity = UserIdentity.link(userId, profile.provider(), profile.subject(), profile.email(),
+                profile.emailVerified(), false, now);
+        identity.recordLogin(profile.email(), profile.emailVerified(), now);
+        return saveClaiming(identity);
+    }
+
+    private void assertFree(UUID userId, SocialProvider provider, String subject) {
+        if (identityRepository.findByProviderAndSubject(provider, subject).isPresent()) {
             throw new SocialAuthException(SocialAuthException.Code.IDENTITY_IN_USE);
         }
-        if (identityRepository.existsByUserIdAndProvider(userId, ticket.getProvider())) {
+        if (identityRepository.existsByUserIdAndProvider(userId, provider)) {
             throw new SocialAuthException(SocialAuthException.Code.IDENTITY_ALREADY_LINKED);
         }
-        return linkNewUser(userId, ticket);
     }
 
     /**

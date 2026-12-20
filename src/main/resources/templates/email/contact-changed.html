@@ -34,6 +34,14 @@
               Пароль до вашого акаунта змінено.
             </td></tr>
 
+            <!-- B673 (D9, AUTH-118): the reset keeps the linked sign-in providers — name them; NO action link (an email is never an unlink credential) -->
+            <tr th:if="${password and maskedValue != null}"><td style="color:#3D2B1A;font-size:15px;line-height:1.7;padding-bottom:20px;
+                           font-family:'Nunito','Trebuchet MS',Arial,sans-serif;">
+              До вашого облікового запису підключено способи входу:
+              <strong th:text="${maskedValue}">Google o***@gmail.com</strong><br/>
+              Якщо ви їх не підключали, відключіть: «Застосунок → Налаштування → Вхід і безпека».
+            </td></tr>
+
             <!-- B672 (D14): a sign-in provider linked / unlinked — provider + masked provider email + time -->
             <tr th:if="${identityLinked or identityUnlinked}"><td style="color:#3D2B1A;font-size:15px;line-height:1.7;padding-bottom:20px;
                            font-family:'Nunito','Trebuchet MS',Arial,sans-serif;">

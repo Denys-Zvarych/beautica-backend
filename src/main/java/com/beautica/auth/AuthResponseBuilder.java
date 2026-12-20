@@ -46,7 +46,7 @@ public class AuthResponseBuilder {
      * @throws BusinessException (401) if the account is not active
      */
     public AuthResponse buildAuthResponse(User user) {
-        return buildAuthResponse(user, null);
+        return buildAuthResponse(user, (UUID) null);
     }
 
     /**
@@ -64,12 +64,24 @@ public class AuthResponseBuilder {
      * @throws BusinessException (401) if the account is not active
      */
     public AuthResponse buildAuthResponse(User user, UUID familyId) {
+        return issue(user, familyId, clock.instant());
+    }
+
+    /**
+     * Fresh-family response whose access token carries {@code iat = accessIssuedAt} (I5: unlink issues the caller's
+     * pair at the {@code tokens_valid_after} stamp rounded up to a whole second).
+     */
+    public AuthResponse buildAuthResponse(User user, Instant accessIssuedAt) {
+        return issue(user, null, accessIssuedAt);
+    }
+
+    private AuthResponse issue(User user, UUID familyId, Instant accessIssuedAt) {
         if (!user.isActive()) {
             throw new BusinessException(HttpStatus.UNAUTHORIZED, "Invalid email or password");
         }
 
         String accessToken = jwtTokenProvider.generateAccessToken(
-                user.getId(), user.getEmail(), user.getRole());
+                user.getId(), user.getEmail(), user.getRole(), accessIssuedAt);
 
         String rawRefreshToken = jwtTokenProvider.generateRefreshToken(user.getId());
 

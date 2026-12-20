@@ -136,6 +136,8 @@ class AuthServiceTest {
 
         passwordEncoder = new BCryptPasswordEncoder(4);
         lenient().when(clock.instant()).thenReturn(FIXED_NOW);
+        // S6: by default the token row still exists when re-read under the lock.
+        lenient().when(refreshTokenRepository.refreshForUpdate(any(RefreshToken.class))).thenReturn(true);
         // VerificationPolicyConfig with production-equivalent values for all fields.
         // resendCooldown matches RESEND_COOLDOWN constant above so time-delta stubs stay consistent.
         verificationPolicyConfig = new VerificationPolicyConfig(
@@ -365,7 +367,7 @@ class AuthServiceTest {
         when(tokenGenerator.hash(rawToken)).thenReturn(hashedToken);
         when(refreshTokenRepository.findByToken(hashedToken)).thenReturn(Optional.of(storedToken));
         when(refreshTokenRepository.save(any(RefreshToken.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(user));
         when(authResponseBuilder.buildAuthResponse(any(User.class), any(UUID.class))).thenReturn(stubResponse);
 
         log.debug("Act: refresh token rotation with valid non-expired token for userId={}", userId);
@@ -395,7 +397,7 @@ class AuthServiceTest {
         when(tokenGenerator.hash(rawToken)).thenReturn(hashedToken);
         when(refreshTokenRepository.findByToken(hashedToken)).thenReturn(Optional.of(storedToken));
         when(refreshTokenRepository.save(any(RefreshToken.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(user));
         when(authResponseBuilder.buildAuthResponse(any(User.class), any(UUID.class))).thenReturn(stubResponse);
 
         log.debug("Act: refresh rotation for userId={}", userId);
@@ -424,7 +426,7 @@ class AuthServiceTest {
         when(tokenGenerator.hash(rawToken)).thenReturn(hashedToken);
         when(refreshTokenRepository.findByToken(hashedToken)).thenReturn(Optional.of(storedToken));
         when(refreshTokenRepository.save(any(RefreshToken.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(user));
         when(authResponseBuilder.buildAuthResponse(any(User.class), any(UUID.class))).thenReturn(stubResponse);
 
         log.debug("Act: refresh with a still-valid, never-revoked token for userId={}", userId);
@@ -497,6 +499,7 @@ class AuthServiceTest {
 
         when(tokenGenerator.hash(rawToken)).thenReturn(hashedToken);
         when(refreshTokenRepository.findByToken(hashedToken)).thenReturn(Optional.of(storedToken));
+        when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(org.mockito.Mockito.mock(User.class)));
 
         log.debug("Act: refresh with an expired token for userId={}", userId);
         assertThatThrownBy(() -> authService.refresh(new RefreshRequest(rawToken)))
@@ -535,6 +538,36 @@ class AuthServiceTest {
 
         verify(refreshTokenRepository).deleteByUserId(userId);
         verify(accessTokenDenylist).revoke("jti-123");
+    }
+
+    @Test
+    @DisplayName("S6: logout takes the users row lock BEFORE deleting the refresh tokens")
+    void should_lockUserRowBeforeDeletingTokens_when_logout() {
+        var userId = UUID.randomUUID();
+
+        authService.logout(userId, null);
+
+        var order = org.mockito.Mockito.inOrder(userRepository, refreshTokenRepository);
+        order.verify(userRepository).findByIdForUpdate(userId);
+        order.verify(refreshTokenRepository).deleteByUserId(userId);
+    }
+
+    @Test
+    @DisplayName("S6: a refresh token deleted by a session end between the read and the lock is the same 401, no new token")
+    void should_return401_when_refreshTokenDeletedBeforeLock() {
+        var userId = UUID.randomUUID();
+        var storedToken = RefreshToken.startNewFamily("hashed-gone", userId, FIXED_NOW.plusSeconds(3600));
+        when(tokenGenerator.hash("raw-gone")).thenReturn("hashed-gone");
+        when(refreshTokenRepository.findByToken("hashed-gone")).thenReturn(Optional.of(storedToken));
+        when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(org.mockito.Mockito.mock(User.class)));
+        when(refreshTokenRepository.refreshForUpdate(storedToken)).thenReturn(false);
+
+        assertThatThrownBy(() -> authService.refresh(new RefreshRequest("raw-gone")))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("Refresh token not found");
+
+        verify(refreshTokenRepository, never()).save(any(RefreshToken.class));
+        verify(authResponseBuilder, never()).buildAuthResponse(any(User.class), any(UUID.class));
     }
 
     @Test
@@ -1189,7 +1222,7 @@ class AuthServiceTest {
         when(tokenGenerator.hash(rawToken)).thenReturn(hashedToken);
         when(refreshTokenRepository.findByToken(hashedToken)).thenReturn(Optional.of(refreshToken));
         when(refreshTokenRepository.save(any(RefreshToken.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(user));
         lenient().when(clock.instant()).thenReturn(FIXED_NOW);
 
         assertThatThrownBy(() -> authService.refresh(new RefreshRequest(rawToken)))

@@ -139,6 +139,10 @@ public class UserIdentity {
         return emailRelayDisabled;
     }
 
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
     public Instant getLastLoginAt() {
         return lastLoginAt;
     }

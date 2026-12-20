@@ -91,6 +91,12 @@ class PasswordResetServiceTest {
     private PasswordResetSmsChannel smsChannel;
 
     @Mock
+    private com.beautica.auth.social.UserIdentityRepository identityRepository;
+
+    @Mock
+    private com.beautica.common.cache.UserProfileCacheEvictor userProfileCacheEvictor;
+
+    @Mock
     private com.beautica.auth.phoneotp.PhoneOtpService phoneOtpService;
 
     @Mock
@@ -123,7 +129,9 @@ class PasswordResetServiceTest {
                 appCheckGuard,
                 smsChannel,
                 phoneOtpService,
-                contactChangeNotifier
+                contactChangeNotifier,
+                identityRepository,
+                userProfileCacheEvictor
         );
     }
 
@@ -347,7 +355,7 @@ class PasswordResetServiceTest {
         User user = activeVerifiedUser();
         when(tokenGenerator.hash(RAW_TICKET)).thenReturn(HASHED_TICKET);
         when(passwordResetTicketRepository.findByTicketHashForUpdate(HASHED_TICKET)).thenReturn(Optional.of(ticket));
-        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
 
         service.resetPassword(new ResetPasswordRequest(RAW_TICKET, "NewValidPass1!"));
 
@@ -362,7 +370,7 @@ class PasswordResetServiceTest {
         User user = activeVerifiedUser();
         when(tokenGenerator.hash(RAW_TICKET)).thenReturn(HASHED_TICKET);
         when(passwordResetTicketRepository.findByTicketHashForUpdate(HASHED_TICKET)).thenReturn(Optional.of(ticket));
-        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
 
         service.resetPassword(new ResetPasswordRequest(RAW_TICKET, "NewValidPass1!"));
 
@@ -376,7 +384,7 @@ class PasswordResetServiceTest {
         User user = activeVerifiedUser();
         when(tokenGenerator.hash(RAW_TICKET)).thenReturn(HASHED_TICKET);
         when(passwordResetTicketRepository.findByTicketHashForUpdate(HASHED_TICKET)).thenReturn(Optional.of(ticket));
-        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
 
         service.resetPassword(new ResetPasswordRequest(RAW_TICKET, "NewValidPass1!"));
 
@@ -391,7 +399,7 @@ class PasswordResetServiceTest {
         User user = activeVerifiedUser();
         when(tokenGenerator.hash(RAW_TICKET)).thenReturn(HASHED_TICKET);
         when(passwordResetTicketRepository.findByTicketHashForUpdate(HASHED_TICKET)).thenReturn(Optional.of(ticket));
-        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
 
         TransactionSynchronizationManager.initSynchronization();
         try {
@@ -417,7 +425,7 @@ class PasswordResetServiceTest {
         User user = activeVerifiedUser();
         when(tokenGenerator.hash(RAW_TICKET)).thenReturn(HASHED_TICKET);
         when(passwordResetTicketRepository.findByTicketHashForUpdate(HASHED_TICKET)).thenReturn(Optional.of(ticket));
-        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
 
         service.resetPassword(new ResetPasswordRequest(RAW_TICKET, "NewValidPass1!"));
 
@@ -431,7 +439,7 @@ class PasswordResetServiceTest {
         User user = activeVerifiedUser();
         when(tokenGenerator.hash(RAW_TICKET)).thenReturn(HASHED_TICKET);
         when(passwordResetTicketRepository.findByTicketHashForUpdate(HASHED_TICKET)).thenReturn(Optional.of(ticket));
-        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
 
         service.resetPassword(new ResetPasswordRequest(RAW_TICKET, "NewValidPass1!"));
 
@@ -446,7 +454,7 @@ class PasswordResetServiceTest {
         User user = activeVerifiedUser();
         when(tokenGenerator.hash(RAW_TICKET)).thenReturn(HASHED_TICKET);
         when(passwordResetTicketRepository.findByTicketHashForUpdate(HASHED_TICKET)).thenReturn(Optional.of(boundaryTicket));
-        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
 
         service.resetPassword(new ResetPasswordRequest(RAW_TICKET, "NewValidPass1!"));
 
@@ -832,11 +840,11 @@ class PasswordResetServiceTest {
         when(tokenGenerator.hash(RAW_TICKET)).thenReturn(HASHED_TICKET);
         when(passwordResetTicketRepository.findByTicketHashForUpdate(HASHED_TICKET))
                 .thenReturn(Optional.of(validTicket()));
-        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
 
         service.resetPassword(new ResetPasswordRequest(RAW_TICKET, "NewValidPass1!"));
 
-        verify(contactChangeNotifier).passwordReset(user);
+        verify(contactChangeNotifier).passwordReset(eq(user), any());
         verifyNoInteractions(smsChannel, phoneOtpService);
     }
 

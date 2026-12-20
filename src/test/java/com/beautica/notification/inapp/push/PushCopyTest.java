@@ -448,7 +448,10 @@ class PushCopyTest {
                         "contentKind",
                         // B516 (AUTH-D19): the account's OWN masked phone / email for the in-app feed only; PushCopy
                         // never renders it (SecurityNoticePushCopyTest pins the lock-screen body without it)
-                        "maskedContact");
+                        "maskedContact",
+                        // B673 (AUTH-118): masked provider emails for the in-app reset notice only; PushCopy never
+                        // renders it (SecurityNoticePushCopyTest pins it)
+                        "unlinkActions");
     }
 
     @Test

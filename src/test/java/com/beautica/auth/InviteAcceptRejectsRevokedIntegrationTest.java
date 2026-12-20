@@ -200,6 +200,21 @@ class InviteAcceptRejectsRevokedIntegrationTest extends AbstractIntegrationTest 
         assertThat(countUsers(fixture.phone())).isEqualTo(1);
     }
 
+    @Test
+    @DisplayName("POST /auth/invite/accept — a 73-byte password is a 400 (never a 500 from BCrypt) and creates no account (AUTH-11)")
+    void should_return400AndProvisionNothing_when_acceptingWith73BytePassword() {
+        Fixture fixture = seedRevokedInvite(null, false);
+
+        ResponseEntity<String> response = restTemplate.postForEntity(
+                ACCEPT_URL,
+                new InviteAcceptRequest(fixture.rawToken(), "A1" + "b".repeat(71), "Con", "Trol", null, null, null, null,
+                        StaffInviteFixtures.seedRegistrationTicket(jdbcTemplate, fixture.phone())),
+                String.class);
+
+        assertThat(response.getStatusCode()).as(response.getBody()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(countUsers(fixture.phone())).isZero();
+    }
+
     // ── helpers ────────────────────────────────────────────────────────────────
 
     private record Fixture(UUID inviteId, String rawToken, String phone) { }

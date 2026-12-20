@@ -56,6 +56,7 @@ class NotificationViewAssemblerSecurityNoticeTest {
     @Mock private PlatformCategoryRepository platformCategoryRepository;
     @Mock private ServiceTypeSuggestionRepository suggestionRepository;
     @Mock private AuthorizationService authorizationService;
+    @Mock private com.beautica.auth.social.UserIdentityRepository identityRepository;
 
     private NotificationViewAssembler assembler;
     private UUID userId;
@@ -64,7 +65,7 @@ class NotificationViewAssemblerSecurityNoticeTest {
     void setUp() {
         assembler = new NotificationViewAssembler(bookingRepository, salonRepository, userRepository,
                 reviewRepository, platformCategoryRepository, suggestionRepository, authorizationService,
-                Clock.fixed(Instant.parse("2026-11-15T10:00:00Z"), ZoneOffset.UTC));
+                Clock.fixed(Instant.parse("2026-11-15T10:00:00Z"), ZoneOffset.UTC), identityRepository);
         userId = UUID.randomUUID();
         User account = User.registerWithVerifiedPhone(CURRENT_PHONE, "hash", Role.CLIENT, "Olena", null, null,
                 CREATED_AT);
@@ -111,6 +112,35 @@ class NotificationViewAssemblerSecurityNoticeTest {
         assembler.assemble(List.of(row), userId, Role.CLIENT);
 
         verify(userRepository, never()).findAllById(any());
+    }
+
+    @Test
+    @DisplayName("a password-reset notice carries one unlink action per still-linked provider, with the masked provider email")
+    void should_carryUnlinkActionPerLinkedProvider_when_passwordReset() {
+        InAppNotification row = securityRow(InAppNotificationType.SECURITY_PASSWORD_RESET, null);
+        com.beautica.auth.social.UserIdentity google = com.beautica.auth.social.UserIdentity.link(userId,
+                com.beautica.auth.social.SocialProvider.GOOGLE, "sub-1", "olena@gmail.com", true, false, CREATED_AT);
+        when(identityRepository.findAllByUserIdIn(any())).thenReturn(List.of(google));
+
+        NotificationResponse view = assembler.assemble(List.of(row), userId, Role.CLIENT).get(0);
+
+        assertThat(view.params().unlinkActions()).containsExactly(com.beautica.notification.inapp.dto.UnlinkAction.of(
+                com.beautica.auth.social.SocialProvider.GOOGLE, "o***@gmail.com"));
+        assertThat(view.params().unlinkActions().get(0).path()).isEqualTo("/settings/sign-in-methods?unlink=GOOGLE");
+    }
+
+    @Test
+    @DisplayName("a password-reset notice of a password-only account carries no actions, and no identity query runs for other notices")
+    void should_carryNoActions_when_nothingLinked() {
+        InAppNotification reset = securityRow(InAppNotificationType.SECURITY_PASSWORD_RESET, null);
+        when(identityRepository.findAllByUserIdIn(any())).thenReturn(List.of());
+
+        NotificationResponse view = assembler.assemble(List.of(reset), userId, Role.CLIENT).get(0);
+        assembler.assemble(List.of(securityRow(InAppNotificationType.SECURITY_PHONE_CHANGED, MASKED_AT_CHANGE)),
+                userId, Role.CLIENT);
+
+        assertThat(view.params().unlinkActions()).isEmpty();
+        verify(identityRepository, org.mockito.Mockito.times(1)).findAllByUserIdIn(any());
     }
 
     private InAppNotification securityRow(InAppNotificationType type, String maskedContact) {

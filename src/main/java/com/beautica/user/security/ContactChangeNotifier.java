@@ -1,6 +1,7 @@
 package com.beautica.user.security;
 
 import com.beautica.auth.social.SocialProvider;
+import com.beautica.auth.social.UserIdentity;
 import com.beautica.common.util.ContactMask;
 import com.beautica.notification.inapp.entity.InAppNotificationType;
 import com.beautica.notification.inapp.service.InAppNotificationService;
@@ -20,7 +21,10 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.Comparator;
+import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * B516 (AUTH-D19) — the security notice after a phone CHANGE or a notifications email ADD / CHANGE: detection for a
@@ -86,14 +90,32 @@ public class ContactChangeNotifier {
      * Phone-first hardening (AUTH-D26 a) — after a successful password reset, inside the resetting transaction: the
      * feed row (+ push to the account's device tokens; a reset revokes refresh tokens only) always, the email after
      * commit to the confirmed email when there is one. Never an SMS, never a code, no contact value.
+     *
+     * <p>B673 (D9, AUTH-118): a reset KEEPS the linked identities, so the email also lists them (provider + masked
+     * provider email) and points to «Налаштування — Вхід і безпека»; it carries no action link, the email is never an
+     * unlink credential. The in-app / push one-tap «Це не я — відключити» per provider is resolved when the feed row is
+     * read ({@code NotificationViewAssembler}), from the identities still linked then.
+     *
+     * @param identities the account's linked identities, empty for a password-only account
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public void passwordReset(User user) {
+    public void passwordReset(User user, List<UserIdentity> identities) {
         inAppNotificationService.notifySecurityNotice(
                 InAppNotificationType.SECURITY_PASSWORD_RESET, user.getId(), null, clock.instant());
         if (user.hasConfirmedEmail()) {
-            mailAfterCommit(user.getEmail(), ContactChangeKind.PASSWORD, null);
+            mailAfterCommit(user.getEmail(), ContactChangeKind.PASSWORD, linkedProvidersLine(identities));
         }
+    }
+
+    /** «Google o***@gmail.com, Apple ***» in provider order, or {@code null} when nothing is linked. */
+    static String linkedProvidersLine(List<UserIdentity> identities) {
+        if (identities == null || identities.isEmpty()) {
+            return null;
+        }
+        return identities.stream()
+                .sorted(Comparator.comparing(UserIdentity::getProvider))
+                .map(identity -> maskedProviderContact(identity.getProvider(), identity.getEmail()))
+                .collect(Collectors.joining(", "));
     }
 
     /**

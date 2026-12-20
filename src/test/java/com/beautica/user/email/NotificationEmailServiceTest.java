@@ -86,7 +86,7 @@ class NotificationEmailServiceTest {
     /** The ONE per-account lockout, as shared with the phone-change path (a single Spring bean in the app). */
     private final PasswordEncoder encoder = spy(ENCODER);
     private final CurrentPasswordCheck sharedPasswordCheck =
-            new CurrentPasswordCheck(encoder, new LoginFailureLimiter(Clock.fixed(NOW, ZoneOffset.UTC)));
+            new CurrentPasswordCheck(encoder, new LoginFailureLimiter(Clock.fixed(NOW, ZoneOffset.UTC)), Clock.fixed(NOW, ZoneOffset.UTC));
 
     private NotificationEmailService serviceWith(TaskExecutor emailExecutor) {
         var policy = new VerificationPolicyConfig(10, Duration.ofMinutes(15), Duration.ofHours(24),

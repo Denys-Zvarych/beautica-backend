@@ -7,6 +7,8 @@ import com.beautica.auth.dto.ForgotPasswordRequest;
 import com.beautica.auth.dto.ResetPasswordRequest;
 import com.beautica.auth.dto.VerifyPasswordResetOtpRequest;
 import com.beautica.auth.dto.VerifyPasswordResetOtpResponse;
+import com.beautica.auth.social.UserIdentityRepository;
+import com.beautica.common.cache.UserProfileCacheEvictor;
 import com.beautica.common.exception.BusinessException;
 import com.beautica.common.exception.NotFoundException;
 import com.beautica.common.exception.ResendThrottledException;
@@ -82,6 +84,8 @@ public class PasswordResetService {
     private final PasswordResetSmsChannel smsChannel;
     private final PhoneOtpService phoneOtpService;
     private final ContactChangeNotifier contactChangeNotifier;
+    private final UserIdentityRepository identityRepository;
+    private final UserProfileCacheEvictor userProfileCacheEvictor;
 
     public PasswordResetService(
             PasswordResetTicketRepository passwordResetTicketRepository,
@@ -98,7 +102,9 @@ public class PasswordResetService {
             AppCheckGuard appCheckGuard,
             PasswordResetSmsChannel smsChannel,
             PhoneOtpService phoneOtpService,
-            ContactChangeNotifier contactChangeNotifier
+            ContactChangeNotifier contactChangeNotifier,
+            UserIdentityRepository identityRepository,
+            UserProfileCacheEvictor userProfileCacheEvictor
     ) {
         this.passwordResetTicketRepository = passwordResetTicketRepository;
         this.userRepository = userRepository;
@@ -115,6 +121,8 @@ public class PasswordResetService {
         this.smsChannel = smsChannel;
         this.phoneOtpService = phoneOtpService;
         this.contactChangeNotifier = contactChangeNotifier;
+        this.identityRepository = identityRepository;
+        this.userProfileCacheEvictor = userProfileCacheEvictor;
     }
 
     /**
@@ -329,7 +337,10 @@ public class PasswordResetService {
 
         // FK integrity guarantees this user exists, but if somehow it does not,
         // surface the same generic error — no oracle distinguishing the FK case.
-        User user = userRepository.findById(ticket.getUserId())
+        // B673 (D11): the users row lock — the same one unlink, link and account deletion take — so a reset (which also
+        // creates the FIRST password of a social-only account) and an unlink are serialised: the last-method check
+        // never sees a half-written account. Ticket lock first, user lock second; no path takes them the other way.
+        User user = userRepository.findByIdForUpdate(ticket.getUserId())
                 .orElseThrow(() -> new BusinessException(HttpStatus.BAD_REQUEST, GENERIC_RESET_ERROR));
 
         // Both `user` and `ticket` are managed entities loaded within this @Transactional
@@ -364,9 +375,13 @@ public class PasswordResetService {
         // closes that race: by the time anyone can observe an evicted cache, the fresh value
         // is already committed and visible.
         evictTokensValidAfterCache(user.getId());
+        // B673 (D5): GET /users/me carries hasPassword, which this write may flip (the first password of a social-only
+        // account); evict the cached profile after commit.
+        userProfileCacheEvictor.evictAfterCommit(user.getId());
 
-        // AUTH-D26 (a): feed + push always, email to a confirmed address after commit; never SMS, never a code.
-        contactChangeNotifier.passwordReset(user);
+        // AUTH-D26 (a) + B673 (D9, AUTH-118): feed + push always, email to a confirmed address after commit; never SMS,
+        // never a code. The linked identities are KEPT (untouched here) and listed in the notice.
+        contactChangeNotifier.passwordReset(user, identityRepository.findAllByUserId(user.getId()));
 
         log.info("Password reset completed: userId={}", user.getId());
     }

@@ -19,6 +19,7 @@ import com.beautica.common.util.UaMobilePhone;
 import com.beautica.config.VerificationPolicyConfig;
 import com.beautica.master.service.MasterService;
 import com.beautica.notification.service.EmailNotificationService;
+import com.beautica.user.RefreshToken;
 import com.beautica.user.RefreshTokenRepository;
 import com.beautica.user.User;
 import com.beautica.user.UserRepository;
@@ -480,28 +481,21 @@ public class AuthService {
                 .orElseThrow(() -> new BusinessException(HttpStatus.UNAUTHORIZED, "Refresh token not found"));
 
         if (storedToken.isRevoked()) {
-            // Reuse detection: an already-revoked refresh token being presented again means
-            // this rotation chain has been compromised — either the token was stolen and both
-            // the legitimate holder and an attacker have rotated from it, or it is a straight
-            // replay after the legitimate holder already rotated. Either way, a single-token
-            // revoke is not enough: the attacker may be holding a later, still-valid token from
-            // the same chain. Revoke every token in the family so the whole chain is dead.
-            //
-            // Must commit independently of this method's own transaction: refresh() is
-            // @Transactional with default rollback rules, and the very next line throws a
-            // BusinessException (a RuntimeException) to return the 401. That marks THIS
-            // transaction rollback-only, so if the revoke ran inside it, Spring's
-            // TransactionInterceptor would roll the bulk UPDATE back before commit — the
-            // caller still gets a 401, but every sibling token in the family silently
-            // survives (including one an attacker may have already rotated to), making the
-            // whole feature a no-op. Deliberately NOT `noRollbackFor = BusinessException.class`
-            // on refresh(): that would also spare rollback for any OTHER BusinessException
-            // thrown later in this method (expired token, inactive/unverified user), which
-            // is a correctness hazard unrelated to reuse detection. A dedicated REQUIRES_NEW
-            // method scopes the no-rollback behaviour to exactly this one statement. Called
-            // via `self` — see the field javadoc for why the proxy indirection is required.
-            self.revokeFamilyIndependently(storedToken.getFamilyId());
-            throw new BusinessException(HttpStatus.UNAUTHORIZED, "Refresh token has been revoked");
+            throw reuseDetected(storedToken);
+        }
+
+        // S6 (D11): serialise with unlink / reset-password / logout / account deletion, which all take the users row
+        // lock before deleting refresh tokens (lock order: users, then refresh_tokens). Without it a refresh racing a
+        // session end inserts a refresh token the end's deleteByUserId never saw.
+        var user = userRepository.findByIdForUpdate(storedToken.getUserId())
+                .orElseThrow(() -> new BusinessException(HttpStatus.UNAUTHORIZED, "User not found"));
+        // Re-read the token under PESSIMISTIC_WRITE with fresh state: a session end that ran first deleted it.
+        if (!refreshTokenRepository.refreshForUpdate(storedToken)) {
+            throw new BusinessException(HttpStatus.UNAUTHORIZED, "Refresh token not found");
+        }
+        if (storedToken.isRevoked()) {
+            // A concurrent refresh of the same token won the race: it is now a re-presented rotated token (AUTH-09).
+            throw reuseDetected(storedToken);
         }
 
         if (storedToken.getExpiresAt().isBefore(clock.instant())) {
@@ -510,9 +504,6 @@ public class AuthService {
 
         storedToken.revoke();
         refreshTokenRepository.save(storedToken);
-
-        var user = userRepository.findById(storedToken.getUserId())
-                .orElseThrow(() -> new BusinessException(HttpStatus.UNAUTHORIZED, "User not found"));
 
         if (!user.isActive()) {
             throw new BusinessException(HttpStatus.UNAUTHORIZED, "Refresh token not found");
@@ -524,9 +515,35 @@ public class AuthService {
         }
 
         // The replacement token inherits this chain's familyId — see
-        // AuthResponseBuilder#buildAuthResponse(User, UUID) — so reuse detection above can
+        // AuthResponseBuilder#buildAuthResponse(User, UUID) — so reuse detection can
         // trace and revoke the whole chain, not just whichever single token gets replayed.
         return authResponseBuilder.buildAuthResponse(user, storedToken.getFamilyId());
+    }
+
+    /** AUTH-09 reuse detection: revokes the whole family in its own transaction, then yields the 401 to throw. */
+    private BusinessException reuseDetected(RefreshToken storedToken) {
+        // Reuse detection: an already-revoked refresh token being presented again means
+        // this rotation chain has been compromised — either the token was stolen and both
+        // the legitimate holder and an attacker have rotated from it, or it is a straight
+        // replay after the legitimate holder already rotated. Either way, a single-token
+        // revoke is not enough: the attacker may be holding a later, still-valid token from
+        // the same chain. Revoke every token in the family so the whole chain is dead.
+        //
+        // Must commit independently of this method's own transaction: refresh() is
+        // @Transactional with default rollback rules, and the very next line throws a
+        // BusinessException (a RuntimeException) to return the 401. That marks THIS
+        // transaction rollback-only, so if the revoke ran inside it, Spring's
+        // TransactionInterceptor would roll the bulk UPDATE back before commit — the
+        // caller still gets a 401, but every sibling token in the family silently
+        // survives (including one an attacker may have already rotated to), making the
+        // whole feature a no-op. Deliberately NOT `noRollbackFor = BusinessException.class`
+        // on refresh(): that would also spare rollback for any OTHER BusinessException
+        // thrown later in this method (expired token, inactive/unverified user), which
+        // is a correctness hazard unrelated to reuse detection. A dedicated REQUIRES_NEW
+        // method scopes the no-rollback behaviour to exactly this one statement. Called
+        // via `self` — see the field javadoc for why the proxy indirection is required.
+        self.revokeFamilyIndependently(storedToken.getFamilyId());
+        return new BusinessException(HttpStatus.UNAUTHORIZED, "Refresh token has been revoked");
     }
 
     /**
@@ -650,6 +667,8 @@ public class AuthService {
      */
     @Transactional
     public void logout(UUID userId, String accessToken) {
+        // S6 (D11): the users row lock first, so a refresh racing this logout cannot insert a token deleteByUserId misses.
+        userRepository.findByIdForUpdate(userId);
         refreshTokenRepository.deleteByUserId(userId);
         denylistAccessToken(accessToken);
     }

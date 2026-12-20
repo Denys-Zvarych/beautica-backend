@@ -48,6 +48,22 @@ class SecurityNoticePushCopyTest {
     }
 
     @Test
+    @DisplayName("B673 (AUTH-118): the password-reset push carries no e-mail even when unlinkActions is populated")
+    void should_renderNoEmail_when_passwordResetHasUnlinkActions() {
+        var params = NotificationParams.passwordResetNotice(java.util.List.of(
+                com.beautica.notification.inapp.dto.UnlinkAction.of(
+                        com.beautica.auth.social.SocialProvider.GOOGLE, "o***@gmail.com")));
+
+        String title = PushCopy.title(InAppNotificationType.SECURITY_PASSWORD_RESET, true);
+        String body = PushCopy.body(InAppNotificationType.SECURITY_PASSWORD_RESET, true, params);
+
+        assertThat(title).isEqualTo(SecurityNoticeExpectedCopy.PUSH_TITLE_PASSWORD)
+                .doesNotContain("@").doesNotContain("o***");
+        assertThat(body).isEqualTo(SecurityNoticeExpectedCopy.PUSH_BODY_PASSWORD)
+                .doesNotContain("@").doesNotContain("o***").doesNotContain("gmail");
+    }
+
+    @Test
     @DisplayName("an identity-linked push reads «Додано спосіб входу» + the support line, never the provider email (D14, NTF-D01)")
     void should_renderIdentityLinkedNotice_when_providerLinked() {
         var params = NotificationParams.securityNotice("Google o***@gmail.com");

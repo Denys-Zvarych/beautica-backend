@@ -19,7 +19,13 @@ public class SocialAuthException extends BusinessException {
         /** D16 / AUTH-99 — the provider account is already linked to an account. */
         IDENTITY_IN_USE(HttpStatus.CONFLICT, "This sign-in method is already linked to an account"),
         /** D16 / AUTH-99 — the account already has an identity of this provider. */
-        IDENTITY_ALREADY_LINKED(HttpStatus.CONFLICT, "This account already has a sign-in method of this provider");
+        IDENTITY_ALREADY_LINKED(HttpStatus.CONFLICT, "This account already has a sign-in method of this provider"),
+        /** B673 (D2, D17) — a provider ID token that failed verification on a SIGNED-IN route: 400, never 401. */
+        SOCIAL_TOKEN_INVALID(HttpStatus.BAD_REQUEST, "Invalid sign-in token"),
+        /** B673 (D3, AUTH-106, D11) — unlinking would leave the account with no sign-in method. */
+        LAST_SIGN_IN_METHOD(HttpStatus.CONFLICT, "The last sign-in method cannot be removed"),
+        /** B673 (D10) — the account has no identity of the requested provider. */
+        IDENTITY_NOT_FOUND(HttpStatus.NOT_FOUND, "This sign-in method is not linked to the account");
 
         private final HttpStatus status;
         private final String clientMessage;

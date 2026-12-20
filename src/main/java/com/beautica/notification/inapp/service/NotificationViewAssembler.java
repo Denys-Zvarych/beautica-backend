@@ -1,6 +1,8 @@
 package com.beautica.notification.inapp.service;
 
 import com.beautica.auth.Role;
+import com.beautica.auth.social.UserIdentity;
+import com.beautica.auth.social.UserIdentityRepository;
 import com.beautica.booking.domain.BookingClosureRule;
 import com.beautica.booking.entity.Booking;
 import com.beautica.booking.repository.BookingRepository;
@@ -11,6 +13,8 @@ import com.beautica.notification.inapp.dto.NotificationParams;
 import com.beautica.notification.inapp.dto.NotificationResponse;
 import com.beautica.notification.inapp.dto.NotificationTarget;
 import com.beautica.notification.inapp.dto.TargetKind;
+import com.beautica.notification.inapp.dto.UnlinkAction;
+import com.beautica.common.util.ContactMask;
 import com.beautica.notification.inapp.entity.InAppNotification;
 import com.beautica.notification.inapp.entity.InAppNotificationType;
 import com.beautica.notification.service.BookingVisit;
@@ -91,6 +95,7 @@ public class NotificationViewAssembler {
     private final ServiceTypeSuggestionRepository suggestionRepository;
     private final AuthorizationService authorizationService;
     private final Clock clock;
+    private final UserIdentityRepository identityRepository;
 
     /**
      * Everything the resolution needs that does NOT depend on who is looking: the live booking graph,
@@ -99,7 +104,7 @@ public class NotificationViewAssembler {
     private record Hydrated(
             Map<UUID, Booking> bookingsById, Map<UUID, BookingVisit> visitsByAppointment,
             Map<UUID, User> subjectsById, Set<UUID> reviewedBookingIds,
-            RequestDecisions requestDecisions) {
+            RequestDecisions requestDecisions, Map<UUID, List<UserIdentity>> identitiesByRecipient) {
     }
 
     /**
@@ -203,7 +208,24 @@ public class NotificationViewAssembler {
                 : Set.copyOf(reviewRepository.findReviewedBookingIds(List.copyOf(reviewRequestedBookingIds)));
 
         return new Hydrated(bookingsById, visitsByAppointment, subjectsById, reviewedBookingIds,
-                hydrateRequestDecisions(rows));
+                hydrateRequestDecisions(rows), hydrateResetIdentities(rows));
+    }
+
+    /**
+     * B673 (D9): the identities still linked to the recipients of the page's password-reset notices — ONE statement for
+     * the whole page, none when the page has no such row. Read live: the in-app actions only offer a provider that can
+     * still be unlinked.
+     */
+    private Map<UUID, List<UserIdentity>> hydrateResetIdentities(List<InAppNotification> rows) {
+        Set<UUID> recipients = rows.stream()
+                .filter(r -> r.getType() == InAppNotificationType.SECURITY_PASSWORD_RESET)
+                .map(InAppNotification::getRecipientUserId)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (recipients.isEmpty()) {
+            return Map.of();
+        }
+        return identityRepository.findAllByUserIdIn(recipients).stream()
+                .collect(Collectors.groupingBy(UserIdentity::getUserId));
     }
 
     private RequestDecisions hydrateRequestDecisions(List<InAppNotification> rows) {
@@ -291,7 +313,7 @@ public class NotificationViewAssembler {
             return resolveModerationOutcome(row);
         }
         if (row.getType().isSecurityNotice()) {
-            return resolveSecurityNotice(row);
+            return resolveSecurityNotice(row, hydrated.identitiesByRecipient());
         }
         if (row.getType() == InAppNotificationType.INVITE_ACCEPTED) {
             return resolveInviteAccepted(row, actorId, actorRole, hydrated.subjectsById(), facts);
@@ -325,7 +347,13 @@ public class NotificationViewAssembler {
      * none and yields null params (the password-reset notice, which never has one, keeps params with no value).
      * Target is always NONE.
      */
-    private static NotificationResponse resolveSecurityNotice(InAppNotification row) {
+    private static NotificationResponse resolveSecurityNotice(
+            InAppNotification row, Map<UUID, List<UserIdentity>> identitiesByRecipient) {
+        if (row.getType() == InAppNotificationType.SECURITY_PASSWORD_RESET) {
+            return new NotificationResponse(row.getId(), row.getType(), row.getCreatedAt(), row.getReadAt() != null,
+                    NotificationTarget.none(null), NotificationParams.passwordResetNotice(
+                            unlinkActions(identitiesByRecipient.getOrDefault(row.getRecipientUserId(), List.of()))));
+        }
         String masked = row.getMaskedContact();
         // AUTH-D26 (a): the password-reset notice never carries a value, yet its copy is complete — params stay non-null
         // so the push renders the notice text instead of the lost-access generic body.
@@ -333,6 +361,14 @@ public class NotificationViewAssembler {
                 ? null : NotificationParams.securityNotice(masked);
         return new NotificationResponse(row.getId(), row.getType(), row.getCreatedAt(), row.getReadAt() != null,
                 NotificationTarget.none(null), params);
+    }
+
+    /** B673 (D9): one action per still-linked provider, in provider order, each with the masked provider email. */
+    private static List<UnlinkAction> unlinkActions(List<UserIdentity> identities) {
+        return identities.stream()
+                .sorted(java.util.Comparator.comparing(UserIdentity::getProvider))
+                .map(identity -> UnlinkAction.of(identity.getProvider(), ContactMask.email(identity.getEmail())))
+                .toList();
     }
 
     // ── phase 372: category-request / service-type-suggestion decisions ─────────────────────────

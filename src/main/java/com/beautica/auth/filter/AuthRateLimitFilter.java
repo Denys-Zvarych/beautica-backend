@@ -72,6 +72,10 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     private static final String SOCIAL_REGISTER_PATH = "/api/v1/auth/social/register";
     private static final String SOCIAL_LINK_LOGIN_PATH = "/api/v1/auth/social/link-login";
     private static final int SOCIAL_SIGNIN_RETRY_AFTER_SECONDS = 900;
+    // B673 (D8, S5) — the identity link / unlink POSTs are limited ONLY post-JWT, per (account, network), in
+    // BookingRateLimitFilter; there is no pre-JWT per-IP bucket (unauthenticated POSTs could drain it). The matcher below
+    // is shared with that filter.
+    private static final String IDENTITIES_PATH_PREFIX = "/api/v1/users/me/identities/";
     private static final String REFRESH_PATH = "/api/v1/auth/refresh";
     private static final String VERIFY_EMAIL_PATH = "/api/v1/auth/verify-email";
     private static final String RESEND_VERIFICATION_PATH = "/api/v1/auth/resend-verification";
@@ -1263,6 +1267,14 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
                                         RateLimitConfig.SOCIAL_SIGNIN_WINDOW)
                                 .build())
                         .build());
+    }
+
+    /**
+     * B673 (D8, S5): POST under {@code /api/v1/users/me/identities/} (link, unlink) — the route
+     * {@code BookingRateLimitFilter} throttles post-JWT, matched on the normalised path.
+     */
+    public static boolean isIdentityWrite(String method, String path) {
+        return HttpMethod.POST.matches(method) && path != null && path.startsWith(IDENTITIES_PATH_PREFIX);
     }
 
     /** Default-capacity phase 407 bucket cache for the public (test) constructor; same shape as RateLimitConfig. */

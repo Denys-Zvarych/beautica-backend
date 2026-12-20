@@ -1,5 +1,6 @@
 package com.beautica.config;
 
+import com.beautica.auth.filter.ClientIpResolver;
 import com.beautica.booking.filter.BookingRateLimitFilter;
 import com.beautica.booking.service.ScheduleOverrideConflictService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -630,6 +631,14 @@ public class RateLimitConfig {
     public static final Duration SOCIAL_SIGNIN_WINDOW = Duration.ofMinutes(15);
     public static final long SOCIAL_SIGNIN_BUCKET_CACHE_SIZE = DEFAULT_BUCKET_CACHE_SIZE;
 
+    /**
+     * B673 (D8, S1, S5) — {@code POST /users/me/identities/**} (link, unlink): 10 per 15 min per (account, client
+     * network), in {@code BookingRateLimitFilter} (post-JWT) only.
+     */
+    public static final long IDENTITY_WRITE_CAPACITY = 10;
+    public static final Duration IDENTITY_WRITE_WINDOW = Duration.ofMinutes(15);
+    public static final long IDENTITY_WRITE_BUCKET_CACHE_SIZE = DEFAULT_BUCKET_CACHE_SIZE;
+
     // Per-IP cap for POST /api/v1/book/otp/send (15-minute window). Every successful
     // request dispatches an SMS via Turbosms — a billable, outbound-quota / SMS-bomb
     // surface — so this is the IP-layer defence that complements the per-phone rate
@@ -1025,6 +1034,13 @@ public class RateLimitConfig {
     public LoadingCache<String, Bucket> clientNoteWriteBuckets(ObjectProvider<TimeMeter> timeMeter) {
         return portfolioBuckets(clientNoteWriteCapacity, Duration.ofMinutes(clientNoteWriteRefillMinutes),
                 timeMeter.getIfAvailable(() -> TimeMeter.SYSTEM_NANOTIME));
+    }
+
+    /** B673 (D8, S1): per-(account, network) bucket of the identity link / unlink POSTs, consumed by {@link BookingRateLimitFilter}. */
+    @Bean
+    public LoadingCache<String, Bucket> identityWriteUserBuckets() {
+        return bucketCache(DEFAULT_BUCKET_CACHE_SIZE, IDENTITY_WRITE_WINDOW.plus(EVICTION_GRACE),
+                IDENTITY_WRITE_CAPACITY, IDENTITY_WRITE_WINDOW);
     }
 
     /** Phase 618 (MED-52): per-IP backstop for portfolio add/delete, consumed by {@code AuthRateLimitFilter}. */
@@ -1580,7 +1596,8 @@ public class RateLimitConfig {
      */
     @Bean
     public BookingRateLimitFilter bookingRateLimitFilter(ObjectMapper objectMapper,
-                                                        ObjectProvider<TimeMeter> portfolioTimeMeter) {
+                                                        ObjectProvider<TimeMeter> portfolioTimeMeter,
+                                                        ClientIpResolver clientIpResolver) {
         // Direct call (not a LoadingCache<String, Bucket> parameter): this class declares many
         // beans of that exact generic type, so injecting by type would be ambiguous and resolve
         // only by lucky parameter-name matching. @Configuration is CGLIB-proxied, so this returns
@@ -1592,7 +1609,7 @@ public class RateLimitConfig {
                 salonBoardReadBuckets(), notificationFeedBuckets(), catalogueBrowsePrincipalBuckets(),
                 catalogueBrowseBuckets(), catalogueBrowseAuthenticatedIpBuckets(), bookingLinkMutationBuckets(),
                 providerClientReadBuckets(), favoritesReadBuckets(), portfolioUploadUserBuckets(portfolioTimeMeter),
-                clientNoteWriteBuckets(portfolioTimeMeter), objectMapper);
+                clientNoteWriteBuckets(portfolioTimeMeter), identityWriteUserBuckets(), clientIpResolver, objectMapper);
     }
 
     /**
