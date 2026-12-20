@@ -47,7 +47,15 @@ public class JwtTokenProvider {
     }
 
     public String generateAccessToken(UUID userId, String email, Role role) {
-        var now = Date.from(clock.instant());
+        return generateAccessToken(userId, email, role, clock.instant());
+    }
+
+    /**
+     * Same token with an explicit {@code iat} (I5): the unlink issues the caller's fresh pair with the stamp rounded up
+     * to a whole second, so the {@code tokens_valid_after} comparison accepts it. {@code exp} = {@code issuedAt} + TTL.
+     */
+    public String generateAccessToken(UUID userId, String email, Role role, Instant issuedAt) {
+        var now = Date.from(issuedAt);
         var expiry = new Date(now.getTime() + accessTokenExpirationMs);
 
         return Jwts.builder()

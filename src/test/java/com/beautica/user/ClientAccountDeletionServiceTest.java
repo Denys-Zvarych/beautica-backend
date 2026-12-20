@@ -109,6 +109,9 @@ class ClientAccountDeletionServiceTest {
     @Mock
     private com.beautica.clientnote.service.ClientNoteService clientNoteService;
 
+    @Mock
+    private AccountIdentityCleanup accountIdentityCleanup;
+
     @InjectMocks
     private ClientAccountDeletionService service;
 

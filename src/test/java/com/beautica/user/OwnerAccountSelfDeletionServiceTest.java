@@ -48,6 +48,7 @@ class OwnerAccountSelfDeletionServiceTest {
     @Mock private StaffAccountDisposalService staffAccountDisposalService;
     @Mock private AuthService authService;
     @Mock private AccountBlobPurgeRegistrar accountBlobPurgeRegistrar;
+    @Mock private AccountIdentityCleanup accountIdentityCleanup;
 
     private OwnerAccountSelfDeletionService service;
     private final UUID ownerId = UUID.randomUUID();
@@ -56,7 +57,7 @@ class OwnerAccountSelfDeletionServiceTest {
     void setUp() {
         service = new OwnerAccountSelfDeletionService(salonService, salonRepository, masterRepository,
                 mediaRepository, notificationOutboxService, staffAccountDisposalService, authService,
-                accountBlobPurgeRegistrar);
+                accountBlobPurgeRegistrar, accountIdentityCleanup);
     }
 
     @Test
@@ -108,7 +109,7 @@ class OwnerAccountSelfDeletionServiceTest {
                 .isEqualTo(OwnerAccountDeletionBlockedException.Code.OWNER_SALON_HAS_STAFF);
 
         verifyNoInteractions(notificationOutboxService, staffAccountDisposalService, authService,
-                accountBlobPurgeRegistrar);
+                accountBlobPurgeRegistrar, accountIdentityCleanup);
         verify(salonService, never()).detachDeactivatedSalonsForOwnerDeletion(any());
     }
 
@@ -127,7 +128,7 @@ class OwnerAccountSelfDeletionServiceTest {
         service.deleteOwnAccount(ownerId, "token");
 
         InOrder order = inOrder(salonService, notificationOutboxService, staffAccountDisposalService, authService,
-                accountBlobPurgeRegistrar);
+                accountBlobPurgeRegistrar, accountIdentityCleanup);
         order.verify(salonService).lockOwnerForCreate(ownerId);
         order.verify(notificationOutboxService).discardPendingInvitesForOwnerSalons(ownerId);
         order.verify(salonService).detachDeactivatedSalonsForOwnerDeletion(ownerId);

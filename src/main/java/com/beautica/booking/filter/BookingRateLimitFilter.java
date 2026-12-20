@@ -2,6 +2,7 @@ package com.beautica.booking.filter;
 
 import com.beautica.auth.Role;
 import com.beautica.auth.filter.AuthRateLimitFilter;
+import com.beautica.auth.filter.ClientIpResolver;
 import com.beautica.common.ApiResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.benmanes.caffeine.cache.LoadingCache;
@@ -114,6 +115,8 @@ import java.util.UUID;
  *   <li><b>{@code clientNoteWriteBuckets}:</b> the four client-note writes (text PUT, note DELETE, photo POST, photo DELETE under {@code /api/v1/bookings/{id}/client-note}),
  *   phase 622 (D12): 30 burst per user id, greedy refill over 15 minutes (one per 30 s); the per-IP backstop is the
  *   portfolio one in {@code AuthRateLimitFilter}. Same 429 writer as the portfolio bucket.</li>
+ *   <li><b>{@code identityWriteUserBuckets}:</b> the identity link / unlink POSTs under
+ *   {@code /api/v1/users/me/identities/} (B673, D8): 10 per 15 min per (user id, client network /64) (S1, S5); there is no per-IP twin. Same 429 writer as the portfolio bucket.</li>
  *   <li><b>{@code catalogueBrowsePrincipalBuckets}:</b> the {@code permitAll} catalogue-browse and
  *   public-profile GETs ({@code /salons/{id}}, {@code /salons/{id}/masters},
  *   {@code /salons/{id}/services}, {@code /masters/{id}}, {@code /masters/by-salon/{id}},
@@ -375,6 +378,8 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
     private final LoadingCache<String, Bucket> favoritesReadBuckets;
     private final LoadingCache<String, Bucket> portfolioUploadUserBuckets;
     private final LoadingCache<String, Bucket> clientNoteWriteBuckets;
+    private final LoadingCache<String, Bucket> identityWriteUserBuckets;
+    private final ClientIpResolver clientIpResolver;
     private final ObjectMapper objectMapper;
 
     public BookingRateLimitFilter(
@@ -394,7 +399,11 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
             LoadingCache<String, Bucket> favoritesReadBuckets,
             LoadingCache<String, Bucket> portfolioUploadUserBuckets,
             LoadingCache<String, Bucket> clientNoteWriteBuckets,
+            LoadingCache<String, Bucket> identityWriteUserBuckets,
+            ClientIpResolver clientIpResolver,
             ObjectMapper objectMapper) {
+        this.identityWriteUserBuckets = identityWriteUserBuckets;
+        this.clientIpResolver = clientIpResolver;
         this.portfolioUploadUserBuckets = portfolioUploadUserBuckets;
         this.clientNoteWriteBuckets = clientNoteWriteBuckets;
         this.bookingWriteBuckets = bookingWriteBuckets;
@@ -429,6 +438,13 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
         }
         if (isClientNoteWrite(request)) {
             applyClientNoteWriteLimit(request, response, filterChain);
+            return;
+        }
+        if (AuthRateLimitFilter.isIdentityWrite(request.getMethod(), resolveMatchPath(request))) {
+            // B673 (D8, S1, S5): the ONLY identity limit, post-JWT, keyed (account, network): a session holder on another
+            // network cannot drain the owner's budget. No pre-JWT per-IP bucket exists, so unauthenticated POSTs never
+            // count here.
+            applyGreedyUserLimit(identityWriteUserBuckets, request, response, filterChain, identityBucketKey(request));
             return;
         }
         BucketRoute route = selectRoute(request);
@@ -476,6 +492,11 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
         applyGreedyUserLimit(clientNoteWriteBuckets, request, response, filterChain);
     }
 
+    /** The caller's network: IPv6 /64 or IPv4, the same key the AUTH-08 login lockout uses. */
+    private String identityBucketKey(HttpServletRequest request) {
+        return ClientIpResolver.prefixKey(clientIpResolver.resolve(request));
+    }
+
     private boolean isPortfolioWrite(HttpServletRequest request) {
         String method = request.getMethod();
         return (HttpMethod.POST.matches(method) || HttpMethod.DELETE.matches(method))
@@ -493,12 +514,21 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
             LoadingCache<String, Bucket> buckets, HttpServletRequest request, HttpServletResponse response,
             FilterChain filterChain)
             throws ServletException, IOException {
+        applyGreedyUserLimit(buckets, request, response, filterChain, null);
+    }
+
+    /** {@code keySuffix} (nullable) narrows the bucket key to {@code <userId>:<keySuffix>}; null keeps {@code <userId>}. */
+    private void applyGreedyUserLimit(
+            LoadingCache<String, Bucket> buckets, HttpServletRequest request, HttpServletResponse response,
+            FilterChain filterChain, String keySuffix)
+            throws ServletException, IOException {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (!(auth != null && auth.getDetails() instanceof UUID userId)) {
             filterChain.doFilter(request, response);
             return;
         }
-        ConsumptionProbe probe = buckets.get(userId.toString()).tryConsumeAndReturnRemaining(1L);
+        String key = keySuffix == null ? userId.toString() : userId + ":" + keySuffix;
+        ConsumptionProbe probe = buckets.get(key).tryConsumeAndReturnRemaining(1L);
         if (probe.isConsumed()) {
             filterChain.doFilter(request, response);
         } else {

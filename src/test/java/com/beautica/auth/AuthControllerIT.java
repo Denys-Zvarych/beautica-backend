@@ -210,6 +210,23 @@ class AuthControllerIT extends AbstractIntegrationTest {
     }
 
     @Test
+    @DisplayName("should return 401 (never 500) when the login password attempt is 100 characters — over BCrypt's 72 bytes (AUTH-08)")
+    void should_return401_when_loginPasswordExceedsBcryptLimit() {
+        var email = "long.password@beautica.com";
+        restTemplate.postForEntity("/api/v1/auth/register",
+                new RegisterRequest(email, "Mypassword1", SelfRegistrationRole.CLIENT, "Test", "User", "+380501234567", null),
+                String.class);
+        verifyEmailInDb(email);
+
+        ResponseEntity<String> response = restTemplate.postForEntity(
+                "/api/v1/auth/login",
+                new LoginRequest(email, "A1" + "b".repeat(98)),
+                String.class);
+
+        assertThat(response.getStatusCode()).as(response.getBody()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
     @DisplayName("should return 200 with a new rotated token pair when refresh token is valid")
     void should_return200WithNewTokenPair_when_refreshWithValidToken() throws Exception {
         var email = "refresh.user@beautica.com";

@@ -165,6 +165,12 @@ public class InAppPushDispatcher {
         putIfPresent(data, "bookingId", target.bookingId());
         putIfPresent(data, "appointmentId", target.appointmentId());
         putIfPresent(data, "salonId", target.salonId());
+        // B673 (D9, AUTH-118): the password-reset notice's one-tap «Це не я — відключити» per still-linked provider, as a
+        // comma-separated provider list (the app opens /settings/sign-in-methods?unlink=<PROVIDER>); additive key.
+        if (view.params() != null && view.params().unlinkActions() != null && !view.params().unlinkActions().isEmpty()) {
+            data.put("unlinkProviders", view.params().unlinkActions().stream()
+                    .map(action -> action.provider().name()).collect(java.util.stream.Collectors.joining(",")));
+        }
         return data;
     }
 

@@ -102,6 +102,20 @@ class ContactChangedEmailTest {
     }
 
     @Test
+    @DisplayName("D9 (AUTH-118): a reset email lists every masked provider and points at «Вхід і безпека», with no unlink link and no code")
+    void should_renderProvidersWithoutActionLink_when_passwordResetWithLinkedIdentities() throws Exception {
+        // exactly what ContactChangeNotifier#linkedProvidersLine passes for a user with Google (email) + Apple (no email)
+        service.sendContactChangedEmail("olena@beautica.test", ContactChangeKind.PASSWORD,
+                "Google o***@gmail.com, Apple ***");
+
+        String html = renderedHtml();
+        assertThat(html).contains("Google o***@gmail.com").contains("Apple ***").contains("Вхід і безпека")
+                .doesNotContain("?unlink=").doesNotContain("Це не я — відключити").doesNotContain("unlink=")
+                .doesNotContain("href=")
+                .doesNotContainPattern("\\b\\d{6}\\b");
+    }
+
+    @Test
     @DisplayName("an identity-linked email carries the linked subject, provider + masked email, the time, and both pointers (D14)")
     void should_renderProviderMaskAndPointers_when_identityLinked() throws Exception {
         service.sendContactChangedEmail("olena@beautica.test", ContactChangeKind.IDENTITY_LINKED,

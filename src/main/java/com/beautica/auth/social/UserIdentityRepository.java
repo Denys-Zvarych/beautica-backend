@@ -19,6 +19,12 @@ public interface UserIdentityRepository extends JpaRepository<UserIdentity, UUID
 
     long countByUserId(UUID userId);
 
+    /** B673 — the caller's identity of {@code provider} (at most one: {@code ux_user_identity_user_provider}). */
+    Optional<UserIdentity> findByUserIdAndProvider(UUID userId, SocialProvider provider);
+
+    /** B673 (D9) — the linked identities of the recipients of a page of feed rows; at most 2 per user. */
+    List<UserIdentity> findAllByUserIdIn(java.util.Collection<UUID> userIds);
+
     /** B672 (D16) — the account already has an identity of {@code provider} (fast path before the unique index). */
     boolean existsByUserIdAndProvider(UUID userId, SocialProvider provider);
 }

@@ -1,9 +1,11 @@
 package com.beautica.user.security;
 
 import com.beautica.auth.LoginFailureLimiter;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
+import java.time.Clock;
 import java.util.UUID;
 
 /**
@@ -27,10 +29,22 @@ public class CurrentPasswordCheck {
 
     private final PasswordEncoder passwordEncoder;
     private final LoginFailureLimiter failureLimiter;
+    /**
+     * S1: a SECOND, separately bounded limiter (production defaults) for the scoped keys of the identity step-up, so an
+     * identity-key flood cannot evict AUTH-D19 entries and AUTH-D19 failures never refuse an identity step-up.
+     */
+    private final LoginFailureLimiter scopedFailureLimiter;
 
-    public CurrentPasswordCheck(PasswordEncoder passwordEncoder, LoginFailureLimiter failureLimiter) {
+    @Autowired
+    public CurrentPasswordCheck(PasswordEncoder passwordEncoder, LoginFailureLimiter failureLimiter, Clock clock) {
+        this(passwordEncoder, failureLimiter, new LoginFailureLimiter(clock));
+    }
+
+    CurrentPasswordCheck(PasswordEncoder passwordEncoder, LoginFailureLimiter failureLimiter,
+                         LoginFailureLimiter scopedFailureLimiter) {
         this.passwordEncoder = passwordEncoder;
         this.failureLimiter = failureLimiter;
+        this.scopedFailureLimiter = scopedFailureLimiter;
     }
 
     /**
@@ -40,14 +54,25 @@ public class CurrentPasswordCheck {
      * @return {@code true} only for the correct password on an account that is not locked out
      */
     public boolean verify(UUID userId, String passwordHash, String rawPassword) {
-        String key = KEY_PREFIX + userId;
-        if (!failureLimiter.tryAcquireAccountAttempt(key)) {
+        return check(failureLimiter, KEY_PREFIX + userId, passwordHash, rawPassword);
+    }
+
+    /**
+     * S1: the same check counted in the separate scoped limiter under {@code lockoutKey} (the identity step-up uses
+     * {@code identity-step-up:<userId>:<network>}). Neither reads nor feeds the AUTH-D19 lockout of {@link #verify}.
+     */
+    public boolean verifyScoped(String lockoutKey, String passwordHash, String rawPassword) {
+        return check(scopedFailureLimiter, lockoutKey, passwordHash, rawPassword);
+    }
+
+    private boolean check(LoginFailureLimiter limiter, String key, String passwordHash, String rawPassword) {
+        if (!limiter.tryAcquireAccountAttempt(key)) {
             return false;
         }
         boolean matches = rawPassword != null && !rawPassword.isEmpty() && passwordHash != null
                 && passwordEncoder.matches(rawPassword, passwordHash);
         if (matches) {
-            failureLimiter.resetAccount(key);
+            limiter.resetAccount(key);
         }
         return matches;
     }

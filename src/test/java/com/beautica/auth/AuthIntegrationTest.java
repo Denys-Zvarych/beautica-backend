@@ -304,6 +304,19 @@ class AuthIntegrationTest extends AbstractIntegrationTest {
         }
 
         @Test
+        @DisplayName("returns 400 (never 500) when password is 73 UTF-8 bytes — BCrypt's limit is 72 (AUTH-11)")
+        void should_return400_when_password73Bytes() {
+            registeredEmail = null;
+            var request = new RegisterRequest(
+                    "bytes73@beautica.test", "A1" + "b".repeat(71), SelfRegistrationRole.CLIENT, TEST_FIRST, TEST_LAST, TEST_PHONE, null);
+
+            var response = post(request);
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+            assertThat(response.getBody().success()).isFalse();
+        }
+
+        @Test
         @DisplayName("returns 400 when password is blank")
         void should_return400_when_passwordIsBlank() {
             registeredEmail = null;

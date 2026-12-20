@@ -21,7 +21,7 @@ import jakarta.validation.constraints.Size;
  *       now minted by {@code PasswordResetOtpProcessor} only after OTP verification, not
  *       handed out directly by {@code forgot-password}.</li>
  *   <li>{@code newPassword}: {@code @NotBlank} + {@code @StrongPassword} — the SAME shared
- *       policy implementation applied to {@link RegisterRequest#password()} (length 8–128 +
+ *       policy implementation applied to {@link RegisterRequest#password()} (length 8 to 72 characters (72 UTF-8 bytes max) +
  *       common-password denylist), so a password that passed registration can always be set
  *       via the reset path and vice-versa.</li>
  * </ul>

@@ -51,6 +51,17 @@ public final class SecurityNoticeExpectedCopy {
     /** The recovery pointer of the identity notice email (B672 D14). */
     public static final String EMAIL_IDENTITY_FORGOT_POINTER = "«Забули пароль?»";
 
+    /** B673 (D9, AUTH-118) — the app route a reset notice's «Це не я — відключити» action opens; the provider name follows. */
+    public static final String UNLINK_ACTION_PATH_PREFIX = "/settings/sign-in-methods?unlink=";
+
+    /** B673 (D9) — the provider label the reset email's «linked providers» line starts with, for Google. */
+    public static final String RESET_EMAIL_PROVIDER_GOOGLE = "Google";
+
+    /** B673 (D9) — the unlink action's path for one provider ({@code /settings/sign-in-methods?unlink=GOOGLE}). */
+    public static String unlinkActionPath(String providerName) {
+        return UNLINK_ACTION_PATH_PREFIX + providerName;
+    }
+
     private SecurityNoticeExpectedCopy() {
     }
 

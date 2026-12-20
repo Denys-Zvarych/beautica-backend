@@ -75,6 +75,20 @@ public class ReauthCheck {
      *         provider's keys are unreachable
      */
     public Result verify(UUID userId, String passwordHash, String currentPassword, ReauthTokenDto reauthToken) {
+        return verifyInternal(userId, null, passwordHash, currentPassword, reauthToken);
+    }
+
+    /**
+     * S1: as {@link #verify}, but wrong passwords count in the separate scoped lockout under {@code lockoutKey}
+     * (identity step-up: {@code identity-step-up:<userId>:<network>}), never in the AUTH-D19 one.
+     */
+    public Result verifyScoped(UUID userId, String lockoutKey, String passwordHash, String currentPassword,
+                               ReauthTokenDto reauthToken) {
+        return verifyInternal(userId, lockoutKey, passwordHash, currentPassword, reauthToken);
+    }
+
+    private Result verifyInternal(UUID userId, String lockoutKey, String passwordHash, String currentPassword,
+                                  ReauthTokenDto reauthToken) {
         boolean hasPassword = passwordHash != null && !passwordHash.isBlank();
         if (!hasPassword && reauthToken != null) {
             return tokenAccepted(userId, reauthToken) ? Result.OK : Result.REAUTH_INVALID;
@@ -83,7 +97,10 @@ public class ReauthCheck {
         if (!hasPassword && !passwordSent) {
             return Result.REAUTH_INVALID;
         }
-        return currentPasswordCheck.verify(userId, passwordHash, currentPassword) ? Result.OK : Result.PASSWORD_INVALID;
+        boolean passwordOk = lockoutKey == null
+                ? currentPasswordCheck.verify(userId, passwordHash, currentPassword)
+                : currentPasswordCheck.verifyScoped(lockoutKey, passwordHash, currentPassword);
+        return passwordOk ? Result.OK : Result.PASSWORD_INVALID;
     }
 
     /** Only the password path — the under-lock re-check of an account that turned out to have a password. */

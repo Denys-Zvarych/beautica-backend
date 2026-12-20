@@ -128,7 +128,16 @@ public record UserProfileResponse(
         @Schema(types = {"string", "null"}, nullable = true, format = "date", description = "ISO date by which the "
                 + "phone must be confirmed by SMS: today for any account without a verified phone, null once "
                 + "verified.")
-        LocalDate phoneRequiredBy
+        LocalDate phoneRequiredBy,
+
+        /**
+         * B673 (D5, AUTH-107) — the account has a password ({@code users.password_hash} set). {@code false} for a
+         * social-only account: the app shows «Створити пароль» instead of «Змінити пароль». A boolean about the
+         * caller to themselves; never the hash, never copied onto a public DTO.
+         */
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "True when the account has a password; "
+                + "false for a social-only account (no password login until one is created).")
+        boolean hasPassword
 ) {
 
     // NOTE — there is deliberately NO `from(User)` convenience overload.
@@ -193,7 +202,8 @@ public record UserProfileResponse(
                 settlement == null ? null : settlement.hromadaNameUk(),
                 user.getAvatarUrl(),
                 user.isPhoneVerified(),
-                phoneRequiredBy
+                phoneRequiredBy,
+                user.hasPassword()
         );
     }
 }
