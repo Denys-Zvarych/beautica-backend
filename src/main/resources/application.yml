@@ -407,8 +407,20 @@ app:
       google:
         enabled: ${APP_AUTH_GOOGLE_ENABLED:false}
         client-id: ${APP_AUTH_GOOGLE_CLIENT_ID:}
+      # B674 — Apple built, OFF until the iOS launch (U-A1..U-A6). team-id set = "configured": notifications + the
+      # revocation job run even while enabled=false. enabled=true needs team-id, key-id, private-key (.p8 PEM) and
+      # client-ids (iOS bundle IDs); token-key (below) is then mandatory.
       apple:
         enabled: ${APP_AUTH_APPLE_ENABLED:false}
+        client-ids: ${APP_AUTH_APPLE_CLIENT_IDS:}
+        team-id: ${APP_AUTH_APPLE_TEAM_ID:}
+        key-id: ${APP_AUTH_APPLE_KEY_ID:}
+        private-key: ${APP_AUTH_APPLE_PRIVATE_KEY:}
+      # B674 D6 — Base64 32-byte AES key sealing Apple refresh tokens. Required when team-id is set or encrypted
+      # tokens exist (SocialTokenKeyGuard). Rotation: set key-version = old + 1, key = new, key-previous = old.
+      token-key: ${APP_AUTH_SOCIAL_TOKEN_KEY:}
+      token-key-previous: ${APP_AUTH_SOCIAL_TOKEN_KEY_PREVIOUS:}
+      token-key-version: ${APP_AUTH_SOCIAL_TOKEN_KEY_VERSION:1}
       max-token-age: 10m
       reauth-max-age: 5m
       ticket-ttl: 15m

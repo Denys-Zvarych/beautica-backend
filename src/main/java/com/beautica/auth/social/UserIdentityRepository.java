@@ -25,6 +25,9 @@ public interface UserIdentityRepository extends JpaRepository<UserIdentity, UUID
     /** B673 (D9) — the linked identities of the recipients of a page of feed rows; at most 2 per user. */
     List<UserIdentity> findAllByUserIdIn(java.util.Collection<UUID> userIds);
 
+    /** B674 (ruling M1) — the revocation job's grant-in-use check. */
+    boolean existsByProviderAndSubject(SocialProvider provider, String subject);
+
     /** B672 (D16) — the account already has an identity of {@code provider} (fast path before the unique index). */
     boolean existsByUserIdAndProvider(UUID userId, SocialProvider provider);
 }

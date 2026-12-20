@@ -85,7 +85,11 @@ public abstract class AbstractSocialAuthIT extends AbstractPhoneIdentityIT {
      * cold instead.
      */
     private void resetGoogleKeyCache() {
-        OidcSpec spec = (OidcSpec) ReflectionTestUtils.getField(googleTokenVerifier, "spec");
+        coldKeyCache((OidcSpec) ReflectionTestUtils.getField(googleTokenVerifier, "spec"));
+    }
+
+    /** B674: the same cold start for any provider's key cache (Apple's, in {@code AbstractAppleIT}). */
+    protected static void coldKeyCache(OidcSpec spec) {
         JwksKeyCache keys = spec.keys();
         keys.clearForTest();
         ReflectionTestUtils.setField(keys, "lastFetchAttempt", null);

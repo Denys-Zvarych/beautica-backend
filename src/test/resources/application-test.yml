@@ -36,6 +36,9 @@ app:
   auth:
     app-check:
       mode: "OFF"
+    social:
+      # B674 — test profile only: Base64 of 32 0x03 bytes (distinct from every other at-rest key on purpose).
+      token-key: AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=
   # Phase 382: explicit — the test profile never calls Cloudflare; ITs that exercise the verifier opt in.
   turnstile:
     enabled: false

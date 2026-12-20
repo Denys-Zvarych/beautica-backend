@@ -2,6 +2,7 @@ package com.beautica.auth.social;
 
 import com.beautica.auth.dto.AuthResponse;
 import com.beautica.auth.social.dto.IdentityResponse;
+import com.beautica.auth.social.dto.LinkAppleRequest;
 import com.beautica.auth.social.dto.LinkIdentityRequest;
 import com.beautica.auth.social.dto.UnlinkIdentityRequest;
 import com.beautica.auth.filter.ClientIpResolver;
@@ -61,6 +62,21 @@ public class IdentityController {
     public ResponseEntity<ApiResponse<IdentityResponse>> linkGoogle(
             @Valid @RequestBody LinkIdentityRequest request, Authentication authentication, HttpServletRequest http) {
         IdentityResponse linked = identityService.linkGoogle(
+                AuthenticationUtils.userId(authentication), networkKey(http), request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok(linked));
+    }
+
+    @Operation(summary = "Link Apple to my account",
+            description = "Needs identityToken, authorizationCode and rawNonce (from POST /auth/social/apple/nonce) plus "
+                    + "step-up: currentPassword when hasPassword, else reauthToken {provider, token}. 201; 400 data.code "
+                    + "SOCIAL_TOKEN_INVALID / CURRENT_PASSWORD_INVALID / REAUTH_INVALID (never 401); 403 "
+                    + "SOCIAL_PROVIDER_DISABLED; 409 IDENTITY_IN_USE / IDENTITY_ALREADY_LINKED; 429; 503. Sends the "
+                    + "security notice; does not end sessions.")
+    @PostMapping("/apple")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<ApiResponse<IdentityResponse>> linkApple(
+            @Valid @RequestBody LinkAppleRequest request, Authentication authentication, HttpServletRequest http) {
+        IdentityResponse linked = identityService.linkApple(
                 AuthenticationUtils.userId(authentication), networkKey(http), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok(linked));
     }

@@ -69,6 +69,10 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     // endpoint (a link-login is a password guess, exactly like a login).
     private static final String SOCIAL_GOOGLE_PATH = "/api/v1/auth/social/google";
     private static final String SOCIAL_APPLE_PATH = "/api/v1/auth/social/apple";
+    // B674 (D1, D8, R-BS17/R-BS18) — Apple nonce (20 / 15 min per client) and server-to-server notifications (120 / min per IP).
+    private static final String SOCIAL_APPLE_NONCE_PATH = "/api/v1/auth/social/apple/nonce";
+    private static final String APPLE_NOTIFICATIONS_PATH = "/api/v1/auth/apple/notifications";
+    private static final int APPLE_NOTIFICATION_RETRY_AFTER_SECONDS = 60;
     private static final String SOCIAL_REGISTER_PATH = "/api/v1/auth/social/register";
     private static final String SOCIAL_LINK_LOGIN_PATH = "/api/v1/auth/social/link-login";
     private static final int SOCIAL_SIGNIN_RETRY_AFTER_SECONDS = 900;
@@ -871,6 +875,12 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     // B672 (D9) — per-IPv6-/64 bucket of POST /auth/social/google|apple, capacity app.auth-limits.social-signin-ip-capacity.
     private final LoadingCache<String, Bucket> socialSignInBuckets;
 
+    // B674 (D1, D8) — Apple nonce and notification buckets, fixed capacities (RateLimitConfig.APPLE_*).
+    private final LoadingCache<String, Bucket> appleNonceBuckets = fixedBuckets(
+            RateLimitConfig.APPLE_NONCE_CAPACITY, RateLimitConfig.APPLE_NONCE_WINDOW);
+    private final LoadingCache<String, Bucket> appleNotificationBuckets = fixedBuckets(
+            RateLimitConfig.APPLE_NOTIFICATION_CAPACITY, RateLimitConfig.APPLE_NOTIFICATION_WINDOW);
+
     // Configured website-Worker secret for the info reads, or null when the feature is off (blank config).
     // A secret: never logged.
     private final String bookingInfoWorkerKey;
@@ -1251,6 +1261,17 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
                         .addLimit(BandwidthBuilder.builder()
                                 .capacity(capacity)
                                 .refillIntervally(capacity, MODERATION_ACTION_WINDOW)
+                                .build())
+                        .build());
+    }
+
+    /** B674: a per-client bucket cache of {@code capacity} per {@code window}. */
+    private static LoadingCache<String, Bucket> fixedBuckets(long capacity, java.time.Duration window) {
+        return Caffeine.newBuilder()
+                .maximumSize(RateLimitConfig.SOCIAL_SIGNIN_BUCKET_CACHE_SIZE)
+                .expireAfterAccess(window.plusMinutes(5))
+                .build(key -> Bucket.builder()
+                        .addLimit(BandwidthBuilder.builder().capacity(capacity).refillIntervally(capacity, window)
                                 .build())
                         .build());
     }
@@ -2009,6 +2030,14 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
 
         if (REGISTER_PATH.equals(path) || REGISTER_IM_PATH.equals(path) || SOCIAL_REGISTER_PATH.equals(path)) {
             cache = registerBuckets;
+        } else if (SOCIAL_APPLE_NONCE_PATH.equals(path)) {
+            applyRateLimit(request, response, filterChain, appleNonceBuckets,
+                    SOCIAL_SIGNIN_RETRY_AFTER_SECONDS, 1L, perIpv6Prefix(resolveBucketKey(request)));
+            return;
+        } else if (APPLE_NOTIFICATIONS_PATH.equals(path)) {
+            applyRateLimit(request, response, filterChain, appleNotificationBuckets,
+                    APPLE_NOTIFICATION_RETRY_AFTER_SECONDS);
+            return;
         } else if (SOCIAL_GOOGLE_PATH.equals(path) || SOCIAL_APPLE_PATH.equals(path)) {
             applyRateLimit(request, response, filterChain, socialSignInBuckets,
                     SOCIAL_SIGNIN_RETRY_AFTER_SECONDS, 1L, perIpv6Prefix(resolveBucketKey(request)));

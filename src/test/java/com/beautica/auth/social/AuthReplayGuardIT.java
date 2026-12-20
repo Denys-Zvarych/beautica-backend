@@ -30,7 +30,7 @@ class AuthReplayGuardIT extends AbstractIntegrationTest {
     private MutableTestClock clock;
 
     @org.springframework.boot.test.mock.mockito.MockBean
-    private ExpiredAppleTokenRevocationHook revocationHook;
+    private ProviderRevocationQueue revocationHook; // the real hook bean (B674); a mock keeps the batches observable
 
     private Instant inOneHour() {
         return clock.instant().plus(Duration.ofHours(1));
@@ -129,15 +129,15 @@ class AuthReplayGuardIT extends AbstractIntegrationTest {
     void should_batchExpiredAppleTokens() {
         for (int i = 0; i < 501; i++) {
             jdbcTemplate.update("INSERT INTO social_signup_ticket (id, token_hash, purpose, provider, subject, "
-                    + "apple_refresh_token_enc, expires_at, created_at) VALUES (?, ?, 'SIGNUP', 'APPLE', ?, ?, "
-                    + "?, now())", UUID.randomUUID(),
+                    + "apple_refresh_token_enc, apple_client_id, expires_at, created_at) VALUES (?, ?, 'SIGNUP', "
+                    + "'APPLE', ?, ?, 'com.beautica.app', ?, now())", UUID.randomUUID(),
                     String.format("%064x", i), "apple-" + i, new byte[]{1, 2, 3},
                     java.sql.Timestamp.from(clock.instant().minus(Duration.ofHours(1))));
         }
 
         cleanupJob.sweep();
 
-        org.mockito.ArgumentCaptor<java.util.List<byte[]>> batches = org.mockito.ArgumentCaptor.forClass(java.util.List.class);
+        org.mockito.ArgumentCaptor<java.util.List<ExpiredAppleTokenRevocationHook.ExpiredToken>> batches = org.mockito.ArgumentCaptor.forClass(java.util.List.class);
         org.mockito.Mockito.verify(revocationHook, org.mockito.Mockito.times(2)).enqueue(batches.capture());
         assertThat(batches.getAllValues()).extracting(java.util.List::size).containsExactly(500, 1);
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM social_signup_ticket", Integer.class)).isZero();

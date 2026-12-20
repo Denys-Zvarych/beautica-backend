@@ -61,6 +61,9 @@ public class UserIdentity {
     @Column(name = "apple_refresh_token_enc")
     private byte[] appleRefreshTokenEnc;
 
+    @Column(name = "apple_client_id", length = 255)
+    private String appleClientId;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -89,6 +92,29 @@ public class UserIdentity {
     public static UserIdentity link(UUID userId, SocialProvider provider, String subject, String email,
                                     boolean emailVerified, boolean privateEmail, Instant now) {
         return new UserIdentity(userId, provider, subject, email, emailVerified, privateEmail, now);
+    }
+
+    /** B674: as above, carrying the AES-GCM sealed Apple refresh token (AAD {@code APPLE|subject}); may be null. */
+    public static UserIdentity link(UUID userId, SocialProvider provider, String subject, String email,
+                                    boolean emailVerified, boolean privateEmail, byte[] appleRefreshTokenEnc,
+                                    String appleClientId, Instant now) {
+        UserIdentity identity = new UserIdentity(userId, provider, subject, email, emailVerified, privateEmail, now);
+        identity.appleRefreshTokenEnc = appleRefreshTokenEnc;
+        identity.appleClientId = appleClientId;
+        return identity;
+    }
+
+    /** B674 (D4): a fresh code exchange replaced the sealed refresh token. */
+    public void replaceAppleRefreshToken(byte[] sealedToken, String clientId, Instant now) {
+        this.appleRefreshTokenEnc = sealedToken;
+        this.appleClientId = clientId;
+        this.updatedAt = now;
+    }
+
+    /** B674 (D8): Apple's {@code email-disabled} / {@code email-enabled} event. */
+    public void setEmailRelayDisabled(boolean disabled, Instant now) {
+        this.emailRelayDisabled = disabled;
+        this.updatedAt = now;
     }
 
     /** Snapshot changed, or the last login stamp is an hour old or more — otherwise a sign-in writes no identity row. */
@@ -137,6 +163,15 @@ public class UserIdentity {
 
     public boolean isEmailRelayDisabled() {
         return emailRelayDisabled;
+    }
+
+    public String getAppleClientId() {
+        return appleClientId;
+    }
+
+    /** The sealed Apple refresh token (never log); null when none was stored. */
+    public byte[] getAppleRefreshTokenEnc() {
+        return appleRefreshTokenEnc;
     }
 
     public Instant getCreatedAt() {

@@ -86,6 +86,9 @@ app:
   auth:
     app-check:
       mode: ${APP_AUTH_APP_CHECK_MODE:OFF}
+    social:
+      # B674 — local dev only (committed on purpose; the prod profiles never read this file). Base64 of 32 0x04 bytes.
+      token-key: ${APP_AUTH_SOCIAL_TOKEN_KEY:BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=}
   jwt:
     secret: ${JWT_SECRET}
     access-token-expiration: 3600000      # 1 hour in ms

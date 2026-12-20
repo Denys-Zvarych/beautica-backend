@@ -4,6 +4,8 @@ import com.beautica.auth.AuthResponseBuilder;
 import com.beautica.auth.TokensValidAfterCache;
 import com.beautica.auth.dto.AuthResponse;
 import com.beautica.auth.social.dto.IdentityResponse;
+import com.beautica.auth.social.apple.AppleSignInService;
+import com.beautica.auth.social.dto.LinkAppleRequest;
 import com.beautica.auth.social.dto.LinkIdentityRequest;
 import com.beautica.auth.social.dto.UnlinkIdentityRequest;
 import com.beautica.common.exception.NotFoundException;
@@ -53,6 +55,8 @@ public class IdentityService {
     private final UserRepository userRepository;
     private final SocialProviderGate gate;
     private final GoogleTokenVerifier googleTokenVerifier;
+    private final AppleSignInService appleSignInService;
+    private final ProviderRevocationQueue revocationQueue;
     private final AuthReplayGuard replayGuard;
     private final ReauthCheck reauthCheck;
     private final SocialIdentityLinker identityLinker;
@@ -65,6 +69,7 @@ public class IdentityService {
 
     public IdentityService(UserIdentityRepository identityRepository, UserRepository userRepository,
                            SocialProviderGate gate, GoogleTokenVerifier googleTokenVerifier,
+                           AppleSignInService appleSignInService, ProviderRevocationQueue revocationQueue,
                            AuthReplayGuard replayGuard, ReauthCheck reauthCheck, SocialIdentityLinker identityLinker,
                            ContactChangeNotifier contactChangeNotifier, AuthResponseBuilder authResponseBuilder,
                            RefreshTokenRepository refreshTokenRepository, TokensValidAfterCache tokensValidAfterCache,
@@ -73,6 +78,8 @@ public class IdentityService {
         this.userRepository = userRepository;
         this.gate = gate;
         this.googleTokenVerifier = googleTokenVerifier;
+        this.appleSignInService = appleSignInService;
+        this.revocationQueue = revocationQueue;
         this.replayGuard = replayGuard;
         this.reauthCheck = reauthCheck;
         this.identityLinker = identityLinker;
@@ -109,7 +116,38 @@ public class IdentityService {
         requireStepUp(userId, network, row.passwordHash(), request.currentPassword(), request.reauthToken());
         SocialProfile profile = verifyGoogleToken(request.idToken());
         String preReadHash = row.passwordHash();
-        return tx.execute(status -> linkLocked(userId, preReadHash, request.idToken(), profile));
+        return tx.execute(status -> linkLocked(userId, preReadHash, request.idToken(), ReplayGuardKind.GOOGLE_ID_TOKEN,
+                profile, SocialSignInExtras.NONE));
+    }
+
+    /**
+     * B674 (AUTH-105, AUTH-109) — links Apple to the caller: the Google shape plus the server nonce and the code
+     * exchange ({@link AppleSignInService#prepare}). Same errors as {@link #linkGoogle}; the Apple verifier's 401 is a
+     * 400 {@code SOCIAL_TOKEN_INVALID} here.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public IdentityResponse linkApple(UUID userId, String network, LinkAppleRequest request) {
+        gate.requireEnabled(SocialProvider.APPLE);
+        CurrentPasswordRow row = readStepUpBasis(userId);
+        requireStepUp(userId, network, row.passwordHash(), request.currentPassword(), request.reauthToken());
+        AppleSignInService.Prepared prepared = prepareApple(request);
+        String preReadHash = row.passwordHash();
+        try {
+            return tx.execute(status -> linkLocked(userId, preReadHash, request.identityToken(),
+                    ReplayGuardKind.APPLE_ID_TOKEN, prepared.profile(), prepared.extras()));
+        } catch (RuntimeException e) {
+            appleSignInService.discard(prepared);
+            throw e;
+        }
+    }
+
+    private AppleSignInService.Prepared prepareApple(LinkAppleRequest request) {
+        try {
+            return appleSignInService.prepare(request.identityToken(), request.authorizationCode(),
+                    request.rawNonce(), null, null);
+        } catch (SocialTokenInvalidException e) {
+            throw new SocialAuthException(SocialAuthException.Code.SOCIAL_TOKEN_INVALID);
+        }
     }
 
     /**
@@ -134,13 +172,14 @@ public class IdentityService {
         return tx.execute(status -> unlinkLocked(userId, provider, preReadHash));
     }
 
-    private IdentityResponse linkLocked(UUID userId, String preReadHash, String idToken, SocialProfile profile) {
+    private IdentityResponse linkLocked(UUID userId, String preReadHash, String idToken, ReplayGuardKind guard,
+                                        SocialProfile profile, SocialSignInExtras extras) {
         User user = lockUser(userId);
         assertStepUpBasisUnchanged(user, preReadHash);
-        if (!replayGuard.firstUse(ReplayGuardKind.GOOGLE_ID_TOKEN, idToken, profile.replayGuardExpiry())) {
+        if (!replayGuard.firstUse(guard, idToken, profile.replayGuardExpiry())) {
             throw new SocialAuthException(SocialAuthException.Code.SOCIAL_TOKEN_INVALID);
         }
-        UserIdentity identity = identityLinker.link(userId, profile);
+        UserIdentity identity = identityLinker.link(userId, profile, extras);
         contactChangeNotifier.identityLinked(user, identity.getProvider(), identity.getEmail());
         return IdentityResponse.from(identity);
     }
@@ -154,6 +193,7 @@ public class IdentityService {
         if (methods <= 1) {
             throw new SocialAuthException(SocialAuthException.Code.LAST_SIGN_IN_METHOD);
         }
+        revocationQueue.enqueueForIdentity(identity); // D7: same transaction; a failure to queue never blocks the unlink
         identityRepository.delete(identity);
         identityRepository.flush();
         // I5: full-precision stamp (an old token minted in the same wall-second is rejected). The caller's fresh access

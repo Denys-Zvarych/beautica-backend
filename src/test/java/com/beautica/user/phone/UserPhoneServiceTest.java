@@ -72,6 +72,7 @@ class UserPhoneServiceTest {
         service = new UserPhoneService(phoneOtpService, userRepository, userProfileCacheEvictor,
                 new com.beautica.user.security.ReauthCheck(new CurrentPasswordCheck(encoder, new LoginFailureLimiter(clock), clock),
                 org.mockito.Mockito.mock(com.beautica.auth.social.GoogleTokenVerifier.class),
+                org.mockito.Mockito.mock(com.beautica.auth.social.apple.AppleTokenVerifier.class),
                 org.mockito.Mockito.mock(com.beautica.auth.social.UserIdentityRepository.class),
                 org.mockito.Mockito.mock(com.beautica.auth.social.AuthReplayGuard.class)), contactChangeNotifier,
                 clientPhoneAttachService,

@@ -58,15 +58,26 @@ public class SocialSignInService {
      */
     @Transactional
     public SocialSignInResponse signIn(SocialProfile profile, String rawToken, ReplayGuardKind guard) {
+        return signIn(profile, rawToken, guard, SocialSignInExtras.NONE);
+    }
+
+    /**
+     * B674: as above for Apple — the relay flag and the sealed refresh token ride on the ticket / the linked identity.
+     * A private-relay address never matches an account email (it is not a mailbox the user typed).
+     */
+    @Transactional
+    public SocialSignInResponse signIn(SocialProfile profile, String rawToken, ReplayGuardKind guard,
+                                       SocialSignInExtras extras) {
         if (!replayGuard.firstUse(guard, rawToken, profile.replayGuardExpiry())) {
             throw new SocialTokenInvalidException();
         }
         Optional<UserIdentity> linked = identityRepository.findByProviderAndSubject(profile.provider(),
                 profile.subject());
-        return linked.isPresent() ? signInLinked(linked.get(), profile) : newIdentityOutcome(profile);
+        return linked.isPresent() ? signInLinked(linked.get(), profile, extras) : newIdentityOutcome(profile, extras);
     }
 
-    private SocialSignInResponse signInLinked(UserIdentity identity, SocialProfile profile) {
+    private SocialSignInResponse signInLinked(UserIdentity identity, SocialProfile profile,
+                                              SocialSignInExtras extras) {
         User user = userRepository.findById(identity.getUserId()).orElseThrow(SocialTokenInvalidException::new);
         if (!user.isActive()) {
             throw new InvalidCredentialsException();
@@ -76,14 +87,19 @@ public class SocialSignInService {
         if (identity.needsLoginRecord(profile.email(), profile.emailVerified(), now)) {
             identity.recordLogin(profile.email(), profile.emailVerified(), now);
         }
+        if (extras.refreshTokenEnc() != null) {
+            // The old token is intentionally NOT revoked: Apple's revoke ends the whole authorization, which would kill
+            // the grant the new token was just issued under (ruling, B674 replaceAppleRefreshToken INFO).
+            identity.replaceAppleRefreshToken(extras.refreshTokenEnc(), extras.appleClientId(), now);
+        }
         AuthResponse auth = authResponseBuilder.buildAuthResponse(user);
         return SocialSignInResponse.signedIn(auth);
     }
 
-    private SocialSignInResponse newIdentityOutcome(SocialProfile profile) {
-        SocialTicketIdentity identity = SocialTicketIdentity.of(profile);
+    private SocialSignInResponse newIdentityOutcome(SocialProfile profile, SocialSignInExtras extras) {
+        SocialTicketIdentity identity = SocialTicketIdentity.of(profile, extras);
         String maskedEmail = ContactMask.email(profile.email());
-        Optional<User> match = confirmedAccountWithEmail(profile);
+        Optional<User> match = extras.privateEmail() ? Optional.empty() : confirmedAccountWithEmail(profile);
         if (match.isPresent()) {
             String ticket = ticketService.issueAccountExists(identity, match.get().getId());
             return SocialSignInResponse.accountExists(ticket, maskedEmail);

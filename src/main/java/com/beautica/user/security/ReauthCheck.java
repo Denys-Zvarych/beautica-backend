@@ -8,6 +8,7 @@ import com.beautica.auth.social.SocialProvider;
 import com.beautica.auth.social.SocialTokenInvalidException;
 import com.beautica.auth.social.UserIdentity;
 import com.beautica.auth.social.UserIdentityRepository;
+import com.beautica.auth.social.apple.AppleTokenVerifier;
 import com.beautica.auth.social.dto.ReauthTokenDto;
 import com.beautica.common.exception.VerificationException;
 import org.springframework.stereotype.Component;
@@ -26,7 +27,8 @@ import java.util.UUID;
  *       (replay guard, expiry {@code exp + skew}); anything else is {@link Result#REAUTH_INVALID} (400
  *       {@code REAUTH_INVALID}). A no-password account sending a password gets {@code PASSWORD_INVALID} (D7).</li>
  * </ul>
- * The provider flag deliberately does NOT gate this (AUTH-119). A JWKS outage is a 503 (AUTH-120), not a refusal.
+ * The provider flag deliberately does NOT gate this (AUTH-119; B674: an Apple token is verified with the Apple verifier,
+ * replay kind {@code APPLE_ID_TOKEN}, even while Apple is switched off). A JWKS outage is a 503 (AUTH-120), not a refusal.
  * Call it BEFORE any row lock: the token check may fetch the provider's keys over the network.
  */
 @Component
@@ -56,13 +58,16 @@ public class ReauthCheck {
 
     private final CurrentPasswordCheck currentPasswordCheck;
     private final GoogleTokenVerifier googleTokenVerifier;
+    private final AppleTokenVerifier appleTokenVerifier;
     private final UserIdentityRepository identityRepository;
     private final AuthReplayGuard replayGuard;
 
     public ReauthCheck(CurrentPasswordCheck currentPasswordCheck, GoogleTokenVerifier googleTokenVerifier,
-                       UserIdentityRepository identityRepository, AuthReplayGuard replayGuard) {
+                       AppleTokenVerifier appleTokenVerifier, UserIdentityRepository identityRepository,
+                       AuthReplayGuard replayGuard) {
         this.currentPasswordCheck = currentPasswordCheck;
         this.googleTokenVerifier = googleTokenVerifier;
+        this.appleTokenVerifier = appleTokenVerifier;
         this.identityRepository = identityRepository;
         this.replayGuard = replayGuard;
     }
@@ -114,7 +119,7 @@ public class ReauthCheck {
         try {
             profile = switch (provider) {
                 case GOOGLE -> googleTokenVerifier.verifyForReauth(reauthToken.token());
-                case APPLE -> throw new SocialTokenInvalidException(); // verifier ships with B674
+                case APPLE -> appleTokenVerifier.verifyForReauth(reauthToken.token());
             };
         } catch (SocialTokenInvalidException e) {
             return false;

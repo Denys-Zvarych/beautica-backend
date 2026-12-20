@@ -21,6 +21,7 @@ public final class OidcSpec {
     private final String expectedNonce;
     private final Clock clock;
     private final JwtParser parser;
+    private final boolean subjectRequired;
 
     /**
      * @param issuers       accepted {@code iss} values
@@ -33,11 +34,12 @@ public final class OidcSpec {
     public OidcSpec(Set<String> issuers, JwksKeyCache keys, String audience, Duration maxAge, String expectedNonce,
                     Clock clock) {
         this(Set.copyOf(issuers), keys, audience, maxAge, expectedNonce, clock,
-                OidcIdTokenVerifier.newParser(keys, clock));
+                OidcIdTokenVerifier.newParser(keys, clock), true);
     }
 
     private OidcSpec(Set<String> issuers, JwksKeyCache keys, String audience, Duration maxAge, String expectedNonce,
-                     Clock clock, JwtParser parser) {
+                     Clock clock, JwtParser parser, boolean subjectRequired) {
+        this.subjectRequired = subjectRequired;
         this.issuers = issuers;
         this.keys = keys;
         this.audience = audience;
@@ -49,12 +51,20 @@ public final class OidcSpec {
 
     /** Same provider, a required nonce; reuses the already-built parser. */
     public OidcSpec withExpectedNonce(String nonce) {
-        return new OidcSpec(issuers, keys, audience, maxAge, nonce, clock, parser);
+        return new OidcSpec(issuers, keys, audience, maxAge, nonce, clock, parser, subjectRequired);
     }
 
     /** Same provider and parser, a different {@code iat} freshness limit (the AUTH-108 step-up window). */
     public OidcSpec withMaxAge(Duration newMaxAge) {
-        return new OidcSpec(issuers, keys, audience, newMaxAge, expectedNonce, clock, parser);
+        return new OidcSpec(issuers, keys, audience, newMaxAge, expectedNonce, clock, parser, subjectRequired);
+    }
+
+    /**
+     * B674 (D8): same provider and parser for a JWT that has no top-level {@code sub} (Apple's server-to-server
+     * notification carries the subject inside its {@code events} claim); everything else is still required.
+     */
+    public OidcSpec withoutRequiredSubject() {
+        return new OidcSpec(issuers, keys, audience, maxAge, expectedNonce, clock, parser, false);
     }
 
     public Set<String> issuers() {
@@ -79,6 +89,10 @@ public final class OidcSpec {
 
     public Clock clock() {
         return clock;
+    }
+
+    boolean subjectRequired() {
+        return subjectRequired;
     }
 
     JwtParser parser() {

@@ -49,10 +49,16 @@ public class SocialIdentityLinker {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public UserIdentity link(UUID userId, SocialProfile profile) {
+        return link(userId, profile, SocialSignInExtras.NONE);
+    }
+
+    /** B674: the Settings link of Apple — the relay flag and the sealed refresh token of the code exchange. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public UserIdentity link(UUID userId, SocialProfile profile, SocialSignInExtras extras) {
         assertFree(userId, profile.provider(), profile.subject());
         Instant now = clock.instant();
         UserIdentity identity = UserIdentity.link(userId, profile.provider(), profile.subject(), profile.email(),
-                profile.emailVerified(), false, now);
+                profile.emailVerified(), extras.privateEmail(), extras.refreshTokenEnc(), extras.appleClientId(), now);
         identity.recordLogin(profile.email(), profile.emailVerified(), now);
         return saveClaiming(identity);
     }
@@ -74,7 +80,7 @@ public class SocialIdentityLinker {
     public UserIdentity linkNewUser(UUID userId, SocialSignupTicket ticket) {
         Instant now = clock.instant();
         UserIdentity identity = UserIdentity.link(userId, ticket.getProvider(), ticket.getSubject(), ticket.getEmail(),
-                ticket.isEmailVerified(), ticket.isPrivateEmail(), now);
+                ticket.isEmailVerified(), ticket.isPrivateEmail(), ticket.getAppleRefreshTokenEnc(), ticket.getAppleClientId(), now);
         identity.recordLogin(ticket.getEmail(), ticket.isEmailVerified(), now);
         return saveClaiming(identity);
     }

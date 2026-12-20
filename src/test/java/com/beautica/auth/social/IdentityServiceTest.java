@@ -53,6 +53,8 @@ class IdentityServiceTest {
     @Mock private UserRepository userRepository;
     @Mock private SocialProviderGate gate;
     @Mock private GoogleTokenVerifier googleTokenVerifier;
+    @Mock private com.beautica.auth.social.apple.AppleSignInService appleSignInService;
+    @Mock private ProviderRevocationQueue revocationQueue;
     @Mock private AuthReplayGuard replayGuard;
     @Mock private ReauthCheck reauthCheck;
     @Mock private SocialIdentityLinker identityLinker;
@@ -68,7 +70,8 @@ class IdentityServiceTest {
     @BeforeEach
     void setUp() {
         Clock clock = Clock.fixed(Instant.parse("2026-12-20T10:00:00.500Z"), ZoneOffset.UTC);
-        service = new IdentityService(identityRepository, userRepository, gate, googleTokenVerifier, replayGuard,
+        service = new IdentityService(identityRepository, userRepository, gate, googleTokenVerifier,
+                appleSignInService, revocationQueue, replayGuard,
                 reauthCheck, identityLinker, contactChangeNotifier, authResponseBuilder, refreshTokenRepository,
                 tokensValidAfterCache, clock, txManager);
         when(reauthCheck.verifyScoped(any(), anyString(), any(), any(), any())).thenReturn(ReauthCheck.Result.OK);
@@ -101,7 +104,7 @@ class IdentityServiceTest {
                 .isInstanceOfSatisfying(VerificationException.class,
                         e -> assertThat(e.getCode()).isEqualTo(VerificationException.Code.CURRENT_PASSWORD_INVALID));
 
-        verify(identityLinker, never()).link(any(UUID.class), any(SocialProfile.class));
+        verify(identityLinker, never()).link(any(UUID.class), any(SocialProfile.class), any(SocialSignInExtras.class));
         verifyNoInteractions(contactChangeNotifier);
     }
 
@@ -141,13 +144,13 @@ class IdentityServiceTest {
         googleTokenVerifies();
         when(replayGuard.firstUse(any(), anyString(), any())).thenReturn(true);
         UserIdentity identity = mock(UserIdentity.class);
-        when(identityLinker.link(eq(USER_ID), any(SocialProfile.class))).thenReturn(identity);
+        when(identityLinker.link(eq(USER_ID), any(SocialProfile.class), any(SocialSignInExtras.class))).thenReturn(identity);
         when(identity.getProvider()).thenReturn(SocialProvider.GOOGLE);
         when(identity.getEmail()).thenReturn("a@gmail.com");
 
         service.linkGoogle(USER_ID, NETWORK, new LinkIdentityRequest("idt", "pw", null));
 
-        verify(identityLinker).link(eq(USER_ID), any(SocialProfile.class));
+        verify(identityLinker).link(eq(USER_ID), any(SocialProfile.class), any(SocialSignInExtras.class));
         verify(contactChangeNotifier).identityLinked(lockedUser, SocialProvider.GOOGLE, "a@gmail.com");
     }
 
