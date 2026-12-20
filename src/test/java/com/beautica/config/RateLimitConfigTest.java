@@ -1,5 +1,6 @@
 package com.beautica.config;
 
+import com.beautica.auth.filter.ClientIpResolver;
 import com.beautica.booking.service.ScheduleOverrideConflictService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.benmanes.caffeine.cache.LoadingCache;
@@ -341,6 +342,7 @@ class RateLimitConfigTest {
         new ApplicationContextRunner()
                 .withInitializer(ctx -> ctx.getEnvironment().getPropertySources().addFirst(yml))
                 .withBean(ObjectMapper.class, ObjectMapper::new)
+                .withBean(ClientIpResolver.class, () -> new ClientIpResolver(ClientIpProperties.trustingForwardedHeaders()))
                 .withUserConfiguration(RateLimitConfig.class)
                 .run(ctx -> {
                     // The key each @Value actually reads must be PRESENT in the yml: a renamed key would silently
