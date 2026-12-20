@@ -15,6 +15,7 @@ import org.springframework.web.client.RestClient;
 
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.util.concurrent.CancellationException;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
@@ -34,6 +35,11 @@ class SmsClubBalanceClientTest {
     private static final Duration READ_TIMEOUT = Duration.ofSeconds(5);
     /** Only the timeout test uses this; the stub delays 3s, so it fires deterministically. */
     private static final Duration SHORT_READ_TIMEOUT = Duration.ofMillis(300);
+    /**
+     * R1 "parse is fast" bound. Expanding a 1e999999999 BigDecimal takes minutes or OOMs, so 5s still catches it,
+     * while a loaded CI runner can no longer trip a warm fetch + parse past it (1s did, under CPU load).
+     */
+    private static final Duration PARSE_BOUND = Duration.ofSeconds(5);
 
     private WireMockServer wireMock;
     private SmsClubBalanceClient client;
@@ -53,7 +59,7 @@ class SmsClubBalanceClientTest {
         return new SmsClubBalanceClient(RestClient.builder(), props);
     }
 
-    /** Pays the cold-start cost (class loading, connection) outside the 1s "parse is fast" bound. */
+    /** Pays the cold-start cost (class loading, connection) outside the {@link #PARSE_BOUND} "parse is fast" bound. */
     private void warmUp() {
         stub(200, "{\"success_request\":{\"info\":{\"money\":\"1\"}}}");
         client.fetch();
@@ -161,6 +167,21 @@ class SmsClubBalanceClientTest {
         assertThat(result).isEqualTo(new Failed("timeout", null));
     }
 
+    @Test
+    @DisplayName("the read-timeout race's bare CancellationException is Failed(timeout), never internal")
+    void should_returnTimeout_when_readTimeoutCancelSurfacesAsBareCancellation() {
+        SmsClubProperties props = new SmsClubProperties();
+        props.setToken(TOKEN);
+        props.setBalanceUrl(wireMock.baseUrl() + PATH);
+        RestClient.Builder cancelling = RestClient.builder().requestInterceptor((request, body, execution) -> {
+            throw new CancellationException();
+        });
+
+        BalanceResult result = new SmsClubBalanceClient(cancelling, props).fetch();
+
+        assertThat(result).isEqualTo(new Failed("timeout", null));
+    }
+
     @ParameterizedTest(name = "money text ''{0}'' is unparseable, fast")
     @ValueSource(strings = {"1e999999999", "1e-999999999", "123456789012345678901234567890123"})
     @DisplayName("R1: an extreme exponent or an oversized money text is Failed(unparseable) without a huge BigDecimal")
@@ -168,7 +189,7 @@ class SmsClubBalanceClientTest {
         warmUp();
         stub(200, "{\"success_request\":{\"info\":{\"money\":\"" + money + "\"}}}");
 
-        BalanceResult result = assertTimeoutPreemptively(Duration.ofSeconds(1), () -> client.fetch());
+        BalanceResult result = assertTimeoutPreemptively(PARSE_BOUND, () -> client.fetch());
 
         assertThat(result).isEqualTo(new Failed("unparseable", null));
     }
@@ -179,7 +200,7 @@ class SmsClubBalanceClientTest {
         warmUp();
         stub(200, "{\"success_request\":{\"info\":{\"money\":1e999999999}}}");
 
-        BalanceResult result = assertTimeoutPreemptively(Duration.ofSeconds(1), () -> client.fetch());
+        BalanceResult result = assertTimeoutPreemptively(PARSE_BOUND, () -> client.fetch());
 
         assertThat(result).isEqualTo(new Failed("unparseable", null));
     }
