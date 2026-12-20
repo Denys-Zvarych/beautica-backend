@@ -21,6 +21,8 @@ CREATE INDEX ix_pending_provider_revocation_next ON pending_provider_revocation 
 -- DV1: the client ID (bundle ID) the Apple refresh token was issued to, from the verified token's `aud`. Revocation
 -- must use it (Apple /auth/revoke client_id and client_secret `sub`), not whichever client ID is configured first.
 -- Nullable: no row carries a token yet (the flag has been off since V278), the CHECK is the real invariant.
+-- non-destructive
+-- both CHECKs are on apple_client_id, added NULL in this file; apple_refresh_token_enc was never written before B674, so no row or old-release write can violate them
 ALTER TABLE user_identity
   ADD COLUMN apple_client_id VARCHAR(255),
   ADD CONSTRAINT ck_user_identity_apple_client_id
