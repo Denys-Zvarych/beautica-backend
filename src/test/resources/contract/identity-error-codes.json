@@ -18,5 +18,6 @@
   {"code": "PHONE_CHANGE_REQUIRES_OTP", "status": 400, "family": "identity"},
   {"code": "PHONE_NOT_UA_MOBILE", "status": 400, "family": "identity"},
   {"code": "PHONE_NOT_VERIFIED", "status": 409, "family": "identity"},
+  {"code": "REAUTH_INVALID", "status": 400, "family": "verification"},
   {"code": "REGISTRATION_TICKET_INVALID", "status": 400, "family": "identity"}
 ]

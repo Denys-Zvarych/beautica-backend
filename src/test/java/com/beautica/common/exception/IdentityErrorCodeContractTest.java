@@ -56,6 +56,7 @@ class IdentityErrorCodeContractTest {
             new Entry("CODE_EXPIRED", 400, "verification"),
             new Entry("ALREADY_VERIFIED", 400, "verification"),
             new Entry("CURRENT_PASSWORD_INVALID", 400, "verification"),
+            new Entry("REAUTH_INVALID", 400, "verification"),
             // EmailNotVerifiedException — login of a legacy account without a verified identity
             new Entry("EMAIL_NOT_VERIFIED", 403, "login"),
             // InviteTokenException.Code — default statuses (accept's INVITE_NOT_FOUND overrides to 404)

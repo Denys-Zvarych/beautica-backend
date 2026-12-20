@@ -340,15 +340,17 @@ class BookingNoteVisibilityIT extends AbstractIntegrationTest {
                 .hasSize(1);
         String maskedCheckDef = maskedContactChecks.get(0);
         assertThat(maskedCheckDef)
-                .as("the CHECK allows masked_contact only on the two SECURITY_* types, and only masked")
+                .as("the CHECK allows masked_contact only on the four SECURITY_* types, and only masked")
                 .contains("masked_contact IS NULL")
                 .contains("'SECURITY_PHONE_CHANGED'")
                 .contains("'SECURITY_EMAIL_CHANGED'")
+                .contains("'SECURITY_IDENTITY_LINKED'")
+                .contains("'SECURITY_IDENTITY_UNLINKED'")
                 .contains("'***'");
         assertThat(maskedCheckDef.split("'", -1).length / 2)
-                .as("CHECK names exactly the 2 SECURITY_* types + the '***' mask marker — no booking type "
+                .as("CHECK names exactly the 4 SECURITY_* types + the '***' mask marker — no booking type "
                         + "can ever carry masked_contact")
-                .isEqualTo(3);
+                .isEqualTo(5);
 
         // moderated_target_type (V219) is exempt above ONLY because a validated CHECK pins it to the
         // ReportTargetType literals — prove that here so the exemption can never admit free text.
