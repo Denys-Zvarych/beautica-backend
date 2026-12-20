@@ -42,7 +42,7 @@ public class IdentityController {
     private final IdentityService identityService;
     private final ClientIpResolver clientIpResolver;
 
-    @Operation(summary = "List my linked sign-in providers",
+    @Operation(operationId = "listIdentities", summary = "List my linked sign-in providers",
             description = "200: the caller's identities, each with the MASKED provider email. The password is not "
                     + "listed here: see hasPassword on GET /users/me.")
     @GetMapping
@@ -51,7 +51,7 @@ public class IdentityController {
         return ApiResponse.ok(identityService.list(AuthenticationUtils.userId(authentication)));
     }
 
-    @Operation(summary = "Link Google to my account",
+    @Operation(operationId = "linkGoogleIdentity", summary = "Link Google to my account",
             description = "Needs idToken (a fresh Google ID token) plus step-up: currentPassword when hasPassword, "
                     + "else reauthToken {provider, token}. 201; 400 data.code SOCIAL_TOKEN_INVALID / "
                     + "CURRENT_PASSWORD_INVALID / REAUTH_INVALID (never 401); 403 SOCIAL_PROVIDER_DISABLED; "
@@ -66,7 +66,7 @@ public class IdentityController {
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok(linked));
     }
 
-    @Operation(summary = "Link Apple to my account",
+    @Operation(operationId = "linkAppleIdentity", summary = "Link Apple to my account",
             description = "Needs identityToken, authorizationCode and rawNonce (from POST /auth/social/apple/nonce) plus "
                     + "step-up: currentPassword when hasPassword, else reauthToken {provider, token}. 201; 400 data.code "
                     + "SOCIAL_TOKEN_INVALID / CURRENT_PASSWORD_INVALID / REAUTH_INVALID (never 401); 403 "
@@ -81,7 +81,7 @@ public class IdentityController {
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok(linked));
     }
 
-    @Operation(summary = "Unlink a sign-in provider",
+    @Operation(operationId = "unlinkIdentity", summary = "Unlink a sign-in provider",
             description = "Needs step-up: currentPassword when hasPassword, else reauthToken. Ends EVERY session of the "
                     + "account and returns a fresh AuthResponse for the calling device. 200; 400 data.code "
                     + "CURRENT_PASSWORD_INVALID / REAUTH_INVALID; 404 IDENTITY_NOT_FOUND (or an unknown provider "

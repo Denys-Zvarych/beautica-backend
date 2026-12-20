@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/api/v1/auth/social/apple")
-@Tag(name = "Social sign-in", description = "Sign in with Apple (public, off until the iOS launch)")
+@Tag(name = "Social sign-in", description = "Sign in with Google or Apple (public)")
 public class AppleAuthController {
 
     private final SocialProviderGate gate;
@@ -37,7 +37,7 @@ public class AppleAuthController {
         this.signInService = signInService;
     }
 
-    @Operation(summary = "Issue an Apple sign-in nonce",
+    @Operation(operationId = "appleNonce", summary = "Issue an Apple sign-in nonce",
             description = "200 {nonce, expiresAt}: give Apple sha256-hex(nonce), post the raw nonce back. Single use, "
                     + "10 min. 403 SOCIAL_PROVIDER_DISABLED; 429.")
     @PostMapping("/nonce")
@@ -47,7 +47,7 @@ public class AppleAuthController {
         return ResponseEntity.ok(ApiResponse.ok(new AppleNonceResponse(issued.nonce(), issued.expiresAt())));
     }
 
-    @Operation(summary = "Continue with Apple",
+    @Operation(operationId = "appleSignIn", summary = "Continue with Apple",
             description = "Same outcomes as /auth/social/google. 401 SOCIAL_TOKEN_INVALID (bad, stale or replayed "
                     + "token; missing, unknown, expired or reused nonce); 403 SOCIAL_PROVIDER_DISABLED; 503 "
                     + "SOCIAL_PROVIDER_UNAVAILABLE; 429.")
