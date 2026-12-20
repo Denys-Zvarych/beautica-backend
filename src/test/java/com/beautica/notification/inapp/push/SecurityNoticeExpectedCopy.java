@@ -57,6 +57,12 @@ public final class SecurityNoticeExpectedCopy {
     /** B673 (D9) — the provider label the reset email's «linked providers» line starts with, for Google. */
     public static final String RESET_EMAIL_PROVIDER_GOOGLE = "Google";
 
+    /** B673 (D9) — the provider label the reset email's «linked providers» line uses for Apple. */
+    public static final String RESET_EMAIL_PROVIDER_APPLE = "Apple";
+
+    /** B673 (D9) — the Settings section name the reset email's unlink hint points to (the bare section, not the identity-notice «Налаштування — …» pointer). */
+    public static final String RESET_EMAIL_SETTINGS_SECTION = "Вхід і безпека";
+
     /** B673 (D9) — the unlink action's path for one provider ({@code /settings/sign-in-methods?unlink=GOOGLE}). */
     public static String unlinkActionPath(String providerName) {
         return UNLINK_ACTION_PATH_PREFIX + providerName;
