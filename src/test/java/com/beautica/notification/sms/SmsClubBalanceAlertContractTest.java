@@ -44,6 +44,11 @@ class SmsClubBalanceAlertContractTest {
     private static final String TOKEN = "qa-balance-secret-token-7f3a";
     private static final String PATH = "/sms/balance";
     private static final String OK_BODY = "{\"success_request\":{\"info\":{\"money\":\"%s\",\"currency\":\"UAH\"}}}";
+    /** Generous so a cold JVM / loaded CI runner never turns a normal stubbed response into a timeout. */
+    private static final Duration READ_TIMEOUT = Duration.ofSeconds(5);
+    /** Only the slow-provider test uses this; its stub delays 10x longer, so the timeout always fires first. */
+    private static final Duration SHORT_READ_TIMEOUT = Duration.ofMillis(300);
+    private static final int SLOW_PROVIDER_DELAY_MS = 3000;
 
     private WireMockServer wireMock;
     private SmsClubProperties props;
@@ -59,7 +64,7 @@ class SmsClubBalanceAlertContractTest {
         props = new SmsClubProperties();
         props.setToken(TOKEN);
         props.setBalanceUrl(wireMock.baseUrl() + PATH);
-        props.setReadTimeout(Duration.ofMillis(300));
+        props.setReadTimeout(READ_TIMEOUT);
         monitor = new SmsClubBalanceMonitor(new SmsClubBalanceClient(RestClient.builder(), props), props);
 
         rootLogger = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
@@ -138,10 +143,13 @@ class SmsClubBalanceAlertContractTest {
     @Test
     @DisplayName("a response slower than the read timeout logs balance_check_failed cause=timeout, no token")
     void should_logCheckFailedTimeout_when_providerIsSlow() {
-        wireMock.stubFor(post(urlEqualTo(PATH)).willReturn(aResponse().withStatus(200).withFixedDelay(1500)
-                .withBody(String.format(OK_BODY, "1000"))));
+        wireMock.stubFor(post(urlEqualTo(PATH)).willReturn(aResponse().withStatus(200)
+                .withFixedDelay(SLOW_PROVIDER_DELAY_MS).withBody(String.format(OK_BODY, "1000"))));
+        props.setReadTimeout(SHORT_READ_TIMEOUT);
+        SmsClubBalanceMonitor shortTimeout = new SmsClubBalanceMonitor(
+                new SmsClubBalanceClient(RestClient.builder(), props), props);
 
-        monitor.check();
+        shortTimeout.check();
 
         List<ILoggingEvent> errors = events(Level.ERROR);
         assertThat(errors).hasSize(1);

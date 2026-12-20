@@ -15,6 +15,7 @@ import org.springframework.web.client.RestClientResponseException;
 
 import java.math.BigDecimal;
 import java.util.Locale;
+import java.util.concurrent.CancellationException;
 
 /**
  * Phase 669 — reads the SMSClub account balance ({@code POST /sms/balance}, same Bearer token as sends).
@@ -89,6 +90,11 @@ public class SmsClubBalanceClient {
         } catch (ResourceAccessException e) {
             return new Failed(ExternalCallFailure.TIMEOUT.equals(ExternalCallFailure.transportReason(e))
                     ? CAUSE_TIMEOUT : CAUSE_IO, null);
+        } catch (CancellationException e) {
+            // Spring 6.2.6 JDK client: the read timeout cancels the response future; when the cancel wins the race,
+            // future.get() throws a bare CancellationException that RestClient does not wrap. Only our timeout
+            // cancels that future, so this is a timeout, not an internal error.
+            return new Failed(CAUSE_TIMEOUT, null);
         } catch (RuntimeException e) {
             return new Failed(CAUSE_INTERNAL, null, e);
         }
