@@ -69,7 +69,7 @@ class AppConfigControllerIT extends AbstractIntegrationTest {
         JsonNode body = body(response);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(body.path("success").asBoolean()).isTrue();
-        assertThat(fieldNames(body.path("data"))).containsExactly("android", "ios");
+        assertThat(fieldNames(body.path("data"))).containsExactly("android", "ios", "socialProviders");
         assertThat(body.path("data").path("ios").isNull()).as("ios is JSON null until configured").isTrue();
         JsonNode android = body.path("data").path("android");
         assertThat(fieldNames(android)).containsExactlyInAnyOrder("minVersionCode", "latestVersionCode", "storeUrl");

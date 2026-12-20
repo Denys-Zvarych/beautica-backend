@@ -93,7 +93,10 @@ class NotificationEmailServiceTest {
                 Duration.ofSeconds(60));
         return new NotificationEmailService(userRepository, pendingEmailRepository, tokenGenerator,
                 emailNotificationService, emailExecutor, policy, userProfileCacheEvictor,
-                sharedPasswordCheck, contactChangeNotifier,
+                new com.beautica.user.security.ReauthCheck(sharedPasswordCheck,
+                org.mockito.Mockito.mock(com.beautica.auth.social.GoogleTokenVerifier.class),
+                org.mockito.Mockito.mock(com.beautica.auth.social.UserIdentityRepository.class),
+                org.mockito.Mockito.mock(com.beautica.auth.social.AuthReplayGuard.class)), contactChangeNotifier,
                 org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class),
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }

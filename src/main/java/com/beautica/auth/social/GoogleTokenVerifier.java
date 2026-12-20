@@ -29,6 +29,7 @@ public class GoogleTokenVerifier {
 
     private final OidcIdTokenVerifier verifier;
     private final OidcSpec spec;
+    private final OidcSpec reauthSpec;
 
     @Autowired
     public GoogleTokenVerifier(OidcIdTokenVerifier verifier, SocialAuthProperties properties,
@@ -48,6 +49,7 @@ public class GoogleTokenVerifier {
                         JwksKeyCache keys) {
         this.verifier = verifier;
         this.spec = new OidcSpec(ISSUERS, keys, properties.google().clientId(), properties.maxTokenAge(), null, clock);
+        this.reauthSpec = spec.withMaxAge(properties.reauthMaxAge());
     }
 
     /**
@@ -55,7 +57,15 @@ public class GoogleTokenVerifier {
      * @throws SocialProviderUnavailableException  Google's keys are unreachable and nothing is cached
      */
     public SocialProfile verify(String idToken) {
-        VerifiedIdToken token = verifier.verify(idToken, spec);
+        return profileOf(verifier.verify(idToken, spec));
+    }
+
+    /** AUTH-108 step-up: as {@link #verify}, but the token must be at most {@code reauth-max-age} (5 min) old. */
+    public SocialProfile verifyForReauth(String idToken) {
+        return profileOf(verifier.verify(idToken, reauthSpec));
+    }
+
+    private static SocialProfile profileOf(VerifiedIdToken token) {
         return new SocialProfile(SocialProvider.GOOGLE, token.subject(), token.stringClaim("email"),
                 emailVerified(token.claims().get("email_verified")), token.stringClaim("given_name"),
                 token.stringClaim("family_name"), token.stringClaim("name"), token.issuedAt(), token.expiresAt());

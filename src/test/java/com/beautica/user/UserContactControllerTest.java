@@ -162,7 +162,7 @@ class UserContactControllerTest {
     @DisplayName("should_return400CurrentPasswordInvalid_when_wrongPasswordOnChange")
     void should_return400CurrentPasswordInvalid_when_wrongPasswordOnChange() throws Exception {
         doThrow(new VerificationException(VerificationException.Code.CURRENT_PASSWORD_INVALID))
-                .when(userPhoneService).verifyCode(any(), anyString(), anyString(), any());
+                .when(userPhoneService).verifyCode(any(), anyString(), anyString(), any(), any());
 
         verifyPhone().andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.data.code").value("CURRENT_PASSWORD_INVALID"));
@@ -172,7 +172,7 @@ class UserContactControllerTest {
     @DisplayName("should_return400InvalidCode_when_codeWrongOrDailyCapped")
     void should_return400InvalidCode_when_codeWrongOrDailyCapped() throws Exception {
         doThrow(new VerificationException(VerificationException.Code.INVALID_CODE))
-                .when(userPhoneService).verifyCode(any(), anyString(), anyString(), any());
+                .when(userPhoneService).verifyCode(any(), anyString(), anyString(), any(), any());
 
         verifyPhone().andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.data.code").value("INVALID_CODE"));
@@ -182,7 +182,7 @@ class UserContactControllerTest {
     @DisplayName("should_return409PhoneAlreadyRegistered_when_anotherAccountHoldsPhone")
     void should_return409PhoneAlreadyRegistered_when_anotherAccountHoldsPhone() throws Exception {
         doThrow(new IdentityException(IdentityException.Code.PHONE_ALREADY_REGISTERED))
-                .when(userPhoneService).verifyCode(any(), anyString(), anyString(), any());
+                .when(userPhoneService).verifyCode(any(), anyString(), anyString(), any(), any());
 
         verifyPhone().andExpect(status().isConflict())
                 .andExpect(jsonPath("$.data.code").value("PHONE_ALREADY_REGISTERED"));
@@ -193,7 +193,7 @@ class UserContactControllerTest {
     void should_return200_when_phoneVerified() throws Exception {
         verifyPhone().andExpect(status().isOk());
 
-        verify(userPhoneService).verifyCode(USER_ID, PHONE, "123456", "pw");
+        verify(userPhoneService).verifyCode(USER_ID, PHONE, "123456", "pw", null);
     }
 
     @Test
@@ -209,7 +209,7 @@ class UserContactControllerTest {
     @DisplayName("should_return400CodeExpired_when_emailCodeExpired")
     void should_return400CodeExpired_when_emailCodeExpired() throws Exception {
         doThrow(new VerificationException(VerificationException.Code.CODE_EXPIRED))
-                .when(notificationEmailService).verifyCode(any(), anyString(), anyString(), any());
+                .when(notificationEmailService).verifyCode(any(), anyString(), anyString(), any(), any());
 
         postJson("/api/v1/users/me/email/verify",
                 "{\"email\":\"olena@beautica.test\",\"code\":\"123456\",\"currentPassword\":\"pw\"}", true)

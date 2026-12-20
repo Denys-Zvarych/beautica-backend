@@ -5,10 +5,16 @@ import com.beautica.auth.phoneotp.PhoneOtpService;
 import com.beautica.common.exception.IdentityException;
 import com.beautica.common.exception.VerificationException;
 import com.beautica.common.util.UaMobilePhone;
+import com.beautica.auth.social.SocialTicketInvalidException;
+import com.beautica.auth.social.SocialTicketPromoter;
+import com.beautica.user.User;
 import com.beautica.user.UserRepository;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Optional;
 
 /**
  * B514 (AUTH-41, AUTH-D11) — the phone step of registration: send an SMS code to a Ukrainian mobile number, then
@@ -24,13 +30,16 @@ public class RegistrationPhoneService {
     private final PhoneOtpService phoneOtpService;
     private final RegistrationTicketService ticketService;
     private final UserRepository userRepository;
+    private final SocialTicketPromoter socialTicketPromoter;
 
     public RegistrationPhoneService(PhoneOtpService phoneOtpService,
                                     RegistrationTicketService ticketService,
-                                    UserRepository userRepository) {
+                                    UserRepository userRepository,
+                                    SocialTicketPromoter socialTicketPromoter) {
         this.phoneOtpService = phoneOtpService;
         this.ticketService = ticketService;
         this.userRepository = userRepository;
+        this.socialTicketPromoter = socialTicketPromoter;
     }
 
     /**
@@ -55,13 +64,40 @@ public class RegistrationPhoneService {
      */
     @Transactional
     public String verifyCode(String rawPhone, String code) {
+        return verifyCode(rawPhone, code, null);
+    }
+
+    /**
+     * As above, plus B672 (D4b, AUTH-121 / AUTH-E08): when the phone is already verified on an account AND the caller
+     * sent a live {@code SIGNUP} social ticket, the ticket is promoted to {@code ACCOUNT_EXISTS} bound to that
+     * account — the SMS code just proved the caller owns the phone. The 409 and its body are unchanged; a wrong
+     * code never reaches this point (no promotion); a ticket that is invalid, or whose provider is off, is ignored.
+     */
+    @Transactional
+    public String verifyCode(String rawPhone, String code, String socialTicket) {
         String phone = UaMobilePhone.require(rawPhone);
         if (!phoneOtpService.consumeCode(phone, code, PhoneOtpPurpose.REGISTRATION)) {
             throw new VerificationException(VerificationException.Code.INVALID_CODE);
         }
         if (userRepository.existsByVerifiedPhone(phone)) {
+            promoteSocialTicket(socialTicket, phone);
             throw new IdentityException(IdentityException.Code.PHONE_ALREADY_REGISTERED);
         }
         return ticketService.issue(phone);
+    }
+
+    private void promoteSocialTicket(String socialTicket, String phone) {
+        if (socialTicket == null || socialTicket.isBlank()) {
+            return;
+        }
+        Optional<User> owner = userRepository.findByVerifiedPhone(phone);
+        if (owner.isEmpty()) {
+            return;
+        }
+        try {
+            socialTicketPromoter.promoteToOwnerOf(socialTicket, owner.get());
+        } catch (SocialTicketInvalidException ignored) {
+            // an unredeemable ticket changes nothing: the caller still gets the plain 409
+        }
     }
 }

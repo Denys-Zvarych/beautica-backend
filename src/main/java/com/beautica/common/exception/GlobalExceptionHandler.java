@@ -3,6 +3,9 @@ package com.beautica.common.exception;
 import com.beautica.auth.dto.EmailAlreadyRegisteredResponse;
 import com.beautica.auth.dto.EmailNotVerifiedResponse;
 import com.beautica.auth.dto.InviteErrorResponse;
+import com.beautica.auth.social.SocialProviderUnavailableException;
+import com.beautica.auth.social.SocialTicketInvalidException;
+import com.beautica.auth.social.SocialTokenInvalidException;
 import com.beautica.booking.dto.BookingElapsedResponse;
 import com.beautica.booking.dto.ClientBookingConflictResponse;
 import com.beautica.common.ApiResponse;
@@ -110,6 +113,13 @@ public class GlobalExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     private static final String MALFORMED_MULTIPART_CODE = "MALFORMED_MULTIPART";
+    static final String SOCIAL_TICKET_INVALID_CODE = "SOCIAL_TICKET_INVALID";
+    static final String SOCIAL_TICKET_INVALID_MESSAGE = "Invalid or expired sign-in ticket";
+    static final String SOCIAL_TOKEN_INVALID_CODE = "SOCIAL_TOKEN_INVALID";
+    static final String SOCIAL_TOKEN_INVALID_MESSAGE = "Invalid sign-in token";
+    static final String SOCIAL_PROVIDER_UNAVAILABLE_CODE = "SOCIAL_PROVIDER_UNAVAILABLE";
+    static final String SOCIAL_PROVIDER_UNAVAILABLE_MESSAGE = "Sign-in is temporarily unavailable, please retry";
+    static final int SOCIAL_PROVIDER_RETRY_AFTER_SECONDS = 30;
 
     /** The generic 409 text ({@link #handleBusiness}, {@link #handlePessimisticLockingFailure}); byte-stable. */
     public static final String GENERIC_CONFLICT_MESSAGE = "Request could not be completed due to a conflict";
@@ -598,6 +608,56 @@ public class GlobalExceptionHandler {
         return ResponseEntity
                 .status(code.status())
                 .body(new ApiResponse<>(false, new IdentityErrorResponse(code.name()), code.clientMessage()));
+    }
+
+    /**
+     * B672 — social sign-in rejections ({@link SocialAuthException}): status and message come from the
+     * {@link SocialAuthException.Code}, {@code data.code} is what the app branches on.
+     */
+    @ExceptionHandler(SocialAuthException.class)
+    public ResponseEntity<ApiResponse<ErrorCodeResponse>> handleSocialAuth(SocialAuthException ex) {
+        log.debug("Social auth request rejected: {}", ex.getCode());
+        SocialAuthException.Code code = ex.getCode();
+        return ResponseEntity
+                .status(code.status())
+                .body(new ApiResponse<>(false, new ErrorCodeResponse(code.name()), code.clientMessage()));
+    }
+
+    /**
+     * B672 D4d — every unredeemable social ticket (used, expired, unknown, malformed, burned, wrong purpose, wrong
+     * provider) is ONE fixed 400 body, so the endpoint is no oracle for which tickets exist (AUTH-14 pattern).
+     */
+    @ExceptionHandler(SocialTicketInvalidException.class)
+    public ResponseEntity<ApiResponse<ErrorCodeResponse>> handleSocialTicketInvalid(SocialTicketInvalidException ex) {
+        log.debug("Social ticket rejected");
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body(new ApiResponse<>(false, new ErrorCodeResponse(SOCIAL_TICKET_INVALID_CODE),
+                        SOCIAL_TICKET_INVALID_MESSAGE));
+    }
+
+    /**
+     * B672 D6 / D17 — a provider ID token that failed verification: 401 on the public {@code /auth/social/*} routes.
+     * Signed-in routes translate it to their own 400 before it reaches here (never 401 there: the app would refresh).
+     */
+    @ExceptionHandler(SocialTokenInvalidException.class)
+    public ResponseEntity<ApiResponse<ErrorCodeResponse>> handleSocialTokenInvalid(SocialTokenInvalidException ex) {
+        log.debug("Social token rejected");
+        return ResponseEntity
+                .status(HttpStatus.UNAUTHORIZED)
+                .body(new ApiResponse<>(false, new ErrorCodeResponse(SOCIAL_TOKEN_INVALID_CODE),
+                        SOCIAL_TOKEN_INVALID_MESSAGE));
+    }
+
+    /** B672 D18 / AUTH-120 — the provider's signing keys are unreachable and nothing is cached: 503 + Retry-After. */
+    @ExceptionHandler(SocialProviderUnavailableException.class)
+    public ResponseEntity<ApiResponse<ErrorCodeResponse>> handleSocialProviderUnavailable(
+            SocialProviderUnavailableException ex) {
+        return ResponseEntity
+                .status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header("Retry-After", String.valueOf(SOCIAL_PROVIDER_RETRY_AFTER_SECONDS))
+                .body(new ApiResponse<>(false, new ErrorCodeResponse(SOCIAL_PROVIDER_UNAVAILABLE_CODE),
+                        SOCIAL_PROVIDER_UNAVAILABLE_MESSAGE));
     }
 
     @ExceptionHandler(TurnstileRejectedException.class)

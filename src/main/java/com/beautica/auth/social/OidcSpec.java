@@ -52,6 +52,11 @@ public final class OidcSpec {
         return new OidcSpec(issuers, keys, audience, maxAge, nonce, clock, parser);
     }
 
+    /** Same provider and parser, a different {@code iat} freshness limit (the AUTH-108 step-up window). */
+    public OidcSpec withMaxAge(Duration newMaxAge) {
+        return new OidcSpec(issuers, keys, audience, newMaxAge, expectedNonce, clock, parser);
+    }
+
     public Set<String> issuers() {
         return issuers;
     }

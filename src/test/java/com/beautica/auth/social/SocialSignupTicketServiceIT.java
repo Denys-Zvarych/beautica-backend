@@ -203,25 +203,24 @@ class SocialSignupTicketServiceIT extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("five wrong passwords burn the ticket; four do not")
-    void should_burnTicket_when_fiveFailedAttempts() {
+    @DisplayName("five reserved attempts are allowed; the sixth is the invalid-ticket error")
+    void should_refuseSixthAttempt_when_fiveReserved() {
         UUID userId = insertUser();
         String raw = service.issueAccountExists(identity(SocialProvider.GOOGLE), userId);
 
         for (int i = 1; i <= 4; i++) {
-            tx.executeWithoutResult(s -> service.recordFailedAttempt(
+            tx.executeWithoutResult(s -> service.reserveAttempt(
                     service.lock(raw, SocialTicketPurpose.ACCOUNT_EXISTS, SocialProvider.GOOGLE)));
         }
         assertThat(jdbcTemplate.queryForObject("SELECT failed_attempts FROM social_signup_ticket", Integer.class))
                 .isEqualTo(4);
 
-        tx.executeWithoutResult(s -> service.recordFailedAttempt(
+        tx.executeWithoutResult(s -> service.reserveAttempt(
                 service.lock(raw, SocialTicketPurpose.ACCOUNT_EXISTS, SocialProvider.GOOGLE)));
 
-        assertThatThrownBy(() -> consume(raw, SocialTicketPurpose.ACCOUNT_EXISTS, SocialProvider.GOOGLE))
+        assertThatThrownBy(() -> tx.executeWithoutResult(s -> service.reserveAttempt(
+                service.lock(raw, SocialTicketPurpose.ACCOUNT_EXISTS, SocialProvider.GOOGLE))))
                 .isInstanceOf(SocialTicketInvalidException.class);
-        assertThat(jdbcTemplate.queryForObject("SELECT consumed_at IS NOT NULL FROM social_signup_ticket",
-                Boolean.class)).isTrue();
     }
 
     @Test

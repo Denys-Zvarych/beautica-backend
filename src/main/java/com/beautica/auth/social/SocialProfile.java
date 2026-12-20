@@ -9,4 +9,18 @@ import java.time.Instant;
 public record SocialProfile(SocialProvider provider, String subject, String email, boolean emailVerified,
                             String givenName, String familyName, String fullName, Instant issuedAt,
                             Instant expiresAt) {
+
+    /**
+     * The ONLY valid {@code expires_at} for the replay-guard row of this token (D6, B671 I4): {@code exp} plus the
+     * verifier's skew, because the verifier still accepts the token that long after {@code exp}.
+     */
+    public Instant replayGuardExpiry() {
+        return expiresAt.plusSeconds(OidcIdTokenVerifier.CLOCK_SKEW_SECONDS);
+    }
+
+    /** Provider only: the subject, email and names are PII-class and never reach a log line. */
+    @Override
+    public String toString() {
+        return "SocialProfile[provider=" + provider + "]";
+    }
 }

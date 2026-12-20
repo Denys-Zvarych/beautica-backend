@@ -10,4 +10,10 @@ public record SocialTicketIdentity(SocialProvider provider, String subject, Stri
         return new SocialTicketIdentity(profile.provider(), profile.subject(), profile.email(),
                 profile.emailVerified(), false, profile.givenName(), profile.familyName(), null);
     }
+
+    /** Provider only: subject, email, names and the encrypted Apple token never reach a log line. */
+    @Override
+    public String toString() {
+        return "SocialTicketIdentity[provider=" + provider + "]";
+    }
 }

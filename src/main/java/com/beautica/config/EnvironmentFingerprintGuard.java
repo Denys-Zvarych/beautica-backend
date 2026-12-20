@@ -321,6 +321,8 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
         addIfAbove(loosened, "otp-verify-ip-capacity", limits.otpVerifyIpCapacity(), defaults.otpVerifyIpCapacity());
         addIfAbove(loosened, "guest-booking-ip-capacity", limits.guestBookingIpCapacity(),
                 defaults.guestBookingIpCapacity());
+        addIfAbove(loosened, "social-signin-ip-capacity", limits.socialSigninIpCapacity(),
+                defaults.socialSigninIpCapacity());
         addIfAbove(loosened, "phone-failed-verifies-per-day", limits.phoneFailedVerifiesPerDay(),
                 defaults.phoneFailedVerifiesPerDay());
         if (limits.otpResendCooldownSeconds() < defaults.otpResendCooldownSeconds()) {

@@ -70,7 +70,10 @@ class UserPhoneServiceTest {
         encoder = spy(ENCODER);
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         service = new UserPhoneService(phoneOtpService, userRepository, userProfileCacheEvictor,
-                new CurrentPasswordCheck(encoder, new LoginFailureLimiter(clock)), contactChangeNotifier,
+                new com.beautica.user.security.ReauthCheck(new CurrentPasswordCheck(encoder, new LoginFailureLimiter(clock)),
+                org.mockito.Mockito.mock(com.beautica.auth.social.GoogleTokenVerifier.class),
+                org.mockito.Mockito.mock(com.beautica.auth.social.UserIdentityRepository.class),
+                org.mockito.Mockito.mock(com.beautica.auth.social.AuthReplayGuard.class)), contactChangeNotifier,
                 clientPhoneAttachService,
                 org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class), clock);
     }
