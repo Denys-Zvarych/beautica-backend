@@ -87,6 +87,11 @@ app:
     app-check:
       mode: ${APP_AUTH_APP_CHECK_MODE:OFF}
     social:
+      # AUTH-100 — Google on locally so local mirrors staging (public staging Web client ID, not a secret).
+      # APP_AUTH_GOOGLE_ENABLED=false shows the Google-off look; base and test profiles stay off (AUTH-98).
+      google:
+        enabled: ${APP_AUTH_GOOGLE_ENABLED:true}
+        client-id: ${APP_AUTH_GOOGLE_CLIENT_ID:153081588001-1ioqv0oapthkng24al9v5ufss8c2ihv4.apps.googleusercontent.com}
       # B674 — local dev only (committed on purpose; the prod profiles never read this file). Base64 of 32 0x04 bytes.
       token-key: ${APP_AUTH_SOCIAL_TOKEN_KEY:BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=}
   jwt:
