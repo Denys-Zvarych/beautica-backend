@@ -10,7 +10,10 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 
@@ -24,9 +27,10 @@ import java.util.function.Consumer;
  * request; a failed fetch keeps serving the last good set (stale-on-error) for {@code maxStale} past its expiry
  * (unlimited when null); a failed fetch with nothing usable cached is {@link JwksUnavailableException}.
  *
- * <p>Concurrency: {@link ReentrantLock}, never {@code synchronized}, so a fetch never pins a virtual-thread carrier.
- * On TTL expiry only the {@code tryLock} winner fetches; every other caller keeps verifying against the stale set.
- * Callers block only when nothing is cached yet, or on an unknown {@code kid} (the refetch may bring it).
+ * <p>Concurrency (B687 D6): one {@link CompletableFuture} per in-flight fetch; {@link ReentrantLock}, never
+ * {@code synchronized}, guards only the decision, so nothing blocks on it during the network call. On TTL expiry one
+ * caller fetches; every other keeps verifying against the stale set. A caller with a cold cache or an unknown
+ * {@code kid} waits for the running fetch and re-checks. The refetch floor counts from the moment a fetch ENDS.
  */
 public final class JwksKeyCache {
 
@@ -58,25 +62,32 @@ public final class JwksKeyCache {
      * @param maxStale           how long past expiry the last good set is still served after failures; null = forever
      * @param lockWait           how long a blocked caller waits for the in-flight fetch before giving up; must exceed
      *                           the fetch's own deadline ({@link JwksHttpSource}: connect + read timeout)
+     * @param emptyRefetchInterval the floor while NOTHING is cached (B687 B-P3)
      */
     public record Options(Duration fixedTtl, Duration defaultTtl, Duration minTtl, Duration maxTtl,
-                          Duration minRefetchInterval, Duration maxStale, Duration lockWait) {
+                          Duration minRefetchInterval, Duration maxStale, Duration lockWait,
+                          Duration emptyRefetchInterval) {
 
         static final Duration DEFAULT_LOCK_WAIT = Duration.ofSeconds(10);
 
         /** App Check shape (B514): fixed TTL, no Cache-Control, stale forever. */
         public static Options fixedTtl(Duration ttl, Duration minRefetchInterval) {
-            return new Options(ttl, ttl, ttl, ttl, minRefetchInterval, null, DEFAULT_LOCK_WAIT);
+            return new Options(ttl, ttl, ttl, ttl, minRefetchInterval, null, DEFAULT_LOCK_WAIT,
+                    minRefetchInterval);
         }
 
-        /** Google / Apple shape (D10): max-age clamped to [10 min, 24 h], refetch once per 60 s, stale up to 7 days. */
+        /**
+         * Google / Apple shape (D10): max-age clamped to [10 min, 24 h], refetch once per 60 s (5 s while nothing is
+         * cached), stale up to 7 days.
+         */
         public static Options cacheControl() {
             return new Options(null, Duration.ofHours(1), Duration.ofMinutes(10), Duration.ofHours(24),
-                    Duration.ofSeconds(60), Duration.ofDays(7), DEFAULT_LOCK_WAIT);
+                    Duration.ofSeconds(60), Duration.ofDays(7), DEFAULT_LOCK_WAIT, Duration.ofSeconds(5));
         }
 
         public Options withLockWait(Duration wait) {
-            return new Options(fixedTtl, defaultTtl, minTtl, maxTtl, minRefetchInterval, maxStale, wait);
+            return new Options(fixedTtl, defaultTtl, minTtl, maxTtl, minRefetchInterval, maxStale, wait,
+                    emptyRefetchInterval);
         }
 
         Duration ttlFor(Fetched fetched) {
@@ -100,6 +111,9 @@ public final class JwksKeyCache {
     private final Clock clock;
     private final Consumer<RuntimeException> failureSink;
     private final ReentrantLock refreshLock = new ReentrantLock();
+
+    /** The running fetch (null result = it failed); guarded by {@link #refreshLock}. */
+    private CompletableFuture<Snapshot> inFlight;
 
     private volatile Snapshot snapshot;
     private volatile Instant lastFetchAttempt;
@@ -128,17 +142,16 @@ public final class JwksKeyCache {
         Instant now = clock.instant();
         Snapshot current = snapshot;
         if (current == null) {
-            current = refreshBlocking(now, null);
+            current = refresh(now, null, true);
         } else if (current.expiresAt().isBefore(now)) {
-            current = refreshUnlessBusy(now, current);
+            current = refresh(now, current, false);
         }
         if (kid == null) {
             return Optional.empty();
         }
         PublicKey key = current.keys().get(kid);
-        if (key == null && refetchAllowed(now)) {
-            current = refreshBlocking(now, current);
-            key = current.keys().get(kid);
+        if (key == null) {
+            key = refresh(now, current, true).keys().get(kid);
         }
         return Optional.ofNullable(key);
     }
@@ -148,63 +161,89 @@ public final class JwksKeyCache {
         snapshot = null;
     }
 
+    /** An empty cache retries sooner: until a fetch succeeds, every caller is refused. */
     private boolean refetchAllowed(Instant now) {
         Instant last = lastFetchAttempt;
-        return last == null || !last.plus(options.minRefetchInterval()).isAfter(now);
+        Duration floor = snapshot == null ? options.emptyRefetchInterval() : options.minRefetchInterval();
+        return last == null || !last.plus(floor).isAfter(now);
     }
 
-    /** Expiry path: the lock winner refreshes; everyone else serves {@code stale} instead of queueing. */
-    private Snapshot refreshUnlessBusy(Instant now, Snapshot stale) {
-        if (!refreshLock.tryLock()) {
-            return stale;
-        }
+    /**
+     * Single flight: at most one fetch runs, and the lock is held only to decide who runs it — never during it.
+     *
+     * @param seen the set the caller holds (null when cold)
+     * @param wait whether to wait for an in-flight fetch (cold cache, unknown {@code kid}) or keep serving
+     *             {@code seen} (TTL expiry)
+     */
+    private Snapshot refresh(Instant now, Snapshot seen, boolean wait) {
+        CompletableFuture<Snapshot> running;
+        CompletableFuture<Snapshot> mine = null;
+        refreshLock.lock();
         try {
-            return refreshLocked(now, stale);
+            running = inFlight;
+            if (running == null) {
+                Snapshot latest = snapshot;
+                if (latest != null && latest != seen) {
+                    return latest; // another thread refreshed since the caller read
+                }
+                if (!refetchAllowed(now)) {
+                    return staleOrUnavailable(seen, now);
+                }
+                mine = new CompletableFuture<>();
+                inFlight = mine;
+            }
         } finally {
             refreshLock.unlock();
         }
+        if (mine != null) {
+            return fetch(mine, now, seen);
+        }
+        return wait ? await(running, now, seen) : seen;
     }
 
-    /** Empty cache or unknown kid: wait (bounded) for the in-flight fetch — there is nothing better to serve. */
-    private Snapshot refreshBlocking(Instant now, Snapshot stale) {
-        if (!acquireWithinDeadline()) {
-            return staleOrUnavailable(stale, now);
-        }
+    private Snapshot fetch(CompletableFuture<Snapshot> mine, Instant now, Snapshot seen) {
+        Snapshot fresh = null;
+        RuntimeException failure = null;
         try {
-            return refreshLocked(now, stale);
+            Fetched fetched = source.fetch();
+            fresh = new Snapshot(fetched.keys(), now, now.plus(options.ttlFor(fetched)));
+        } catch (RuntimeException e) {
+            failure = e;
+        } finally {
+            settle(mine, fresh);
+        }
+        if (failure != null) {
+            failureSink.accept(failure);
+            return staleOrUnavailable(seen, now);
+        }
+        return fresh;
+    }
+
+    /** Ends the flight whatever happened (an {@code Error} included), so no waiter is left behind. */
+    private void settle(CompletableFuture<Snapshot> mine, Snapshot fresh) {
+        refreshLock.lock();
+        try {
+            if (fresh != null) {
+                snapshot = fresh;
+            }
+            lastFetchAttempt = clock.instant();
+            inFlight = null;
         } finally {
             refreshLock.unlock();
         }
+        mine.complete(fresh);
     }
 
     /** Bounded wait: a stuck fetch can never park every caller (and its virtual-thread carrier) forever. */
-    private boolean acquireWithinDeadline() {
+    private Snapshot await(CompletableFuture<Snapshot> running, Instant now, Snapshot seen) {
         try {
-            return refreshLock.tryLock(options.lockWait().toMillis(), TimeUnit.MILLISECONDS);
+            Snapshot fresh = running.get(options.lockWait().toMillis(), TimeUnit.MILLISECONDS);
+            return fresh != null ? fresh : staleOrUnavailable(seen, now);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return false;
-        }
-    }
-
-    /** Caller holds the lock. */
-    private Snapshot refreshLocked(Instant now, Snapshot stale) {
-        Snapshot latest = snapshot;
-        if (latest != null && latest != stale) {
-            return latest; // another thread refreshed while this one waited
-        }
-        if (!refetchAllowed(now)) {
-            return staleOrUnavailable(stale, now);
-        }
-        lastFetchAttempt = now;
-        try {
-            Fetched fetched = source.fetch();
-            Snapshot fresh = new Snapshot(fetched.keys(), now, now.plus(options.ttlFor(fetched)));
-            snapshot = fresh;
-            return fresh;
-        } catch (RuntimeException e) {
-            failureSink.accept(e);
-            return staleOrUnavailable(stale, now);
+            return staleOrUnavailable(seen, now);
+        } catch (ExecutionException | TimeoutException e) {
+            return staleOrUnavailable(seen, now);
         }
     }
 

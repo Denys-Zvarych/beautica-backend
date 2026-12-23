@@ -10,6 +10,7 @@ import com.beautica.auth.dto.ResendVerificationRequest;
 import com.beautica.auth.dto.SelfRegistrationRole;
 import com.beautica.auth.dto.VerifyEmailRequest;
 import com.beautica.common.exception.BusinessException;
+import com.beautica.common.exception.SocialAuthException;
 import com.beautica.common.exception.EmailAlreadyRegisteredException;
 import com.beautica.common.exception.EmailNotVerifiedException;
 import com.beautica.common.exception.InvalidCredentialsException;
@@ -30,6 +31,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.http.HttpStatus;
+import org.springframework.lang.Nullable;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -371,7 +373,6 @@ public class AuthService {
      *
      * @param clientKey the client key of AUTH-D27 (e): an IPv6 client's /64, an IPv4 address as is
      */
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public AuthResponse login(LoginRequest request, String clientKey) {
         VerifiedCredentials verified = verifyCredentials(request, clientKey, null);
         loginFailureLimiter.reset(verified.lockKey(), clientKey);
@@ -382,7 +383,7 @@ public class AuthService {
      * The account a successful {@link #login} credential check names, plus the lockout key it was counted under.
      * Never logged: it carries the entity.
      */
-    public record VerifiedCredentials(User user, String lockKey) {
+    public record VerifiedCredentials(User user, String lockKey, String passwordHash) {
         @Override
         public String toString() {
             return "VerifiedCredentials[]";
@@ -404,6 +405,8 @@ public class AuthService {
      * @param requiredUserId when non-null, a correct password of ANY OTHER account is treated exactly as a wrong
      *                       password (counted, same 401) — link-login's matched-user binding (D5 step 3)
      * @throws InvalidCredentialsException 401
+     * @throws SocialAuthException         409 {@code PASSWORD_NOT_SET}: {@code requiredUserId} is this active account and
+     *                                     it has no password
      * @throws EmailNotVerifiedException   403, legacy account with neither verified phone nor confirmed email
      */
     public VerifiedCredentials verifyCredentials(LoginRequest request, String clientKey, UUID requiredUserId) {
@@ -422,6 +425,11 @@ public class AuthService {
             throw invalidCredentials();
         }
         boolean hasPassword = user.hasPassword();
+        // B687 (D9): link-login's ticket already proved the email or phone, so its holder may learn there is no password
+        // to check (no BCrypt, no AUTH-08 failure). Public login never passes requiredUserId and keeps the 401.
+        if (!hasPassword && user.getId().equals(requiredUserId) && user.isActive()) {
+            throw new SocialAuthException(SocialAuthException.Code.PASSWORD_NOT_SET);
+        }
         boolean matches = passwordEncoder.matches(request.password(),
                 hasPassword ? user.getPasswordHash() : DUMMY_PASSWORD_HASH);
         boolean boundAccount = requiredUserId == null || requiredUserId.equals(user.getId());
@@ -442,7 +450,7 @@ public class AuthService {
         if (!user.hasVerifiedIdentity()) {
             throw new EmailNotVerifiedException(user.getEmail());
         }
-        return new VerifiedCredentials(user, key);
+        return new VerifiedCredentials(user, key, user.getPasswordHash());
     }
 
     /** Clears the AUTH-08 lockout of a pair the caller has accepted (link-login, after {@link #verifyCredentials}). */
@@ -652,24 +660,26 @@ public class AuthService {
     }
 
     /**
-     * Logs a user out: revokes every refresh token for the user, and denylists the
-     * {@code jti} of the access token used to authenticate this logout request so it
-     * cannot be replayed for the remainder of its TTL. Access tokens are otherwise
-     * stateless JWTs verified purely by signature + expiry — see
-     * {@link AccessTokenDenylist} for why that previously left a compromised or
-     * just-logged-out access token fully usable until it naturally expired.
+     * B687 (D11, AUTH-10) — ends ONE device's session: the refresh token is the credential (RFC 7009 style), the bearer
+     * optional. Every token of the presented token's family is deleted, even when it was already rotated or has
+     * expired (possession of any link of the chain is proof); never {@code /auth/refresh}'s reuse detection. An unknown
+     * token changes nothing, the bearer included. Lock order: {@code users} row, then {@code refresh_tokens}.
      *
-     * @param accessToken the raw Bearer token from the logout request, or {@code null}
-     *                     if it could not be extracted (defensive only — the endpoint
-     *                     requires authentication, so this is not expected in
-     *                     practice). When {@code null} or unparseable, only the
-     *                     refresh-token revocation takes effect.
+     * @param callerId    the authenticated caller, or null when the call carried no usable bearer
+     * @param accessToken the bearer sent with the call, or null; denylisted only when the refresh token was found
      */
     @Transactional
-    public void logout(UUID userId, String accessToken) {
-        // S6 (D11): the users row lock first, so a refresh racing this logout cannot insert a token deleteByUserId misses.
-        userRepository.findByIdForUpdate(userId);
-        refreshTokenRepository.deleteByUserId(userId);
+    public void logout(String refreshToken, @Nullable UUID callerId, @Nullable String accessToken) {
+        var stored = refreshTokenRepository.findByToken(tokenGenerator.hash(refreshToken));
+        if (stored.isEmpty()) {
+            return;
+        }
+        RefreshToken token = stored.get();
+        userRepository.findByIdForUpdate(token.getUserId());
+        refreshTokenRepository.deleteByFamilyId(token.getFamilyId());
+        if (callerId != null && !callerId.equals(token.getUserId())) {
+            log.warn("logout_foreign_refresh_token");
+        }
         denylistAccessToken(accessToken);
     }
 
@@ -682,8 +692,7 @@ public class AuthService {
      * responsible for their own refresh-token cleanup (a hard-deleted user's {@code
      * refresh_tokens} rows are removed by {@code ON DELETE CASCADE} instead).
      *
-     * <p>No-op for a {@code null} token (defensive only — every caller's endpoint requires
-     * authentication) and swallows an unparseable one at {@code DEBUG}, exactly as {@link #logout}
+     * <p>No-op for a {@code null} token (logout may be called without a bearer) and swallows an unparseable one at {@code DEBUG}, exactly as {@link #logout}
      * always has: a token that cannot be parsed cannot be replayed as itself either.
      */
     public void denylistAccessToken(String accessToken) {

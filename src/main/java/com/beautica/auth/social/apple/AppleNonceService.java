@@ -56,7 +56,7 @@ public class AppleNonceService {
      */
     public String expectedClaim(String rawNonce) {
         if (rawNonce == null || rawNonce.isBlank()) {
-            throw new SocialTokenInvalidException();
+            throw new SocialTokenInvalidException(SocialTokenInvalidException.Reason.NONCE_MISSING);
         }
         try {
             return HexFormat.of().formatHex(
@@ -69,7 +69,7 @@ public class AppleNonceService {
     /** Redeems the nonce once; call only AFTER the token verified, so a bad token burns nothing. */
     public void consume(String rawNonce) {
         if (!replayGuard.consume(ReplayGuardKind.APPLE_NONCE, rawNonce)) {
-            throw new SocialTokenInvalidException();
+            throw new SocialTokenInvalidException(SocialTokenInvalidException.Reason.NONCE_REPLAY);
         }
     }
 }

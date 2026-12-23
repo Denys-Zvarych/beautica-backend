@@ -56,7 +56,7 @@ public class SocialAuthController {
     public ResponseEntity<ApiResponse<SocialSignInResponse>> google(@Valid @RequestBody GoogleSignInRequest request) {
         gate.requireEnabled(SocialProvider.GOOGLE);
         SocialProfile profile = googleTokenVerifier.verify(request.idToken());
-        SocialSignInResponse response = signInService.signIn(profile, request.idToken(), ReplayGuardKind.GOOGLE_ID_TOKEN);
+        SocialSignInResponse response = signInService.signIn(profile, ReplayGuardKind.GOOGLE_ID_TOKEN);
         return ResponseEntity.ok(ApiResponse.ok(response));
     }
 
@@ -72,7 +72,8 @@ public class SocialAuthController {
     @Operation(operationId = "socialLinkLogin", summary = "Link a provider to an existing account with its password",
             description = "Needs the ACCOUNT_EXISTS socialTicket plus the account's identifier and password "
                     + "(checked exactly like login, shared lockout). 200 AuthResponse; 400 SOCIAL_TICKET_INVALID; "
-                    + "401 as login; 403 SOCIAL_PROVIDER_DISABLED; 409 IDENTITY_IN_USE / IDENTITY_ALREADY_LINKED; 429.")
+                    + "401 as login; 403 SOCIAL_PROVIDER_DISABLED; 409 PASSWORD_NOT_SET (the account has no "
+                    + "password) / IDENTITY_IN_USE / IDENTITY_ALREADY_LINKED; 429.")
     @PostMapping("/link-login")
     public ResponseEntity<ApiResponse<AuthResponse>> linkLogin(@Valid @RequestBody SocialLinkLoginRequest request,
                                                                HttpServletRequest httpRequest) {

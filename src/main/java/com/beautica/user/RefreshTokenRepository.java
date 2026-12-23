@@ -14,6 +14,11 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, UUID
 
     Optional<RefreshToken> findByToken(String token);
 
+    /** B687 (D11) — logout: every token of one rotation chain (one device). */
+    @Modifying
+    @Query("DELETE FROM RefreshToken rt WHERE rt.familyId = :familyId")
+    void deleteByFamilyId(@Param("familyId") UUID familyId);
+
     @Modifying
     @Query("DELETE FROM RefreshToken rt WHERE rt.userId = :userId")
     void deleteByUserId(@Param("userId") UUID userId);

@@ -106,6 +106,9 @@ public class SecurityConfig {
                             "/api/v1/auth/social/register",
                             "/api/v1/auth/social/link-login",
                             "/api/v1/auth/refresh",
+                            // B687 (D11): the refresh token in the body is the credential; a dead access token must
+                            // not stop a device from signing out.
+                            "/api/v1/auth/logout",
                             "/api/v1/auth/invite/accept",
                             "/api/v1/auth/verify-email",
                             "/api/v1/auth/resend-verification",

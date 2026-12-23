@@ -6,11 +6,14 @@ import com.beautica.auth.social.ReplayGuardKind;
 import com.beautica.auth.social.SocialProfile;
 import com.beautica.auth.social.SocialProvider;
 import com.beautica.auth.social.SocialTokenInvalidException;
+import com.beautica.auth.social.SocialTokenInvalidException.Reason;
+import com.beautica.auth.social.SocialTokenRejections;
 import com.beautica.auth.social.UserIdentity;
 import com.beautica.auth.social.UserIdentityRepository;
 import com.beautica.auth.social.apple.AppleTokenVerifier;
 import com.beautica.auth.social.dto.ReauthTokenDto;
 import com.beautica.common.exception.VerificationException;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.stereotype.Component;
 
 import java.util.UUID;
@@ -61,15 +64,17 @@ public class ReauthCheck {
     private final AppleTokenVerifier appleTokenVerifier;
     private final UserIdentityRepository identityRepository;
     private final AuthReplayGuard replayGuard;
+    private final MeterRegistry meterRegistry;
 
     public ReauthCheck(CurrentPasswordCheck currentPasswordCheck, GoogleTokenVerifier googleTokenVerifier,
                        AppleTokenVerifier appleTokenVerifier, UserIdentityRepository identityRepository,
-                       AuthReplayGuard replayGuard) {
+                       AuthReplayGuard replayGuard, MeterRegistry meterRegistry) {
         this.currentPasswordCheck = currentPasswordCheck;
         this.googleTokenVerifier = googleTokenVerifier;
         this.appleTokenVerifier = appleTokenVerifier;
         this.identityRepository = identityRepository;
         this.replayGuard = replayGuard;
+        this.meterRegistry = meterRegistry;
     }
 
     /**
@@ -122,14 +127,23 @@ public class ReauthCheck {
                 case APPLE -> appleTokenVerifier.verifyForReauth(reauthToken.token());
             };
         } catch (SocialTokenInvalidException e) {
-            return false;
+            return rejected(e.reason());
         }
         boolean linkedToThisAccount = identityRepository.findByProviderAndSubject(provider, profile.subject())
                 .map(UserIdentity::getUserId)
                 .filter(userId::equals)
                 .isPresent();
-        return linkedToThisAccount
-                && replayGuard.firstUse(guardKind(provider), reauthToken.token(), profile.replayGuardExpiry());
+        if (!linkedToThisAccount) {
+            return rejected(Reason.SUBJECT_NOT_LINKED);
+        }
+        boolean firstUse = replayGuard.firstUseIdToken(guardKind(provider), profile.tokenSignature(),
+                profile.replayGuardExpiry());
+        return firstUse || rejected(Reason.REPLAY);
+    }
+
+    private boolean rejected(Reason reason) {
+        SocialTokenRejections.record(meterRegistry, SocialTokenRejections.Route.REAUTH, reason);
+        return false;
     }
 
     private static ReplayGuardKind guardKind(SocialProvider provider) {

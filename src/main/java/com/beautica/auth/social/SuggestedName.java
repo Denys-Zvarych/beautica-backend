@@ -20,9 +20,14 @@ final class SuggestedName {
         String joined = join(profile.givenName(), profile.familyName());
         String raw = joined.isEmpty() ? nullToEmpty(profile.fullName()) : joined;
         String cleaned = WHITESPACE_RUN.matcher(FORBIDDEN.matcher(raw).replaceAll(" ")).replaceAll(" ").strip();
-        return cleaned.codePointCount(0, cleaned.length()) <= MAX_LENGTH
-                ? cleaned
-                : cleaned.substring(0, cleaned.offsetByCodePoints(0, MAX_LENGTH)).strip();
+        return clamp(cleaned);
+    }
+
+    /** At most 100 code points (the {@code VARCHAR(100)} name columns), never splitting a surrogate pair; null stays null. */
+    static String clamp(String name) {
+        return name == null || name.codePointCount(0, name.length()) <= MAX_LENGTH
+                ? name
+                : name.substring(0, name.offsetByCodePoints(0, MAX_LENGTH)).strip();
     }
 
     private static String join(String given, String family) {

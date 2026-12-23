@@ -97,7 +97,8 @@ class NotificationEmailServiceTest {
                 org.mockito.Mockito.mock(com.beautica.auth.social.GoogleTokenVerifier.class),
                 org.mockito.Mockito.mock(com.beautica.auth.social.apple.AppleTokenVerifier.class),
                 org.mockito.Mockito.mock(com.beautica.auth.social.UserIdentityRepository.class),
-                org.mockito.Mockito.mock(com.beautica.auth.social.AuthReplayGuard.class)), contactChangeNotifier,
+                org.mockito.Mockito.mock(com.beautica.auth.social.AuthReplayGuard.class),
+                new io.micrometer.core.instrument.simple.SimpleMeterRegistry()), contactChangeNotifier,
                 org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class),
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }

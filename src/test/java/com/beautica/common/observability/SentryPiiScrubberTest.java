@@ -475,4 +475,17 @@ class SentryPiiScrubberTest {
         assertThat(result.getExceptions().get(0).getValue()).isEqualTo(expected);
         assertThat(result.getMessage().getFormatted()).isEqualTo(expected);
     }
+
+    @Test
+    @DisplayName("B687: a /auth/logout event carries no request body")
+    void should_dropBody_when_logoutRequestEvent() {
+        Request request = new Request();
+        request.setMethod("POST");
+        request.setUrl("https://api.beautica.app/api/v1/auth/logout");
+        request.setData(Map.of("refreshToken", "rt-canary"));
+        SentryEvent event = new SentryEvent();
+        event.setRequest(request);
+
+        assertThat(scrubber.execute(event, new Hint()).getRequest().getData()).isNull();
+    }
 }

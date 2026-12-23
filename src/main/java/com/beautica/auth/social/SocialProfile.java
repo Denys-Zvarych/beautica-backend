@@ -8,7 +8,13 @@ import java.time.Instant;
  */
 public record SocialProfile(SocialProvider provider, String subject, String email, boolean emailVerified,
                             String givenName, String familyName, String fullName, Instant issuedAt,
-                            Instant expiresAt) {
+                            Instant expiresAt, byte[] tokenSignature) {
+
+    /** A profile with no token behind it (no signature bytes): it cannot pass the ID-token replay guard. */
+    public SocialProfile(SocialProvider provider, String subject, String email, boolean emailVerified, String givenName,
+                         String familyName, String fullName, Instant issuedAt, Instant expiresAt) {
+        this(provider, subject, email, emailVerified, givenName, familyName, fullName, issuedAt, expiresAt, null);
+    }
 
     /**
      * The ONLY valid {@code expires_at} for the replay-guard row of this token (D6, B671 I4): {@code exp} plus the

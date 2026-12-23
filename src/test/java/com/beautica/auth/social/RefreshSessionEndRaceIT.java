@@ -162,7 +162,7 @@ class RefreshSessionEndRaceIT extends AbstractIdentityIT {
         Session session = emailSession();
 
         List<ResponseEntity<String>> results = raceRefreshAgainst(session,
-                () -> exchangeAs(session.access(), HttpMethod.POST, LOGOUT_URL, null));
+                () -> exchangeAs(session.access(), HttpMethod.POST, LOGOUT_URL, Map.of("refreshToken", session.refresh())));
 
         ResponseEntity<String> refreshed = results.get(0);
         assertThat(refreshed.getStatusCode().value()).as(refreshed.getBody()).isEqualTo(200);
@@ -175,6 +175,34 @@ class RefreshSessionEndRaceIT extends AbstractIdentityIT {
         // stamping, flip this to 401 deliberately.
         assertThat(me(data(refreshed).at("/accessToken").asText()).getStatusCode().value())
                 .as("ruling Q2: the racing refresh's access token is still valid after logout").isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("logout first: a refresh waiting on the users lock while logout deletes its family answers 401, nothing survives")
+    void should_answer401_when_refreshWaitsOnLogoutHoldingLock() throws Exception {
+        Session session = emailSession();
+        UUID family = jdbcTemplate.queryForObject("SELECT family_id FROM refresh_tokens WHERE user_id = ?",
+                UUID.class, session.userId());
+        CountDownLatch refreshDone = new CountDownLatch(1);
+        AtomicBoolean refreshWaitedOnLock = new AtomicBoolean();
+        List<CompletableFuture<ResponseEntity<String>>> refreshing = new java.util.ArrayList<>();
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            userRepository.findByIdForUpdate(session.userId()).orElseThrow();
+            refreshTokenRepository.deleteByFamilyId(family);
+            refreshing.add(CompletableFuture.supplyAsync(() -> {
+                try {
+                    return refresh(session.refresh());
+                } finally {
+                    refreshDone.countDown();
+                }
+            }));
+            refreshWaitedOnLock.set(LockWaiters.awaitBlockedOnLock(jdbcTemplate, "from users", refreshDone, WAIT));
+        });
+
+        assertThat(refreshing.get(0).get(20, TimeUnit.SECONDS).getStatusCode().value()).isEqualTo(401);
+        assertThat(refreshWaitedOnLock).isTrue();
+        assertThat(refreshTokenRows(session.userId())).isZero();
     }
 
     @Test

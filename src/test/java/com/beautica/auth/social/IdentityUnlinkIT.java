@@ -1,5 +1,12 @@
 package com.beautica.auth.social;
 
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.after;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.any;
+import com.beautica.notification.service.ContactChangeKind;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.ResponseEntity;
@@ -176,5 +183,31 @@ class IdentityUnlinkIT extends AbstractIdentityIT {
         assertThat(data(listB)).isEmpty();
         assertThat(bUnlinks.getStatusCode().value()).isEqualTo(404);
         assertThat(identityCount(a.id())).isOne();
+    }
+
+    // ── B687 (B-Q11): the AUTH-117 mail ───────────────
+
+    @Test
+    @DisplayName("Settings link and unlink send the security mail to a confirmed email")
+    void should_mailConfirmedEmail_when_linkedAndUnlinked() {
+        Account account = passwordAccount("CLIENT");
+
+        assertThat(link(account.accessToken(), googleToken().rs256(), FIXTURE_PASSWORD, null).getStatusCode().value())
+                .isEqualTo(201);
+        verify(emailNotificationService, timeout(MAIL_WAIT_MS)).sendContactChangedEmail(eq(account.email()),
+                eq(ContactChangeKind.IDENTITY_LINKED), anyString(), anyString());
+        assertThat200(unlink(account.accessToken(), "GOOGLE", FIXTURE_PASSWORD, null));
+        verify(emailNotificationService, timeout(MAIL_WAIT_MS)).sendContactChangedEmail(eq(account.email()),
+                eq(ContactChangeKind.IDENTITY_UNLINKED), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("no confirmed email, no mail")
+    void should_sendNoMail_when_accountHasNoConfirmedEmail() {
+        Account account = googleAndAppleAccount();
+
+        assertThat200(unlink(account.accessToken(), "APPLE", null, googleReauth(freshToken(account.sub()))));
+
+        verify(emailNotificationService, after(1_000).never()).sendContactChangedEmail(anyString(), any(), any(), any());
     }
 }

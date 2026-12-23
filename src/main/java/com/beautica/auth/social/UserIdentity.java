@@ -1,5 +1,6 @@
 package com.beautica.auth.social;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -119,16 +120,17 @@ public class UserIdentity {
 
     /** Snapshot changed, or the last login stamp is an hour old or more — otherwise a sign-in writes no identity row. */
     public boolean needsLoginRecord(String newEmail, boolean newEmailVerified, Instant now) {
-        return lastLoginAt == null
-                || !Objects.equals(email, newEmail)
-                || emailVerified != newEmailVerified
-                || !lastLoginAt.isAfter(now.minus(LOGIN_RECORD_INTERVAL));
+        boolean snapshotChanged = newEmail != null
+                && (!Objects.equals(email, newEmail) || emailVerified != newEmailVerified);
+        return lastLoginAt == null || snapshotChanged || !lastLoginAt.isAfter(now.minus(LOGIN_RECORD_INTERVAL));
     }
 
-    /** Refreshes the display snapshot and stamps the login. */
+    /** Refreshes the display snapshot and stamps the login; a token with no email claim keeps the snapshot (B687). */
     public void recordLogin(String email, boolean emailVerified, Instant now) {
-        this.email = email;
-        this.emailVerified = emailVerified;
+        if (email != null) {
+            this.email = email;
+            this.emailVerified = emailVerified;
+        }
         this.lastLoginAt = now;
         this.updatedAt = now;
     }
@@ -145,6 +147,7 @@ public class UserIdentity {
         return provider;
     }
 
+    @JsonIgnore
     public String getSubject() {
         return subject;
     }
@@ -170,6 +173,7 @@ public class UserIdentity {
     }
 
     /** The sealed Apple refresh token (never log); null when none was stored. */
+    @JsonIgnore
     public byte[] getAppleRefreshTokenEnc() {
         return appleRefreshTokenEnc;
     }

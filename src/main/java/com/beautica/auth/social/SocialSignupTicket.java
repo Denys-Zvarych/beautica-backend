@@ -1,5 +1,6 @@
 package com.beautica.auth.social;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -164,6 +165,7 @@ public class SocialSignupTicket {
         return provider;
     }
 
+    @JsonIgnore
     public String getSubject() {
         return subject;
     }
@@ -192,6 +194,7 @@ public class SocialSignupTicket {
         return appleClientId;
     }
 
+    @JsonIgnore
     public byte[] getAppleRefreshTokenEnc() {
         return appleRefreshTokenEnc;
     }

@@ -22,6 +22,7 @@ public final class OidcSpec {
     private final Clock clock;
     private final JwtParser parser;
     private final boolean subjectRequired;
+    private final boolean expRequired;
 
     /**
      * @param issuers       accepted {@code iss} values
@@ -34,12 +35,13 @@ public final class OidcSpec {
     public OidcSpec(Set<String> issuers, JwksKeyCache keys, String audience, Duration maxAge, String expectedNonce,
                     Clock clock) {
         this(Set.copyOf(issuers), keys, audience, maxAge, expectedNonce, clock,
-                OidcIdTokenVerifier.newParser(keys, clock), true);
+                OidcIdTokenVerifier.newParser(keys, clock), true, true);
     }
 
     private OidcSpec(Set<String> issuers, JwksKeyCache keys, String audience, Duration maxAge, String expectedNonce,
-                     Clock clock, JwtParser parser, boolean subjectRequired) {
+                     Clock clock, JwtParser parser, boolean subjectRequired, boolean expRequired) {
         this.subjectRequired = subjectRequired;
+        this.expRequired = expRequired;
         this.issuers = issuers;
         this.keys = keys;
         this.audience = audience;
@@ -51,12 +53,13 @@ public final class OidcSpec {
 
     /** Same provider, a required nonce; reuses the already-built parser. */
     public OidcSpec withExpectedNonce(String nonce) {
-        return new OidcSpec(issuers, keys, audience, maxAge, nonce, clock, parser, subjectRequired);
+        return new OidcSpec(issuers, keys, audience, maxAge, nonce, clock, parser, subjectRequired, expRequired);
     }
 
     /** Same provider and parser, a different {@code iat} freshness limit (the AUTH-108 step-up window). */
     public OidcSpec withMaxAge(Duration newMaxAge) {
-        return new OidcSpec(issuers, keys, audience, newMaxAge, expectedNonce, clock, parser, subjectRequired);
+        return new OidcSpec(issuers, keys, audience, newMaxAge, expectedNonce, clock, parser, subjectRequired,
+                expRequired);
     }
 
     /**
@@ -64,7 +67,15 @@ public final class OidcSpec {
      * notification carries the subject inside its {@code events} claim); everything else is still required.
      */
     public OidcSpec withoutRequiredSubject() {
-        return new OidcSpec(issuers, keys, audience, maxAge, expectedNonce, clock, parser, false);
+        return new OidcSpec(issuers, keys, audience, maxAge, expectedNonce, clock, parser, false, expRequired);
+    }
+
+    /**
+     * B687 (D3): same provider and parser, {@code exp} optional (still checked when present). Apple's server-to-server
+     * notification only; freshness is bounded by {@code iat} and single use by {@code jti}.
+     */
+    public OidcSpec withoutRequiredExpiry() {
+        return new OidcSpec(issuers, keys, audience, maxAge, expectedNonce, clock, parser, subjectRequired, false);
     }
 
     public Set<String> issuers() {
@@ -93,6 +104,10 @@ public final class OidcSpec {
 
     boolean subjectRequired() {
         return subjectRequired;
+    }
+
+    boolean expRequired() {
+        return expRequired;
     }
 
     JwtParser parser() {

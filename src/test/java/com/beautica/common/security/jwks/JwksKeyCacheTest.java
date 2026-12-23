@@ -262,4 +262,137 @@ class JwksKeyCacheTest {
         assertThat(JwksHttpSource.parseMaxAge("no-store")).isEmpty();
         assertThat(JwksHttpSource.parseMaxAge(null)).isEmpty();
     }
+
+    // ── B687 (D5): single flight ───────────────
+
+    private static final class Gate {
+        private final java.util.concurrent.CountDownLatch entered = new java.util.concurrent.CountDownLatch(1);
+        private final java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        private final java.util.concurrent.atomic.AtomicInteger fetches = new java.util.concurrent.atomic.AtomicInteger();
+    }
+
+    private JwksKeyCache gated(Gate gate, boolean failOnSecond) {
+        return new JwksKeyCache("test", () -> {
+            int n = gate.fetches.incrementAndGet();
+            if (n == 1 && failOnSecond) {
+                return JwksKeyCache.Fetched.withoutMaxAge(java.util.Map.of(KID, OidcTokenFixture.publicKey()));
+            }
+            gate.entered.countDown();
+            try {
+                gate.release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            if (failOnSecond) {
+                throw new IllegalStateException("fetch failed");
+            }
+            return JwksKeyCache.Fetched.withoutMaxAge(java.util.Map.of(KID, OidcTokenFixture.publicKey()));
+        }, JwksKeyCache.Options.cacheControl(), clock);
+    }
+
+    private List<CompletableFuture<Optional<PublicKey>>> callers(JwksKeyCache cache, ExecutorService pool, Gate gate,
+                                                               String kid) throws InterruptedException {
+        List<CompletableFuture<Optional<PublicKey>>> calls = new ArrayList<>();
+        List<Thread> threads = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.function.Supplier<Optional<PublicKey>> call = () -> {
+            threads.add(Thread.currentThread());
+            return cache.keyFor(kid);
+        };
+        calls.add(CompletableFuture.supplyAsync(call, pool));
+        assertThat(gate.entered.await(5, TimeUnit.SECONDS)).isTrue();
+        for (int i = 0; i < 4; i++) {
+            calls.add(CompletableFuture.supplyAsync(call, pool));
+        }
+        awaitAllParked(threads, 5);
+        return calls;
+    }
+
+    /**
+     * Every caller is inside the cache and parked — on the running flight, or (were single flight broken) inside its
+     * own fetch — before the gate opens. Without this a late caller would simply find the refreshed set.
+     */
+    private static void awaitAllParked(List<Thread> threads, int expected) {
+        org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(5)).until(() -> threads.size() == expected
+                && threads.stream().allMatch(t -> java.util.Arrays.stream(t.getStackTrace()).anyMatch(frame ->
+                        frame.getMethodName().equals("timedGet")
+                                || (frame.getClassName().equals("java.util.concurrent.CountDownLatch")
+                                && frame.getMethodName().equals("await")))));
+    }
+
+    @Test
+    @DisplayName("a cold flight that fails: all five waiters are JwksUnavailable after exactly one fetch")
+    void should_failEveryWaiter_when_coldInflightFetchFails() throws Exception {
+        Gate gate = new Gate();
+        JwksKeyCache cache = new JwksKeyCache("test", () -> {
+            gate.fetches.incrementAndGet();
+            gate.entered.countDown();
+            try {
+                gate.release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            throw new IllegalStateException("fetch failed");
+        }, JwksKeyCache.Options.cacheControl(), clock);
+
+        try (ExecutorService pool = Executors.newFixedThreadPool(5)) {
+            List<CompletableFuture<Optional<PublicKey>>> calls = callers(cache, pool, gate, KID);
+            gate.release.countDown();
+            calls.forEach(c -> assertThatThrownBy(() -> c.orTimeout(5, TimeUnit.SECONDS).join())
+                    .hasCauseInstanceOf(JwksUnavailableException.class));
+        }
+
+        assertThat(gate.fetches.get()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("five unknown-kid callers during one in-flight refetch cause exactly one fetch and all succeed")
+    void should_shareOneFetch_when_unknownKidCallersRace() throws Exception {
+        Gate gate = new Gate();
+        JwksKeyCache cache = gated(gate, false);
+
+        try (ExecutorService pool = Executors.newFixedThreadPool(5)) {
+            List<CompletableFuture<Optional<PublicKey>>> calls = callers(cache, pool, gate, KID);
+            gate.release.countDown();
+            calls.forEach(c -> assertThat(c.orTimeout(10, TimeUnit.SECONDS).join()).isPresent());
+        }
+
+        assertThat(gate.fetches.get()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("an in-flight fetch that fails: every waiter is served the stale set and the future is cleared")
+    void should_serveStale_when_inflightFetchFails() throws Exception {
+        Gate gate = new Gate();
+        JwksKeyCache cache = gated(gate, true);
+        cache.keyFor(KID);
+        clock.advance(Duration.ofSeconds(61));
+
+        try (ExecutorService pool = Executors.newFixedThreadPool(5)) {
+            List<CompletableFuture<Optional<PublicKey>>> calls = callers(cache, pool, gate, "unknown");
+            gate.release.countDown();
+            calls.forEach(c -> assertThat(c.orTimeout(10, TimeUnit.SECONDS).join()).isEmpty());
+        }
+
+        assertThat(gate.fetches.get()).isEqualTo(2);
+        clock.advance(Duration.ofSeconds(61));
+        assertThat(cache.keyFor("unknown")).isEmpty();
+        assertThat(gate.fetches.get()).as("a new flight started").isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("after a failed cold fetch a retry is allowed after 5 s, not after 4 s")
+    void should_retryAfterFiveSeconds_when_emptyCacheFetchFailed() {
+        jwks.fail();
+        JwksKeyCache cache = cache();
+        assertThatThrownBy(() -> cache.keyFor(KID)).isInstanceOf(JwksUnavailableException.class);
+
+        clock.advance(Duration.ofSeconds(4));
+        assertThatThrownBy(() -> cache.keyFor(KID)).isInstanceOf(JwksUnavailableException.class);
+        assertThat(jwks.requestCount()).isEqualTo(1);
+
+        clock.advance(Duration.ofSeconds(1));
+        jwks.serve(OidcTokenFixture.jwksJson());
+        assertThat(cache.keyFor(KID)).isPresent();
+        assertThat(jwks.requestCount()).isEqualTo(2);
+    }
 }

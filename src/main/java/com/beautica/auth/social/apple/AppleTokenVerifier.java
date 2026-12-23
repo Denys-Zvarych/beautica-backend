@@ -5,6 +5,7 @@ import com.beautica.auth.social.OidcSpec;
 import com.beautica.auth.social.SocialProfile;
 import com.beautica.auth.social.SocialProvider;
 import com.beautica.auth.social.SocialTokenInvalidException;
+import com.beautica.auth.social.SocialTokenInvalidException.Reason;
 import com.beautica.auth.social.VerifiedIdToken;
 import com.beautica.common.observability.ExternalCallFailure;
 import com.beautica.common.security.jwks.JwksHttpSource;
@@ -69,7 +70,8 @@ public class AppleTokenVerifier {
             OidcSpec spec = new OidcSpec(ISSUERS, keys, clientId, properties.maxTokenAge(), null, clock);
             specs.put(clientId, spec);
             reauthSpecs.put(clientId, spec.withMaxAge(properties.reauthMaxAge()));
-            notificationSpecs.put(clientId, spec.withMaxAge(NOTIFICATION_MAX_AGE).withoutRequiredSubject());
+            notificationSpecs.put(clientId,
+                    spec.withMaxAge(NOTIFICATION_MAX_AGE).withoutRequiredSubject().withoutRequiredExpiry());
         }
     }
 
@@ -88,7 +90,7 @@ public class AppleTokenVerifier {
     public Verified verifyExchangeToken(String idToken, String clientId) {
         OidcSpec spec = specs.get(clientId);
         if (spec == null) {
-            throw new SocialTokenInvalidException();
+            throw new SocialTokenInvalidException(Reason.AUD);
         }
         return verified(verifier.verify(idToken, spec), clientId);
     }
@@ -109,19 +111,25 @@ public class AppleTokenVerifier {
 
     private static <T> T firstAccepted(Map<String, OidcSpec> candidates, Function<OidcSpec, VerifiedIdToken> check,
                                        java.util.function.BiFunction<VerifiedIdToken, String, T> mapper) {
+        Reason failure = Reason.AUD;
         for (Map.Entry<String, OidcSpec> candidate : candidates.entrySet()) {
             try {
                 return mapper.apply(check.apply(candidate.getValue()), candidate.getKey());
             } catch (SocialTokenInvalidException e) {
-                // wrong audience for this bundle ID (or a bad token): try the next one
+                // wrong audience for this bundle ID (or a bad token): try the next one. The reason worth logging is
+                // the one that is not "other bundle's audience".
+                if (failure == Reason.AUD) {
+                    failure = e.reason();
+                }
             }
         }
-        throw new SocialTokenInvalidException();
+        throw new SocialTokenInvalidException(failure);
     }
 
     private static Verified verified(VerifiedIdToken token, String clientId) {
         SocialProfile profile = new SocialProfile(SocialProvider.APPLE, token.subject(), token.stringClaim("email"),
-                flag(token.claims().get("email_verified")), null, null, null, token.issuedAt(), token.expiresAt());
+                flag(token.claims().get("email_verified")), null, null, null, token.issuedAt(), token.expiresAt(),
+                token.signature());
         return new Verified(profile, flag(token.claims().get("is_private_email")), clientId);
     }
 

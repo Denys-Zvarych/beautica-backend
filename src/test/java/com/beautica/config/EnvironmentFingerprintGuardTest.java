@@ -1,5 +1,6 @@
 package com.beautica.config;
 
+import java.util.Map;
 import com.beautica.support.TestSecrets;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -2267,5 +2268,24 @@ class EnvironmentFingerprintGuardTest {
         assertThatThrownBy(() -> run(env, DeployEnvironment.PROD, SmsMode.TURBOSMS))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("rule phone-first-rollout");
+    }
+
+    @Test
+    @DisplayName("B687 (B-Q1): prod accepts exactly Apple's URLs and rejects a trailing slash, a look-alike host and http")
+    void should_requireExactAppleUrls_when_prod() {
+        Map<String, String> urls = Map.of(
+                "jwks-url", "https://appleid.apple.com/auth/keys",
+                "token-url", "https://appleid.apple.com/auth/token",
+                "revoke-url", "https://appleid.apple.com/auth/revoke");
+        urls.forEach((key, exact) -> {
+            String property = "app.auth.social.apple." + key;
+            assertThatCode(() -> run(prodEnv().withProperty(property, exact), DeployEnvironment.PROD,
+                    SmsMode.TURBOSMS)).doesNotThrowAnyException();
+            for (String bad : List.of(exact + "/", exact.replace("appleid.apple.com", "appleid.apple.com.evil.example"),
+                    exact.replace("https://", "http://"))) {
+                assertThatThrownBy(() -> run(prodEnv().withProperty(property, bad), DeployEnvironment.PROD,
+                        SmsMode.TURBOSMS)).hasMessageContaining("prod-apple-" + key);
+            }
+        });
     }
 }

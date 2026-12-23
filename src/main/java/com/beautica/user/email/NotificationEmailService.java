@@ -24,7 +24,6 @@ import org.springframework.core.task.TaskExecutor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -149,7 +148,7 @@ public class NotificationEmailService {
     /**
      * Confirms the code and stores the address on the account.
      *
-     * <p>{@code NOT_SUPPORTED}: the password pre-read and BCrypt run with no transaction (no pooled connection held
+     * <p>Not transactional: the password pre-read and BCrypt run with no transaction (no pooled connection held
      * for 80–150 ms); the locked part then runs in its own transaction ({@link TransactionTemplate}). A
      * {@link VerificationException} is carried out of that transaction so it COMMITS (the old
      * {@code noRollbackFor}): the attempt / cumulative counters must persist on a wrong code (anti-brute-force, as
@@ -161,7 +160,6 @@ public class NotificationEmailService {
      *                                         no request, locked) / {@code CODE_EXPIRED} (expired or 5 failed tries)
      * @throws EmailAlreadyRegisteredException 409 when another account holds the address
      */
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void verifyCode(UUID userId, String rawEmail, String code, String currentPassword) {
         verifyCode(userId, rawEmail, code, currentPassword, null);
     }
@@ -173,7 +171,6 @@ public class NotificationEmailService {
      * @throws VerificationException 400 {@code REAUTH_INVALID} for a missing / stale / foreign / reused token on an
      *                               account with no password (one failed try on the live code, like a wrong password)
      */
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void verifyCode(UUID userId, String rawEmail, String code, String currentPassword,
                            ReauthTokenDto reauthToken) {
         String email = normalise(rawEmail);

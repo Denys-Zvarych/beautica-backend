@@ -20,6 +20,8 @@ public class SocialAuthException extends BusinessException {
         IDENTITY_IN_USE(HttpStatus.CONFLICT, "This sign-in method is already linked to an account"),
         /** D16 / AUTH-99 — the account already has an identity of this provider. */
         IDENTITY_ALREADY_LINKED(HttpStatus.CONFLICT, "This account already has a sign-in method of this provider"),
+        /** B687 (D9) — link-login into an account that has no password; answered only to a ticket holder. */
+        PASSWORD_NOT_SET(HttpStatus.CONFLICT, "This account has no password yet"),
         /** B673 (D2, D17) — a provider ID token that failed verification on a SIGNED-IN route: 400, never 401. */
         SOCIAL_TOKEN_INVALID(HttpStatus.BAD_REQUEST, "Invalid sign-in token"),
         /** B673 (D3, AUTH-106, D11) — unlinking would leave the account with no sign-in method. */

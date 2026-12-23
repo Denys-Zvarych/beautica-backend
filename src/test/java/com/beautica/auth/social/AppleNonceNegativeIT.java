@@ -219,4 +219,35 @@ class AppleNonceNegativeIT extends AbstractAppleIT {
         assertThat(identityCount(account.id())).isZero();
         assertThat(liveNonces()).as("nothing consumed").isOne();
     }
+
+    // ── B682: each refusal is counted with its reason ───────────────
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private io.micrometer.core.instrument.MeterRegistry meterRegistry;
+
+    private double rejected(String reason) {
+        var counter = meterRegistry.find("social.token.rejected").tags("reason", reason, "route", "PUBLIC").counter();
+        return counter == null ? 0 : counter.count();
+    }
+
+    @Test
+    @DisplayName("unknown client is AUD, missing raw nonce NONCE_MISSING, reused nonce NONCE_REPLAY")
+    void should_countReason_when_appleTokenRefused() {
+        double aud = rejected("AUD");
+        double missing = rejected("NONCE_MISSING");
+        double replay = rejected("NONCE_REPLAY");
+        String nonce = issueNonce();
+
+        appleSignIn(appleToken(sub(), nonce).claim("aud", "someone-else").rs256(), "code-1", nonce, null, null);
+        appleSignIn(appleToken(sub(), nonce).rs256(), "code-1", null, null, null);
+        String used = issueNonce();
+        String s = sub();
+        exchangeReturns(s, CLIENT_ID, REFRESH_TOKEN);
+        assertThat200(appleSignIn(appleToken(s, used).rs256(), "code-1", used, null, null));
+        appleSignIn(appleToken(sub(), used).rs256(), "code-1", used, null, null);
+
+        assertThat(rejected("AUD") - aud).isEqualTo(1);
+        assertThat(rejected("NONCE_MISSING") - missing).isEqualTo(1);
+        assertThat(rejected("NONCE_REPLAY") - replay).isEqualTo(1);
+    }
 }

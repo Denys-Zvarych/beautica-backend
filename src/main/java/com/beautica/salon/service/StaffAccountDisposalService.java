@@ -10,6 +10,7 @@ import com.beautica.media.repository.MediaRepository;
 import com.beautica.media.repository.MediaFileKey;
 import com.beautica.media.service.AccountBlobPointers;
 import com.beautica.user.AccountBlobPurgeRegistrar;
+import com.beautica.user.AccountIdentityCleanup;
 import com.beautica.user.UserAvatarPointers;
 import com.beautica.user.InviteTokenRepository;
 import com.beautica.user.UserRepository;
@@ -56,6 +57,8 @@ public class StaffAccountDisposalService {
     private final UserProfileCacheEvictor userProfileCacheEvictor;
     private final MediaRepository mediaRepository;
     private final AccountBlobPurgeRegistrar accountBlobPurgeRegistrar;
+    /** B687 (D2, SUP-79) — the same pre-delete hook self-deletion runs. */
+    private final AccountIdentityCleanup accountIdentityCleanup;
     // Phase 380 audit: a deleted/detached master's cached public page (booking-slug-info) must not outlive it.
     private final com.beautica.common.cache.MasterProfileCacheEvictor masterProfileCacheEvictor;
     /** Phase 379 D7 — every disposed master's live slug is tombstoned (DELETED) in this transaction. */
@@ -287,6 +290,10 @@ public class StaffAccountDisposalService {
 
         if (!reason.selfInitiated()) {
             registerBlobPurges(staffUserIds, staffMasters, staffMasterIds);
+            // B687 (D2): every disposed account (hard-deleted or left as a name-only master stub) queues its Apple
+            // revocation in THIS transaction; a failure rolls the removal back. The users rows are already locked
+            // (registerBlobPurges). SELF_DELETE is skipped: StaffAccountSelfDeletionService calls the hook itself.
+            staffUserIds.forEach(accountIdentityCleanup::beforeUserDelete);
         }
 
         // ── step 1 of the binding order: settle every masters row that references a staff

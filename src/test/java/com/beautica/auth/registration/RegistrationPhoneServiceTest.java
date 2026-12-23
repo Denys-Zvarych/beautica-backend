@@ -34,12 +34,16 @@ class RegistrationPhoneServiceTest {
     @Mock
     private UserRepository userRepository;
 
+    @Mock
+    private com.beautica.auth.social.SocialTicketPromoter socialTicketPromoter;
+
     private RegistrationPhoneService service;
 
     @BeforeEach
     void setUp() {
         service = new RegistrationPhoneService(phoneOtpService, ticketService, userRepository,
-                org.mockito.Mockito.mock(com.beautica.auth.social.SocialTicketPromoter.class));
+                socialTicketPromoter,
+                org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class));
     }
 
     @Test
@@ -91,5 +95,35 @@ class RegistrationPhoneServiceTest {
                 .isInstanceOfSatisfying(IdentityException.class,
                         e -> assertThat(e.getCode()).isEqualTo(IdentityException.Code.PHONE_ALREADY_REGISTERED));
         verify(ticketService, never()).issue(any());
+    }
+
+    @Test
+    @DisplayName("should_promoteTicketToOwnerAndRethrow409_when_phoneTakenAndSocialTicketSent")
+    void should_promoteTicketToOwnerAndRethrow409_when_phoneTakenAndSocialTicketSent() {
+        java.util.UUID ownerId = takenPhoneOwnedBy(java.util.UUID.randomUUID());
+
+        assertThatThrownBy(() -> service.verifyAndPromote(PHONE, "123456", "ticket-raw"))
+                .isInstanceOfSatisfying(IdentityException.class,
+                        e -> assertThat(e.getCode()).isEqualTo(IdentityException.Code.PHONE_ALREADY_REGISTERED));
+        verify(socialTicketPromoter).promote("ticket-raw", ownerId);
+    }
+
+    @Test
+    @DisplayName("should_keepThe409_when_promotionFails")
+    void should_keepThe409_when_promotionFails() {
+        java.util.UUID ownerId = takenPhoneOwnedBy(java.util.UUID.randomUUID());
+        when(socialTicketPromoter.promote("ticket-raw", ownerId)).thenThrow(new IllegalStateException("db"));
+
+        assertThatThrownBy(() -> service.verifyAndPromote(PHONE, "123456", "ticket-raw"))
+                .isInstanceOf(IdentityException.class);
+    }
+
+    private java.util.UUID takenPhoneOwnedBy(java.util.UUID ownerId) {
+        com.beautica.user.User owner = org.mockito.Mockito.mock(com.beautica.user.User.class);
+        when(owner.getId()).thenReturn(ownerId);
+        when(phoneOtpService.consumeCode(PHONE, "123456", PhoneOtpPurpose.REGISTRATION)).thenReturn(true);
+        when(userRepository.existsByVerifiedPhone(PHONE)).thenReturn(true);
+        when(userRepository.findByVerifiedPhone(PHONE)).thenReturn(java.util.Optional.of(owner));
+        return ownerId;
     }
 }

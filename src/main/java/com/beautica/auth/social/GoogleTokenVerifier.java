@@ -68,7 +68,8 @@ public class GoogleTokenVerifier {
     private static SocialProfile profileOf(VerifiedIdToken token) {
         return new SocialProfile(SocialProvider.GOOGLE, token.subject(), token.stringClaim("email"),
                 emailVerified(token.claims().get("email_verified")), token.stringClaim("given_name"),
-                token.stringClaim("family_name"), token.stringClaim("name"), token.issuedAt(), token.expiresAt());
+                token.stringClaim("family_name"), token.stringClaim("name"), token.issuedAt(), token.expiresAt(),
+                token.signature());
     }
 
     /** Google sends a boolean, sometimes the string {@code "true"}; anything else, or absent, is false. */

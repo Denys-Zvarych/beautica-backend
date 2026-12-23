@@ -100,6 +100,9 @@ class StaffAccountDisposalServiceTest {
     @Mock
     private com.beautica.booking.service.DeletedBookingSlugTombstoner deletedBookingSlugTombstoner;
 
+    @Mock
+    private com.beautica.user.AccountIdentityCleanup accountIdentityCleanup;
+
     private StaffAccountDisposalService service;
 
     /** Bound to dispose()'s own logger: the audit line's wording is part of its contract. */
@@ -123,7 +126,7 @@ class StaffAccountDisposalServiceTest {
         return new StaffAccountDisposalService(
                 userRepository, inviteTokenRepository, masterRepository, clock,
                 tokensValidAfterCache, userProfileCacheEvictor, mediaRepository, accountBlobPurgeRegistrar,
-                masterProfileCacheEvictor, deletedBookingSlugTombstoner);
+                accountIdentityCleanup, masterProfileCacheEvictor, deletedBookingSlugTombstoner);
     }
 
     private static Master masterWithUser(UUID masterId, UUID userId, String firstName, String lastName) {
