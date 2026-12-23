@@ -16,11 +16,18 @@ public record IdentityResponse(
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED) SocialProvider provider,
         @Schema(types = {"string", "null"}, nullable = true, description = "Masked provider email; null when the "
                 + "provider sent none.") String email,
-        @Schema(requiredMode = Schema.RequiredMode.REQUIRED) Instant linkedAt
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED) Instant linkedAt,
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED, description = "ADOPTED when this link made the "
+                + "provider email the notifications email, else UNCHANGED; the identities list always says UNCHANGED.")
+        EmailOutcome emailOutcome
 ) {
 
     public static IdentityResponse from(UserIdentity identity) {
         return new IdentityResponse(identity.getProvider(), ContactMask.email(identity.getEmail()),
-                identity.getCreatedAt());
+                identity.getCreatedAt(), EmailOutcome.UNCHANGED);
+    }
+
+    public IdentityResponse withEmailOutcome(EmailOutcome outcome) {
+        return new IdentityResponse(provider, email, linkedAt, outcome);
     }
 }

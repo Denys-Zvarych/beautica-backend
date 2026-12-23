@@ -1,6 +1,7 @@
 package com.beautica.auth.social.apple;
 
 import com.beautica.auth.TokensValidAfterCache;
+import com.beautica.auth.social.ProviderEmailAdopter;
 import com.beautica.auth.social.AuthReplayGuard;
 import com.beautica.auth.social.ReplayGuardKind;
 import com.beautica.auth.social.SocialProvider;
@@ -18,6 +19,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -31,8 +33,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * B674 (D8, AUTH-110, AUTH-D34) — processes one Apple server-to-server notification.
@@ -48,10 +52,12 @@ import java.util.Set;
  *       session ({@code tokens_valid_after} stamp + all refresh tokens deleted — there is no "current" access token on a
  *       server call), send the AUTH-117 {@code IDENTITY_UNLINKED} notice. The Beautica account is NEVER deleted
  *       (AUTH-D34). Apple already revoked the token, so nothing is queued.</li>
- *   <li>{@code email-disabled} / {@code email-enabled}: the identity's relay flag.</li>
+ *   <li>{@code email-disabled} / {@code email-enabled}: the identity's relay flag, in {@code event_time} order.</li>
  *   <li>unknown {@code sub} or type: INFO, 200.</li>
  * </ul>
- * Only the event type is logged; never a subject, email or token.
+ * B689 (D10, D18): every event locks the user row BEFORE the identity is loaded, and a revoke or relay event
+ * re-applies the notifications-email rule in the same transaction. Only the event type is logged; never a subject,
+ * email or token.
  */
 @Service
 public class AppleNotificationService {
@@ -61,6 +67,9 @@ public class AppleNotificationService {
     private static final Set<String> REVOKING_TYPES = Set.of("consent-revoked", "account-delete", "account-deleted");
     private static final String EMAIL_DISABLED = "email-disabled";
     private static final String EMAIL_ENABLED = "email-enabled";
+    private static final String USERS_EMAIL_UNIQUE = "users_email_key";
+    /** 18 digits keep every match inside a long. */
+    private static final Pattern EPOCH_MILLIS = Pattern.compile("\\d{1,18}");
     private static final TypeReference<Map<String, Object>> MAP = new TypeReference<>() {
     };
 
@@ -71,6 +80,7 @@ public class AppleNotificationService {
     private final RefreshTokenRepository refreshTokenRepository;
     private final TokensValidAfterCache tokensValidAfterCache;
     private final ContactChangeNotifier contactChangeNotifier;
+    private final ProviderEmailAdopter providerEmailAdopter;
     private final ObjectMapper objectMapper;
     private final Clock clock;
     private final TransactionTemplate tx;
@@ -79,7 +89,8 @@ public class AppleNotificationService {
                                     UserIdentityRepository identityRepository, UserRepository userRepository,
                                     RefreshTokenRepository refreshTokenRepository,
                                     TokensValidAfterCache tokensValidAfterCache,
-                                    ContactChangeNotifier contactChangeNotifier, ObjectMapper objectMapper,
+                                    ContactChangeNotifier contactChangeNotifier,
+                                    ProviderEmailAdopter providerEmailAdopter, ObjectMapper objectMapper,
                                     Clock clock, PlatformTransactionManager txManager) {
         this.verifier = verifier;
         this.replayGuard = replayGuard;
@@ -88,6 +99,7 @@ public class AppleNotificationService {
         this.refreshTokenRepository = refreshTokenRepository;
         this.tokensValidAfterCache = tokensValidAfterCache;
         this.contactChangeNotifier = contactChangeNotifier;
+        this.providerEmailAdopter = providerEmailAdopter;
         this.objectMapper = objectMapper;
         this.clock = clock;
         this.tx = new TransactionTemplate(txManager);
@@ -100,7 +112,16 @@ public class AppleNotificationService {
     public void process(String payload) {
         VerifiedIdToken token = verify(payload);
         Event event = parseEvent(token);
-        tx.executeWithoutResult(status -> applyOnce(token, event));
+        try {
+            tx.executeWithoutResult(status -> applyOnce(token, event));
+        } catch (DataIntegrityViolationException e) {
+            if (!Objects.toString(e.getMostSpecificCause().getMessage()).contains(USERS_EMAIL_UNIQUE)) {
+                throw e;
+            }
+            // B689 (D18): the address to restore was taken between the check and the write. The attempt rolled back
+            // whole (dedupe row too); the retry sees it taken.
+            tx.executeWithoutResult(status -> applyOnce(token, event));
+        }
     }
 
     private void applyOnce(VerifiedIdToken token, Event event) {
@@ -109,39 +130,75 @@ public class AppleNotificationService {
             log.info("Apple notification: duplicate event ignored");
             return;
         }
-        Optional<UserIdentity> identity = event.subject() == null || event.subject().isBlank()
+        // B689 (D10 lock order): the scalar user id, then the row lock, then the identity's first load.
+        Optional<User> locked = event.subject() == null || event.subject().isBlank()
+                ? Optional.empty()
+                : identityRepository.findUserIdByProviderAndSubject(SocialProvider.APPLE, event.subject())
+                        .flatMap(userRepository::findByIdForUpdate);
+        Optional<UserIdentity> identity = locked.isEmpty()
                 ? Optional.empty()
                 : identityRepository.findByProviderAndSubject(SocialProvider.APPLE, event.subject());
         if (identity.isEmpty() || event.type() == null) {
             log.info("Apple notification: unknown account or type '{}', ignored", logSafe(event.type()));
             return;
         }
+        User user = locked.get();
         UserIdentity apple = identity.get();
         if (REVOKING_TYPES.contains(event.type())) {
-            unlinkAndEndSessions(apple, now);
+            unlinkAndEndSessions(user, apple, now);
         } else if (EMAIL_DISABLED.equals(event.type())) {
-            apple.setEmailRelayDisabled(true, now);
+            applyRelay(user, apple, true, parseEventTime(event.eventTime()), now);
         } else if (EMAIL_ENABLED.equals(event.type())) {
-            apple.setEmailRelayDisabled(false, now);
+            applyRelay(user, apple, false, parseEventTime(event.eventTime()), now);
         } else {
             log.info("Apple notification: unknown type '{}', ignored", logSafe(event.type()));
         }
     }
 
-    /** AUTH-D34: unlink Apple and end every session; the account stays. Row-locks the user like unlink / delete do. */
-    private void unlinkAndEndSessions(UserIdentity identity, Instant now) {
-        Optional<User> locked = userRepository.findByIdForUpdate(identity.getUserId());
-        if (locked.isEmpty()) {
+    /**
+     * B689 (D10) — applies a relay event unless it is not later than the last applied one. Without a usable time a
+     * disable still applies (stop managing a possibly dead relay) and an enable is ignored.
+     */
+    private void applyRelay(User user, UserIdentity apple, boolean disabled, Instant eventTime, Instant now) {
+        if (eventTime == null && !disabled) {
+            log.info("apple_relay_event_untimed");
             return;
         }
-        User user = locked.get();
+        if (eventTime != null && apple.getEmailRelayEventAt() != null
+                && !eventTime.isAfter(apple.getEmailRelayEventAt())) {
+            log.info("apple_relay_event_stale");
+            return;
+        }
+        apple.setEmailRelayDisabled(disabled, now);
+        if (eventTime != null) {
+            apple.setEmailRelayEventAt(eventTime);
+        }
+        providerEmailAdopter.reconcileInTx(user, disabled
+                ? ProviderEmailAdopter.Trigger.APPLE_RELAY_DISABLED
+                : ProviderEmailAdopter.Trigger.APPLE_RELAY_ENABLED);
+    }
+
+    /** AUTH-D34: unlink Apple and end every session; the account stays. The caller holds the user row lock. */
+    private void unlinkAndEndSessions(User user, UserIdentity identity, Instant now) {
         identityRepository.delete(identity);
         identityRepository.flush();
         user.setTokensValidAfter(now);
         refreshTokenRepository.deleteByUserId(user.getId());
         tokensValidAfterCache.invalidateAfterCommit(user.getId());
         contactChangeNotifier.identityUnlinked(user, SocialProvider.APPLE, identity.getEmail());
+        providerEmailAdopter.reconcileInTx(user, ProviderEmailAdopter.Trigger.APPLE_REVOKED); // B689 D18
         log.info("Apple notification: Apple identity of user {} removed, sessions ended", user.getId());
+    }
+
+    /** B689 (D10) — a number or an all-digit string is epoch milliseconds; anything else or missing is {@code null}. */
+    static Instant parseEventTime(Object value) {
+        if (value instanceof Number number) {
+            return Instant.ofEpochMilli(number.longValue());
+        }
+        if (value instanceof String text && EPOCH_MILLIS.matcher(text).matches()) {
+            return Instant.ofEpochMilli(Long.parseLong(text));
+        }
+        return null;
     }
 
     /** {@code jti} when Apple sent one, else a hash of {@code sub|type|event_time}. */

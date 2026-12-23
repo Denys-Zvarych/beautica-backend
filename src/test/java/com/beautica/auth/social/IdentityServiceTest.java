@@ -30,7 +30,6 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -45,7 +44,7 @@ import static org.mockito.Mockito.when;
 class IdentityServiceTest {
 
     private static final UUID USER_ID = UUID.fromString("44444444-4444-4444-4444-444444444444");
-    private static final String NETWORK = "203.0.113.7";
+    private static final java.time.Instant TOKEN_ISSUED_AT = java.time.Instant.parse("2026-12-23T10:00:00Z");
     private static final String H1 = "$2a$04$hashOneAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
     private static final String H2 = "$2a$04$hashTwoBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
 
@@ -63,6 +62,8 @@ class IdentityServiceTest {
     @Mock private RefreshTokenRepository refreshTokenRepository;
     @Mock private TokensValidAfterCache tokensValidAfterCache;
     @Mock private PlatformTransactionManager txManager;
+    @Mock private ProviderEmailAdopter providerEmailAdopter;
+    @Mock private com.beautica.user.security.CurrentPasswordCheck currentPasswordCheck;
     @Mock private User lockedUser;
 
     private IdentityService service;
@@ -73,14 +74,17 @@ class IdentityServiceTest {
         service = new IdentityService(identityRepository, userRepository, gate, googleTokenVerifier,
                 appleSignInService, revocationQueue, replayGuard,
                 reauthCheck, identityLinker, contactChangeNotifier, authResponseBuilder, refreshTokenRepository,
-                tokensValidAfterCache, clock, txManager, new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
-        when(reauthCheck.verifyScoped(any(), anyString(), any(), any(), any())).thenReturn(ReauthCheck.Result.OK);
+                tokensValidAfterCache, clock, txManager, new io.micrometer.core.instrument.simple.SimpleMeterRegistry(),
+                providerEmailAdopter, currentPasswordCheck);
+        when(providerEmailAdopter.adopt(any(), any(), any())).thenReturn(new ProviderEmailAdopter.Adoption(
+                com.beautica.auth.social.dto.EmailOutcome.UNCHANGED, null));
+        when(reauthCheck.verifyScoped(any(), any(), any(), any(), any())).thenReturn(ReauthCheck.Result.OK);
         when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(lockedUser));
         when(identityRepository.existsByUserIdAndProvider(USER_ID, SocialProvider.GOOGLE)).thenReturn(true);
     }
 
     private void preReadHash(String hash) {
-        when(userRepository.findCurrentPasswordRow(USER_ID)).thenReturn(Optional.of(new CurrentPasswordRow(hash, true)));
+        when(userRepository.findCurrentPasswordRow(USER_ID)).thenReturn(Optional.of(new CurrentPasswordRow(hash, true, null)));
     }
 
     private void lockedHash(String hash) {
@@ -100,7 +104,7 @@ class IdentityServiceTest {
         lockedHash(H2);
         googleTokenVerifies();
 
-        assertThatThrownBy(() -> service.linkGoogle(USER_ID, NETWORK, new LinkIdentityRequest("idt", "pw", null)))
+        assertThatThrownBy(() -> service.linkGoogle(USER_ID, TOKEN_ISSUED_AT, new LinkIdentityRequest("idt", "pw", null)))
                 .isInstanceOfSatisfying(VerificationException.class,
                         e -> assertThat(e.getCode()).isEqualTo(VerificationException.Code.CURRENT_PASSWORD_INVALID));
 
@@ -114,7 +118,7 @@ class IdentityServiceTest {
         preReadHash(H1);
         lockedHash(H2);
 
-        assertThatThrownBy(() -> service.unlink(USER_ID, NETWORK, "GOOGLE", new UnlinkIdentityRequest("pw", null)))
+        assertThatThrownBy(() -> service.unlink(USER_ID, TOKEN_ISSUED_AT, "GOOGLE", new UnlinkIdentityRequest("pw", null)))
                 .isInstanceOfSatisfying(VerificationException.class,
                         e -> assertThat(e.getCode()).isEqualTo(VerificationException.Code.CURRENT_PASSWORD_INVALID));
 
@@ -129,7 +133,7 @@ class IdentityServiceTest {
         preReadHash(H1);
         lockedHash(null);
 
-        assertThatThrownBy(() -> service.unlink(USER_ID, NETWORK, "GOOGLE", new UnlinkIdentityRequest("pw", null)))
+        assertThatThrownBy(() -> service.unlink(USER_ID, TOKEN_ISSUED_AT, "GOOGLE", new UnlinkIdentityRequest("pw", null)))
                 .isInstanceOfSatisfying(VerificationException.class,
                         e -> assertThat(e.getCode()).isEqualTo(VerificationException.Code.REAUTH_INVALID));
 
@@ -148,22 +152,22 @@ class IdentityServiceTest {
         when(identity.getProvider()).thenReturn(SocialProvider.GOOGLE);
         when(identity.getEmail()).thenReturn("a@gmail.com");
 
-        service.linkGoogle(USER_ID, NETWORK, new LinkIdentityRequest("idt", "pw", null));
+        service.linkGoogle(USER_ID, TOKEN_ISSUED_AT, new LinkIdentityRequest("idt", "pw", null));
 
         verify(identityLinker).link(eq(USER_ID), any(SocialProfile.class), any(SocialSignInExtras.class));
         verify(contactChangeNotifier).identityLinked(lockedUser, SocialProvider.GOOGLE, "a@gmail.com");
     }
 
     @Test
-    @DisplayName("S1: the step-up lockout key is identity-step-up:<userId>:<network>")
+    @DisplayName("B689 D16: the step-up is checked for the account, with the token issue time")
     void should_scopeLockoutKeyToAccountAndNetwork() {
         preReadHash(H1);
         lockedHash(H2);
 
-        assertThatThrownBy(() -> service.unlink(USER_ID, NETWORK, "GOOGLE", new UnlinkIdentityRequest("pw", null)))
+        assertThatThrownBy(() -> service.unlink(USER_ID, TOKEN_ISSUED_AT, "GOOGLE", new UnlinkIdentityRequest("pw", null)))
                 .isInstanceOf(VerificationException.class);
 
-        verify(reauthCheck).verifyScoped(eq(USER_ID), eq("identity-step-up:" + USER_ID + ":" + NETWORK), eq(H1),
+        verify(reauthCheck).verifyScoped(eq(USER_ID), eq(TOKEN_ISSUED_AT), eq(H1),
                 eq("pw"), any());
     }
 }

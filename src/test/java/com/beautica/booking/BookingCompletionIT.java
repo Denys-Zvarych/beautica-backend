@@ -17,6 +17,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.Locale;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -178,7 +179,7 @@ class BookingCompletionIT extends AbstractIntegrationTest {
         UUID userId = UUID.randomUUID();
         jdbcTemplate.update(
                 "INSERT INTO users (id, email, password_hash, role, is_active, email_verified) VALUES (?, ?, ?, 'INDEPENDENT_MASTER', true, true)",
-                userId, email, passwordEncoder.encode(TEST_PASSWORD));
+                userId, email.toLowerCase(Locale.ROOT), passwordEncoder.encode(TEST_PASSWORD));
         UUID masterId = UUID.randomUUID();
         jdbcTemplate.update(
                 "INSERT INTO masters (id, user_id, master_type, avg_rating, review_count, is_active, created_at, updated_at) " +
@@ -217,7 +218,7 @@ class BookingCompletionIT extends AbstractIntegrationTest {
         UUID clientId = UUID.randomUUID();
         jdbcTemplate.update(
                 "INSERT INTO users (id, email, password_hash, role, is_active, email_verified) VALUES (?, ?, ?, 'CLIENT', true, true)",
-                clientId, email, passwordEncoder.encode(TEST_PASSWORD));
+                clientId, email.toLowerCase(Locale.ROOT), passwordEncoder.encode(TEST_PASSWORD));
         return clientId;
     }
 

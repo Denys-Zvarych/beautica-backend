@@ -71,8 +71,9 @@ class RequestDecisionOpenApiContractIT extends AbstractIntegrationTest {
                 "BOOKING_REMINDER", // phase 495
                 "SECURITY_PHONE_CHANGED", "SECURITY_EMAIL_CHANGED", // B516 (V246/V247)
                 "SECURITY_PASSWORD_RESET", // phone-first hardening AUTH-D26 a (V256/V257)
-                "SECURITY_IDENTITY_LINKED", "SECURITY_IDENTITY_UNLINKED") // B672 (V280/V281) — appended last
-                .hasSize(25);
+                "SECURITY_IDENTITY_LINKED", "SECURITY_IDENTITY_UNLINKED", // B672 (V280/V281)
+                "SECURITY_STEP_UP_LOCKOUT") // B689 (V285/V286) — appended last
+                .hasSize(26);
     }
 
     @Test

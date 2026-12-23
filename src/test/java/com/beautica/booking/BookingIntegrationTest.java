@@ -42,6 +42,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -1139,7 +1140,7 @@ class BookingIntegrationTest extends AbstractIntegrationTest {
         // email_verified = true so Phase 1.7 login gate does not return 403 EMAIL_NOT_VERIFIED
         jdbcTemplate.update(
                 "INSERT INTO users (id, email, password_hash, role, is_active, email_verified) VALUES (?, ?, ?, 'SALON_OWNER', true, true)",
-                ownerId, ownerEmail, hash);
+                ownerId, ownerEmail.toLowerCase(Locale.ROOT), hash);
 
         UUID salonId = UUID.randomUUID();
         jdbcTemplate.update(
@@ -1260,7 +1261,7 @@ class BookingIntegrationTest extends AbstractIntegrationTest {
                 WHERE u.salon_id = s.id AND u.role = 'SALON_MASTER'
                 LIMIT 1
                 """,
-                String.class, ownerEmail);
+                String.class, ownerEmail.toLowerCase(Locale.ROOT));
     }
 
     private JsonNode getData(String url, String token) throws Exception {

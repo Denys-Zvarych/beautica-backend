@@ -11,10 +11,10 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * B673 (S1, AUTH-D26 c) — the identity step-up lockout is keyed (account, network) in its OWN limiter: a session holder on
- * another network can neither lock the owner's unlink, nor, via the AUTH-D19 path, the other way round.
+ * B673 (S1, AUTH-D26 c), B689 (D16) — a session holder on another network cannot keep the owner from unlinking with a
+ * fresh sign-in, and the AUTH-D19 lockout never refuses a step-up. The request limit stays per account and network.
  */
-@DisplayName("identity step-up lockout is isolated per network and from AUTH-D19 (B673, S1)")
+@DisplayName("identity step-up: other networks and AUTH-D19 never keep the owner out (B673 S1, B689 D16)")
 class IdentityStepUpLockoutIsolationIT extends AbstractIdentityIT {
 
     private static final int CAP = 10;
@@ -26,20 +26,21 @@ class IdentityStepUpLockoutIsolationIT extends AbstractIdentityIT {
     }
 
     @Test
-    @DisplayName("an attacker session on another network, 10 wrong passwords + a 429, does not stop the owner's unlink (200)")
+    @DisplayName("an attacker session on another network, 10 wrong passwords, does not stop the owner's unlink from a fresh sign-in")
     void should_unlinkForOwner_when_attackerOnOtherNetworkExhaustedLockoutAndBucket() {
         Account account = passwordAndGoogleAccount();
         String attackerIp = freshIp();
         String ownerIp = freshIp();
+        clock.advance(Duration.ofSeconds(1));
         for (int i = 0; i < CAP; i++) {
             assertThat(unlinkFrom(attackerIp, account.accessToken(), "GOOGLE", WRONG).getStatusCode().value())
                     .isEqualTo(400);
         }
         assertThat(unlinkFrom(attackerIp, account.accessToken(), "GOOGLE", WRONG).getStatusCode().value())
-                .as("attacker's 11th").isEqualTo(429);
-        clock.advance(Duration.ofSeconds(5));
+                .as("attacker's 11th: the 10th ended this session").isEqualTo(401);
+        clock.advance(Duration.ofSeconds(1));
 
-        ResponseEntity<String> owner = unlinkFrom(ownerIp, account.accessToken(), "GOOGLE", FIXTURE_PASSWORD);
+        ResponseEntity<String> owner = unlinkFrom(ownerIp, accessToken(account.email()), "GOOGLE", FIXTURE_PASSWORD);
 
         assertThat(owner.getStatusCode().value()).as(owner.getBody()).isEqualTo(200);
         assertThat(identityCount(account.id())).isZero();
@@ -71,16 +72,20 @@ class IdentityStepUpLockoutIsolationIT extends AbstractIdentityIT {
     }
 
     @Test
-    @DisplayName("residual (AUTH-08 parity): the same IPv6 /64 shares the key, so the owner there is refused")
+    @DisplayName("request limit: the same IPv6 /64 shares the 10 / 15 min bucket, so even a fresh sign-in there is 429")
     void should_refuseOwner_when_attackerOnSameIpv6Prefix() {
         Account account = passwordAndGoogleAccount();
+        clock.advance(Duration.ofSeconds(1));
         for (int i = 0; i < CAP; i++) {
-            unlinkFrom("2001:db8:1::2", account.accessToken(), "GOOGLE", WRONG);
+            assertThat(unlinkFrom("2001:db8:1::2", account.accessToken(), "GOOGLE", WRONG).getStatusCode().value())
+                    .isEqualTo(400);
         }
+        clock.advance(Duration.ofSeconds(1));
 
-        ResponseEntity<String> owner = unlinkFrom("2001:db8:1::1", account.accessToken(), "GOOGLE", FIXTURE_PASSWORD);
+        ResponseEntity<String> owner =
+                unlinkFrom("2001:db8:1::1", accessToken(account.email()), "GOOGLE", FIXTURE_PASSWORD);
 
-        assertThat(owner.getStatusCode().value()).isIn(400, 429);
+        assertThat(owner.getStatusCode().value()).as(owner.getBody()).isEqualTo(429);
         assertThat(identityCount(account.id())).isOne();
     }
 }

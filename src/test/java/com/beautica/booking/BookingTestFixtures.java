@@ -22,6 +22,7 @@ import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -135,7 +136,7 @@ public class BookingTestFixtures {
         jdbcTemplate.update(
                 "INSERT INTO users (id, email, password_hash, role, salon_id, is_active, email_verified) "
                         + "VALUES (?, ?, ?, ?, ?, true, true)",
-                id, email, passwordEncoder.encode(TEST_PASSWORD), role, salonId);
+                id, email.toLowerCase(Locale.ROOT), passwordEncoder.encode(TEST_PASSWORD), role, salonId);
         return id;
     }
 
@@ -366,7 +367,7 @@ public class BookingTestFixtures {
                 "INSERT INTO masters (id, user_id, salon_id, master_type, is_active, created_at, updated_at) "
                         + "VALUES (?, ?, ?, 'SALON_MASTER', true, NOW(), NOW())",
                 masterId, masterUserId, salonId);
-        return new SalonFixture(salonId, ownerEmail, masterId, masterEmail);
+        return new SalonFixture(salonId, ownerEmail.toLowerCase(Locale.ROOT), masterId, masterEmail);
     }
 
     // ── visit (appointment) fixtures ─────────────────────────────────────────

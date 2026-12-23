@@ -26,6 +26,8 @@ public class SocialAuthException extends BusinessException {
         SOCIAL_TOKEN_INVALID(HttpStatus.BAD_REQUEST, "Invalid sign-in token"),
         /** B673 (D3, AUTH-106, D11) — unlinking would leave the account with no sign-in method. */
         LAST_SIGN_IN_METHOD(HttpStatus.CONFLICT, "The last sign-in method cannot be removed"),
+        /** B689 (D17) — a linked provider manages the notifications email: it cannot be changed by hand. */
+        EMAIL_MANAGED_BY_PROVIDER(HttpStatus.CONFLICT, "The email is managed by a linked sign-in provider"),
         /** B673 (D10) — the account has no identity of the requested provider. */
         IDENTITY_NOT_FOUND(HttpStatus.NOT_FOUND, "This sign-in method is not linked to the account");
 

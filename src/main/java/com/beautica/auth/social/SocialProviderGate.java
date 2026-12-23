@@ -29,6 +29,17 @@ public class SocialProviderGate {
         };
     }
 
+    /**
+     * B689 (D8) — whether {@code provider} may newly set the notifications email. Release of an already managed email
+     * never asks.
+     */
+    public boolean isEmailAdoptionEnabled(SocialProvider provider) {
+        return switch (provider) {
+            case GOOGLE -> properties.googleEmailAdoption();
+            case APPLE -> properties.appleEmailAdoption();
+        };
+    }
+
     /** @throws SocialAuthException 403 {@code SOCIAL_PROVIDER_DISABLED} */
     public void requireEnabled(SocialProvider provider) {
         if (!isEnabled(provider)) {

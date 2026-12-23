@@ -37,6 +37,9 @@ app:
     app-check:
       mode: "OFF"
     social:
+      # B689 (D8) — adoption on in tests.
+      google-email-adoption: true
+      apple-email-adoption: true
       # B674 — test profile only: Base64 of 32 0x03 bytes (distinct from every other at-rest key on purpose).
       token-key: AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=
   # Phase 382: explicit — the test profile never calls Cloudflare; ITs that exercise the verifier opt in.

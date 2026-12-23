@@ -7,11 +7,13 @@ import com.beautica.notification.EmailService;
 import com.beautica.support.dto.ContactSupportRequest;
 import com.beautica.support.dto.ContactSupportResponse;
 import com.beautica.support.dto.SupportAttachment;
+import com.beautica.user.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -53,6 +55,16 @@ public class SupportService {
 
     private final SupportProperties supportProperties;
     private final EmailService emailService;
+    private final UserRepository userRepository;
+
+    /**
+     * B689 (D13) — the sender's confirmed email, or {@code null} for an account without one (phone-only, or an
+     * unconfirmed legacy address).
+     */
+    @Transactional(readOnly = true)
+    public String senderEmail(UUID userId) {
+        return userRepository.findConfirmedEmailById(userId).orElse(null);
+    }
 
     /**
      * Validates and dispatches a contact-us message on behalf of the authenticated

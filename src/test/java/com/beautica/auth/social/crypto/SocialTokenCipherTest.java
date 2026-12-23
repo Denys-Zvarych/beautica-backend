@@ -29,7 +29,7 @@ class SocialTokenCipherTest {
         return new SocialTokenCipher(new SocialAuthProperties(new SocialAuthProperties.Google(false, "",
                 SocialAuthProperties.GOOGLE_JWKS_URL), SocialAuthProperties.Apple.off(),
                 java.time.Duration.ofMinutes(10), java.time.Duration.ofMinutes(5), java.time.Duration.ofMinutes(15), 5,
-                key, previous, version));
+                key, previous, version, false, false));
     }
 
     @Test

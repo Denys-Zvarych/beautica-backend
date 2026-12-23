@@ -354,6 +354,7 @@ class PasswordResetServiceTest {
         PasswordResetTicket ticket = validTicket();
         User user = activeVerifiedUser();
         when(tokenGenerator.hash(RAW_TICKET)).thenReturn(HASHED_TICKET);
+        when(passwordResetTicketRepository.findUserIdByTicketHash(HASHED_TICKET)).thenReturn(Optional.of(USER_ID));
         when(passwordResetTicketRepository.findByTicketHashForUpdate(HASHED_TICKET)).thenReturn(Optional.of(ticket));
         when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
 
@@ -369,6 +370,7 @@ class PasswordResetServiceTest {
         PasswordResetTicket ticket = validTicket();
         User user = activeVerifiedUser();
         when(tokenGenerator.hash(RAW_TICKET)).thenReturn(HASHED_TICKET);
+        when(passwordResetTicketRepository.findUserIdByTicketHash(HASHED_TICKET)).thenReturn(Optional.of(USER_ID));
         when(passwordResetTicketRepository.findByTicketHashForUpdate(HASHED_TICKET)).thenReturn(Optional.of(ticket));
         when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
 
@@ -383,6 +385,7 @@ class PasswordResetServiceTest {
         PasswordResetTicket ticket = validTicket();
         User user = activeVerifiedUser();
         when(tokenGenerator.hash(RAW_TICKET)).thenReturn(HASHED_TICKET);
+        when(passwordResetTicketRepository.findUserIdByTicketHash(HASHED_TICKET)).thenReturn(Optional.of(USER_ID));
         when(passwordResetTicketRepository.findByTicketHashForUpdate(HASHED_TICKET)).thenReturn(Optional.of(ticket));
         when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
 
@@ -398,6 +401,7 @@ class PasswordResetServiceTest {
         PasswordResetTicket ticket = validTicket();
         User user = activeVerifiedUser();
         when(tokenGenerator.hash(RAW_TICKET)).thenReturn(HASHED_TICKET);
+        when(passwordResetTicketRepository.findUserIdByTicketHash(HASHED_TICKET)).thenReturn(Optional.of(USER_ID));
         when(passwordResetTicketRepository.findByTicketHashForUpdate(HASHED_TICKET)).thenReturn(Optional.of(ticket));
         when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
 
@@ -424,6 +428,7 @@ class PasswordResetServiceTest {
         PasswordResetTicket ticket = validTicket();
         User user = activeVerifiedUser();
         when(tokenGenerator.hash(RAW_TICKET)).thenReturn(HASHED_TICKET);
+        when(passwordResetTicketRepository.findUserIdByTicketHash(HASHED_TICKET)).thenReturn(Optional.of(USER_ID));
         when(passwordResetTicketRepository.findByTicketHashForUpdate(HASHED_TICKET)).thenReturn(Optional.of(ticket));
         when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
 
@@ -438,6 +443,7 @@ class PasswordResetServiceTest {
         PasswordResetTicket ticket = validTicket();
         User user = activeVerifiedUser();
         when(tokenGenerator.hash(RAW_TICKET)).thenReturn(HASHED_TICKET);
+        when(passwordResetTicketRepository.findUserIdByTicketHash(HASHED_TICKET)).thenReturn(Optional.of(USER_ID));
         when(passwordResetTicketRepository.findByTicketHashForUpdate(HASHED_TICKET)).thenReturn(Optional.of(ticket));
         when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
 
@@ -453,6 +459,7 @@ class PasswordResetServiceTest {
         PasswordResetTicket boundaryTicket = new PasswordResetTicket(HASHED_TICKET, USER_ID, FIXED_NOW);
         User user = activeVerifiedUser();
         when(tokenGenerator.hash(RAW_TICKET)).thenReturn(HASHED_TICKET);
+        when(passwordResetTicketRepository.findUserIdByTicketHash(HASHED_TICKET)).thenReturn(Optional.of(USER_ID));
         when(passwordResetTicketRepository.findByTicketHashForUpdate(HASHED_TICKET)).thenReturn(Optional.of(boundaryTicket));
         when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
 
@@ -471,7 +478,7 @@ class PasswordResetServiceTest {
     @DisplayName("resetPassword — throws generic 400 when ticket is unknown (not in DB)")
     void should_throwGeneric400_when_ticketUnknown() {
         when(tokenGenerator.hash(RAW_TICKET)).thenReturn(HASHED_TICKET);
-        when(passwordResetTicketRepository.findByTicketHashForUpdate(HASHED_TICKET)).thenReturn(Optional.empty());
+        when(passwordResetTicketRepository.findUserIdByTicketHash(HASHED_TICKET)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.resetPassword(new ResetPasswordRequest(RAW_TICKET, "NewValidPass1!")))
                 .isInstanceOf(BusinessException.class)
@@ -487,6 +494,8 @@ class PasswordResetServiceTest {
     void should_throwGeneric400_when_ticketAlreadyUsed() {
         PasswordResetTicket usedTicket = usedTicket();
         when(tokenGenerator.hash(RAW_TICKET)).thenReturn(HASHED_TICKET);
+        when(passwordResetTicketRepository.findUserIdByTicketHash(HASHED_TICKET)).thenReturn(Optional.of(USER_ID));
+        when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(activeVerifiedUser()));
         when(passwordResetTicketRepository.findByTicketHashForUpdate(HASHED_TICKET)).thenReturn(Optional.of(usedTicket));
 
         assertThatThrownBy(() -> service.resetPassword(new ResetPasswordRequest(RAW_TICKET, "NewValidPass1!")))
@@ -499,6 +508,8 @@ class PasswordResetServiceTest {
     void should_throwGeneric400_when_ticketExpired() {
         PasswordResetTicket expiredTicket = expiredTicket();
         when(tokenGenerator.hash(RAW_TICKET)).thenReturn(HASHED_TICKET);
+        when(passwordResetTicketRepository.findUserIdByTicketHash(HASHED_TICKET)).thenReturn(Optional.of(USER_ID));
+        when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(activeVerifiedUser()));
         when(passwordResetTicketRepository.findByTicketHashForUpdate(HASHED_TICKET)).thenReturn(Optional.of(expiredTicket));
 
         assertThatThrownBy(() -> service.resetPassword(new ResetPasswordRequest(RAW_TICKET, "NewValidPass1!")))
@@ -510,6 +521,8 @@ class PasswordResetServiceTest {
     @DisplayName("resetPassword — 400 message is byte-identical for used, expired, and unknown ticket (no oracle)")
     void should_returnIdenticalMessage_for_usedExpiredAndUnknownTicket() {
         when(tokenGenerator.hash(RAW_TICKET)).thenReturn(HASHED_TICKET);
+        when(passwordResetTicketRepository.findUserIdByTicketHash(HASHED_TICKET)).thenReturn(Optional.of(USER_ID));
+        when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(activeVerifiedUser()));
         when(passwordResetTicketRepository.findByTicketHashForUpdate(HASHED_TICKET)).thenReturn(Optional.of(usedTicket()));
         String usedMsg = captureExceptionMessage(() ->
                 service.resetPassword(new ResetPasswordRequest(RAW_TICKET, "NewValidPass1!")));
@@ -523,6 +536,48 @@ class PasswordResetServiceTest {
                 service.resetPassword(new ResetPasswordRequest(RAW_TICKET, "NewValidPass1!")));
 
         assertThat(usedMsg).isEqualTo(expiredMsg).isEqualTo(unknownMsg);
+    }
+
+    @Test
+    @DisplayName("resetPassword — B689 D22 lock order: ticket owner (scalar), users row, then the ticket row")
+    void should_lockUserBeforeTicket_when_resetting() {
+        User user = activeVerifiedUser();
+        when(tokenGenerator.hash(RAW_TICKET)).thenReturn(HASHED_TICKET);
+        when(passwordResetTicketRepository.findUserIdByTicketHash(HASHED_TICKET)).thenReturn(Optional.of(USER_ID));
+        when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
+        when(passwordResetTicketRepository.findByTicketHashForUpdate(HASHED_TICKET))
+                .thenReturn(Optional.of(validTicket()));
+
+        service.resetPassword(new ResetPasswordRequest(RAW_TICKET, "NewValidPass1!"));
+
+        var order = org.mockito.Mockito.inOrder(passwordResetTicketRepository, userRepository);
+        order.verify(passwordResetTicketRepository).findUserIdByTicketHash(HASHED_TICKET);
+        order.verify(userRepository).findByIdForUpdate(USER_ID);
+        order.verify(passwordResetTicketRepository).findByTicketHashForUpdate(HASHED_TICKET);
+    }
+
+    @Test
+    @DisplayName("resetPassword — B689 D22: a pending emailed code is cleared, the cumulative lockout is kept")
+    void should_clearEmailedCodeAndKeepLockout_when_resetSucceeds() {
+        User user = activeVerifiedUser();
+        user.setPasswordResetCodeHash("pending-code-hash");
+        user.setPasswordResetCodeExpiresAt(FIXED_NOW.plusSeconds(600));
+        user.setPasswordResetAttempts((short) 3);
+        ReflectionTestUtils.setField(user, "passwordResetFailedTotal", (short) 7);
+        ReflectionTestUtils.setField(user, "passwordResetLockedUntil", FIXED_NOW.plusSeconds(60));
+        when(tokenGenerator.hash(RAW_TICKET)).thenReturn(HASHED_TICKET);
+        when(passwordResetTicketRepository.findUserIdByTicketHash(HASHED_TICKET)).thenReturn(Optional.of(USER_ID));
+        when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
+        when(passwordResetTicketRepository.findByTicketHashForUpdate(HASHED_TICKET))
+                .thenReturn(Optional.of(validTicket()));
+
+        service.resetPassword(new ResetPasswordRequest(RAW_TICKET, "NewValidPass1!"));
+
+        assertThat(user.getPasswordResetCodeHash()).isNull();
+        assertThat(user.getPasswordResetCodeExpiresAt()).isNull();
+        assertThat(user.getPasswordResetAttempts()).isZero();
+        assertThat(user).extracting("passwordResetFailedTotal").hasToString("7");
+        assertThat(user).extracting("passwordResetLockedUntil").isEqualTo(FIXED_NOW.plusSeconds(60));
     }
 
     // =========================================================================
@@ -838,6 +893,7 @@ class PasswordResetServiceTest {
     void should_sendSecurityNotice_when_passwordResetSucceeds() {
         User user = activeVerifiedUser();
         when(tokenGenerator.hash(RAW_TICKET)).thenReturn(HASHED_TICKET);
+        when(passwordResetTicketRepository.findUserIdByTicketHash(HASHED_TICKET)).thenReturn(Optional.of(USER_ID));
         when(passwordResetTicketRepository.findByTicketHashForUpdate(HASHED_TICKET))
                 .thenReturn(Optional.of(validTicket()));
         when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
@@ -852,7 +908,7 @@ class PasswordResetServiceTest {
     @DisplayName("resetPassword — an invalid ticket raises no security notice")
     void should_sendNoNotice_when_resetTicketInvalid() {
         when(tokenGenerator.hash(RAW_TICKET)).thenReturn(HASHED_TICKET);
-        when(passwordResetTicketRepository.findByTicketHashForUpdate(HASHED_TICKET)).thenReturn(Optional.empty());
+        when(passwordResetTicketRepository.findUserIdByTicketHash(HASHED_TICKET)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.resetPassword(new ResetPasswordRequest(RAW_TICKET, "NewValidPass1!")))
                 .isInstanceOf(BusinessException.class);

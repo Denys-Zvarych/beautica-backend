@@ -144,6 +144,8 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
         if (environment != DeployEnvironment.LOCAL) {
             checkAuthLimits(env, violations);
             checkPhoneFirstRollout(env, log, violations);
+            checkAppleEmailAdoption(env, ClientBuildFloors.PROVIDER_EMAIL_MIN_VERSION_CODE,
+                    ClientBuildFloors.PROVIDER_EMAIL_MIN_IOS_BUILD_NUMBER, log, violations);
             checkR2Bucket(env, environment, violations);
             checkLinkBaseUrls(env, environment, violations);
             checkInternalApiKey(env, violations);
@@ -381,6 +383,38 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
                 && minVersionCode < ClientBuildFloors.APP_CHECK_LIMITED_USE_MIN_VERSION_CODE) {
             violations.add("rule phone-first-rollout: " + APP_CHECK_REPLAY_MODE + " ENFORCE needs "
                     + ANDROID_MIN_VERSION_CODE + " >= " + ClientBuildFloors.APP_CHECK_LIMITED_USE_MIN_VERSION_CODE);
+        }
+    }
+
+    static final String APPLE_EMAIL_ADOPTION = "app.auth.social.apple-email-adoption";
+    static final String IOS_MIN_BUILD_NUMBER = "app.client-version.ios.min-build-number";
+
+    /**
+     * B689 (D10 (5), rule {@code apple-email-adoption}, staging and prod only): the Apple adoption flag needs both
+     * forced-update minimums at or above the first build that verifies change-password by phone. A value that cannot
+     * be bound fails closed. The floors are parameters so tests can inject them.
+     */
+    static void checkAppleEmailAdoption(Environment env, int androidFloor, int iosFloor, Log log,
+                                        List<String> violations) {
+        boolean adoption;
+        int androidMin;
+        int iosMin;
+        try {
+            Binder binder = Binder.get(env);
+            adoption = binder.bind(APPLE_EMAIL_ADOPTION, Boolean.class).orElse(false);
+            androidMin = binder.bind(ANDROID_MIN_VERSION_CODE, Integer.class).orElse(0);
+            iosMin = binder.bind(IOS_MIN_BUILD_NUMBER, Integer.class).orElse(0);
+        } catch (org.springframework.boot.context.properties.bind.BindException e) {
+            violations.add("rule apple-email-adoption: " + APPLE_EMAIL_ADOPTION + ", " + ANDROID_MIN_VERSION_CODE
+                    + " or " + IOS_MIN_BUILD_NUMBER + " could not be bound");
+            return;
+        }
+        log.info("Apple email adoption: enabled=" + adoption + " android-min-version-code=" + androidMin
+                + " ios-min-build-number=" + iosMin + " android-floor=" + androidFloor + " ios-floor=" + iosFloor);
+        if (adoption && (androidMin < androidFloor || iosMin < iosFloor)) {
+            violations.add("rule apple-email-adoption: " + APPLE_EMAIL_ADOPTION + " true needs "
+                    + ANDROID_MIN_VERSION_CODE + " >= " + androidFloor + " and " + IOS_MIN_BUILD_NUMBER + " >= "
+                    + iosFloor);
         }
     }
 

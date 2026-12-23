@@ -80,7 +80,7 @@ class SocialTokenKeyDevGuardTest {
         return new SocialAuthProperties(new SocialAuthProperties.Google(false, "",
                 SocialAuthProperties.GOOGLE_JWKS_URL), SocialAuthProperties.Apple.off(),
                 java.time.Duration.ofMinutes(10), java.time.Duration.ofMinutes(5), java.time.Duration.ofMinutes(15), 5,
-                key, previous, 2);
+                key, previous, 2, false, false);
     }
 
     private static String randomKey() {

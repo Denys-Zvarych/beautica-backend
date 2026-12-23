@@ -47,14 +47,14 @@ class AppleClientSecretFactoryTest {
                 SocialAuthProperties.APPLE_REVOKE_URL);
         return new SocialAuthProperties(new SocialAuthProperties.Google(false, "",
                 SocialAuthProperties.GOOGLE_JWKS_URL), apple, Duration.ofMinutes(10), Duration.ofMinutes(5),
-                Duration.ofMinutes(15), 5, "", "", 1);
+                Duration.ofMinutes(15), 5, "", "", 1, false, false);
     }
 
     /** A team-id without a key no longer boots, so "no key" means Apple unconfigured. */
     private static SocialAuthProperties unconfigured() {
         return new SocialAuthProperties(new SocialAuthProperties.Google(false, "",
                 SocialAuthProperties.GOOGLE_JWKS_URL), SocialAuthProperties.Apple.off(), Duration.ofMinutes(10),
-                Duration.ofMinutes(5), Duration.ofMinutes(15), 5, "", "", 1);
+                Duration.ofMinutes(5), Duration.ofMinutes(15), 5, "", "", 1, false, false);
     }
 
     @Test

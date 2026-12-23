@@ -64,12 +64,18 @@ public enum InAppNotificationType {
      */
     SECURITY_IDENTITY_LINKED,
     /** B672 (D14, V280) — as {@link #SECURITY_IDENTITY_LINKED}, after a provider was unlinked (B673). Appended last. */
-    SECURITY_IDENTITY_UNLINKED;
+    SECURITY_IDENTITY_UNLINKED,
+    /**
+     * B689 (D16, V285) — every session was ended after too many wrong passwords at the identity step-up; carries no
+     * masked contact. Appended last.
+     */
+    SECURITY_STEP_UP_LOCKOUT;
 
     /** B516 — the account security notices; each carries only {@code subject_user_id} (= the recipient). */
     public boolean isSecurityNotice() {
         return this == SECURITY_PHONE_CHANGED || this == SECURITY_EMAIL_CHANGED || this == SECURITY_PASSWORD_RESET
-                || this == SECURITY_IDENTITY_LINKED || this == SECURITY_IDENTITY_UNLINKED;
+                || this == SECURITY_IDENTITY_LINKED || this == SECURITY_IDENTITY_UNLINKED
+                || this == SECURITY_STEP_UP_LOCKOUT;
     }
 
     /** Phase 415 — the moderation-outcome types; each carries {@code moderated_target_type} and no other referent. */

@@ -32,6 +32,8 @@ import java.util.List;
  * @param tokenKeyPrevious        B674 D6 — decrypt-only key during a rotation; blank outside one
  * @param tokenKeyVersion         B674 D6 — the version byte of {@code tokenKey} (1..255); a rotation sets old+1, and
  *                                {@code tokenKeyPrevious} then serves version − 1
+ * @param googleEmailAdoption     B689 D8 — Google may set the notifications email
+ * @param appleEmailAdoption      B689 D8 — Apple may set the notifications email
  */
 @Validated
 @ConfigurationProperties(prefix = "app.auth.social")
@@ -44,7 +46,9 @@ public record SocialAuthProperties(
         @DefaultValue("5") int ticketMaxFailedAttempts,
         @DefaultValue("") String tokenKey,
         @DefaultValue("") String tokenKeyPrevious,
-        @DefaultValue("1") int tokenKeyVersion
+        @DefaultValue("1") int tokenKeyVersion,
+        @DefaultValue("false") boolean googleEmailAdoption,
+        @DefaultValue("false") boolean appleEmailAdoption
 ) {
 
     public static final String GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs";

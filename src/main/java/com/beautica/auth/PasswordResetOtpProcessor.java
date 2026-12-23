@@ -134,7 +134,7 @@ public class PasswordResetOtpProcessor {
             throw new VerificationException(VerificationException.Code.INVALID_CODE);
         }
         User user = userOpt.get();
-        if (user.hasConfirmedEmail()) {
+        if (!user.resetsBySms()) {
             return verifyEmailedCode(user, code);
         }
         if (isLocked(user)) {

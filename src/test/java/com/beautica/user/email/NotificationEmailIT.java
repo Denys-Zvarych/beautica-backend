@@ -308,6 +308,69 @@ class NotificationEmailIT extends AbstractPhoneIdentityIT {
         assertThat(emailRow(id).get("email")).isNull();
     }
 
+    // ── B689 D22: AUTH-50 voids what was sent to the old address ────────────────
+
+    /** Forgot-password by the current email → the code mailed there. */
+    private String mailedResetCode(String email) {
+        org.mockito.Mockito.clearInvocations(emailNotificationService);
+        post("/api/v1/auth/forgot-password", Map.of("identifier", email));
+        org.mockito.ArgumentCaptor<String> code = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(emailNotificationService, timeout(MAIL_WAIT_MS))
+                .sendPasswordResetOtpEmail(any(com.beautica.user.User.class), code.capture());
+        return code.getValue();
+    }
+
+    private void changeEmail(String token, String email) {
+        postAs(token, REQUEST_URL, Map.of("email", email));
+        ResponseEntity<String> verified = postAs(token, VERIFY_URL,
+                Map.of("email", email, "code", mailedCodeTo(email), "currentPassword", PASSWORD));
+        assertThat(verified.getStatusCode().is2xxSuccessful()).as(verified.getBody()).isTrue();
+    }
+
+    @Test
+    void should_killResetCodeSentToOldAddress_when_emailChanged() {
+        String oldEmail = newEmail();
+        String phone = newPhone();
+        UUID id = seedUser("CLIENT", oldEmail, true, phone, PASSWORD);
+        String token = accessToken(oldEmail);
+        String code = mailedResetCode(oldEmail);
+        jdbcTemplate.update("UPDATE users SET password_reset_failed_total = 4 WHERE id = ?", id);
+        String newEmail = newEmail();
+
+        changeEmail(token, newEmail);
+
+        for (String identifier : new String[] {newEmail, phone}) {
+            ResponseEntity<String> late = post("/api/v1/auth/verify-password-reset-otp",
+                    Map.of("identifier", identifier, "code", code));
+            assertThat(late.getStatusCode()).as(late.getBody()).isEqualTo(HttpStatus.BAD_REQUEST);
+        }
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT password_reset_code_hash FROM users WHERE id = ?", String.class, id)).isNull();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT password_reset_failed_total FROM users WHERE id = ?", Integer.class, id))
+                .as("cumulative lockout kept (the two late tries add to it)").isGreaterThanOrEqualTo(4);
+    }
+
+    @Test
+    void should_killResetTicketIssuedForOldAddress_when_emailChanged() throws Exception {
+        String oldEmail = newEmail();
+        seedUser("CLIENT", oldEmail, true, newPhone(), PASSWORD);
+        String token = accessToken(oldEmail);
+        ResponseEntity<String> verified = post("/api/v1/auth/verify-password-reset-otp",
+                Map.of("identifier", oldEmail, "code", mailedResetCode(oldEmail)));
+        String ticket = json(verified).at("/data/resetTicket").asText();
+        assertThat(ticket).isNotBlank();
+        String newEmail = newEmail();
+
+        changeEmail(token, newEmail);
+
+        ResponseEntity<String> reset = post("/api/v1/auth/reset-password",
+                Map.of("resetTicket", ticket, "newPassword", "N3w!Passw0rd#x"));
+        assertThat(reset.getStatusCode()).as(reset.getBody()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(post(LOGIN_URL, Map.of("identifier", newEmail, "password", PASSWORD)).getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+    }
+
     // ── NTF-D15: business mail only to a CONFIRMED address ──────────────────────
 
     /** An independent master that registered by phone (no email), with one bookable service; returns its masters.id. */

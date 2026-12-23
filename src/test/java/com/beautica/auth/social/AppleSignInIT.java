@@ -119,8 +119,8 @@ class AppleSignInIT extends AbstractAppleIT {
     }
 
     @Test
-    @DisplayName("a private-relay email is snapshotted on the identity while users.email stays NULL")
-    void should_snapshotRelayEmailAndLeaveUserEmailNull_when_registeredWithPrivateRelay() {
+    @DisplayName("a private-relay email is snapshotted on the identity and becomes the notifications email (B689)")
+    void should_snapshotAndAdoptRelayEmail_when_registeredWithPrivateRelay() {
         String sub = sub();
         String relay = "x7k2" + UUID.randomUUID().toString().substring(0, 6) + "@privaterelay.appleid.com";
         String nonce = issueNonce();
@@ -133,7 +133,8 @@ class AppleSignInIT extends AbstractAppleIT {
 
         assertThat(registered.getStatusCode().value()).as(registered.getBody()).isEqualTo(201);
         UUID userId = UUID.fromString(data(registered).at("/userId").asText());
-        assertThat(jdbcTemplate.queryForObject("SELECT email FROM users WHERE id = ?", String.class, userId)).isNull();
+        assertThat(jdbcTemplate.queryForMap("SELECT email, email_source FROM users WHERE id = ?", userId))
+                .containsEntry("email", relay).containsEntry("email_source", "APPLE");
         Map<String, Object> identity = jdbcTemplate.queryForMap("SELECT * FROM user_identity WHERE user_id = ?", userId);
         assertThat(identity).containsEntry("provider", "APPLE").containsEntry("subject", sub)
                 .containsEntry("email", relay).containsEntry("is_private_email", true)

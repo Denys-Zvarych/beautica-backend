@@ -193,7 +193,7 @@ public class PasswordResetService {
         }
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new NotFoundException("User not found"));
-        if (user.hasConfirmedEmail() || !user.isPhoneVerified()) {
+        if (!user.resetsBySms()) {
             mintAndSendOtp(user, false);
             return;
         }
@@ -240,7 +240,7 @@ public class PasswordResetService {
             burnSlot(phone);
             return;
         }
-        if (user.hasConfirmedEmail()) {
+        if (!user.resetsBySms()) {
             mintAndSendOtp(user, true);
             burnSlot(phone);
             return;
@@ -327,6 +327,20 @@ public class PasswordResetService {
         //    validity.
         String newPasswordHash = passwordEncoder.encode(request.newPassword());
 
+        // Lock order (B689 D22): users row first, tickets second, on every path (as PasswordResetOtpProcessor mints).
+        // The owner is read as a scalar, without a lock and without loading the ticket.
+        UUID userId = passwordResetTicketRepository.findUserIdByTicketHash(hashedTicket)
+                .orElseThrow(() -> new BusinessException(HttpStatus.BAD_REQUEST, GENERIC_RESET_ERROR));
+
+        // FK integrity guarantees this user exists, but if somehow it does not,
+        // surface the same generic error — no oracle distinguishing the FK case.
+        // B673 (D11): the users row lock — the same one unlink, link and account deletion take — so a reset (which also
+        // creates the FIRST password of a social-only account) and an unlink are serialised: the last-method check
+        // never sees a half-written account.
+        User user = userRepository.findByIdForUpdate(userId)
+                .orElseThrow(() -> new BusinessException(HttpStatus.BAD_REQUEST, GENERIC_RESET_ERROR));
+
+        // Read under the users lock: a second submit of the same ticket, or an email change, sees it used.
         PasswordResetTicket ticket = passwordResetTicketRepository
                 .findByTicketHashForUpdate(hashedTicket)
                 .orElseThrow(() -> new BusinessException(HttpStatus.BAD_REQUEST, GENERIC_RESET_ERROR));
@@ -335,18 +349,11 @@ public class PasswordResetService {
             throw new BusinessException(HttpStatus.BAD_REQUEST, GENERIC_RESET_ERROR);
         }
 
-        // FK integrity guarantees this user exists, but if somehow it does not,
-        // surface the same generic error — no oracle distinguishing the FK case.
-        // B673 (D11): the users row lock — the same one unlink, link and account deletion take — so a reset (which also
-        // creates the FIRST password of a social-only account) and an unlink are serialised: the last-method check
-        // never sees a half-written account. Ticket lock first, user lock second; no path takes them the other way.
-        User user = userRepository.findByIdForUpdate(ticket.getUserId())
-                .orElseThrow(() -> new BusinessException(HttpStatus.BAD_REQUEST, GENERIC_RESET_ERROR));
-
         // Both `user` and `ticket` are managed entities loaded within this @Transactional
         // boundary, so Hibernate dirty-checking flushes these mutations on commit — no
         // explicit save() call is required (it would be a redundant no-op).
         user.setPasswordHash(newPasswordHash);
+        user.clearEmailedResetCode(); // D22: an emailed code pending next to the SMS one must not survive the reset
 
         // Revokes every access token issued before this instant (checked by
         // JwtAuthenticationFilter via TokensValidAfterCache). Without this, an attacker

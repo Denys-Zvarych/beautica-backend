@@ -150,6 +150,12 @@ public abstract class AbstractSocialAuthIT extends AbstractPhoneIdentityIT {
                 UUID.randomUUID(), userId, sub, email);
     }
 
+    /** B689 — as {@link #linkIdentity(UUID, String, String)} with an explicit link time (D19 orders by it). */
+    protected void linkIdentity(UUID userId, String sub, String email, Instant createdAt) {
+        jdbcTemplate.update("INSERT INTO user_identity (id, user_id, provider, subject, email, email_verified, "
+                        + "created_at, updated_at) VALUES (?, ?, 'GOOGLE', ?, ?, true, ?, ?)",
+                UUID.randomUUID(), userId, sub, email, Timestamp.from(createdAt), Timestamp.from(createdAt));
+    }
 
     // ── concurrency ─────────────────────────────────────────────────────────
 

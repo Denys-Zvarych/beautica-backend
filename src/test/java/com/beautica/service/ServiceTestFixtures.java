@@ -224,7 +224,8 @@ public class ServiceTestFixtures {
      * canManageSalon resolves the admin's authority via users.salon_id, so the assignment
      * must be persisted for the on-behalf bulk endpoint to authorize the admin.
      */
-    public String createSalonAdminAndGetToken(UUID salonId, String email) throws Exception {
+    public String createSalonAdminAndGetToken(UUID salonId, String rawEmail) throws Exception {
+        String email = rawEmail.toLowerCase(Locale.ROOT);
         String hash = passwordEncoder.encode(TEST_PASSWORD);
         jdbcTemplate.update(
                 "INSERT INTO users (id, email, password_hash, role, salon_id, is_active, email_verified) "

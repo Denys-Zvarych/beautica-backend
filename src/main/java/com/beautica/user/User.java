@@ -1,8 +1,10 @@
 package com.beautica.user;
 
 import com.beautica.auth.Role;
+import com.beautica.auth.social.SocialProvider;
 import com.beautica.common.AuditableEntity;
 import com.beautica.location.SettlementDisplayNames;
+import com.beautica.user.email.EmailNormaliser;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -16,6 +18,7 @@ import jakarta.persistence.Table;
 import org.hibernate.annotations.DynamicUpdate;
 
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 
 
@@ -48,6 +51,23 @@ public class User extends AuditableEntity {
      */
     @Column(name = "email", unique = true)
     private String email;
+
+    /**
+     * B689 (D2, V283) — the provider that manages {@link #email}; {@code null} = set by the user (AUTH-50) or none.
+     * Written only by {@link #takeOverEmail} / {@link #releaseProviderEmail}.
+     */
+    @JsonIgnore
+    @Enumerated(EnumType.STRING)
+    @Column(name = "email_source", length = 16)
+    private SocialProvider emailSource;
+
+    /**
+     * B689 (D2) — the confirmed email the user had when a provider took over; restored on release. Never a login
+     * identifier, never in an API response, never logged.
+     */
+    @JsonIgnore
+    @Column(name = "manual_email", length = 255)
+    private String manualEmail;
 
     /** Nullable since B671 (V278): a social-only account has no password. Null-hash readers are hardened in B672. */
     @Column(name = "password_hash")
@@ -272,7 +292,7 @@ public class User extends AuditableEntity {
             String lastName,
             String phoneNumber
     ) {
-        this.email = email;
+        this.email = normaliseNullable(email);
         this.passwordHash = passwordHash;
         this.role = role;
         this.firstName = firstName;
@@ -458,11 +478,71 @@ public class User extends AuditableEntity {
     /**
      * B516 (AUTH-50, CLI-50) — stores an optional notifications email only once its emailed code was confirmed:
      * address and {@code email_verified = true} in one write. An unconfirmed address is never written here (it stays
-     * in {@code user_pending_emails}, NTF-56). The address must already be lower-cased and trimmed.
+     * in {@code user_pending_emails}, NTF-56). B689 (D2): the address is normalised here again, so no writer can store
+     * upper case.
      */
-    public void confirmEmail(String normalisedEmail) {
-        this.email = normalisedEmail;
+    public void confirmEmail(String confirmedEmail) {
+        changeEmail(normaliseNullable(confirmedEmail));
         this.emailVerified = true;
+    }
+
+    /**
+     * B689 (D3 step 5) — {@code provider} takes over the notifications email: the user's own email is parked in
+     * {@link #manualEmail} (only when no provider managed it before) and the provider's address is stored confirmed.
+     */
+    public void takeOverEmail(SocialProvider provider, String providerEmail) {
+        if (this.emailSource == null) {
+            this.manualEmail = this.email;
+        }
+        this.emailSource = provider;
+        confirmEmail(providerEmail);
+    }
+
+    /** B689 (D18) — the managing provider left: {@code next} (the parked email, or none) becomes the email again. */
+    public void releaseProviderEmail(String next) {
+        changeEmail(normaliseNullable(next));
+        this.emailVerified = next != null;
+        this.emailSource = null;
+        this.manualEmail = null;
+    }
+
+    /** B689 (D22): a code mailed to the old address dies when the address changes. */
+    private void changeEmail(String normalised) {
+        if (!Objects.equals(this.email, normalised)) {
+            clearEmailedResetCode();
+        }
+        this.email = normalised;
+    }
+
+    /**
+     * B689 (D22) — voids the emailed password-reset code. The cumulative lockout and the SMS cooldown are kept.
+     */
+    public void clearEmailedResetCode() {
+        this.passwordResetCodeHash = null;
+        this.passwordResetCodeExpiresAt = null;
+        this.passwordResetAttempts = 0;
+    }
+
+    public SocialProvider getEmailSource() {
+        return emailSource;
+    }
+
+    @JsonIgnore
+    public String getManualEmail() {
+        return manualEmail;
+    }
+
+    private static String normaliseNullable(String email) {
+        return email == null ? null : EmailNormaliser.normalise(email);
+    }
+
+    /**
+     * B689 (D20) — whether the phone paths (reset asked by phone, signed-in change-password) use SMS: a verified phone
+     * and either no confirmed email, or an email Apple manages (a relay break must never lock the user out). A reset
+     * asked by email is unaffected.
+     */
+    public boolean resetsBySms() {
+        return isPhoneVerified() && (!hasConfirmedEmail() || emailSource == SocialProvider.APPLE);
     }
 
     /** B516 (AUTH-D18) — a non-null email that was confirmed by code: the forgot / change-password channel. */

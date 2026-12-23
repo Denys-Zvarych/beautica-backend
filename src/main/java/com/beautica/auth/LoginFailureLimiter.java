@@ -117,6 +117,12 @@ public class LoginFailureLimiter {
         return acquired[0];
     }
 
+    /** B689 (D16) — read-only: never writes, so asking does not restart the window. */
+    public boolean isAccountLocked(String accountKey) {
+        Integer count = accountFailures.getIfPresent(accountKey);
+        return count != null && count >= maxFailures;
+    }
+
     /** The correct current password clears the account's count. */
     public void resetAccount(String accountKey) {
         accountFailures.invalidate(accountKey);

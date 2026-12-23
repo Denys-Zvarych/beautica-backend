@@ -67,6 +67,7 @@ class NotificationEmailServiceTest {
     @Mock private EmailNotificationService emailNotificationService;
     @Mock private UserProfileCacheEvictor userProfileCacheEvictor;
     @Mock private ContactChangeNotifier contactChangeNotifier;
+    @Mock private com.beautica.user.PasswordResetTicketRepository passwordResetTicketRepository;
 
     private NotificationEmailService service;
     private User user;
@@ -80,7 +81,7 @@ class NotificationEmailServiceTest {
         when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
         // verify-only pre-read (request-code never reads it)
         lenient().when(userRepository.findCurrentPasswordRow(USER_ID))
-                .thenReturn(Optional.of(new CurrentPasswordRow(PASSWORD_HASH, true)));
+                .thenReturn(Optional.of(new CurrentPasswordRow(PASSWORD_HASH, true, null)));
     }
 
     /** The ONE per-account lockout, as shared with the phone-change path (a single Spring bean in the app). */
@@ -100,7 +101,7 @@ class NotificationEmailServiceTest {
                 org.mockito.Mockito.mock(com.beautica.auth.social.AuthReplayGuard.class),
                 new io.micrometer.core.instrument.simple.SimpleMeterRegistry()), contactChangeNotifier,
                 org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class),
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                Clock.fixed(NOW, ZoneOffset.UTC), passwordResetTicketRepository);
     }
 
     private PendingEmail pending(Instant sentAt) {

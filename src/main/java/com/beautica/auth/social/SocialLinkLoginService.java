@@ -43,12 +43,17 @@ public class SocialLinkLoginService {
     private final AuthResponseBuilder authResponseBuilder;
     private final TransactionTemplate tx;
     private final UserRepository userRepository;
+    private final ProviderEmailAdopter providerEmailAdopter;
+
+    private record Linked(AuthResponse auth, SocialProvider provider) {
+    }
 
     public SocialLinkLoginService(SocialSignupTicketService ticketService, SocialProviderGate gate,
                                   AuthService authService, SocialIdentityLinker identityLinker,
                                   ContactChangeNotifier contactChangeNotifier,
                                   AuthResponseBuilder authResponseBuilder, UserRepository userRepository,
-                                  PlatformTransactionManager txManager) {
+                                  PlatformTransactionManager txManager, ProviderEmailAdopter providerEmailAdopter) {
+        this.providerEmailAdopter = providerEmailAdopter;
         this.userRepository = userRepository;
         this.tx = new TransactionTemplate(txManager);
         this.ticketService = ticketService;
@@ -81,7 +86,7 @@ public class SocialLinkLoginService {
         AuthService.VerifiedCredentials verified = authService.verifyCredentials(login, clientKey, matchedUserId);
         authService.resetLoginFailures(verified.lockKey(), clientKey);
 
-        return tx.execute(status -> {
+        Linked linked = tx.execute(status -> {
             // B687 (D10): users row first (the lock reset-password, unlink and the deletions take), then the password
             // checked above must still be the stored one — else the same 401, and the ticket stays usable.
             User user = lockWithUnchangedPassword(verified);
@@ -90,8 +95,12 @@ public class SocialLinkLoginService {
             gate.requireEnabled(ticket.getProvider());
             UserIdentity identity = identityLinker.link(user.getId(), ticket);
             contactChangeNotifier.identityLinked(user, identity.getProvider(), identity.getEmail());
-            return authResponseBuilder.buildAuthResponse(user);
+            return new Linked(authResponseBuilder.buildAuthResponse(user), identity.getProvider());
         });
+        // B689 (D4): after the link is committed; it never fails the sign-in.
+        ProviderEmailAdopter.Adoption adoption = providerEmailAdopter.adopt(
+                linked.auth().userId(), linked.provider(), ProviderEmailAdopter.Mode.LINK_LOGIN);
+        return adoption.adopted() ? linked.auth().withEmail(adoption.email()) : linked.auth();
     }
 
     private User lockWithUnchangedPassword(AuthService.VerifiedCredentials verified) {

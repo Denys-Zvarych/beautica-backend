@@ -86,4 +86,15 @@ class SecurityNoticePushCopyTest {
                 .isEqualTo(SecurityNoticeExpectedCopy.PUSH_BODY)
                 .doesNotContain("gmail");
     }
+
+    @Test
+    @DisplayName("a step-up lockout push reads its own title and «Усі сеанси завершено» body (B689)")
+    void should_renderStepUpLockoutNotice_when_sessionsEnded() {
+        var params = NotificationParams.securityNotice(null);
+
+        assertThat(PushCopy.title(InAppNotificationType.SECURITY_STEP_UP_LOCKOUT, true))
+                .isEqualTo(SecurityNoticeExpectedCopy.PUSH_TITLE_STEP_UP_LOCKOUT);
+        assertThat(PushCopy.body(InAppNotificationType.SECURITY_STEP_UP_LOCKOUT, true, params))
+                .isEqualTo(SecurityNoticeExpectedCopy.PUSH_BODY_STEP_UP_LOCKOUT);
+    }
 }

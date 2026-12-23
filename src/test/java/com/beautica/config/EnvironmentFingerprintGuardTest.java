@@ -2181,6 +2181,59 @@ class EnvironmentFingerprintGuardTest {
         assertThatCode(() -> run(env, DeployEnvironment.PROD, SmsMode.TURBOSMS)).doesNotThrowAnyException();
     }
 
+    // ── B689 (D21) — Apple email adoption boot guard (rule apple-email-adoption) ──────────────────────
+
+    private static List<String> appleRule(MockEnvironment env, int androidFloor, int iosFloor) {
+        List<String> violations = new java.util.ArrayList<>();
+        EnvironmentFingerprintGuard.checkAppleEmailAdoption(env, androidFloor, iosFloor,
+                org.apache.commons.logging.LogFactory.getLog(EnvironmentFingerprintGuardTest.class), violations);
+        return violations;
+    }
+
+    @ParameterizedTest(name = "{0} android={1} ios={2} violates={3}")
+    @CsvSource({
+            "true,  29, 30, true",
+            "true,  30, 29, true",
+            "true,  30, 30, false",
+            "false, 0,  0,  false",
+            "maybe, 30, 30, true"})
+    @DisplayName("the Apple adoption flag needs both minimum builds at the floor")
+    void should_requireBothFloors_when_appleAdoptionOn(String flag, int android, int ios, boolean violates) {
+        MockEnvironment env = prodEnv().withProperty("app.auth.social.apple-email-adoption", flag)
+                .withProperty("app.client-version.android.min-version-code", String.valueOf(android))
+                .withProperty("app.client-version.ios.min-build-number", String.valueOf(ios));
+
+        List<String> violations = appleRule(env, 30, 30);
+
+        if (violates) {
+            assertThat(violations).singleElement().asString().startsWith("rule apple-email-adoption");
+        } else {
+            assertThat(violations).isEmpty();
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({"PROD", "STAGING"})
+    @DisplayName("until the M690 builds exist, the Apple adoption flag refuses a staging/prod boot")
+    void should_failBoot_when_appleAdoptionOnBeforeRelease(DeployEnvironment environment) {
+        MockEnvironment env = rolloutEnv(environment)
+                .withProperty("app.auth.social.apple-email-adoption", "true")
+                .withProperty("app.client-version.android.min-version-code", "1000")
+                .withProperty("app.client-version.ios.min-build-number", "1000");
+
+        assertThatThrownBy(() -> run(env, environment, smsModeFor(environment)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("rule apple-email-adoption");
+    }
+
+    @Test
+    @DisplayName("the local profile is not held to the Apple adoption floors")
+    void should_boot_when_appleAdoptionOnLocally() {
+        MockEnvironment env = new MockEnvironment().withProperty("app.auth.social.apple-email-adoption", "true");
+
+        assertThatCode(() -> run(env, DeployEnvironment.LOCAL, SmsMode.CAPTURE)).doesNotThrowAnyException();
+    }
+
     // ── AUTH-D29 — phone-first rollout boot guard (rule phone-first-rollout) ──────────────────────────
 
     private static MockEnvironment rolloutEnv(DeployEnvironment environment) {
