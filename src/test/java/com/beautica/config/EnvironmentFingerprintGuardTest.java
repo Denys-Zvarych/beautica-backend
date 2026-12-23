@@ -2274,9 +2274,9 @@ class EnvironmentFingerprintGuardTest {
     @DisplayName("B687 (B-Q1): prod accepts exactly Apple's URLs and rejects a trailing slash, a look-alike host and http")
     void should_requireExactAppleUrls_when_prod() {
         Map<String, String> urls = Map.of(
-                "jwks-url", "https://appleid.apple.com/auth/keys",
-                "token-url", "https://appleid.apple.com/auth/token",
-                "revoke-url", "https://appleid.apple.com/auth/revoke");
+                "jwks-url", SocialAuthProperties.APPLE_JWKS_URL,
+                "token-url", SocialAuthProperties.APPLE_TOKEN_URL,
+                "revoke-url", SocialAuthProperties.APPLE_REVOKE_URL);
         urls.forEach((key, exact) -> {
             String property = "app.auth.social.apple." + key;
             assertThatCode(() -> run(prodEnv().withProperty(property, exact), DeployEnvironment.PROD,
