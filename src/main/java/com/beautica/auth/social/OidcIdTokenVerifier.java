@@ -1,7 +1,10 @@
 package com.beautica.auth.social;
 
+import com.beautica.auth.social.SocialTokenInvalidException.Reason;
 import com.beautica.common.security.jwks.JwksUnavailableException;
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.ExpiredJwtException;
+import io.jsonwebtoken.Jws;
 import io.jsonwebtoken.Header;
 import io.jsonwebtoken.JwsHeader;
 import io.jsonwebtoken.JwtParser;
@@ -30,7 +33,7 @@ import java.util.Map;
  *   <li>JWS only ({@code parseSignedClaims}): unsigned and JWE tokens are rejected;</li>
  *   <li>algorithm pinned to RS256; {@code jku}, {@code x5u} and {@code jwk} headers are never read — keys come only
  *       from {@link OidcSpec#keys()};</li>
- *   <li>required: {@code iss}, {@code aud}, {@code sub}, {@code exp}, {@code iat}; {@code aud} is one string equal to
+ *   <li>required: {@code iss}, {@code aud}, {@code sub}, {@code exp} (B674 notifications excepted), {@code iat}; {@code aud} is one string equal to
  *       the audience, or an array of exactly that one value; {@code azp} is ignored;</li>
  *   <li>time from {@link OidcSpec#clock()}: ±60 s skew on {@code exp}, {@code nbf}, {@code iat}; {@code iat} not older
  *       than {@link OidcSpec#maxAge()}; optional exact {@code nonce}.</li>
@@ -48,17 +51,18 @@ public class OidcIdTokenVerifier {
 
     public VerifiedIdToken verify(String jwt, OidcSpec spec) {
         if (jwt == null || jwt.isBlank() || jwt.length() > MAX_TOKEN_CHARS) {
-            throw new SocialTokenInvalidException();
+            throw new SocialTokenInvalidException(Reason.MALFORMED);
         }
-        Claims claims = parse(jwt, spec);
+        Jws<Claims> jws = parse(jwt, spec);
+        Claims claims = jws.getPayload();
         Instant now = spec.clock().instant();
         requireIssuer(claims, spec);
         requireAudience(claims, spec.audience());
         String subject = spec.subjectRequired() ? requireSubject(claims) : claims.getSubject();
         Instant issuedAt = requireFreshIssuedAt(claims, now, spec.maxAge());
-        Instant expiresAt = requireExpiry(claims);
+        Instant expiresAt = expiry(claims, spec.expRequired());
         requireNonce(claims, spec.expectedNonce());
-        return new VerifiedIdToken(subject, issuedAt, expiresAt, nonNullClaims(claims));
+        return new VerifiedIdToken(subject, issuedAt, expiresAt, nonNullClaims(claims), jws.getDigest());
     }
 
     /** Built once per {@link OidcSpec}: RS256 pinned, key from the spec's JWKS, time from the spec's clock. */
@@ -70,13 +74,17 @@ public class OidcIdTokenVerifier {
                 .build();
     }
 
-    private Claims parse(String jwt, OidcSpec spec) {
+    private Jws<Claims> parse(String jwt, OidcSpec spec) {
         try {
-            return spec.parser().parseSignedClaims(jwt).getPayload();
+            return spec.parser().parseSignedClaims(jwt);
         } catch (JwksUnavailableException e) {
             throw new SocialProviderUnavailableException();
+        } catch (ExpiredJwtException e) {
+            throw new SocialTokenInvalidException(Reason.EXPIRED);
+        } catch (io.jsonwebtoken.security.SecurityException e) {
+            throw new SocialTokenInvalidException(Reason.SIGNATURE);
         } catch (JwtException | IllegalArgumentException e) {
-            throw new SocialTokenInvalidException();
+            throw new SocialTokenInvalidException(Reason.MALFORMED);
         }
     }
 
@@ -92,13 +100,13 @@ public class OidcIdTokenVerifier {
 
     private static void requireIssuer(Claims claims, OidcSpec spec) {
         if (!(claims.get("iss") instanceof String iss) || !spec.issuers().contains(iss)) {
-            throw new SocialTokenInvalidException();
+            throw new SocialTokenInvalidException(Reason.ISS);
         }
     }
 
     private static void requireAudience(Claims claims, String expected) {
         if (expected == null || expected.isEmpty()) {
-            throw new SocialTokenInvalidException();
+            throw new SocialTokenInvalidException(Reason.AUD);
         }
         Object aud = claims.get("aud");
         boolean ok = switch (aud) {
@@ -107,21 +115,25 @@ public class OidcIdTokenVerifier {
             case null, default -> false;
         };
         if (!ok) {
-            throw new SocialTokenInvalidException();
+            throw new SocialTokenInvalidException(Reason.AUD);
         }
     }
 
     private static String requireSubject(Claims claims) {
         if (!(claims.get("sub") instanceof String sub) || sub.isBlank()) {
-            throw new SocialTokenInvalidException();
+            throw new SocialTokenInvalidException(Reason.CLAIM_MISSING);
         }
         return sub;
     }
 
-    private static Instant requireExpiry(Claims claims) {
+    /** A present {@code exp} is always enforced by the parser; an absent one is refused unless the spec allows it. */
+    private static Instant expiry(Claims claims, boolean required) {
         Date exp = claims.getExpiration();
         if (exp == null) {
-            throw new SocialTokenInvalidException();
+            if (required) {
+                throw new SocialTokenInvalidException(Reason.CLAIM_MISSING);
+            }
+            return null;
         }
         return exp.toInstant();
     }
@@ -129,13 +141,14 @@ public class OidcIdTokenVerifier {
     private static Instant requireFreshIssuedAt(Claims claims, Instant now, Duration maxAge) {
         Date iat = claims.getIssuedAt();
         if (iat == null) {
-            throw new SocialTokenInvalidException();
+            throw new SocialTokenInvalidException(Reason.CLAIM_MISSING);
         }
         Instant issuedAt = iat.toInstant();
-        boolean tooOld = issuedAt.isBefore(now.minus(maxAge));
-        boolean inFuture = issuedAt.isAfter(now.plusSeconds(CLOCK_SKEW_SECONDS));
-        if (tooOld || inFuture) {
-            throw new SocialTokenInvalidException();
+        if (issuedAt.isBefore(now.minus(maxAge))) {
+            throw new SocialTokenInvalidException(Reason.IAT_STALE);
+        }
+        if (issuedAt.isAfter(now.plusSeconds(CLOCK_SKEW_SECONDS))) {
+            throw new SocialTokenInvalidException(Reason.IAT_FUTURE);
         }
         return issuedAt;
     }
@@ -147,7 +160,7 @@ public class OidcIdTokenVerifier {
         if (!(claims.get("nonce") instanceof String nonce)
                 || !MessageDigest.isEqual(nonce.getBytes(StandardCharsets.UTF_8),
                 expectedNonce.getBytes(StandardCharsets.UTF_8))) {
-            throw new SocialTokenInvalidException();
+            throw new SocialTokenInvalidException(Reason.NONCE_MISMATCH);
         }
     }
 
@@ -157,10 +170,11 @@ public class OidcIdTokenVerifier {
         @Override
         public Key locate(Header header) {
             if (!(header instanceof JwsHeader jws) || !ALGORITHM.equals(jws.getAlgorithm())) {
-                throw new SocialTokenInvalidException();
+                throw new SocialTokenInvalidException(Reason.ALG);
             }
             String kid = ((ProtectedHeader) jws).getKeyId();
-            return keys.keyFor(kid).orElseThrow(SocialTokenInvalidException::new);
+            return keys.keyFor(kid)
+                    .orElseThrow(() -> new SocialTokenInvalidException(Reason.KID_UNKNOWN));
         }
     }
 }

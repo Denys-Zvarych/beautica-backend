@@ -170,4 +170,19 @@ class InviteAcceptSocialIT extends AbstractSocialAuthIT {
         assertThat(data(signIn).at("/outcome").asText()).isEqualTo("SIGNED_IN");
         assertThat(data(signIn).at("/auth/userId").asText()).isEqualTo(staffId.toString());
     }
+
+    @Test
+    @DisplayName("accepting an invite sends no security notice or mail (B687, B-Q12)")
+    void should_recordNoNotice_when_inviteAcceptedSocially() {
+        Invite invite = seedInvite();
+        Map<String, Object> body = accept(invite, ticketFor(invite.phone()));
+        body.put("socialTicket", signupTicket("g-" + UUID.randomUUID()));
+
+        assertThat(post(ACCEPT_URL, body).getStatusCode().value()).isIn(200, 201);
+
+        assertThat(count("SELECT count(*) FROM in_app_notification WHERE type LIKE 'SECURITY_%'")).isZero();
+        org.mockito.Mockito.verify(emailNotificationService, org.mockito.Mockito.after(1_000).never())
+                .sendContactChangedEmail(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+    }
 }

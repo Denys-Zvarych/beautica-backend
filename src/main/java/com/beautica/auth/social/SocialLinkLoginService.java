@@ -7,12 +7,12 @@ import com.beautica.auth.dto.LoginRequest;
 import com.beautica.auth.social.dto.SocialLinkLoginRequest;
 import com.beautica.common.exception.InvalidCredentialsException;
 import com.beautica.user.User;
+import com.beautica.user.UserRepository;
 import com.beautica.user.security.ContactChangeNotifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -42,11 +42,14 @@ public class SocialLinkLoginService {
     private final ContactChangeNotifier contactChangeNotifier;
     private final AuthResponseBuilder authResponseBuilder;
     private final TransactionTemplate tx;
+    private final UserRepository userRepository;
 
     public SocialLinkLoginService(SocialSignupTicketService ticketService, SocialProviderGate gate,
                                   AuthService authService, SocialIdentityLinker identityLinker,
                                   ContactChangeNotifier contactChangeNotifier,
-                                  AuthResponseBuilder authResponseBuilder, PlatformTransactionManager txManager) {
+                                  AuthResponseBuilder authResponseBuilder, UserRepository userRepository,
+                                  PlatformTransactionManager txManager) {
+        this.userRepository = userRepository;
         this.tx = new TransactionTemplate(txManager);
         this.ticketService = ticketService;
         this.gate = gate;
@@ -65,7 +68,6 @@ public class SocialLinkLoginService {
      * @throws SocialTicketInvalidException 400; {@link InvalidCredentialsException} 401 (wrong password / wrong
      *         account / locked / inactive); {@code SocialAuthException} 403 provider off, 409 identity conflicts
      */
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public AuthResponse linkLogin(SocialLinkLoginRequest request, String clientKey) {
         UUID matchedUserId = tx.execute(status -> {
             SocialSignupTicket ticket = ticketService.lock(request.socialTicket(), SocialTicketPurpose.ACCOUNT_EXISTS, null);
@@ -80,13 +82,21 @@ public class SocialLinkLoginService {
         authService.resetLoginFailures(verified.lockKey(), clientKey);
 
         return tx.execute(status -> {
+            // B687 (D10): users row first (the lock reset-password, unlink and the deletions take), then the password
+            // checked above must still be the stored one — else the same 401, and the ticket stays usable.
+            User user = lockWithUnchangedPassword(verified);
             // consume() locks and re-validates the ticket; a refusal below rolls the consume back
             SocialSignupTicket ticket = ticketService.consume(request.socialTicket(), SocialTicketPurpose.ACCOUNT_EXISTS, null);
             gate.requireEnabled(ticket.getProvider());
-            User user = verified.user();
             UserIdentity identity = identityLinker.link(user.getId(), ticket);
             contactChangeNotifier.identityLinked(user, identity.getProvider(), identity.getEmail());
             return authResponseBuilder.buildAuthResponse(user);
         });
+    }
+
+    private User lockWithUnchangedPassword(AuthService.VerifiedCredentials verified) {
+        return userRepository.findByIdForUpdate(verified.user().getId())
+                .filter(user -> user.isActive() && Objects.equals(user.getPasswordHash(), verified.passwordHash()))
+                .orElseThrow(() -> new InvalidCredentialsException());
     }
 }

@@ -647,6 +647,7 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
         checkProdTurnstile(env, violations);
         checkProdAppCheck(env, violations);
         checkProdSocialJwksUrl(env, violations);
+        checkProdAppleUrls(env, violations);
         checkProdReviewInviteLink(env, violations);
         // The EFFECTIVE recipient: APP_ADMIN_EMAIL (relaxed binding of app.admin-email) overrides ADMIN_EMAIL.
         String effective = readOrNull(env, "app.admin-email");
@@ -846,6 +847,24 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
         if (jwksUrl != null && !SocialAuthProperties.GOOGLE_JWKS_URL.equals(jwksUrl.strip())) {
             violations.add("rule prod-google-jwks-url: app.auth.social.google.jwks-url must be exactly "
                     + SocialAuthProperties.GOOGLE_JWKS_URL + " in prod");
+        }
+    }
+
+    /**
+     * B687 (B-Q1) — prod trusts Apple's keys and sends Apple codes and refresh tokens only to Apple: the three URLs,
+     * when overridden, must be exactly Apple's.
+     */
+    private static void checkProdAppleUrls(Environment env, List<String> violations) {
+        checkProdAppleUrl(env, violations, "jwks-url", SocialAuthProperties.APPLE_JWKS_URL);
+        checkProdAppleUrl(env, violations, "token-url", SocialAuthProperties.APPLE_TOKEN_URL);
+        checkProdAppleUrl(env, violations, "revoke-url", SocialAuthProperties.APPLE_REVOKE_URL);
+    }
+
+    private static void checkProdAppleUrl(Environment env, List<String> violations, String key, String expected) {
+        String url = boundOrNull(env, "app.auth.social.apple." + key);
+        if (url != null && !expected.equals(url.strip())) {
+            violations.add("rule prod-apple-" + key + ": app.auth.social.apple." + key + " must be exactly "
+                    + expected + " in prod");
         }
     }
 

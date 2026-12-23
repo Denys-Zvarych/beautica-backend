@@ -44,17 +44,17 @@ class AuthReplayGuardIT extends AbstractIntegrationTest {
     @Test
     @DisplayName("firstUse is true once, then false")
     void should_detectReplay() {
-        assertThat(guard.firstUse(ReplayGuardKind.GOOGLE_ID_TOKEN, "tok-1", inOneHour())).isTrue();
-        assertThat(guard.firstUse(ReplayGuardKind.GOOGLE_ID_TOKEN, "tok-1", inOneHour())).isFalse();
+        assertThat(guard.firstUse(ReplayGuardKind.APPLE_EVENT, "tok-1", inOneHour())).isTrue();
+        assertThat(guard.firstUse(ReplayGuardKind.APPLE_EVENT, "tok-1", inOneHour())).isFalse();
     }
 
     @Test
     @DisplayName("the same value under another kind is independent")
     void should_scopeByKind() {
-        assertThat(guard.firstUse(ReplayGuardKind.GOOGLE_ID_TOKEN, "same", inOneHour())).isTrue();
+        assertThat(guard.firstUse(ReplayGuardKind.APPLE_EVENT, "same", inOneHour())).isTrue();
 
-        assertThat(guard.firstUse(ReplayGuardKind.APPLE_ID_TOKEN, "same", inOneHour())).isTrue();
         assertThat(guard.consume(ReplayGuardKind.APPLE_NONCE, "same")).isFalse();
+        assertThat(guard.firstUse(ReplayGuardKind.APPLE_NONCE, "same", inOneHour())).isTrue();
     }
 
     @Test
@@ -79,17 +79,17 @@ class AuthReplayGuardIT extends AbstractIntegrationTest {
     @Test
     @DisplayName("an expired, not-yet-swept row never blocks a legitimate first use")
     void should_allowFirstUse_when_previousEntryExpired() {
-        guard.firstUse(ReplayGuardKind.GOOGLE_ID_TOKEN, "tok-2", inOneHour());
+        guard.firstUse(ReplayGuardKind.APPLE_EVENT, "tok-2", inOneHour());
         clock.advance(Duration.ofHours(2));
 
-        assertThat(guard.firstUse(ReplayGuardKind.GOOGLE_ID_TOKEN, "tok-2", inOneHour())).isTrue();
-        assertThat(guard.firstUse(ReplayGuardKind.GOOGLE_ID_TOKEN, "tok-2", inOneHour())).isFalse();
+        assertThat(guard.firstUse(ReplayGuardKind.APPLE_EVENT, "tok-2", inOneHour())).isTrue();
+        assertThat(guard.firstUse(ReplayGuardKind.APPLE_EVENT, "tok-2", inOneHour())).isFalse();
     }
 
     @Test
     @DisplayName("only the hash is stored")
     void should_storeHashOnly() {
-        guard.firstUse(ReplayGuardKind.GOOGLE_ID_TOKEN, "raw-token-value", inOneHour());
+        guard.firstUse(ReplayGuardKind.APPLE_EVENT, "raw-token-value", inOneHour());
 
         assertThat(jdbcTemplate.queryForObject("SELECT key_hash FROM auth_replay_guard", String.class))
                 .hasSize(64).isNotEqualTo("raw-token-value");
@@ -98,8 +98,8 @@ class AuthReplayGuardIT extends AbstractIntegrationTest {
     @Test
     @DisplayName("the cleanup job deletes expired replay rows and expired tickets, keeps live ones")
     void should_sweepExpiredRows() {
-        guard.firstUse(ReplayGuardKind.GOOGLE_ID_TOKEN, "old", clock.instant().plusSeconds(60));
-        guard.firstUse(ReplayGuardKind.GOOGLE_ID_TOKEN, "live", clock.instant().plus(Duration.ofHours(5)));
+        guard.firstUse(ReplayGuardKind.APPLE_EVENT, "old", clock.instant().plusSeconds(60));
+        guard.firstUse(ReplayGuardKind.APPLE_EVENT, "live", clock.instant().plus(Duration.ofHours(5)));
         insertTicket("old", clock.instant().plusSeconds(60));
         insertTicket("live", clock.instant().plus(Duration.ofHours(5)));
         clock.advance(Duration.ofHours(1));
@@ -117,11 +117,11 @@ class AuthReplayGuardIT extends AbstractIntegrationTest {
         Instant exp = clock.instant().plus(Duration.ofHours(1));
         VerifiedIdToken token = new VerifiedIdToken("sub", clock.instant(), exp, java.util.Map.of());
         assertThat(token.replayGuardExpiry()).isEqualTo(exp.plusSeconds(60));
-        assertThat(guard.firstUse(ReplayGuardKind.GOOGLE_ID_TOKEN, "jwt-1", token.replayGuardExpiry())).isTrue();
+        assertThat(guard.firstUse(ReplayGuardKind.APPLE_EVENT, "jwt-1", token.replayGuardExpiry())).isTrue();
 
         clock.set(exp.plusSeconds(30));
 
-        assertThat(guard.firstUse(ReplayGuardKind.GOOGLE_ID_TOKEN, "jwt-1", token.replayGuardExpiry())).isFalse();
+        assertThat(guard.firstUse(ReplayGuardKind.APPLE_EVENT, "jwt-1", token.replayGuardExpiry())).isFalse();
     }
 
     @Test

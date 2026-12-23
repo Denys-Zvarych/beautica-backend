@@ -11,6 +11,7 @@ import com.beautica.auth.social.SocialTokenInvalidException;
 import com.beautica.auth.social.crypto.SocialTokenCipher;
 import com.beautica.auth.social.dto.SocialSignInResponse;
 import com.beautica.common.observability.ExternalCallFailure;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -22,7 +23,8 @@ import org.springframework.stereotype.Service;
  * hold a database connection; each DB step runs in its own short transaction.
  *
  * <p>A failed or mismatching exchange never fails the sign-in: the identity just has no refresh token (revocation then
- * falls back to the user revoking in Apple ID settings, TN3194) and an ERROR is logged with a reason token only.
+ * falls back to the user revoking in Apple ID settings, TN3194); a WARN with a reason token only is logged and
+ * {@code apple.code_exchange{result}} counted (B687).
  */
 @Service
 public class AppleSignInService {
@@ -39,10 +41,12 @@ public class AppleSignInService {
     private final SocialTokenCipher cipher;
     private final SocialSignInService signInService;
     private final ProviderRevocationQueue revocationQueue;
+    private final MeterRegistry meterRegistry;
 
     public AppleSignInService(AppleTokenVerifier verifier, AppleNonceService nonceService, AppleAuthClient client,
                               SocialTokenCipher cipher, SocialSignInService signInService,
-                              ProviderRevocationQueue revocationQueue) {
+                              ProviderRevocationQueue revocationQueue, MeterRegistry meterRegistry) {
+        this.meterRegistry = meterRegistry;
         this.verifier = verifier;
         this.nonceService = nonceService;
         this.client = client;
@@ -59,8 +63,7 @@ public class AppleSignInService {
                                        String givenName, String familyName) {
         Prepared prepared = prepare(identityToken, authorizationCode, rawNonce, givenName, familyName);
         try {
-            return signInService.signIn(prepared.profile(), identityToken, ReplayGuardKind.APPLE_ID_TOKEN,
-                    prepared.extras());
+            return signInService.signIn(prepared.profile(), ReplayGuardKind.APPLE_ID_TOKEN, prepared.extras());
         } catch (RuntimeException e) {
             discard(prepared);
             throw e;
@@ -75,7 +78,7 @@ public class AppleSignInService {
         try {
             revocationQueue.enqueueDiscarded(prepared.profile().subject(), prepared.extras());
         } catch (RuntimeException e) {
-            logExchangeFailure("discard_enqueue_failed", null);
+            ExternalCallFailure.of("apple", "token_exchange").reason("discard_enqueue_failed").log(log);
         }
     }
 
@@ -87,14 +90,16 @@ public class AppleSignInService {
         byte[] sealed = exchangeAndSeal(verified, authorizationCode);
         SocialProfile base = verified.profile();
         SocialProfile profile = new SocialProfile(SocialProvider.APPLE, base.subject(), base.email(),
-                base.emailVerified(), givenName, familyName, null, base.issuedAt(), base.expiresAt());
+                base.emailVerified(), givenName, familyName, null, base.issuedAt(), base.expiresAt(),
+                base.tokenSignature());
         return new Prepared(profile, new SocialSignInExtras(verified.privateEmail(), sealed,
                 sealed == null ? null : verified.clientId()));
     }
 
-    /** @return the sealed refresh token, or null when the exchange failed (already logged) */
+    /** @return the sealed refresh token, or null when there is none (counted; a failure is also logged) */
     private byte[] exchangeAndSeal(AppleTokenVerifier.Verified verified, String authorizationCode) {
         if (authorizationCode == null || authorizationCode.isBlank()) {
+            countExchange("no_code");
             return null;
         }
         String subject = verified.profile().subject();
@@ -103,24 +108,32 @@ public class AppleSignInService {
             AppleTokenVerifier.Verified exchanged = verifier.verifyExchangeToken(response.idToken(),
                     verified.clientId());
             if (!subject.equals(exchanged.profile().subject())) {
-                logExchangeFailure("sub_mismatch", null);
-                return null;
+                return exchangeFailed("sub_mismatch", "sub_mismatch");
             }
-            return cipher.seal(response.refreshToken(), SocialTokenCipher.aad(SocialProvider.APPLE, subject));
+            byte[] sealed = cipher.seal(response.refreshToken(),
+                    SocialTokenCipher.aad(SocialProvider.APPLE, subject));
+            countExchange("ok");
+            return sealed;
         } catch (AppleCallException e) {
-            logExchangeFailure(e.reason(), e.http());
+            return exchangeFailed(e.reason(),
+                    AppleAuthClient.NO_REFRESH_TOKEN.equals(e.reason()) ? e.reason() : "failed");
         } catch (SocialTokenInvalidException e) {
-            logExchangeFailure("id_token_invalid", null);
+            return exchangeFailed("id_token_invalid", "failed");
         } catch (SocialProviderUnavailableException e) {
-            logExchangeFailure("jwks_unavailable", null);
+            return exchangeFailed("jwks_unavailable", "failed");
         } catch (IllegalStateException e) {
-            logExchangeFailure("client_error", null);
+            return exchangeFailed("client_error", "failed");
         }
+    }
+
+    /** B687 (D8): the sign-in still succeeds, so a WARN (reason token only) and the counter are the whole signal. */
+    private byte[] exchangeFailed(String reason, String result) {
+        log.warn("apple_code_exchange_failed reason={}", reason);
+        countExchange(result);
         return null;
     }
 
-    private static void logExchangeFailure(String reason, Integer http) {
-        ExternalCallFailure failure = ExternalCallFailure.of("apple", "token_exchange").reason(reason);
-        (http == null ? failure : failure.http(http)).log(log);
+    private void countExchange(String result) {
+        meterRegistry.counter("apple.code_exchange", "result", result).increment();
     }
 }

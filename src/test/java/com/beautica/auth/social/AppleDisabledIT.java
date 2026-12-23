@@ -159,4 +159,27 @@ class AppleDisabledIT extends AbstractAppleIT {
                 .isInstanceOf(NotFoundException.class);
         assertThat(APPLE.jwksCount()).as("the payload is never verified").isZero();
     }
+
+    @Test
+    @DisplayName("with Apple off an existing Apple identity is listed and can be unlinked (B687, B-Q13)")
+    void should_listAndUnlinkApple_when_appleOff() {
+        Account account = passwordAccount("CLIENT");
+        linkAppleIdentity(account.id(), "a-" + java.util.UUID.randomUUID(), "x@privaterelay.appleid.com");
+
+        assertThat(list(account.accessToken()).getBody()).contains("APPLE");
+        assertThat200(unlink(account.accessToken(), "APPLE", FIXTURE_PASSWORD, null));
+        assertThat(identityCount(account.id())).isZero();
+    }
+
+    @Test
+    @DisplayName("with Apple off a notification without exp is still processed (B687)")
+    void should_processNotificationWithoutExp_when_appleOff() {
+        String sub = sub();
+        Account account = passwordAppleAccount(sub, CLIENT_ID, REFRESH_TOKEN);
+
+        ResponseEntity<String> response = notify(notification("consent-revoked", sub).without("exp").rs256());
+
+        assertThat(response.getStatusCode().value()).as(response.getBody()).isEqualTo(200);
+        assertThat(identityCount(account.id())).isZero();
+    }
 }

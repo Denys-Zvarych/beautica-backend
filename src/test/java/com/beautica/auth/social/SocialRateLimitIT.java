@@ -113,4 +113,31 @@ class SocialRateLimitIT extends AbstractSocialAuthIT {
         assertThat(count("SELECT count(*) FROM auth_replay_guard")).isEqualTo(rowsBefore);
         assertThat200(postFrom("10.252.252.252", GOOGLE_URL, Map.of("idToken", token)));
     }
+
+    @Test
+    @DisplayName("the 21st /auth/social/apple/nonce in 15 minutes is 429 with Retry-After (B687, B-Q3)")
+    void should_return429_when_21AppleNonceRequests() {
+        for (int i = 0; i < 20; i++) {
+            assertThat(post("/api/v1/auth/social/apple/nonce", Map.of()).getStatusCode().value()).isNotEqualTo(429);
+        }
+
+        ResponseEntity<String> limited = post("/api/v1/auth/social/apple/nonce", Map.of());
+
+        assertThat(limited.getStatusCode().value()).isEqualTo(429);
+        assertThat(limited.getHeaders().getFirst("Retry-After")).isNotBlank();
+    }
+
+    @Test
+    @DisplayName("Google and Apple sign-in share one bucket: 11 + 10 gives 429 on the 21st (B687, B-Q14)")
+    void should_shareSignInBucket_betweenGoogleAndApple() {
+        for (int i = 0; i < 11; i++) {
+            googleSignIn("garbage-" + i);
+        }
+        ResponseEntity<String> last = null;
+        for (int i = 0; i < 10; i++) {
+            last = post("/api/v1/auth/social/apple", Map.of("identityToken", "garbage-" + i));
+        }
+
+        assertThat(last.getStatusCode().value()).isEqualTo(429);
+    }
 }

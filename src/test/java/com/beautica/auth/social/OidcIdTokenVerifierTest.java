@@ -289,4 +289,64 @@ class OidcIdTokenVerifierTest {
         assertThatThrownBy(() -> verifier.verify(OidcTokenFixture.google(NOW).rs256(), spec))
                 .isInstanceOf(SocialProviderUnavailableException.class);
     }
+
+    // ── B682: one row per refusal reason ───────────────
+
+    private void assertReason(String jwt, OidcSpec spec, SocialTokenInvalidException.Reason reason) {
+        assertThatThrownBy(() -> verifier.verify(jwt, spec))
+                .isInstanceOfSatisfying(SocialTokenInvalidException.class,
+                        e -> assertThat(e.reason()).isEqualTo(reason));
+    }
+
+    private void assertReason(OidcTokenFixture.Builder token, SocialTokenInvalidException.Reason reason) {
+        assertReason(token.rs256(), spec(), reason);
+    }
+
+    @Test
+    @DisplayName("every rejection carries its own reason")
+    void should_reportReason_when_rejected() {
+        long now = NOW.getEpochSecond();
+        OidcSpec spec = spec();
+        assertReason(" ", spec, SocialTokenInvalidException.Reason.MALFORMED);
+        assertReason("a".repeat(9000), spec, SocialTokenInvalidException.Reason.MALFORMED);
+        assertReason(OidcTokenFixture.google(NOW).hs256WithPublicKey(), spec, SocialTokenInvalidException.Reason.ALG);
+        assertReason(OidcTokenFixture.google(NOW).kid("nope").rs256(), spec,
+                SocialTokenInvalidException.Reason.KID_UNKNOWN);
+        assertReason(OidcTokenFixture.google(NOW).rs256ByForeignKey(), spec,
+                SocialTokenInvalidException.Reason.SIGNATURE);
+        assertReason(OidcTokenFixture.google(NOW).claim("exp", now - 61), SocialTokenInvalidException.Reason.EXPIRED);
+        assertReason(OidcTokenFixture.google(NOW).claim("iss", "x"), SocialTokenInvalidException.Reason.ISS);
+        assertReason(OidcTokenFixture.google(NOW).claim("aud", "x"), SocialTokenInvalidException.Reason.AUD);
+        for (String claim : List.of("sub", "exp", "iat")) {
+            assertReason(OidcTokenFixture.google(NOW).without(claim),
+                    SocialTokenInvalidException.Reason.CLAIM_MISSING);
+        }
+        assertReason(OidcTokenFixture.google(NOW).claim("iat", now - 601), SocialTokenInvalidException.Reason.IAT_STALE);
+        assertReason(OidcTokenFixture.google(NOW).claim("iat", now + 61), SocialTokenInvalidException.Reason.IAT_FUTURE);
+        assertReason(OidcTokenFixture.google(NOW).claim("nonce", "other").rs256(), spec("expected"),
+                SocialTokenInvalidException.Reason.NONCE_MISMATCH);
+        assertThat(verifier.verify(OidcTokenFixture.google(NOW).claim("iat", now - 600).rs256(), spec()).subject())
+                .isEqualTo("google-sub-1");
+        assertThat(verifier.verify(OidcTokenFixture.google(NOW).claim("iat", now + 60).rs256(), spec()).subject())
+                .isEqualTo("google-sub-1");
+    }
+
+    @Test
+    @DisplayName("an empty configured audience rejects with AUD")
+    void should_reportAud_when_audienceNotConfigured() {
+        OidcSpec base = spec();
+        OidcSpec empty = new OidcSpec(Set.of(OidcTokenFixture.GOOGLE_ISSUER), base.keys(), "",
+                Duration.ofMinutes(10), null, clock);
+
+        assertReason(OidcTokenFixture.google(NOW).rs256(), empty, SocialTokenInvalidException.Reason.AUD);
+    }
+
+    @Test
+    @DisplayName("B687: a sign-in token without exp is CLAIM_MISSING unless the spec drops the requirement")
+    void should_requireExp_byDefault() {
+        String jwt = OidcTokenFixture.google(NOW).without("exp").rs256();
+
+        assertReason(jwt, spec(), SocialTokenInvalidException.Reason.CLAIM_MISSING);
+        assertThat(verifier.verify(jwt, spec().withoutRequiredExpiry()).subject()).isEqualTo("google-sub-1");
+    }
 }

@@ -6,6 +6,7 @@ import com.beautica.auth.dto.InviteErrorResponse;
 import com.beautica.auth.social.SocialProviderUnavailableException;
 import com.beautica.auth.social.SocialTicketInvalidException;
 import com.beautica.auth.social.SocialTokenInvalidException;
+import com.beautica.auth.social.SocialTokenRejections;
 import com.beautica.booking.dto.BookingElapsedResponse;
 import com.beautica.booking.dto.ClientBookingConflictResponse;
 import com.beautica.common.ApiResponse;
@@ -19,6 +20,7 @@ import com.beautica.service.dto.ServicePriceShapeMismatchResponse;
 import com.beautica.user.OwnerAccountDeletionBlockedResponse;
 import com.fasterxml.jackson.databind.exc.InvalidFormatException;
 import io.jsonwebtoken.JwtException;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.servlet.http.HttpServletRequest;
 import com.beautica.clientnote.exception.ClientNoteException;
 import jakarta.validation.ConstraintViolationException;
@@ -131,20 +133,29 @@ public class GlobalExceptionHandler {
     private static final String BUSINESS_SUPPRESSED_FORMAT = "Business 4xx suppressed {} lines on {} {}";
 
     private final BusinessLogThrottle businessLogThrottle;
+    private final MeterRegistry meterRegistry;
 
     /** Direct instantiation (standalone MockMvc / unit tests); Spring uses the {@link Clock}-bean constructor. */
     public GlobalExceptionHandler() {
         this(new BusinessLogThrottle(Clock.systemUTC()));
     }
 
-    /** Spring entry point — the shared {@link Clock} bean when present (absent in some {@code @WebMvcTest} slices). */
+    /**
+     * Spring entry point — the shared {@link Clock} bean and the {@link MeterRegistry} when present (absent in some
+     * {@code @WebMvcTest} slices).
+     */
     @Autowired
-    public GlobalExceptionHandler(ObjectProvider<Clock> clock) {
-        this(new BusinessLogThrottle(clock.getIfAvailable(Clock::systemUTC)));
+    public GlobalExceptionHandler(ObjectProvider<Clock> clock, ObjectProvider<MeterRegistry> meterRegistry) {
+        this(new BusinessLogThrottle(clock.getIfAvailable(Clock::systemUTC)), meterRegistry.getIfAvailable());
     }
 
     GlobalExceptionHandler(BusinessLogThrottle businessLogThrottle) {
+        this(businessLogThrottle, null);
+    }
+
+    private GlobalExceptionHandler(BusinessLogThrottle businessLogThrottle, MeterRegistry meterRegistry) {
         this.businessLogThrottle = businessLogThrottle;
+        this.meterRegistry = meterRegistry;
     }
 
     /**
@@ -642,7 +653,7 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(SocialTokenInvalidException.class)
     public ResponseEntity<ApiResponse<ErrorCodeResponse>> handleSocialTokenInvalid(SocialTokenInvalidException ex) {
-        log.debug("Social token rejected");
+        SocialTokenRejections.record(meterRegistry, SocialTokenRejections.Route.PUBLIC, ex.reason());
         return ResponseEntity
                 .status(HttpStatus.UNAUTHORIZED)
                 .body(new ApiResponse<>(false, new ErrorCodeResponse(SOCIAL_TOKEN_INVALID_CODE),

@@ -32,6 +32,15 @@ class LastMethodRaceIT extends AbstractIdentityIT {
         return identityCount(userId) + (hasPasswordHash(userId) ? 1 : 0);
     }
 
+    private List<String> signInMethods(UUID userId) {
+        List<String> methods = new java.util.ArrayList<>(jdbcTemplate.queryForList(
+                "SELECT provider FROM user_identity WHERE user_id = ?", String.class, userId));
+        if (hasPasswordHash(userId)) {
+            methods.add("PASSWORD");
+        }
+        return methods;
+    }
+
     private static List<Integer> statuses(List<ResponseEntity<String>> results) {
         return results.stream().map(r -> r.getStatusCode().value()).toList();
     }
@@ -90,7 +99,8 @@ class LastMethodRaceIT extends AbstractIdentityIT {
             assertThat(results).as("round %d: no 5xx", round).allSatisfy(r -> assertThat(r.getStatusCode().is4xxClientError()
                     || r.getStatusCode().is2xxSuccessful()).as(r.getBody()).isTrue());
             assertThat(results.get(1).getStatusCode().value()).as("the password write always lands").isEqualTo(200);
-            assertThat(methods(id)).as("round %d: at least one method", round).isGreaterThanOrEqualTo(1);
+            assertThat(signInMethods(id)).as("round %d: unlink lost, so both methods remain", round)
+                    .containsExactlyInAnyOrder("GOOGLE", "PASSWORD");
             assertThat(statuses(results).get(0)).as("unlink: 409 (it ran first) or 400 (its step-up basis changed)")
                     .isIn(400, 409);
         }
@@ -114,7 +124,9 @@ class LastMethodRaceIT extends AbstractIdentityIT {
             if (results.get(1).getStatusCode().value() == 409) {
                 assertThat(errorCode(json(results.get(1)))).isEqualTo("IDENTITY_ALREADY_LINKED");
             }
-            assertThat(methods(account.id())).as("round %d: the password always remains", round).isGreaterThanOrEqualTo(1);
+            assertThat(signInMethods(account.id())).as("round %d: exact method set", round)
+                    .containsExactlyInAnyOrderElementsOf(results.get(1).getStatusCode().value() == 201
+                            ? List.of("GOOGLE", "PASSWORD") : List.of("PASSWORD"));
             assertThat(identityCount(account.id())).as("at most one Google identity").isLessThanOrEqualTo(1);
         }
     }

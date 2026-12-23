@@ -12,6 +12,7 @@ import io.github.bucket4j.Bandwidth;
 import io.github.bucket4j.BandwidthBuilder;
 import io.github.bucket4j.Bucket;
 import io.github.bucket4j.ConsumptionProbe;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -29,6 +30,7 @@ import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -881,6 +883,8 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     private final LoadingCache<String, Bucket> appleNotificationBuckets = fixedBuckets(
             RateLimitConfig.APPLE_NOTIFICATION_CAPACITY, RateLimitConfig.APPLE_NOTIFICATION_WINDOW);
 
+    private final RateLimitRefusals rateLimitRefusals;
+
     // Configured website-Worker secret for the info reads, or null when the feature is off (blank config).
     // A secret: never logged.
     private final String bookingInfoWorkerKey;
@@ -1087,6 +1091,77 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
                         Duration.ofMinutes(RateLimitConfig.PORTFOLIO_UPLOAD_DEFAULT_REFILL_MINUTES)));
     }
 
+    /** Spring shape without the refusal recorder, kept for same-package tests. */
+    AuthRateLimitFilter(
+            @Qualifier("registerBuckets") LoadingCache<String, Bucket> registerBuckets,
+            @Qualifier("loginBuckets") LoadingCache<String, Bucket> loginBuckets,
+            @Qualifier("refreshBuckets") LoadingCache<String, Bucket> refreshBuckets,
+            @Qualifier("verifyEmailBuckets") LoadingCache<String, Bucket> verifyEmailBuckets,
+            @Qualifier("slotsBuckets") LoadingCache<String, Bucket> slotsBuckets,
+            @Qualifier("deviceTokenBuckets") LoadingCache<String, Bucket> deviceTokenBuckets,
+            @Qualifier("mediaUploadBuckets") LoadingCache<String, Bucket> mediaUploadBuckets,
+            @Qualifier("profileUpdateBuckets") LoadingCache<String, Bucket> profileUpdateBuckets,
+            @Qualifier("resendVerificationBuckets") LoadingCache<String, Bucket> resendVerificationBuckets,
+            @Qualifier("forgotPasswordBuckets") LoadingCache<String, Bucket> forgotPasswordBuckets,
+            @Qualifier("resetPasswordBuckets") LoadingCache<String, Bucket> resetPasswordBuckets,
+            @Qualifier("categoryRequestBuckets") LoadingCache<String, Bucket> categoryRequestBuckets,
+            @Qualifier("suggestServiceTypeBuckets") LoadingCache<String, Bucket> suggestServiceTypeBuckets,
+            @Qualifier("bulkServiceSetupBuckets") LoadingCache<String, Bucket> bulkServiceSetupBuckets,
+            @Qualifier("supportContactBuckets") LoadingCache<String, Bucket> supportContactBuckets,
+            @Qualifier("otpSendBuckets") LoadingCache<String, Bucket> otpSendBuckets,
+            @Qualifier("verifyPasswordResetOtpBuckets") LoadingCache<String, Bucket> verifyPasswordResetOtpBuckets,
+            @Qualifier("changePasswordOtpBuckets") LoadingCache<String, Bucket> changePasswordOtpBuckets,
+            @Qualifier("serviceWriteBuckets") LoadingCache<String, Bucket> serviceWriteBuckets,
+            @Qualifier("inviteValidateBuckets") LoadingCache<String, Bucket> inviteValidateBuckets,
+            @Qualifier("inviteAcceptBuckets") LoadingCache<String, Bucket> inviteAcceptBuckets,
+            @Qualifier("catalogueBrowseBuckets") LoadingCache<String, Bucket> catalogueBrowseBuckets,
+            @Qualifier("inviteBuckets") LoadingCache<String, Bucket> inviteBuckets,
+            @Qualifier("reviewDecisionBuckets") LoadingCache<String, Bucket> reviewDecisionBuckets,
+            @Qualifier("reviewPageBuckets") LoadingCache<String, Bucket> reviewPageBuckets,
+            @Qualifier("moderationActionPageBuckets") LoadingCache<String, Bucket> moderationActionPageBuckets,
+            @Qualifier("moderationActionDecisionBuckets") LoadingCache<String, Bucket> moderationActionDecisionBuckets,
+            @Qualifier("telegramLinkIssueBuckets") LoadingCache<String, Bucket> telegramLinkIssueBuckets,
+            @Qualifier("telegramLinkReadBuckets") LoadingCache<String, Bucket> telegramLinkReadBuckets,
+            BookingInfoWorkerProperties bookingInfoWorker,
+            ClientIpResolver clientIpResolver,
+            AuthLimitsProperties authLimits,
+            @Qualifier("portfolioUploadIpBuckets") LoadingCache<String, Bucket> portfolioUploadIpBuckets) {
+        this(registerBuckets,
+                loginBuckets,
+                refreshBuckets,
+                verifyEmailBuckets,
+                slotsBuckets,
+                deviceTokenBuckets,
+                mediaUploadBuckets,
+                profileUpdateBuckets,
+                resendVerificationBuckets,
+                forgotPasswordBuckets,
+                resetPasswordBuckets,
+                categoryRequestBuckets,
+                suggestServiceTypeBuckets,
+                bulkServiceSetupBuckets,
+                supportContactBuckets,
+                otpSendBuckets,
+                verifyPasswordResetOtpBuckets,
+                changePasswordOtpBuckets,
+                serviceWriteBuckets,
+                inviteValidateBuckets,
+                inviteAcceptBuckets,
+                catalogueBrowseBuckets,
+                inviteBuckets,
+                reviewDecisionBuckets,
+                reviewPageBuckets,
+                moderationActionPageBuckets,
+                moderationActionDecisionBuckets,
+                telegramLinkIssueBuckets,
+                telegramLinkReadBuckets,
+                bookingInfoWorker,
+                clientIpResolver,
+                authLimits,
+                portfolioUploadIpBuckets,
+                new RateLimitRefusals(new SimpleMeterRegistry(), Clock.systemUTC()));
+    }
+
     /**
      * Spring constructor: as the public one, plus the optional website-Worker key (feature off when blank) and the
      * client-IP resolver bound to the forwarded-header trust flag (the other constructors trust the header, the prod rule), and the
@@ -1126,7 +1201,9 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             BookingInfoWorkerProperties bookingInfoWorker,
             ClientIpResolver clientIpResolver,
             AuthLimitsProperties authLimits,
-            @Qualifier("portfolioUploadIpBuckets") LoadingCache<String, Bucket> portfolioUploadIpBuckets) {
+            @Qualifier("portfolioUploadIpBuckets") LoadingCache<String, Bucket> portfolioUploadIpBuckets,
+            RateLimitRefusals rateLimitRefusals) {
+        this.rateLimitRefusals = rateLimitRefusals;
         this.portfolioUploadIpBuckets = portfolioUploadIpBuckets;
         this.registerBuckets = registerBuckets;
         this.loginBuckets = loginBuckets;
@@ -2031,16 +2108,22 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         if (REGISTER_PATH.equals(path) || REGISTER_IM_PATH.equals(path) || SOCIAL_REGISTER_PATH.equals(path)) {
             cache = registerBuckets;
         } else if (SOCIAL_APPLE_NONCE_PATH.equals(path)) {
-            applyRateLimit(request, response, filterChain, appleNonceBuckets,
-                    SOCIAL_SIGNIN_RETRY_AFTER_SECONDS, 1L, perIpv6Prefix(resolveBucketKey(request)));
+            if (applyRateLimit(request, response, filterChain, appleNonceBuckets,
+                    SOCIAL_SIGNIN_RETRY_AFTER_SECONDS, 1L, perIpv6Prefix(resolveBucketKey(request)))) {
+                rateLimitRefusals.record("apple_nonce");
+            }
             return;
         } else if (APPLE_NOTIFICATIONS_PATH.equals(path)) {
-            applyRateLimit(request, response, filterChain, appleNotificationBuckets,
-                    APPLE_NOTIFICATION_RETRY_AFTER_SECONDS);
+            if (applyRateLimit(request, response, filterChain, appleNotificationBuckets,
+                    APPLE_NOTIFICATION_RETRY_AFTER_SECONDS, 1L, resolveBucketKey(request))) {
+                rateLimitRefusals.record("apple_notification");
+            }
             return;
         } else if (SOCIAL_GOOGLE_PATH.equals(path) || SOCIAL_APPLE_PATH.equals(path)) {
-            applyRateLimit(request, response, filterChain, socialSignInBuckets,
-                    SOCIAL_SIGNIN_RETRY_AFTER_SECONDS, 1L, perIpv6Prefix(resolveBucketKey(request)));
+            if (applyRateLimit(request, response, filterChain, socialSignInBuckets,
+                    SOCIAL_SIGNIN_RETRY_AFTER_SECONDS, 1L, perIpv6Prefix(resolveBucketKey(request)))) {
+                rateLimitRefusals.record("social_signin");
+            }
             return;
         } else if (LOGIN_PATH.equals(path) || SOCIAL_LINK_LOGIN_PATH.equals(path)) {
             // AUTH-D27 (e): keyed per IPv6 /64 (IPv4 unchanged), the key the AUTH-08 lockout uses too.
@@ -2296,7 +2379,6 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         return !middle.isEmpty() && middle.indexOf('/') < 0;
     }
 
-
     private void applyRateLimit(HttpServletRequest request,
                                 HttpServletResponse response,
                                 FilterChain filterChain,
@@ -2314,7 +2396,8 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         applyRateLimit(request, response, filterChain, cache, retryAfterSeconds, tokens, resolveBucketKey(request));
     }
 
-    private void applyRateLimit(HttpServletRequest request,
+    /** @return {@code true} when the bucket refused (the 429 is written); a downstream 429 is not a refusal. */
+    private boolean applyRateLimit(HttpServletRequest request,
                                 HttpServletResponse response,
                                 FilterChain filterChain,
                                 LoadingCache<String, Bucket> cache,
@@ -2329,9 +2412,10 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         ConsumptionProbe probe = bucket.tryConsumeAndReturnRemaining(tokens);
         if (probe.isConsumed()) {
             filterChain.doFilter(request, response);
-        } else {
-            writeTooManyRequests(response, computeRetryAfterSeconds(probe, retryAfterSeconds));
+            return false;
         }
+        writeTooManyRequests(response, computeRetryAfterSeconds(probe, retryAfterSeconds));
+        return true;
     }
 
     /** Per-IP limit whose 429 is the HTML page (phase 414 moderation-action routes). */

@@ -11,10 +11,14 @@ import com.beautica.user.User;
 import com.beautica.user.UserRepository;
 
 import org.springframework.stereotype.Service;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Optional;
+import java.util.UUID;
 
 /**
  * B514 (AUTH-41, AUTH-D11) — the phone step of registration: send an SMS code to a Ukrainian mobile number, then
@@ -27,15 +31,21 @@ import java.util.Optional;
 @Service
 public class RegistrationPhoneService {
 
+    private static final Logger log = LoggerFactory.getLogger(RegistrationPhoneService.class);
+
     private final PhoneOtpService phoneOtpService;
     private final RegistrationTicketService ticketService;
     private final UserRepository userRepository;
     private final SocialTicketPromoter socialTicketPromoter;
 
+    private final TransactionTemplate tx;
+
     public RegistrationPhoneService(PhoneOtpService phoneOtpService,
                                     RegistrationTicketService ticketService,
                                     UserRepository userRepository,
-                                    SocialTicketPromoter socialTicketPromoter) {
+                                    SocialTicketPromoter socialTicketPromoter,
+                                    PlatformTransactionManager txManager) {
+        this.tx = new TransactionTemplate(txManager);
         this.phoneOtpService = phoneOtpService;
         this.ticketService = ticketService;
         this.userRepository = userRepository;
@@ -68,10 +78,8 @@ public class RegistrationPhoneService {
     }
 
     /**
-     * As above, plus B672 (D4b, AUTH-121 / AUTH-E08): when the phone is already verified on an account AND the caller
-     * sent a live {@code SIGNUP} social ticket, the ticket is promoted to {@code ACCOUNT_EXISTS} bound to that
-     * account — the SMS code just proved the caller owns the phone. The 409 and its body are unchanged; a wrong
-     * code never reaches this point (no promotion); a ticket that is invalid, or whose provider is off, is ignored.
+     * As above, and when the phone is already registered AND a social ticket was sent, the 409 carries the owner's id
+     * for {@link #verifyAndPromote}. Nothing is written for the ticket here.
      */
     @Transactional
     public String verifyCode(String rawPhone, String code, String socialTicket) {
@@ -80,24 +88,45 @@ public class RegistrationPhoneService {
             throw new VerificationException(VerificationException.Code.INVALID_CODE);
         }
         if (userRepository.existsByVerifiedPhone(phone)) {
-            promoteSocialTicket(socialTicket, phone);
-            throw new IdentityException(IdentityException.Code.PHONE_ALREADY_REGISTERED);
+            throw new PhoneAlreadyRegisteredException(phoneOwnerId(socialTicket, phone));
         }
         return ticketService.issue(phone);
     }
 
-    private void promoteSocialTicket(String socialTicket, String phone) {
-        if (socialTicket == null || socialTicket.isBlank()) {
-            return;
+    /**
+     * B672 (D4b, AUTH-121 / AUTH-E08), B687 (D5): {@link #verifyCode} in its own transaction; on the 409 that
+     * transaction has ROLLED BACK (the SMS code is not used up and its connection is back in the pool) and only then is
+     * a live {@code SIGNUP} social ticket promoted to {@code ACCOUNT_EXISTS} bound to the phone's owner — the SMS code
+     * just proved the caller owns the phone. The same 409 is rethrown whatever the promotion does. At most one pool
+     * connection per request at any time.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public String verifyAndPromote(String rawPhone, String code, String socialTicket) {
+        try {
+            return tx.execute(status -> verifyCode(rawPhone, code, socialTicket));
+        } catch (PhoneAlreadyRegisteredException e) {
+            promoteSocialTicket(socialTicket, e.matchedUserId());
+            throw e;
         }
-        Optional<User> owner = userRepository.findByVerifiedPhone(phone);
-        if (owner.isEmpty()) {
+    }
+
+    private UUID phoneOwnerId(String socialTicket, String phone) {
+        if (socialTicket == null || socialTicket.isBlank()) {
+            return null;
+        }
+        return userRepository.findByVerifiedPhone(phone).map(User::getId).orElse(null);
+    }
+
+    private void promoteSocialTicket(String socialTicket, UUID ownerId) {
+        if (ownerId == null) {
             return;
         }
         try {
-            socialTicketPromoter.promoteToOwnerOf(socialTicket, owner.get());
+            socialTicketPromoter.promote(socialTicket, ownerId);
         } catch (SocialTicketInvalidException ignored) {
-            // an unredeemable ticket changes nothing: the caller still gets the plain 409
+            // an unredeemable (or already promoted) ticket changes nothing: the caller still gets the plain 409
+        } catch (RuntimeException e) {
+            log.warn("social_ticket_promote_failed reason={}", e.getClass().getSimpleName());
         }
     }
 }

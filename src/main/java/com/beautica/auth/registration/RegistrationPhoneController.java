@@ -41,7 +41,7 @@ public class RegistrationPhoneController {
      */
     @PostMapping("/verify")
     public ApiResponse<RegistrationTicketResponse> verify(@Valid @RequestBody RegistrationOtpVerifyRequest request) {
-        String ticket = registrationPhoneService.verifyCode(request.phone(), request.code(), request.socialTicket());
+        String ticket = registrationPhoneService.verifyAndPromote(request.phone(), request.code(), request.socialTicket());
         return ApiResponse.ok(new RegistrationTicketResponse(ticket));
     }
 }

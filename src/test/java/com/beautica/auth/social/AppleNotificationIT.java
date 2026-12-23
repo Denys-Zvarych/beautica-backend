@@ -245,4 +245,75 @@ class AppleNotificationIT extends AbstractAppleIT {
 
         assertThat(limited.getStatusCode().value()).as(limited.getBody()).isEqualTo(429);
     }
+
+    // ── B687: exp is optional for notifications, iat stays bounded ───────────────
+
+    @Test
+    @DisplayName("a payload without exp is processed")
+    void should_process_when_notificationHasNoExp() {
+        String sub = sub();
+        Account account = passwordAppleAccount(sub, CLIENT_ID, REFRESH_TOKEN);
+
+        assertOk(notify(notification("consent-revoked", sub).without("exp").rs256()));
+
+        assertThat(identityCount(account.id())).isZero();
+    }
+
+    @Test
+    @DisplayName("without exp, iat 24 h + 1 s old and iat 61 s in the future are 400")
+    void should_return400_when_iatOutOfBoundsWithoutExp() {
+        String sub = sub();
+        long now = clock.instant().getEpochSecond();
+
+        assertBadPayload(notify(notification("consent-revoked", sub).without("exp").claim("iat", now - 24 * 3600 - 1)
+                .rs256()));
+        assertBadPayload(notify(notification("consent-revoked", sub).without("exp").claim("iat", now + 61).rs256()));
+    }
+
+    @Test
+    @DisplayName("an Apple-only account after consent-revoked: no methods, sessions ended, SMS forgot-password sets a password")
+    void should_recoverByPassword_when_onlyAppleMethodRevoked() {
+        String phone = newPhone();
+        UUID userId = seedAccount("CLIENT", null, false, phone, null);
+        String sub = sub();
+        linkAppleIdentityWithToken(userId, sub, CLIENT_ID, REFRESH_TOKEN);
+
+        assertOk(notify(notification("consent-revoked", sub).rs256()));
+
+        assertThat(identityCount(userId)).isZero();
+        assertThat(refreshTokenRows(userId)).isZero();
+        assertThat(resetPassword(forgotTicket(phone, phone, false), NEW_PASSWORD).getStatusCode().value())
+                .isEqualTo(200);
+        assertThat(post(LOGIN_URL, Map.of("identifier", phone, "password", NEW_PASSWORD)).getStatusCode().value())
+                .isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("Apple keys unavailable: notification is 503 + Retry-After and nothing is consumed (B687, B-Q4)")
+    void should_return503_when_appleKeysUnavailableForNotification() {
+        String sub = sub();
+        Account account = passwordAppleAccount(sub, CLIENT_ID, REFRESH_TOKEN);
+        APPLE.jwksFails();
+
+        ResponseEntity<String> response = notify(notification("consent-revoked", sub).rs256());
+
+        assertThat(response.getStatusCode().value()).isEqualTo(503);
+        assertThat(response.getHeaders().getFirst("Retry-After")).isNotBlank();
+        assertThat(identityCount(account.id())).isOne();
+        assertThat(count("SELECT count(*) FROM auth_replay_guard")).isZero();
+    }
+
+    @Test
+    @DisplayName("an Apple revoke mails a confirmed email (B687, B-Q11)")
+    void should_mailConfirmedEmail_when_consentRevoked() {
+        String sub = sub();
+        Account account = passwordAppleAccount(sub, CLIENT_ID, REFRESH_TOKEN);
+
+        assertOk(notify(notification("consent-revoked", sub).rs256()));
+
+        org.mockito.Mockito.verify(emailNotificationService, org.mockito.Mockito.timeout(MAIL_WAIT_MS))
+                .sendContactChangedEmail(org.mockito.ArgumentMatchers.eq(account.email()),
+                        org.mockito.ArgumentMatchers.eq(com.beautica.notification.service.ContactChangeKind.IDENTITY_UNLINKED),
+                        org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString());
+    }
 }

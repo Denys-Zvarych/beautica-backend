@@ -53,6 +53,9 @@ class ProviderRevocationJobIT extends AbstractAppleIT {
     @Autowired
     private PlatformTransactionManager txManager;
 
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+    private com.beautica.auth.social.apple.AppleAuthClient appleAuthClient;
+
     private static String sub() {
         return "apple-" + UUID.randomUUID();
     }
@@ -423,6 +426,7 @@ class ProviderRevocationJobIT extends AbstractAppleIT {
         assertThat(registered.getStatusCode().value()).as(registered.getBody()).isEqualTo(201);
         appleSignupTicket(unusedSub, "r-unused");
         byte[] identityToken = identityTokenBytes(usedSub);
+        assertThat(identityToken).as("the registered identity holds a sealed token to leave intact").isNotNull();
         clock.advance(Duration.ofMinutes(16));
 
         cleanupJob.sweepExpired();
@@ -475,5 +479,41 @@ class ProviderRevocationJobIT extends AbstractAppleIT {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    // ── B687 (D6): batch of 10, 30 s budget, a failed revoke stays due ───────────────
+
+    private void dueRows(int n) {
+        for (int i = 0; i < n; i++) {
+            queueRow(CLIENT_ID, sub(), "r-" + i, 0);
+        }
+    }
+
+    @Test
+    @DisplayName("11 due rows: 10 are processed, the 11th is still due")
+    void should_processTen_when_elevenRowsDue() {
+        dueRows(11);
+
+        assertThat(job.runOnce()).isEqualTo(10);
+
+        assertThat(queueSize()).isOne();
+        assertThat(job.runOnce()).isOne();
+    }
+
+    @Test
+    @DisplayName("the 30 s budget stops the pass early and the unreached rows keep their attempts")
+    void should_stopEarly_when_runBudgetSpent() {
+        dueRows(3);
+        APPLE.revokeSlowly(0);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            clock.advance(Duration.ofSeconds(31));
+            return invocation.callRealMethod();
+        }).when(appleAuthClient).revoke(org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString());
+
+        assertThat(job.runOnce()).isOne();
+
+        assertThat(queueSize()).isEqualTo(2);
+        assertThat(count("SELECT count(*) FROM pending_provider_revocation WHERE attempts = 0")).isEqualTo(2);
     }
 }

@@ -1,5 +1,7 @@
 package com.beautica.auth.social;
 
+import com.beautica.user.User;
+import org.mockito.ArgumentCaptor;
 import com.beautica.auth.social.support.AbstractSocialAuthIT;
 import com.beautica.notification.service.ContactChangeKind;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,6 +42,9 @@ class SocialLinkLoginIT extends AbstractSocialAuthIT {
 
     @MockitoSpyBean
     private PasswordEncoder passwordEncoder;
+
+    @MockitoSpyBean
+    private SocialProviderGate gate;
 
     /** One entry per {@code passwordEncoder.matches} call: was a transaction active while BCrypt ran. */
     private final List<Boolean> transactionActiveDuringBcrypt = new CopyOnWriteArrayList<>();
@@ -315,16 +320,89 @@ class SocialLinkLoginIT extends AbstractSocialAuthIT {
         assertThat(ticketRow(f.ticket()).get("consumed_at")).isNull();
     }
 
-    @Test
-    @DisplayName("a matched account whose password was removed after the ticket was issued is the login 401")
-    void should_return401_when_matchedAccountHasNoPassword() {
+    // ── B687 (D9): a bound account with no password ────────────────────────
+
+    private Fixture passwordlessFixture() {
         Fixture f = fixture();
         jdbcTemplate.update("UPDATE users SET password_hash = NULL WHERE id = ?", f.userId());
+        linkIdentity(f.userId(), "g-other-" + UUID.randomUUID(), "else@example.com");
+        return f;
+    }
 
-        ResponseEntity<String> response = linkLogin(f.ticket(), f.email(), FIXTURE_PASSWORD);
+    @Test
+    @DisplayName("the bound account has no password: 409 PASSWORD_NOT_SET, attempt counted, no BCrypt, no lockout failure; five then the ticket 400")
+    void should_return409PasswordNotSet_when_boundAccountHasNoPassword() {
+        Fixture f = passwordlessFixture();
 
-        assertThat(response.getStatusCode().value()).isEqualTo(401);
-        assertThat(count("SELECT count(*) FROM user_identity")).isZero();
+        for (int i = 1; i <= CAP; i++) {
+            ResponseEntity<String> response = linkLogin(f.ticket(), f.email(), FIXTURE_PASSWORD);
+            assertThat(response.getStatusCode().value()).as(response.getBody()).isEqualTo(409);
+            assertThat(errorCode(json(response))).isEqualTo("PASSWORD_NOT_SET");
+            assertThat(failedAttempts(f.ticket())).isEqualTo(i);
+        }
+        ResponseEntity<String> sixth = linkLogin(f.ticket(), f.email(), FIXTURE_PASSWORD);
+
+        assertThat(sixth.getStatusCode().value()).isEqualTo(400);
+        assertThat(errorCode(json(sixth))).isEqualTo("SOCIAL_TICKET_INVALID");
+        assertThat(bcryptChecks()).isZero();
+        jdbcTemplate.update("UPDATE users SET password_hash = ? WHERE id = ?",
+                new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(4).encode(FIXTURE_PASSWORD),
+                f.userId());
+        assertThat(post(LOGIN_URL, Map.of("identifier", f.email(), "password", FIXTURE_PASSWORD))
+                .getStatusCode().value()).as("no AUTH-08 failures were counted").isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("six parallel submits on a passwordless account: five attempts reserved, one ticket 400")
+    void should_reserveExactlyFive_when_sixPasswordlessSubmitsRace() throws Exception {
+        Fixture f = passwordlessFixture();
+        List<Callable<ResponseEntity<String>>> calls = new ArrayList<>();
+        for (int i = 0; i < CAP + 1; i++) {
+            calls.add(() -> linkLogin(f.ticket(), f.email(), FIXTURE_PASSWORD));
+        }
+
+        List<ResponseEntity<String>> out = together(calls);
+
+        assertThat(out).filteredOn(r -> r.getStatusCode().value() == 409).hasSize(CAP);
+        assertThat(out).filteredOn(r -> r.getStatusCode().value() == 400).hasSize(1);
+        assertThat(failedAttempts(f.ticket())).isEqualTo(CAP);
+    }
+
+    @Test
+    @DisplayName("a wrong identifier on a passwordless ticket is still the plain 401, and an inactive one too")
+    void should_return401_when_passwordlessButWrongIdentifierOrInactive() {
+        Fixture f = passwordlessFixture();
+        String otherEmail = "other-" + UUID.randomUUID() + "@example.com";
+        seedAccount("CLIENT", otherEmail, true, null, null);
+
+        assertThat(linkLogin(f.ticket(), otherEmail, FIXTURE_PASSWORD).getStatusCode().value()).isEqualTo(401);
+        jdbcTemplate.update("UPDATE users SET is_active = false WHERE id = ?", f.userId());
+        assertThat(linkLogin(f.ticket(), f.email(), FIXTURE_PASSWORD).getStatusCode().value()).isEqualTo(401);
+    }
+
+    @Test
+    @DisplayName("forgot-password then link-login with the new password links the identity")
+    void should_link_when_passwordSetByResetAfterTicket() {
+        String phone = newPhone();
+        String email = "ll-" + UUID.randomUUID() + "@example.com";
+        UUID userId = seedAccount("CLIENT", email, true, phone, null);
+        String sub = "g-" + UUID.randomUUID();
+        String ticket = data(googleSignIn(googleToken(sub).claim("email", email).rs256())).at("/socialTicket")
+                .asText();
+        assertThat(post("/api/v1/auth/forgot-password", Map.of("identifier", email)).getStatusCode().value())
+                .isEqualTo(200);
+        ArgumentCaptor<String> code = ArgumentCaptor.forClass(String.class);
+        verify(emailNotificationService, timeout(MAIL_WAIT_MS)).sendPasswordResetOtpEmail(any(User.class),
+                code.capture());
+        ResponseEntity<String> verified = post("/api/v1/auth/verify-password-reset-otp",
+                Map.of("identifier", email, "code", code.getValue()));
+        post("/api/v1/auth/reset-password", Map.of("resetTicket", json(verified).at("/data/resetTicket").asText(),
+                "newPassword", "N3w!Passw0rd#x"));
+
+        ResponseEntity<String> response = linkLogin(ticket, email, "N3w!Passw0rd#x");
+
+        assertThat200(response);
+        assertThat(count("SELECT count(*) FROM user_identity WHERE user_id = ? AND subject = ?", userId, sub)).isOne();
     }
 
     @Test
@@ -378,5 +456,17 @@ class SocialLinkLoginIT extends AbstractSocialAuthIT {
         ResponseEntity<String> response = googleSignIn(googleToken(f.sub()).rs256());
 
         assertThat(data(response).at("/outcome").asText()).isEqualTo("SIGNED_IN");
+    }
+
+    @Test
+    @DisplayName("provider switched off: 403 before the PASSWORD_NOT_SET 409 (B687)")
+    void should_return403_when_providerOffOnPasswordlessTicket() {
+        Fixture f = passwordlessFixture();
+        org.mockito.Mockito.doReturn(false).when(gate).isEnabled(SocialProvider.GOOGLE);
+
+        ResponseEntity<String> response = linkLogin(f.ticket(), f.email(), FIXTURE_PASSWORD);
+        org.mockito.Mockito.reset(gate);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(403);
     }
 }

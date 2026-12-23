@@ -9,6 +9,7 @@ import com.beautica.auth.dto.InvitePreviewResponse;
 import com.beautica.auth.dto.InviteRequest;
 import com.beautica.auth.dto.InviteResponse;
 import com.beautica.auth.dto.LoginRequest;
+import com.beautica.auth.dto.LogoutRequest;
 import com.beautica.auth.dto.RefreshRequest;
 import com.beautica.auth.dto.RegisterIndependentMasterRequest;
 import com.beautica.auth.dto.RegisterRequest;
@@ -21,6 +22,7 @@ import com.beautica.auth.filter.ClientIpResolver;
 import com.beautica.common.ApiResponse;
 import com.beautica.common.security.AuthenticationUtils;
 import com.beautica.common.security.BearerTokenExtractor;
+import io.swagger.v3.oas.annotations.Operation;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -172,11 +174,15 @@ public class AuthController {
         return ResponseEntity.ok(ApiResponse.ok(null, "Password has been reset. Please sign in."));
     }
 
+    // B687 (D11): public — the refresh token in the body is the credential; the bearer is optional.
     @PostMapping("/logout")
-    public ResponseEntity<Void> logout(HttpServletRequest request, Authentication authentication) {
-        UUID userId = AuthenticationUtils.userId(authentication);
-        String accessToken = BearerTokenExtractor.extract(request);
-        authService.logout(userId, accessToken);
+    @Operation(operationId = "logout", summary = "Sign out this device",
+            description = "Ends the session of the refresh token in the body (its whole rotation chain). 204 also for "
+                    + "an unknown token; 400 for a missing or blank one. A bearer is optional.")
+    public ResponseEntity<Void> logout(@Valid @RequestBody LogoutRequest body, HttpServletRequest request,
+                                       Authentication authentication) {
+        UUID callerId = authentication != null && authentication.getDetails() instanceof UUID id ? id : null;
+        authService.logout(body.refreshToken(), callerId, BearerTokenExtractor.extract(request));
         return ResponseEntity.noContent().build();
     }
 

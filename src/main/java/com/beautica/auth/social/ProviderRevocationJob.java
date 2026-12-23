@@ -18,7 +18,7 @@ import java.time.Instant;
 import java.util.List;
 
 /**
- * B674 (D7, D9) — every 10 min: claim up to 50 due revocations ({@code FOR UPDATE SKIP LOCKED}), POST Apple's
+ * B674 (D7, D9) — every 10 min: claim up to 10 due revocations, one at a time, ({@code FOR UPDATE SKIP LOCKED}), POST Apple's
  * {@code /auth/revoke} with the decrypted token, delete the row on 200.
  *
  * <p>Claim and result are separate short transactions so no row lock or connection is held across Apple's HTTP call.
@@ -32,7 +32,9 @@ import java.util.List;
 @Component
 public class ProviderRevocationJob {
 
-    static final int BATCH_SIZE = 50;
+    static final int BATCH_SIZE = 10;
+    /** B687 (D7) — no new revoke starts after this long; the rest waits for the next run. */
+    static final Duration RUN_BUDGET = Duration.ofSeconds(30);
     static final int MAX_ATTEMPTS = 10;
     static final Duration BACKOFF_BASE = Duration.ofMinutes(10);
     static final Duration BACKOFF_CAP = Duration.ofHours(12);
@@ -71,14 +73,24 @@ public class ProviderRevocationJob {
         }
     }
 
-    /** One pass over the due rows; public for the ITs. @return the number of rows claimed */
+    /**
+     * One pass over the due rows, at most {@value #BATCH_SIZE} within {@link #RUN_BUDGET}; public for the ITs. Rows are
+     * claimed one at a time, so a row the pass never reached keeps its attempt count and stays due.
+     *
+     * @return the number of rows claimed
+     */
     public int runOnce() {
-        List<Claimed> claimed = tx.execute(status -> claim());
-        if (claimed == null) {
-            return 0;
+        Instant deadline = clock.instant().plus(RUN_BUDGET);
+        int processed = 0;
+        while (processed < BATCH_SIZE && clock.instant().isBefore(deadline)) {
+            List<Claimed> claimed = tx.execute(status -> claim());
+            if (claimed == null || claimed.isEmpty()) {
+                break;
+            }
+            process(claimed.get(0));
+            processed++;
         }
-        claimed.forEach(this::process);
-        return claimed.size();
+        return processed;
     }
 
     private record Claimed(java.util.UUID id, String clientId, byte[] tokenEnc, byte[] subjectEnc, int attempts) {
@@ -86,7 +98,7 @@ public class ProviderRevocationJob {
 
     private List<Claimed> claim() {
         Instant now = clock.instant();
-        return repository.claimDue(now, BATCH_SIZE).stream().map(row -> {
+        return repository.claimDue(now, 1).stream().map(row -> {
             row.recordAttempt(now.plus(backoff(row.getAttempts() + 1)));
             return new Claimed(row.getId(), row.getClientId(), row.getTokenEnc(),
                     row.getSubjectEnc(), row.getAttempts());

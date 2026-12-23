@@ -65,6 +65,23 @@ public final class AppleWireMockSupport {
                         + refreshToken + "\",\"id_token\":\"" + idToken + "\"}")));
     }
 
+    /** {@code /auth/token} answers 200 with an id_token but no refresh token. */
+    public void tokenReturnsWithoutRefreshToken(String idToken) {
+        server.stubFor(post(urlEqualTo(TOKEN_PATH)).willReturn(aResponse().withStatus(200)
+                .withHeader("Content-Type", "application/json").withBody("{\"id_token\":\"" + idToken + "\"}")));
+    }
+
+    /** {@code /auth/token} answers only after {@code delayMillis} (beyond the client's read timeout). */
+    public void tokenHangs(int delayMillis) {
+        server.stubFor(post(urlEqualTo(TOKEN_PATH)).willReturn(aResponse().withStatus(200)
+                .withFixedDelay(delayMillis)));
+    }
+
+    /** Apple's JWKS answers 500. */
+    public void jwksFails() {
+        server.stubFor(get(urlEqualTo(JWKS_PATH)).willReturn(aResponse().withStatus(500)));
+    }
+
     public void tokenFails(int status) {
         server.stubFor(post(urlEqualTo(TOKEN_PATH)).willReturn(aResponse().withStatus(status)
                 .withBody("{\"error\":\"invalid_grant\"}")));

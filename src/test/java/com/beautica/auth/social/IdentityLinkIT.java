@@ -178,4 +178,21 @@ class IdentityLinkIT extends AbstractIdentityIT {
 
         assertThat(response.getStatusCode().value()).isEqualTo(401);
     }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private io.micrometer.core.instrument.MeterRegistry meterRegistry;
+
+    @Test
+    @DisplayName("B682: a bad token on link is counted on the LINK route")
+    void should_countLinkRoute_when_tokenBad() {
+        Account account = passwordAccount("CLIENT");
+        var before = meterRegistry.find("social.token.rejected").tags("route", "LINK").counters().stream()
+                .mapToDouble(io.micrometer.core.instrument.Counter::count).sum();
+
+        assertThat(link(account.accessToken(), "garbage", FIXTURE_PASSWORD, null).getStatusCode().value())
+                .isEqualTo(400);
+
+        assertThat(meterRegistry.find("social.token.rejected").tags("route", "LINK").counters().stream()
+                .mapToDouble(io.micrometer.core.instrument.Counter::count).sum() - before).isEqualTo(1);
+    }
 }

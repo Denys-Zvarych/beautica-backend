@@ -20,6 +20,18 @@ class SocialAuthPropertiesTest {
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner().withUserConfiguration(Config.class);
 
+    private static final String CLIENT_ID_REQUIRED = "must be set when app.auth.social.google.enabled is true";
+    private static final String ONE_CLIENT_ID = "exactly one client ID: no comma, no whitespace";
+    private static final String GOOGLE_JWKS_HTTPS = "app.auth.social.google.jwks-url must be an https:// URL";
+    private static final String APPLE_COMPLETE = "requires team-id, key-id, a parsable private-key and client-ids";
+
+    /** B687 (B-Q2): the boot fails for THIS rule, not for any unrelated reason. */
+    private static void assertBootFailsOn(org.springframework.boot.test.context.assertj.AssertableApplicationContext ctx,
+                                          String rule) {
+        assertThat(ctx).hasFailed();
+        assertThat(ctx.getStartupFailure()).rootCause().hasMessageContaining(rule);
+    }
+
     @Test
     @DisplayName("with nothing set both providers are off and the defaults bind")
     void should_bindDefaults_when_nothingSet() {
@@ -48,23 +60,23 @@ class SocialAuthPropertiesTest {
     @DisplayName("enabled with an empty client ID fails the boot")
     void should_failBoot_when_enabledAndClientIdEmpty() {
         runner.withPropertyValues("app.auth.social.google.enabled=true", "app.auth.social.google.client-id=")
-                .run(ctx -> assertThat(ctx).hasFailed());
+                .run(ctx -> assertBootFailsOn(ctx, CLIENT_ID_REQUIRED));
     }
 
     @Test
     @DisplayName("two comma-separated client IDs fail the boot, enabled or not")
     void should_failBoot_when_clientIdListHasComma() {
         runner.withPropertyValues("app.auth.social.google.enabled=false", "app.auth.social.google.client-id=a.apps,b.apps")
-                .run(ctx -> assertThat(ctx).hasFailed());
+                .run(ctx -> assertBootFailsOn(ctx, ONE_CLIENT_ID));
         runner.withPropertyValues("app.auth.social.google.enabled=true", "app.auth.social.google.client-id=a.apps,b.apps")
-                .run(ctx -> assertThat(ctx).hasFailed());
+                .run(ctx -> assertBootFailsOn(ctx, ONE_CLIENT_ID));
     }
 
     @Test
     @DisplayName("a client ID with whitespace fails the boot")
     void should_failBoot_when_clientIdHasWhitespace() {
         runner.withPropertyValues("app.auth.social.google.enabled=true", "app.auth.social.google.client-id=a.apps b.apps")
-                .run(ctx -> assertThat(ctx).hasFailed());
+                .run(ctx -> assertBootFailsOn(ctx, ONE_CLIENT_ID));
     }
 
     @Test
@@ -91,9 +103,9 @@ class SocialAuthPropertiesTest {
     @DisplayName("a non-https, non-loopback JWKS URL fails the boot; https and a loopback stub boot")
     void should_validateJwksUrl() {
         runner.withPropertyValues("app.auth.social.google.jwks-url=http://evil.example/certs")
-                .run(ctx -> assertThat(ctx).hasFailed());
+                .run(ctx -> assertBootFailsOn(ctx, GOOGLE_JWKS_HTTPS));
         runner.withPropertyValues("app.auth.social.google.jwks-url=javascript:alert(1)")
-                .run(ctx -> assertThat(ctx).hasFailed());
+                .run(ctx -> assertBootFailsOn(ctx, GOOGLE_JWKS_HTTPS));
         runner.withPropertyValues("app.auth.social.google.jwks-url=https://jwks.test/certs")
                 .run(ctx -> assertThat(ctx).hasNotFailed());
         runner.withPropertyValues("app.auth.social.google.jwks-url=http://localhost:8089/certs")
@@ -110,7 +122,7 @@ class SocialAuthPropertiesTest {
             "https:///certs",
             "https://"})
     void should_rejectJwksUrl(String url) {
-        runner.withPropertyValues("app.auth.social.google.jwks-url=" + url).run(ctx -> assertThat(ctx).hasFailed());
+        runner.withPropertyValues("app.auth.social.google.jwks-url=" + url).run(ctx -> assertBootFailsOn(ctx, GOOGLE_JWKS_HTTPS));
     }
 
     @org.junit.jupiter.params.ParameterizedTest(name = "jwks-url {0} is accepted")
@@ -180,14 +192,14 @@ class SocialAuthPropertiesTest {
         String pem = p8Pem();
         appleRunner(false, "TEAM123456", missing.equals("key-id") ? "" : "KEYID12345",
                 missing.equals("private-key") ? "" : pem, missing.equals("client-ids") ? "" : "com.beautica.app")
-                .run(ctx -> assertThat(ctx).hasFailed());
+                .run(ctx -> assertBootFailsOn(ctx, APPLE_COMPLETE));
     }
 
     @Test
     @DisplayName("team-id alone (nothing else) fails the boot")
     void should_failBoot_when_onlyTeamIdSet() {
         runner.withPropertyValues("app.auth.social.apple.team-id=TEAM123456")
-                .run(ctx -> assertThat(ctx).hasFailed());
+                .run(ctx -> assertBootFailsOn(ctx, APPLE_COMPLETE));
     }
 
     @org.junit.jupiter.params.ParameterizedTest(name = "enabled without {0} fails the boot")
@@ -196,7 +208,7 @@ class SocialAuthPropertiesTest {
         String pem = p8Pem();
         appleRunner(true, missing.equals("team-id") ? "" : "TEAM123456", missing.equals("key-id") ? "" : "KEYID12345",
                 missing.equals("private-key") ? "" : pem, missing.equals("client-ids") ? "" : "com.beautica.app")
-                .run(ctx -> assertThat(ctx).hasFailed());
+                .run(ctx -> assertBootFailsOn(ctx, APPLE_COMPLETE));
     }
 
     @Test

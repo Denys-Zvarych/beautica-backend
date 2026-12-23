@@ -1,5 +1,6 @@
 package com.beautica.auth.social;
 
+import static org.mockito.Mockito.after;
 import com.beautica.auth.social.support.AbstractSocialAuthIT;
 import com.beautica.client.service.ClientPhoneAttachService;
 import com.beautica.booking.enums.AttachReason;
@@ -306,5 +307,35 @@ class SocialRegisterIT extends AbstractSocialAuthIT {
         assertThat(response.getStatusCode().value()).isEqualTo(400);
         assertThat(errorCode(json(response))).isEqualTo("REGISTRATION_TICKET_INVALID");
         assertThat(ticketRow(second).get("consumed_at")).isNull();
+    }
+
+    // ── B687 (D9/D4, B-Q12): names from the provider, no notice on sign-up ───────────────
+
+    private JsonNode signupWithGivenName(String givenName) {
+        ResponseEntity<String> response = googleSignIn(googleToken().claim("email", "n-" + UUID.randomUUID()
+                + "@example.com").claim("given_name", givenName).rs256());
+        assertThat200(response);
+        return data(response);
+    }
+
+    @Test
+    @DisplayName("a 101-code-point Google given name still signs up; the ticket row holds no name")
+    void should_storeNoName_when_googleGivenNameTooLong() {
+        JsonNode outcome = signupWithGivenName("A".repeat(101));
+
+        assertThat(outcome.at("/outcome").asText()).isEqualTo("SIGNUP_REQUIRED");
+        assertThat(ticketRow(outcome.at("/socialTicket").asText()).get("given_name")).isNull();
+    }
+
+    @Test
+    @DisplayName("sign-up creates no security notice and sends no mail")
+    void should_recordNoNotice_when_signingUp() {
+        String social = data(googleSignIn(googleToken().claim("email", "q12-" + UUID.randomUUID() + "@gmail.com")
+                .rs256())).at("/socialTicket").asText();
+
+        assertThat(register(social, newPhone(), "CLIENT").getStatusCode().value()).isEqualTo(201);
+
+        assertThat(count("SELECT count(*) FROM in_app_notification WHERE type LIKE 'SECURITY_%'")).isZero();
+        verify(emailNotificationService, after(1_000).never()).sendContactChangedEmail(any(), any(), any(), any());
     }
 }

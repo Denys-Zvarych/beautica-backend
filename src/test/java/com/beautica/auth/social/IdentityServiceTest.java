@@ -73,7 +73,7 @@ class IdentityServiceTest {
         service = new IdentityService(identityRepository, userRepository, gate, googleTokenVerifier,
                 appleSignInService, revocationQueue, replayGuard,
                 reauthCheck, identityLinker, contactChangeNotifier, authResponseBuilder, refreshTokenRepository,
-                tokensValidAfterCache, clock, txManager);
+                tokensValidAfterCache, clock, txManager, new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
         when(reauthCheck.verifyScoped(any(), anyString(), any(), any(), any())).thenReturn(ReauthCheck.Result.OK);
         when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(lockedUser));
         when(identityRepository.existsByUserIdAndProvider(USER_ID, SocialProvider.GOOGLE)).thenReturn(true);
@@ -142,7 +142,7 @@ class IdentityServiceTest {
         preReadHash(H1);
         lockedHash(H1);
         googleTokenVerifies();
-        when(replayGuard.firstUse(any(), anyString(), any())).thenReturn(true);
+        when(replayGuard.firstUseIdToken(any(), any(), any())).thenReturn(true);
         UserIdentity identity = mock(UserIdentity.class);
         when(identityLinker.link(eq(USER_ID), any(SocialProfile.class), any(SocialSignInExtras.class))).thenReturn(identity);
         when(identity.getProvider()).thenReturn(SocialProvider.GOOGLE);

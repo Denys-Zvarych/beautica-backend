@@ -1,6 +1,8 @@
 package com.beautica.auth.social;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
@@ -14,6 +16,14 @@ import java.util.UUID;
 public interface UserIdentityRepository extends JpaRepository<UserIdentity, UUID> {
 
     Optional<UserIdentity> findByProviderAndSubject(SocialProvider provider, String subject);
+
+    /**
+     * B687 (D10) — the owner of {@code (provider, subject)} without loading the entity, so the caller can lock the
+     * {@code users} row first and then read the identity fresh under it.
+     */
+    @Query("SELECT i.userId FROM UserIdentity i WHERE i.provider = :provider AND i.subject = :subject")
+    Optional<UUID> findUserIdByProviderAndSubject(@Param("provider") SocialProvider provider,
+                                                  @Param("subject") String subject);
 
     List<UserIdentity> findAllByUserId(UUID userId);
 

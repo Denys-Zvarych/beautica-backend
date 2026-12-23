@@ -463,4 +463,67 @@ class ReauthCheckIT extends AbstractAppleIT {
         assertThat(phoneOf(id)).isIn(phoneA, phoneB);
         assertThat(JWKS.requestCount()).as("both tokens verified against the warm key cache, no refetch").isEqualTo(jwksBefore);
     }
+
+    // ── B682: REAUTH rejections are counted with their reason ───────────────
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private io.micrometer.core.instrument.MeterRegistry meterRegistry;
+
+    private double rejected(String reason) {
+        var counter = meterRegistry.find("social.token.rejected").tags("reason", reason, "route", "REAUTH").counter();
+        return counter == null ? 0 : counter.count();
+    }
+
+    @Test
+    @org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
+    @DisplayName("stale is IAT_STALE, replayed REPLAY, unlinked sub SUBJECT_NOT_LINKED; a valid one counts nothing")
+    void should_countReason_when_reauthRefused(org.springframework.boot.test.system.CapturedOutput output) {
+        String sub = "g-" + UUID.randomUUID();
+        UUID id = linked(sub, null);
+        double stale = rejected("IAT_STALE");
+        double replay = rejected("REPLAY");
+        double unlinked = rejected("SUBJECT_NOT_LINKED");
+        long now = clock.instant().getEpochSecond();
+        String staleToken = googleToken(sub).claim("iat", now - 6 * 60).claim("exp", now + 600).rs256();
+        String valid = googleToken(sub).claim("nonce", "n1").rs256();
+
+        reauthCheck.verify(id, null, null, google(staleToken));
+        assertThat(rejected("IAT_STALE") - stale).isEqualTo(1);
+        String out = output.getAll();
+        assertThat(out.lines().filter(l -> l.contains("social_token_rejected")))
+                .singleElement().satisfies(line -> assertThat(line)
+                        .endsWith("social_token_rejected reason=IAT_STALE route=REAUTH")
+                        .doesNotContain(sub).doesNotContain(staleToken));
+        assertThat(reauthCheck.verify(id, null, null, google(valid))).isEqualTo(ReauthCheck.Result.OK);
+        assertThat(rejected("REPLAY") - replay).isZero();
+        reauthCheck.verify(id, null, null, google(valid));
+        reauthCheck.verify(id, null, null, google(googleToken("g-other-" + UUID.randomUUID()).rs256()));
+
+        assertThat(rejected("REPLAY") - replay).isEqualTo(1);
+        assertThat(rejected("SUBJECT_NOT_LINKED") - unlinked).isEqualTo(1);
+    }
+
+    // ── B687 (B-Q4, AUTH-120): Apple step-up while Apple's keys are unreachable ───────────────
+
+    @Test
+    @DisplayName("Apple step-up with unreachable keys is 503 + Retry-After; the identity, sessions and replay guard are untouched")
+    void should_return503AndConsumeNothing_when_appleStepUpDuringKeyOutage() {
+        var account = googleAndAppleAccount();
+        String appleSub = jdbcTemplate.queryForObject("SELECT subject FROM user_identity WHERE user_id = ? "
+                + "AND provider = 'APPLE'", String.class, account.id());
+        String proof = appleTokenIssuedSecondsAgo(appleSub, 0);
+        int replayRows = count("SELECT count(*) FROM auth_replay_guard");
+        int sessions = refreshTokenRows(account.id());
+        APPLE.jwksFails();
+
+        ResponseEntity<String> response = unlink(account.accessToken(), "GOOGLE", null,
+                Map.of("provider", "APPLE", "token", proof));
+
+        assertThat(response.getStatusCode().value()).as(response.getBody()).isEqualTo(503);
+        assertThat(errorCode(json(response))).isEqualTo("SOCIAL_PROVIDER_UNAVAILABLE");
+        assertThat(response.getHeaders().getFirst("Retry-After")).isNotBlank();
+        assertThat(identityCount(account.id())).isEqualTo(2);
+        assertThat(refreshTokenRows(account.id())).isEqualTo(sessions);
+        assertThat(count("SELECT count(*) FROM auth_replay_guard")).isEqualTo(replayRows);
+    }
 }

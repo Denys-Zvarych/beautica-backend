@@ -19,8 +19,6 @@ import com.beautica.user.security.ContactChangeNotifier;
 import com.beautica.user.security.ReauthCheck;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
@@ -75,11 +73,11 @@ public class UserPhoneService {
     }
 
     /**
-     * {@code NOT_SUPPORTED}: the SMS provider call must not hold a DB connection (see {@link PhoneOtpService#sendCode}).
+     * Not transactional (not even {@code NOT_SUPPORTED}, which would keep the pre-read's connection bound): the SMS
+     * provider call must not hold a DB connection.
      *
      * @throws IdentityException 400 {@code PHONE_NOT_UA_MOBILE}
      */
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void sendCode(UUID userId, String rawPhone, String smsFormat) {
         String phone = UaMobilePhone.require(rawPhone);
         User user = userRepository.findById(userId).orElseThrow(() -> new NotFoundException("User not found"));
@@ -87,8 +85,8 @@ public class UserPhoneService {
     }
 
     /**
-     * Redeems the caller's own code and swaps the phone atomically. {@code NOT_SUPPORTED}: the pre-read and BCrypt
-     * run with no transaction (no pooled connection held); the locked part then runs in one new transaction.
+     * Redeems the caller's own code and swaps the phone atomically. Not transactional: the pre-read and BCrypt run with
+     * no pooled connection held; the locked part then runs in one new transaction.
      *
      * @param currentPassword required for a phone CHANGE (AUTH-D19), ignored for a first add
      * @throws VerificationException 400 {@code CURRENT_PASSWORD_INVALID} on a change with a wrong / missing password
@@ -98,7 +96,6 @@ public class UserPhoneService {
      *                               (pre-check, or the unique index at flush — never a 500); the code is not burnt
      *                               (rollback)
      */
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void verifyCode(UUID userId, String rawPhone, String code, String currentPassword) {
         verifyCode(userId, rawPhone, code, currentPassword, null);
     }
@@ -112,7 +109,6 @@ public class UserPhoneService {
      * @throws VerificationException 400 {@code REAUTH_INVALID} for a missing / stale / foreign / reused token on an
      *                               account with no password (counted as a failed try on the live code)
      */
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void verifyCode(UUID userId, String rawPhone, String code, String currentPassword,
                            ReauthTokenDto reauthToken) {
         String phone = UaMobilePhone.require(rawPhone);

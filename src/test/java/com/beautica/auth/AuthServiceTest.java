@@ -57,6 +57,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -522,21 +523,26 @@ class AuthServiceTest {
                 .hasMessageContaining("not found");
     }
 
-    @Test
-    @DisplayName("logout deletes all refresh tokens for the user and denylists the access token's jti")
-    void should_deleteAllUserTokensAndDenylistJti_when_logoutCalled() {
-        var userId = UUID.randomUUID();
-        var accessToken = "access.token.value";
-        var claims = org.mockito.Mockito.mock(Claims.class);
-        log.debug("Arrange: userId={}", userId);
+    private RefreshToken storedLogoutToken(UUID userId) {
+        var stored = RefreshToken.startNewFamily("hashed-logout", userId, FIXED_NOW.plusSeconds(3600));
+        when(tokenGenerator.hash("raw-logout")).thenReturn("hashed-logout");
+        when(refreshTokenRepository.findByToken("hashed-logout")).thenReturn(Optional.of(stored));
+        return stored;
+    }
 
-        when(jwtTokenProvider.parseAllClaims(accessToken)).thenReturn(claims);
+    @Test
+    @DisplayName("logout deletes the token's family (not every session) and denylists the access token's jti")
+    void should_deleteFamilyAndDenylistJti_when_logoutCalled() {
+        var userId = UUID.randomUUID();
+        var stored = storedLogoutToken(userId);
+        var claims = org.mockito.Mockito.mock(Claims.class);
+        when(jwtTokenProvider.parseAllClaims("access.token.value")).thenReturn(claims);
         when(jwtTokenProvider.getJti(claims)).thenReturn("jti-123");
 
-        log.debug("Act: logout for userId={} — expects all refresh tokens deleted and jti denylisted", userId);
-        authService.logout(userId, accessToken);
+        authService.logout("raw-logout", userId, "access.token.value");
 
-        verify(refreshTokenRepository).deleteByUserId(userId);
+        verify(refreshTokenRepository).deleteByFamilyId(stored.getFamilyId());
+        verify(refreshTokenRepository, never()).deleteByUserId(any());
         verify(accessTokenDenylist).revoke("jti-123");
     }
 
@@ -544,12 +550,25 @@ class AuthServiceTest {
     @DisplayName("S6: logout takes the users row lock BEFORE deleting the refresh tokens")
     void should_lockUserRowBeforeDeletingTokens_when_logout() {
         var userId = UUID.randomUUID();
+        var stored = storedLogoutToken(userId);
 
-        authService.logout(userId, null);
+        authService.logout("raw-logout", null, null);
 
         var order = org.mockito.Mockito.inOrder(userRepository, refreshTokenRepository);
         order.verify(userRepository).findByIdForUpdate(userId);
-        order.verify(refreshTokenRepository).deleteByUserId(userId);
+        order.verify(refreshTokenRepository).deleteByFamilyId(stored.getFamilyId());
+    }
+
+    @Test
+    @DisplayName("D11: an unknown refresh token deletes nothing and does NOT denylist the bearer")
+    void should_changeNothing_when_logoutTokenUnknown() {
+        when(tokenGenerator.hash("raw-unknown")).thenReturn("hashed-unknown");
+        when(refreshTokenRepository.findByToken("hashed-unknown")).thenReturn(Optional.empty());
+
+        authService.logout("raw-unknown", UUID.randomUUID(), "access.token.value");
+
+        verify(refreshTokenRepository, never()).deleteByFamilyId(any());
+        verifyNoInteractions(accessTokenDenylist, jwtTokenProvider);
     }
 
     @Test
@@ -571,35 +590,16 @@ class AuthServiceTest {
     }
 
     @Test
-    @DisplayName("logout tolerates a null access token, still deleting refresh tokens")
-    void should_stillDeleteRefreshTokens_when_logoutCalledWithNullAccessToken() {
+    @DisplayName("logout swallows an unparseable access token (JwtException), still deleting the family")
+    void should_stillDeleteFamilyAndNotRevoke_when_logoutAccessTokenUnparseable() {
         var userId = UUID.randomUUID();
-        log.debug("Arrange: userId={}", userId);
-
-        log.debug("Act: logout for userId={} with no extractable access token", userId);
-        authService.logout(userId, null);
-
-        verify(refreshTokenRepository).deleteByUserId(userId);
-        verify(accessTokenDenylist, never()).revoke(anyString());
-    }
-
-    @Test
-    @DisplayName("logout swallows an unparseable access token (JwtException), still deleting refresh tokens")
-    void should_stillDeleteRefreshTokensAndNotRevoke_when_logoutAccessTokenUnparseable() {
-        var userId = UUID.randomUUID();
-        var garbageToken = "not-a-real.jwt.value";
-        log.debug("Arrange: userId={}, access token that fails signature/format parsing", userId);
-
-        when(jwtTokenProvider.parseAllClaims(garbageToken))
+        var stored = storedLogoutToken(userId);
+        when(jwtTokenProvider.parseAllClaims("not-a-real.jwt.value"))
                 .thenThrow(new io.jsonwebtoken.MalformedJwtException("malformed compact JWT"));
 
-        log.debug("Act: logout for userId={} with an unparseable access token — must not throw", userId);
-        authService.logout(userId, garbageToken);
+        authService.logout("raw-logout", userId, "not-a-real.jwt.value");
 
-        // Defensive catch (JwtException) in denylistAccessToken must swallow the parse
-        // failure: refresh-token revocation (the primary logout guarantee) still happens,
-        // and revoke() is never reached since no jti could be extracted.
-        verify(refreshTokenRepository).deleteByUserId(userId);
+        verify(refreshTokenRepository).deleteByFamilyId(stored.getFamilyId());
         verify(accessTokenDenylist, never()).revoke(anyString());
     }
 

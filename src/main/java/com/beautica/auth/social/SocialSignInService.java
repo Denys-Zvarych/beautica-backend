@@ -50,35 +50,47 @@ public class SocialSignInService {
     }
 
     /**
-     * @param profile  the verified provider identity
-     * @param rawToken the ID token it came from (hashed by the guard, never stored raw)
-     * @param guard    which replay-guard namespace the token belongs to
+     * @param profile the verified provider identity, carrying its token's signature bytes
+     * @param guard   which replay-guard namespace the token belongs to
      * @throws SocialTokenInvalidException 401 on a replayed token
      * @throws InvalidCredentialsException 401 for an inactive account (as password login)
      */
     @Transactional
-    public SocialSignInResponse signIn(SocialProfile profile, String rawToken, ReplayGuardKind guard) {
-        return signIn(profile, rawToken, guard, SocialSignInExtras.NONE);
+    public SocialSignInResponse signIn(SocialProfile profile, ReplayGuardKind guard) {
+        return signIn(profile, guard, SocialSignInExtras.NONE);
     }
 
     /**
      * B674: as above for Apple — the relay flag and the sealed refresh token ride on the ticket / the linked identity.
      * A private-relay address never matches an account email (it is not a mailbox the user typed).
+     *
+     * <p>B687 (D10): a linked sign-in takes the {@code users} row lock (the one unlink, reset-password, logout and the
+     * deletions take — users first, then identity) and re-reads the identity under it, so no token is ever issued for a
+     * link or an account that a concurrent session end has just removed.
      */
     @Transactional
-    public SocialSignInResponse signIn(SocialProfile profile, String rawToken, ReplayGuardKind guard,
-                                       SocialSignInExtras extras) {
-        if (!replayGuard.firstUse(guard, rawToken, profile.replayGuardExpiry())) {
-            throw new SocialTokenInvalidException();
+    public SocialSignInResponse signIn(SocialProfile profile, ReplayGuardKind guard, SocialSignInExtras extras) {
+        // Scalar pre-read: an entity loaded here would be served stale by the re-read under the lock.
+        Optional<User> locked = identityRepository
+                .findUserIdByProviderAndSubject(profile.provider(), profile.subject())
+                .flatMap(userRepository::findByIdForUpdate);
+        if (!replayGuard.firstUseIdToken(guard, profile.tokenSignature(), profile.replayGuardExpiry())) {
+            throw new SocialTokenInvalidException(SocialTokenInvalidException.Reason.REPLAY);
         }
-        Optional<UserIdentity> linked = identityRepository.findByProviderAndSubject(profile.provider(),
-                profile.subject());
-        return linked.isPresent() ? signInLinked(linked.get(), profile, extras) : newIdentityOutcome(profile, extras);
+        if (locked.isEmpty()) {
+            return newIdentityOutcome(profile, extras);
+        }
+        User user = locked.get();
+        Optional<UserIdentity> identity = identityRepository
+                .findByProviderAndSubject(profile.provider(), profile.subject())
+                .filter(found -> found.getUserId().equals(user.getId()));
+        return identity.isPresent()
+                ? signInLinked(user, identity.get(), profile, extras)
+                : newIdentityOutcome(profile, extras);
     }
 
-    private SocialSignInResponse signInLinked(UserIdentity identity, SocialProfile profile,
+    private SocialSignInResponse signInLinked(User user, UserIdentity identity, SocialProfile profile,
                                               SocialSignInExtras extras) {
-        User user = userRepository.findById(identity.getUserId()).orElseThrow(SocialTokenInvalidException::new);
         if (!user.isActive()) {
             throw new InvalidCredentialsException();
         }

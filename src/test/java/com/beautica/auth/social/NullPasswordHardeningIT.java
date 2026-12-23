@@ -122,8 +122,8 @@ class NullPasswordHardeningIT extends AbstractSocialAuthIT {
     }
 
     @Test
-    @DisplayName("link-login into a no-password account is the login 401 with exactly ONE BCrypt compare and nothing linked")
-    void should_runOneBcryptCompare_when_linkLoginTargetsNoPasswordAccount() {
+    @DisplayName("link-login into the ticket's own no-password account is 409 PASSWORD_NOT_SET with no BCrypt and nothing linked (B687, D9)")
+    void should_return409WithoutBcrypt_when_linkLoginTargetsNoPasswordAccount() {
         String email = "np-" + UUID.randomUUID() + "@example.com";
         UUID id = seedAccount("CLIENT", email, true, null, null);
         String ticket = data(googleSignIn(googleToken().claim("email", email).rs256())).at("/socialTicket").asText();
@@ -131,8 +131,9 @@ class NullPasswordHardeningIT extends AbstractSocialAuthIT {
         ResponseEntity<String> response = post(LINK_LOGIN_URL, Map.of("socialTicket", ticket, "identifier", email,
                 "password", FIXTURE_PASSWORD));
 
-        assertThat(response.getStatusCode().value()).isEqualTo(401);
-        verify(passwordEncoder, times(1)).matches(any(), any());
+        assertThat(response.getStatusCode().value()).isEqualTo(409);
+        assertThat(errorCode(json(response))).isEqualTo("PASSWORD_NOT_SET");
+        verify(passwordEncoder, never()).matches(any(), any());
         assertThat(count("SELECT count(*) FROM user_identity WHERE user_id = ?", id)).isZero();
     }
 
