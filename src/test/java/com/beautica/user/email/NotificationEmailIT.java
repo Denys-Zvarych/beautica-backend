@@ -7,22 +7,33 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import com.beautica.booking.BookingTestFixtures;
 import com.beautica.common.TimeZones;
+import com.beautica.notification.EmailContentExpectedCopy;
 import com.beautica.notification.service.BookingVisit;
+import com.beautica.notification.service.EmailNotificationService;
 import com.beautica.notification.service.NotificationOutboxDrainWorker;
+import com.beautica.support.MimeMessageBodies;
+import com.beautica.support.MockedMailSender;
+import jakarta.mail.internet.MimeMessage;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.thymeleaf.spring6.SpringTemplateEngine;
 
+import java.time.Clock;
 import java.time.ZonedDateTime;
 import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
@@ -42,6 +53,9 @@ class NotificationEmailIT extends AbstractPhoneIdentityIT {
 
     @Autowired
     private org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private SpringTemplateEngine templateEngine;
 
     /** Moves the pending row's sent_at past the 60 s cooldown (sent_at stays before expires_at — V245 CHECK). */
     private void passCooldown(UUID id) {
@@ -88,6 +102,33 @@ class NotificationEmailIT extends AbstractPhoneIdentityIT {
         assertThat(json(me).at("/data/emailVerified").asBoolean()).isTrue();
         assertThat(securityNotices(id)).as("an email ADD gets the feed notice").isOne();
         verify(emailNotificationService, never()).sendContactChangedEmail(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("the code e-mail for the notifications address is rendered with its own body and footer, not the "
+            + "registration text")
+    void should_mailNotificationsEmailText_when_codeRequested() throws Exception {
+        JavaMailSender mailSender = MockedMailSender.create();
+        java.util.List<MimeMessage> sent = new java.util.concurrent.CopyOnWriteArrayList<>();
+        doAnswer(inv -> sent.add(inv.getArgument(0))).when(mailSender).send(any(MimeMessage.class));
+        EmailNotificationService real = new EmailNotificationService(mailSender, templateEngine,
+                "noreply@beautica.app", null, Clock.systemUTC());
+        doAnswer(delegatesTo(real)).when(emailNotificationService).sendNotificationEmailCode(anyString(), anyString());
+        String phone = newPhone();
+        seedUser("SALON_OWNER", null, false, phone, null);
+        String email = newEmail();
+
+        postAs(accessToken(phone), REQUEST_URL, Map.of("email", email));
+        String code = mailedCodeTo(email);
+
+        verify(mailSender, timeout(MAIL_WAIT_MS)).send(any(MimeMessage.class));
+        assertThat(sent).hasSize(1);
+        assertThat(sent.get(0).getAllRecipients()).extracting(Object::toString).containsExactly(email);
+        assertThat(EmailContentExpectedCopy.visible(MimeMessageBodies.htmlBodyOf(sent.get(0))))
+                .contains(code, EmailContentExpectedCopy.NOTIFICATION_CODE_BODY,
+                        EmailContentExpectedCopy.NOTIFICATION_CODE_FOOTER)
+                .doesNotContain(EmailContentExpectedCopy.REGISTRATION_CODE_BODY,
+                        EmailContentExpectedCopy.REGISTRATION_CODE_FOOTER);
     }
 
     @Test

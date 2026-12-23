@@ -41,7 +41,7 @@ import java.util.UUID;
  * B516 (AUTH-50, CLI-50, AUTH-D11, AUTH-D17) — any account adds or changes its optional notifications email
  * («Email для сповіщень») with an emailed code. AUTH-03 code rules (6 digits, 15 min, 5 attempts per code, 60 s
  * cooldown) plus the {@code app.verification} cumulative lockout; the code mail is the existing verification template
- * ({@link EmailNotificationService#sendVerificationEmail}, no new copy).
+ * ({@link EmailNotificationService#sendNotificationEmailCode}, its own body and footer).
  *
  * <p>NTF-56 / NTF-D15: the address is kept in {@link PendingEmail} until verify; only then {@link User#confirmEmail}
  * writes {@code users.email} together with {@code email_verified = true}, so business mail (which goes to
@@ -286,7 +286,7 @@ public class NotificationEmailService {
     /** Saturated {@code emailExecutor} after commit → logged and dropped, never a 500 (the change is committed). */
     private void mailAfterCommit(String email, String rawCode) {
         AfterCommitHandOff.submit(emailExecutor,
-                () -> emailNotificationService.sendVerificationEmail(email, rawCode), log, "notification-email code");
+                () -> emailNotificationService.sendNotificationEmailCode(email, rawCode), log, "notification-email code");
     }
 
     private static String normalise(String rawEmail) {

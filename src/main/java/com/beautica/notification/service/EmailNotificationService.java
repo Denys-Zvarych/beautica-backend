@@ -449,7 +449,8 @@ public class EmailNotificationService {
         var ctx = new Context();
         ctx.setVariable("clientName", fullName(visit.lead().getClient()));
         applyVisitVariables(ctx, visit);
-        send(to, "Салон закрито — ваше бронювання скасовано", "email/salon-closed", ctx);
+        send(to, "Салон закрито — ваше бронювання скасовано", "email/salon-closed", ctx,
+                icsFor(visit.items(), IcsMethod.CANCEL));
     }
 
     /**
@@ -460,7 +461,8 @@ public class EmailNotificationService {
      * the template must name every declined service of that visit, not just the representative's.
      *
      * <p>Deliberately NOT a reuse of {@link #sendSalonClosedEmail} — the salon did not close, only
-     * the master left it, and the two facts must never be conflated in client-facing copy.
+     * the master left it, and the two facts must never be conflated in client-facing copy. A booking
+     * with no salon is an independent master's: the copy then names no salon at all.
      *
      * <p>Renders only the service name(s) and visit date/time via {@link #applyVisitVariables} —
      * no booking note of any kind ({@code clientComment}/{@code clientCancellationNote}/
@@ -475,7 +477,12 @@ public class EmailNotificationService {
         var ctx = new Context();
         ctx.setVariable("clientName", fullName(visit.lead().getClient()));
         applyVisitVariables(ctx, visit);
-        send(to, "Майстра більше немає в салоні — ваше бронювання скасовано", "email/master-removed", ctx);
+        boolean independent = visit.lead().getSalon() == null;
+        ctx.setVariable("independent", independent);
+        String subject = independent
+                ? "Майстер більше не приймає — ваше бронювання скасовано"
+                : "Майстра більше немає в салоні — ваше бронювання скасовано";
+        send(to, subject, "email/master-removed", ctx, icsFor(visit.items(), IcsMethod.CANCEL));
     }
 
     /**
@@ -521,9 +528,7 @@ public class EmailNotificationService {
     private void sendDeclined(String to, BookingVisit visit, String comment) {
         var ctx = new Context();
         ctx.setVariable("clientName", fullName(visit.lead().getClient()));
-        ctx.setVariable("serviceLabel", visit.isMultiService() ? "Послуги" : "Послуга");
-        ctx.setVariable("serviceLines", ServiceLines.of(visit));
-        ctx.setVariable("visitHeader", ServiceLines.visitHeader(visit));
+        applyVisitVariables(ctx, visit);
         ctx.setVariable("comment", comment);
         // Phase 496 (NTF-50): a CANCEL per declined booking removes the event its confirmation created.
         send(to, "Бронювання скасовано", "email/booking-declined", ctx, icsFor(visit.items(), IcsMethod.CANCEL));
@@ -616,8 +621,18 @@ public class EmailNotificationService {
         };
     }
 
+    /** The registration / email-verification code. */
     public void sendVerificationEmail(String to, String rawOtp) {
-        if (lacksRecipient(to, "sendVerificationEmail")) {
+        sendEmailCode(to, rawOtp, false, "sendVerificationEmail");
+    }
+
+    /** The code confirming a notifications email («Email для сповіщень»): same template, its own body and footer. */
+    public void sendNotificationEmailCode(String to, String rawOtp) {
+        sendEmailCode(to, rawOtp, true, "sendNotificationEmailCode");
+    }
+
+    private void sendEmailCode(String to, String rawOtp, boolean notificationEmail, String what) {
+        if (lacksRecipient(to, what)) {
             return;
         }
         try {
@@ -627,6 +642,7 @@ public class EmailNotificationService {
             // Render template — code is ONLY passed as a context variable, never logged
             var ctx = new Context();
             ctx.setVariable("code", rawOtp);
+            ctx.setVariable("notificationEmail", notificationEmail);
             ctx.setVariable(LOGO_SRC_VARIABLE, logoSrc());
             String html = templateEngine.process("email/verify-email", ctx);
             helper.setText(html, true);
@@ -639,7 +655,7 @@ public class EmailNotificationService {
             // Phase 441: one ERROR at the transport (MailSendFailures).
             MailSendFailures.log(log, "email/verify-email", e);
         } catch (MessagingException e) {
-            log.error("sendVerificationEmail failed: template=email/verify-email exception={}", e.getClass().getSimpleName());
+            log.error("{} failed: template=email/verify-email exception={}", what, e.getClass().getSimpleName());
             // delivery failure is non-fatal — caller retries via resend endpoint
         }
     }
@@ -795,13 +811,19 @@ public class EmailNotificationService {
     /**
      * One .ics per booking with a registered client (an account-less booking has no calendar to update). A row with
      * no id or no times (never a persisted booking) describes no event and gets none — the e-mail still goes out.
+     * A booking whose event fails to build is skipped the same way: the calendar file is an extra and must never cost
+     * the client the message itself (only the id and exception class are logged).
      */
     private List<IcsAttachment> icsFor(List<Booking> bookings, IcsMethod method) {
         List<IcsAttachment> result = new ArrayList<>(bookings.size());
         for (Booking booking : bookings) {
             if (booking.getClient() != null && booking.getId() != null && booking.getStartsAt() != null
                     && booking.getEndsAt() != null) {
-                result.add(IcsAttachment.of(BookingIcs.of(booking, organizerAddress(), clock.instant()), method));
+                try {
+                    result.add(IcsAttachment.of(BookingIcs.of(booking, organizerAddress(), clock.instant()), method));
+                } catch (RuntimeException e) {
+                    log.warn("Skipping .ics for booking {}: {}", booking.getId(), e.getClass().getSimpleName());
+                }
             }
         }
         return result;
