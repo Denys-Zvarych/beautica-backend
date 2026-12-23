@@ -35,10 +35,13 @@ public class SocialAuthController {
     private final SocialRegistrationService registrationService;
     private final SocialLinkLoginService linkLoginService;
     private final ClientIpResolver clientIpResolver;
+    private final ProviderEmailAdopter providerEmailAdopter;
 
     public SocialAuthController(SocialProviderGate gate, GoogleTokenVerifier googleTokenVerifier,
                                 SocialSignInService signInService, SocialRegistrationService registrationService,
-                                SocialLinkLoginService linkLoginService, ClientIpResolver clientIpResolver) {
+                                SocialLinkLoginService linkLoginService, ClientIpResolver clientIpResolver,
+                                ProviderEmailAdopter providerEmailAdopter) {
+        this.providerEmailAdopter = providerEmailAdopter;
         this.gate = gate;
         this.googleTokenVerifier = googleTokenVerifier;
         this.signInService = signInService;
@@ -66,7 +69,12 @@ public class SocialAuthController {
                     + "SOCIAL_PROVIDER_DISABLED; 409 PHONE_ALREADY_REGISTERED / IDENTITY_IN_USE; 429.")
     @PostMapping("/register")
     public ResponseEntity<ApiResponse<AuthResponse>> register(@Valid @RequestBody SocialRegisterRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok(registrationService.register(request)));
+        AuthResponse auth = registrationService.register(request);
+        // B689 (D4): after the account is committed; it never fails the sign-up.
+        ProviderEmailAdopter.Adoption adoption =
+                providerEmailAdopter.adoptNewAccount(auth.userId(), ProviderEmailAdopter.Mode.SIGNUP);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.ok(adoption.adopted() ? auth.withEmail(adoption.email()) : auth));
     }
 
     @Operation(operationId = "socialLinkLogin", summary = "Link a provider to an existing account with its password",

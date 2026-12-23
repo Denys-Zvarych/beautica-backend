@@ -19,6 +19,7 @@ import com.beautica.auth.dto.VerifyEmailRequest;
 import com.beautica.auth.dto.VerifyPasswordResetOtpRequest;
 import com.beautica.auth.dto.VerifyPasswordResetOtpResponse;
 import com.beautica.auth.filter.ClientIpResolver;
+import com.beautica.auth.social.ProviderEmailAdopter;
 import com.beautica.common.ApiResponse;
 import com.beautica.common.security.AuthenticationUtils;
 import com.beautica.common.security.BearerTokenExtractor;
@@ -50,11 +51,14 @@ public class AuthController {
     private final InviteService inviteService;
     private final PasswordResetService passwordResetService;
     private final ClientIpResolver clientIpResolver;
+    private final ProviderEmailAdopter providerEmailAdopter;
 
     public AuthController(AuthService authService,
                           InviteService inviteService,
                           PasswordResetService passwordResetService,
-                          ClientIpResolver clientIpResolver) {
+                          ClientIpResolver clientIpResolver,
+                          ProviderEmailAdopter providerEmailAdopter) {
+        this.providerEmailAdopter = providerEmailAdopter;
         this.authService = authService;
         this.inviteService = inviteService;
         this.passwordResetService = passwordResetService;
@@ -212,6 +216,16 @@ public class AuthController {
             @Valid @RequestBody InviteAcceptRequest request
     ) {
         AuthResponse response = inviteService.acceptInvite(request);
+        if (request.hasSocialTicket()) {
+            response = withProviderEmail(response);
+        }
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok(response));
+    }
+
+    /** B689 (D4) — after a social invite accept committed; it never fails the accept. */
+    private AuthResponse withProviderEmail(AuthResponse response) {
+        ProviderEmailAdopter.Adoption adoption =
+                providerEmailAdopter.adoptNewAccount(response.userId(), ProviderEmailAdopter.Mode.INVITE);
+        return adoption.adopted() ? response.withEmail(adoption.email()) : response;
     }
 }

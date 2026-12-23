@@ -60,6 +60,7 @@ class UserPhoneServiceTest {
     @Mock private UserRepository userRepository;
     @Mock private UserProfileCacheEvictor userProfileCacheEvictor;
     @Mock private ContactChangeNotifier contactChangeNotifier;
+    @Mock private com.beautica.user.PasswordResetTicketRepository passwordResetTicketRepository;
 
     private UserPhoneService service;
 
@@ -77,13 +78,14 @@ class UserPhoneServiceTest {
                 org.mockito.Mockito.mock(com.beautica.auth.social.AuthReplayGuard.class),
                 new io.micrometer.core.instrument.simple.SimpleMeterRegistry()), contactChangeNotifier,
                 clientPhoneAttachService,
-                org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class), clock);
+                org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class), clock,
+                passwordResetTicketRepository);
     }
 
     /** The non-locking pre-read and the locked read both see {@code user}. */
     private void stubAccount(User user) {
         when(userRepository.findCurrentPasswordRow(USER_ID))
-                .thenReturn(Optional.of(new CurrentPasswordRow(user.getPasswordHash(), user.isPhoneVerified())));
+                .thenReturn(Optional.of(new CurrentPasswordRow(user.getPasswordHash(), user.isPhoneVerified(), null)));
         when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
     }
 
@@ -361,7 +363,7 @@ class UserPhoneServiceTest {
     @DisplayName("when a concurrent first add verified the phone after the pre-read, the password is still required")
     void should_requirePassword_when_phoneVerifiedBetweenPreReadAndLock() {
         when(userRepository.findCurrentPasswordRow(USER_ID))
-                .thenReturn(Optional.of(new CurrentPasswordRow(PASSWORD_HASH, false)));
+                .thenReturn(Optional.of(new CurrentPasswordRow(PASSWORD_HASH, false, null)));
         when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(verifiedUser()));
         when(phoneOtpService.recordFailedAttempt(NEW_PHONE, PhoneOtpPurpose.PHONE_CHANGE, USER_ID)).thenReturn(true);
 

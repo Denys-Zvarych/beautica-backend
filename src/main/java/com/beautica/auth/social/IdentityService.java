@@ -8,6 +8,7 @@ import com.beautica.auth.social.apple.AppleSignInService;
 import com.beautica.auth.social.dto.LinkAppleRequest;
 import com.beautica.auth.social.dto.LinkIdentityRequest;
 import com.beautica.auth.social.dto.UnlinkIdentityRequest;
+import com.beautica.common.exception.BusinessException;
 import com.beautica.common.exception.NotFoundException;
 import com.beautica.common.exception.SocialAuthException;
 import com.beautica.common.exception.VerificationException;
@@ -17,8 +18,12 @@ import com.beautica.user.RefreshTokenRepository;
 import com.beautica.user.User;
 import com.beautica.user.UserRepository;
 import com.beautica.user.security.ContactChangeNotifier;
+import com.beautica.user.security.CurrentPasswordCheck;
 import com.beautica.user.security.ReauthCheck;
 import io.micrometer.core.instrument.MeterRegistry;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -53,7 +58,7 @@ import java.util.UUID;
 @Service
 public class IdentityService {
 
-    private static final String STEP_UP_KEY_PREFIX = "identity-step-up:";
+    private static final Logger log = LoggerFactory.getLogger(IdentityService.class);
 
     private final UserIdentityRepository identityRepository;
     private final UserRepository userRepository;
@@ -72,6 +77,8 @@ public class IdentityService {
     private final TransactionTemplate tx;
     private final TransactionTemplate readTx;
     private final MeterRegistry meterRegistry;
+    private final ProviderEmailAdopter providerEmailAdopter;
+    private final CurrentPasswordCheck currentPasswordCheck;
 
     public IdentityService(UserIdentityRepository identityRepository, UserRepository userRepository,
                            SocialProviderGate gate, GoogleTokenVerifier googleTokenVerifier,
@@ -79,7 +86,10 @@ public class IdentityService {
                            AuthReplayGuard replayGuard, ReauthCheck reauthCheck, SocialIdentityLinker identityLinker,
                            ContactChangeNotifier contactChangeNotifier, AuthResponseBuilder authResponseBuilder,
                            RefreshTokenRepository refreshTokenRepository, TokensValidAfterCache tokensValidAfterCache,
-                           Clock clock, PlatformTransactionManager txManager, MeterRegistry meterRegistry) {
+                           Clock clock, PlatformTransactionManager txManager, MeterRegistry meterRegistry,
+                           ProviderEmailAdopter providerEmailAdopter, CurrentPasswordCheck currentPasswordCheck) {
+        this.currentPasswordCheck = currentPasswordCheck;
+        this.providerEmailAdopter = providerEmailAdopter;
         this.meterRegistry = meterRegistry;
         this.identityRepository = identityRepository;
         this.userRepository = userRepository;
@@ -117,15 +127,18 @@ public class IdentityService {
      *                               403 {@code SOCIAL_PROVIDER_DISABLED}, 409 {@code IDENTITY_IN_USE} /
      *                               {@code IDENTITY_ALREADY_LINKED}
      * @throws SocialProviderUnavailableException 503 when Google's keys are unreachable
+     * @throws BusinessException     401 when the caller's session ended meanwhile (B689 D23)
      */
-    public IdentityResponse linkGoogle(UUID userId, String network, LinkIdentityRequest request) {
+    public IdentityResponse linkGoogle(UUID userId, Instant tokenIssuedAt, LinkIdentityRequest request) {
         gate.requireEnabled(SocialProvider.GOOGLE);
         CurrentPasswordRow row = readTx.execute(status -> readStepUpBasis(userId));
-        requireStepUp(userId, network, row.passwordHash(), request.currentPassword(), request.reauthToken());
+        requireStepUp(userId, tokenIssuedAt, row.passwordHash(), request.currentPassword(),
+                request.reauthToken());
         SocialProfile profile = verifyGoogleToken(request.idToken());
         String preReadHash = row.passwordHash();
-        return tx.execute(status -> linkLocked(userId, preReadHash, ReplayGuardKind.GOOGLE_ID_TOKEN, profile,
-                SocialSignInExtras.NONE));
+        IdentityResponse linked = tx.execute(status -> linkLocked(userId, tokenIssuedAt, preReadHash,
+                ReplayGuardKind.GOOGLE_ID_TOKEN, profile, SocialSignInExtras.NONE));
+        return withAdoption(userId, SocialProvider.GOOGLE, linked);
     }
 
     /**
@@ -133,19 +146,29 @@ public class IdentityService {
      * exchange ({@link AppleSignInService#prepare}). Same errors as {@link #linkGoogle}; the Apple verifier's 401 is a
      * 400 {@code SOCIAL_TOKEN_INVALID} here.
      */
-    public IdentityResponse linkApple(UUID userId, String network, LinkAppleRequest request) {
+    public IdentityResponse linkApple(UUID userId, Instant tokenIssuedAt, LinkAppleRequest request) {
         gate.requireEnabled(SocialProvider.APPLE);
         CurrentPasswordRow row = readTx.execute(status -> readStepUpBasis(userId));
-        requireStepUp(userId, network, row.passwordHash(), request.currentPassword(), request.reauthToken());
+        requireStepUp(userId, tokenIssuedAt, row.passwordHash(), request.currentPassword(),
+                request.reauthToken());
         AppleSignInService.Prepared prepared = prepareApple(request);
         String preReadHash = row.passwordHash();
+        IdentityResponse linked;
         try {
-            return tx.execute(status -> linkLocked(userId, preReadHash, ReplayGuardKind.APPLE_ID_TOKEN,
-                    prepared.profile(), prepared.extras()));
+            linked = tx.execute(status -> linkLocked(userId, tokenIssuedAt, preReadHash,
+                    ReplayGuardKind.APPLE_ID_TOKEN, prepared.profile(), prepared.extras()));
         } catch (RuntimeException e) {
             appleSignInService.discard(prepared);
             throw e;
         }
+        // B689 (D4): outside the discard block — a failure here must never revoke the committed link's token.
+        return withAdoption(userId, SocialProvider.APPLE, linked);
+    }
+
+    private IdentityResponse withAdoption(UUID userId, SocialProvider provider, IdentityResponse linked) {
+        return linked.withEmailOutcome(providerEmailAdopter
+                .adopt(userId, provider, ProviderEmailAdopter.Mode.SETTINGS_LINK)
+                .outcome());
     }
 
     private AppleSignInService.Prepared prepareApple(LinkAppleRequest request) {
@@ -167,7 +190,8 @@ public class IdentityService {
      * @throws SocialAuthException 404 {@code IDENTITY_NOT_FOUND}, 409 {@code LAST_SIGN_IN_METHOD}
      * @throws VerificationException 400 {@code CURRENT_PASSWORD_INVALID} / {@code REAUTH_INVALID}
      */
-    public AuthResponse unlink(UUID userId, String network, String providerPath, UnlinkIdentityRequest request) {
+    public AuthResponse unlink(UUID userId, Instant tokenIssuedAt, String providerPath,
+                               UnlinkIdentityRequest request) {
         SocialProvider provider = parseProvider(providerPath);
         CurrentPasswordRow row = readTx.execute(status -> {
             if (!identityRepository.existsByUserIdAndProvider(userId, provider)) {
@@ -175,26 +199,32 @@ public class IdentityService {
             }
             return readStepUpBasis(userId);
         });
-        requireStepUp(userId, network, row.passwordHash(), request.currentPassword(), request.reauthToken());
+        requireStepUp(userId, tokenIssuedAt, row.passwordHash(), request.currentPassword(),
+                request.reauthToken());
         String preReadHash = row.passwordHash();
-        return tx.execute(status -> unlinkLocked(userId, provider, preReadHash));
+        return tx.execute(status -> unlinkLocked(userId, tokenIssuedAt, provider, preReadHash));
     }
 
-    private IdentityResponse linkLocked(UUID userId, String preReadHash, ReplayGuardKind guard, SocialProfile profile,
-                                        SocialSignInExtras extras) {
+    private IdentityResponse linkLocked(UUID userId, Instant tokenIssuedAt, String preReadHash, ReplayGuardKind guard,
+                                        SocialProfile profile, SocialSignInExtras extras) {
         User user = lockUser(userId);
         assertStepUpBasisUnchanged(user, preReadHash);
+        assertSessionAlive(user, tokenIssuedAt);
         if (!replayGuard.firstUseIdToken(guard, profile.tokenSignature(), profile.replayGuardExpiry())) {
             throw rejected(SocialTokenInvalidException.Reason.REPLAY);
         }
         UserIdentity identity = identityLinker.link(userId, profile, extras);
+        // B689 (D3 step 1b): decided and stored at link time, whatever the adoption flags.
+        identity.setEmailAdoptionBlocked(currentPasswordCheck.isAdoptionLocked(userId));
         contactChangeNotifier.identityLinked(user, identity.getProvider(), identity.getEmail());
         return IdentityResponse.from(identity);
     }
 
-    private AuthResponse unlinkLocked(UUID userId, SocialProvider provider, String preReadHash) {
+    private AuthResponse unlinkLocked(UUID userId, Instant tokenIssuedAt, SocialProvider provider,
+                                      String preReadHash) {
         User user = lockUser(userId);
         assertStepUpBasisUnchanged(user, preReadHash);
+        assertSessionAlive(user, tokenIssuedAt);
         UserIdentity identity = identityRepository.findByUserIdAndProvider(userId, provider)
                 .orElseThrow(() -> new SocialAuthException(SocialAuthException.Code.IDENTITY_NOT_FOUND));
         long methods = (user.hasPassword() ? 1 : 0) + identityRepository.countByUserId(userId);
@@ -211,6 +241,7 @@ public class IdentityService {
         refreshTokenRepository.deleteByUserId(userId);
         tokensValidAfterCache.invalidateAfterCommit(userId);
         contactChangeNotifier.identityUnlinked(user, provider, identity.getEmail());
+        providerEmailAdopter.reconcileInTx(user, ProviderEmailAdopter.Trigger.UNLINK); // B689 D18, same transaction
         return authResponseBuilder.buildAuthResponse(user, roundUpToSecond(stamp));
     }
 
@@ -233,14 +264,72 @@ public class IdentityService {
                 .orElseThrow(() -> new NotFoundException("User not found"));
     }
 
-    private void requireStepUp(UUID userId, String network, String passwordHash, String currentPassword,
+    private void requireStepUp(UUID userId, Instant tokenIssuedAt, String passwordHash, String currentPassword,
                                ReauthTokenDto reauthToken) {
-        // S1: own lockout per (account, network), separate from AUTH-D19 — see ReauthCheck#verifyScoped.
-        ReauthCheck.Result result = reauthCheck.verifyScoped(
-                userId, STEP_UP_KEY_PREFIX + userId + ":" + network, passwordHash, currentPassword, reauthToken);
+        // B689 D16: the account-wide step-up count, separate from AUTH-D19 — see ReauthCheck#verifyScoped.
+        ReauthCheck.Result result = reauthCheck.verifyScoped(userId, tokenIssuedAt, passwordHash, currentPassword,
+                reauthToken);
+        if (result == ReauthCheck.Result.SESSION_ENDED) {
+            endEverySession(userId); // again, in case the request that reached the cap could not
+            throw sessionEnded();
+        }
+        if (result == ReauthCheck.Result.PASSWORD_INVALID_ACCOUNT_CAP) {
+            endEverySession(userId);
+        }
         if (!result.accepted()) {
             throw new VerificationException(result.failureCode());
         }
+    }
+
+    /**
+     * B689 (D16) — ends every session opened before the cap, once: a session end already stamped at or after
+     * {@code cappedAt} is left alone. A failure keeps the caller's answer and the next step-up on an old session
+     * repeats it. The notice runs in a second transaction so that its failure can never roll the session end back.
+     */
+    private void endEverySession(UUID userId) {
+        try {
+            Instant cappedAt = currentPasswordCheck.stepUpCappedAt(userId).orElse(null);
+            if (cappedAt == null || !Boolean.TRUE.equals(tx.execute(status -> endSessionsSince(userId, cappedAt)))) {
+                return;
+            }
+        } catch (RuntimeException e) {
+            log.warn("step_up_session_end_failed reason={}", e.getClass().getSimpleName());
+            return;
+        }
+        try {
+            tx.executeWithoutResult(status -> contactChangeNotifier.stepUpLockout(userId));
+        } catch (RuntimeException e) {
+            log.warn("step_up_lockout_notice_failed reason={}", e.getClass().getSimpleName());
+        }
+    }
+
+    /** @return {@code false} when the sessions of this cap are already ended (checked under the users row lock) */
+    private boolean endSessionsSince(UUID userId, Instant cappedAt) {
+        User user = lockUser(userId);
+        Instant validAfter = user.getTokensValidAfter();
+        if (validAfter != null && !validAfter.isBefore(cappedAt)) {
+            return false;
+        }
+        Instant now = clock.instant();
+        user.setTokensValidAfter(now.isBefore(cappedAt) ? cappedAt : now);
+        refreshTokenRepository.deleteByUserId(userId);
+        tokensValidAfterCache.invalidateAfterCommit(userId);
+        return true;
+    }
+
+    /**
+     * B689 (D23) — the filter checked the session before this request queued for the row lock; an unlink, a reset or the
+     * D16 cap may have ended it since. Same comparison as {@code JwtAuthenticationFilter}.
+     */
+    private static void assertSessionAlive(User user, Instant tokenIssuedAt) {
+        Instant validAfter = user.getTokensValidAfter();
+        if (validAfter != null && tokenIssuedAt.isBefore(validAfter)) {
+            throw sessionEnded();
+        }
+    }
+
+    private static BusinessException sessionEnded() {
+        return new BusinessException(HttpStatus.UNAUTHORIZED, "Unauthorized");
     }
 
     private SocialProfile verifyGoogleToken(String idToken) {

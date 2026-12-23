@@ -343,9 +343,9 @@ public class NotificationViewAssembler {
     /**
      * AUTH-D19 — the recipient IS the subject (the write path targets nobody else), so no visibility check applies.
      * The masked value is the one stored on the row when the change happened ({@code masked_contact}, V249) — never
-     * the account's current phone / email, which a later change would have replaced. A row written before V249 has
-     * none and yields null params (the password-reset notice, which never has one, keeps params with no value).
-     * Target is always NONE.
+     * the account's current phone / email, which a later change would have replaced. Null params apply only to phone
+     * and identity notices with no stored value (rows written before V249). The password-reset, email (value removed,
+     * B689) and step-up lockout notices keep non-null params without a value. Target is always NONE.
      */
     private static NotificationResponse resolveSecurityNotice(
             InAppNotification row, Map<UUID, List<UserIdentity>> identitiesByRecipient) {
@@ -357,7 +357,10 @@ public class NotificationViewAssembler {
         String masked = row.getMaskedContact();
         // AUTH-D26 (a): the password-reset notice never carries a value, yet its copy is complete — params stay non-null
         // so the push renders the notice text instead of the lost-access generic body.
-        NotificationParams params = masked == null && row.getType() != InAppNotificationType.SECURITY_PASSWORD_RESET
+        // B689 (D7): an email notice with no value means the email was removed; the lockout notice never has one.
+        boolean completeWithoutValue = row.getType() == InAppNotificationType.SECURITY_EMAIL_CHANGED
+                || row.getType() == InAppNotificationType.SECURITY_STEP_UP_LOCKOUT;
+        NotificationParams params = masked == null && !completeWithoutValue
                 ? null : NotificationParams.securityNotice(masked);
         return new NotificationResponse(row.getId(), row.getType(), row.getCreatedAt(), row.getReadAt() != null,
                 NotificationTarget.none(null), params);

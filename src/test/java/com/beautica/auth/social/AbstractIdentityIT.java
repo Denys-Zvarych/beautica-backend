@@ -11,6 +11,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -96,6 +97,19 @@ abstract class AbstractIdentityIT extends AbstractSocialAuthIT {
         return postAs(token, LINK_URL, body);
     }
 
+    /** As {@link #link} from client address {@code ip}: another network, so another per-network bucket and lockout. */
+    protected ResponseEntity<String> linkFrom(String ip, String token, String idToken, String currentPassword) {
+        HttpHeaders headers = bearer(token);
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("X-Forwarded-For", ip);
+        try {
+            return restTemplate.postForEntity(LINK_URL, new HttpEntity<>(objectMapper.writeValueAsString(
+                    Map.of("idToken", idToken, "currentPassword", currentPassword)), headers), String.class);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     protected ResponseEntity<String> unlink(String token, String provider, String currentPassword,
                                             Map<String, String> reauthToken) {
         Map<String, Object> body = new HashMap<>();
@@ -136,6 +150,14 @@ abstract class AbstractIdentityIT extends AbstractSocialAuthIT {
         jdbcTemplate.update("INSERT INTO user_identity (id, user_id, provider, subject, email, email_verified, "
                         + "created_at, updated_at) VALUES (?, ?, 'APPLE', ?, ?, true, now() + interval '1 second', now())",
                 UUID.randomUUID(), userId, sub, email);
+    }
+
+    /** B689 — as above with the relay switch and an explicit link time (D19 orders by it). */
+    protected void linkAppleIdentity(UUID userId, String sub, String email, boolean relayDisabled, Instant createdAt) {
+        jdbcTemplate.update("INSERT INTO user_identity (id, user_id, provider, subject, email, email_verified, "
+                        + "email_relay_disabled, created_at, updated_at) VALUES (?, ?, 'APPLE', ?, ?, true, ?, ?, ?)",
+                UUID.randomUUID(), userId, sub, email, relayDisabled, java.sql.Timestamp.from(createdAt),
+                java.sql.Timestamp.from(createdAt));
     }
 
     /** A no-password account (verified phone) holding a Google AND an Apple identity, signed in through Google. */

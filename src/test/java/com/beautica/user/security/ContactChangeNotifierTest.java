@@ -38,13 +38,14 @@ class ContactChangeNotifierTest {
 
     @Mock private InAppNotificationService inAppNotificationService;
     @Mock private EmailNotificationService emailNotificationService;
+    @Mock private com.beautica.user.UserRepository userRepository;
 
     private ContactChangeNotifier notifier;
 
     @BeforeEach
     void setUp() {
         notifier = new ContactChangeNotifier(inAppNotificationService, emailNotificationService, Runnable::run,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                Clock.fixed(NOW, ZoneOffset.UTC), userRepository);
     }
 
     private static User phoneUser(String confirmedEmail) {
@@ -103,13 +104,27 @@ class ContactChangeNotifierTest {
     void should_notThrowAndStillWriteFeedNotice_when_emailExecutorRejects() {
         var saturated = new ContactChangeNotifier(inAppNotificationService, emailNotificationService, task -> {
             throw new TaskRejectedException("queue full");
-        }, Clock.fixed(NOW, ZoneOffset.UTC));
+        }, Clock.fixed(NOW, ZoneOffset.UTC), userRepository);
 
         assertThatCode(() -> saturated.emailChanged(USER_ID, "old@beautica.test", "new@beautica.test"))
                 .doesNotThrowAnyException();
         verify(inAppNotificationService).notifySecurityNotice(
                 InAppNotificationType.SECURITY_EMAIL_CHANGED, USER_ID, "n***@beautica.test", NOW);
         verifyNoInteractions(emailNotificationService);
+    }
+
+    @Test
+    @DisplayName("the step-up lockout writes the feed notice with no value and mails the confirmed address")
+    void should_notifyFeedAndConfirmedEmail_when_stepUpLockout() {
+        org.mockito.Mockito.when(userRepository.findConfirmedEmailById(USER_ID))
+                .thenReturn(java.util.Optional.of("olena@beautica.test"));
+
+        notifier.stepUpLockout(USER_ID);
+
+        verify(inAppNotificationService).notifySecurityNotice(
+                InAppNotificationType.SECURITY_STEP_UP_LOCKOUT, USER_ID, null, NOW);
+        verify(emailNotificationService).sendContactChangedEmail(
+                "olena@beautica.test", ContactChangeKind.STEP_UP_LOCKOUT, null);
     }
 
     @Test

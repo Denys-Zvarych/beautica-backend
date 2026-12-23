@@ -9,6 +9,7 @@ import com.beautica.notification.service.ContactChangeKind;
 import com.beautica.notification.service.EmailNotificationService;
 import com.beautica.user.AfterCommitHandOff;
 import com.beautica.user.User;
+import com.beautica.user.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -49,11 +50,14 @@ public class ContactChangeNotifier {
     private final EmailNotificationService emailNotificationService;
     private final TaskExecutor emailExecutor;
     private final Clock clock;
+    private final UserRepository userRepository;
 
     public ContactChangeNotifier(InAppNotificationService inAppNotificationService,
                                  EmailNotificationService emailNotificationService,
                                  @Qualifier("emailExecutor") TaskExecutor emailExecutor,
-                                 Clock clock) {
+                                 Clock clock,
+                                 UserRepository userRepository) {
+        this.userRepository = userRepository;
         this.inAppNotificationService = inAppNotificationService;
         this.emailNotificationService = emailNotificationService;
         this.emailExecutor = emailExecutor;
@@ -84,6 +88,31 @@ public class ContactChangeNotifier {
         if (previousConfirmedEmail != null) {
             mailAfterCommit(previousConfirmedEmail, ContactChangeKind.EMAIL, maskedEmail);
         }
+    }
+
+    /**
+     * B689 (D7) — the provider email was released and no email is left: feed row with no value (+ push), mail to the
+     * address being left. Inside the releasing transaction.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void emailRemoved(UUID userId, String previousConfirmedEmail) {
+        inAppNotificationService.notifySecurityNotice(
+                InAppNotificationType.SECURITY_EMAIL_CHANGED, userId, null, clock.instant());
+        if (previousConfirmedEmail != null) {
+            mailAfterCommit(previousConfirmedEmail, ContactChangeKind.EMAIL, null);
+        }
+    }
+
+    /**
+     * B689 (D16) — too many wrong passwords at the identity step-up ended every session: feed row (+ push), mail to
+     * the confirmed email when there is one. Runs in its own transaction, after the session end committed.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void stepUpLockout(UUID userId) {
+        inAppNotificationService.notifySecurityNotice(
+                InAppNotificationType.SECURITY_STEP_UP_LOCKOUT, userId, null, clock.instant());
+        userRepository.findConfirmedEmailById(userId)
+                .ifPresent(to -> mailAfterCommit(to, ContactChangeKind.STEP_UP_LOCKOUT, null));
     }
 
     /**
@@ -144,8 +173,10 @@ public class ContactChangeNotifier {
         inAppNotificationService.notifySecurityNotice(type, user.getId(), masked, now);
         if (user.hasConfirmedEmail()) {
             String at = KYIV_TIME.format(now.atZone(KYIV));
+            // B689 (D7): the recipient is fixed now — the email may change before the mail is sent.
+            String to = user.getEmail();
             AfterCommitHandOff.submit(emailExecutor,
-                    () -> emailNotificationService.sendContactChangedEmail(user.getEmail(), kind, masked, at),
+                    () -> emailNotificationService.sendContactChangedEmail(to, kind, masked, at),
                     log, "contact-changed email");
         }
     }

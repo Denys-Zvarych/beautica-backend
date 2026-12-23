@@ -1,5 +1,7 @@
 package com.beautica.user.email;
 
+import com.beautica.auth.social.SocialProvider;
+import com.beautica.common.exception.SocialAuthException;
 import com.beautica.auth.TokenGenerator;
 import com.beautica.auth.social.dto.ReauthTokenDto;
 import com.beautica.common.cache.UserProfileCacheEvictor;
@@ -12,6 +14,7 @@ import com.beautica.config.VerificationPolicyConfig;
 import com.beautica.notification.service.EmailNotificationService;
 import com.beautica.user.AfterCommitHandOff;
 import com.beautica.user.CurrentPasswordRow;
+import com.beautica.user.PasswordResetTicketRepository;
 import com.beautica.user.User;
 import com.beautica.user.UserRepository;
 import com.beautica.user.security.ContactChangeNotifier;
@@ -32,7 +35,6 @@ import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Locale;
 import java.util.UUID;
 
 /**
@@ -67,6 +69,7 @@ public class NotificationEmailService {
 
     private final UserRepository userRepository;
     private final PendingEmailRepository pendingEmailRepository;
+    private final PasswordResetTicketRepository passwordResetTicketRepository;
     private final TokenGenerator tokenGenerator;
     private final EmailNotificationService emailNotificationService;
     private final TaskExecutor emailExecutor;
@@ -89,10 +92,11 @@ public class NotificationEmailService {
                                     ReauthCheck reauthCheck,
                                     ContactChangeNotifier contactChangeNotifier,
                                     PlatformTransactionManager transactionManager,
-                                    Clock clock) {
+                                    Clock clock,
+                                    PasswordResetTicketRepository passwordResetTicketRepository) {
         this(userRepository, pendingEmailRepository, tokenGenerator, emailNotificationService, emailExecutor,
                 verificationPolicy, userProfileCacheEvictor, reauthCheck, contactChangeNotifier,
-                transactionManager, clock, AuthLimitsProperties.defaults());
+                transactionManager, clock, AuthLimitsProperties.defaults(), passwordResetTicketRepository);
     }
 
     @Autowired
@@ -107,7 +111,9 @@ public class NotificationEmailService {
                                     ContactChangeNotifier contactChangeNotifier,
                                     PlatformTransactionManager transactionManager,
                                     Clock clock,
-                                    AuthLimitsProperties limits) {
+                                    AuthLimitsProperties limits,
+                                    PasswordResetTicketRepository passwordResetTicketRepository) {
+        this.passwordResetTicketRepository = passwordResetTicketRepository;
         this.maxAttemptsPerCode = limits.emailCodeMaxVerifyAttempts();
         this.userRepository = userRepository;
         this.pendingEmailRepository = pendingEmailRepository;
@@ -130,7 +136,7 @@ public class NotificationEmailService {
     @Transactional
     public void requestCode(UUID userId, String rawEmail) {
         String email = normalise(rawEmail);
-        lockUser(userId);
+        assertEmailNotManaged(lockUser(userId).getEmailSource());
         Instant now = clock.instant();
         PendingEmail pending = pendingEmailRepository.findById(userId).orElseGet(() -> PendingEmail.forUser(userId));
         if (pending.getSentAt() != null) {
@@ -147,6 +153,8 @@ public class NotificationEmailService {
 
     /**
      * Confirms the code and stores the address on the account.
+     *
+     * <p>B689 (D17): 409 {@code EMAIL_MANAGED_BY_PROVIDER} while a provider manages the email, as on request-code.
      *
      * <p>Not transactional: the password pre-read and BCrypt run with no transaction (no pooled connection held
      * for 80–150 ms); the locked part then runs in its own transaction ({@link TransactionTemplate}). A
@@ -191,6 +199,7 @@ public class NotificationEmailService {
     /** The row-locked part, inside the transaction {@link #verifyCode} opens. */
     private void verifyLocked(UUID userId, String email, String code, ReauthCheck.Result proof) {
         User user = lockUser(userId);
+        assertEmailNotManaged(user.getEmailSource()); // B689 (D17): a link since request-code wins
         Instant now = clock.instant();
         PendingEmail pending = pendingEmailRepository.findById(userId)
                 .filter(row -> row.getEmail().equals(email))
@@ -211,8 +220,12 @@ public class NotificationEmailService {
             throw new EmailAlreadyRegisteredException();
         }
         String previousConfirmedEmail = user.hasConfirmedEmail() ? user.getEmail() : null;
+        boolean addressChanged = !email.equals(user.getEmail());
         user.confirmEmail(email);
         saveClaimingEmail(user);
+        if (addressChanged) {
+            passwordResetTicketRepository.markAllUsedByUserId(userId); // D22: users row locked first
+        }
         pendingEmailRepository.delete(pending);
         userProfileCacheEvictor.evictAfterCommit(userId);
         contactChangeNotifier.emailChanged(userId, previousConfirmedEmail, email);
@@ -233,7 +246,14 @@ public class NotificationEmailService {
     private ReauthCheck.Result checkProofBeforeLock(UUID userId, String currentPassword, ReauthTokenDto reauthToken) {
         CurrentPasswordRow row = userRepository.findCurrentPasswordRow(userId)
                 .orElseThrow(() -> new NotFoundException("User not found"));
+        assertEmailNotManaged(row.emailSource()); // B689 (D17): before the proof, so it never feeds AUTH-D19
         return reauthCheck.verify(userId, row.passwordHash(), currentPassword, reauthToken);
+    }
+
+    private static void assertEmailNotManaged(SocialProvider emailSource) {
+        if (emailSource != null) {
+            throw new SocialAuthException(SocialAuthException.Code.EMAIL_MANAGED_BY_PROVIDER);
+        }
     }
 
     private User lockUser(UUID userId) {
@@ -270,6 +290,6 @@ public class NotificationEmailService {
     }
 
     private static String normalise(String rawEmail) {
-        return rawEmail.strip().toLowerCase(Locale.ROOT);
+        return EmailNormaliser.normalise(rawEmail);
     }
 }

@@ -89,6 +89,7 @@ app:
     social:
       # AUTH-100 — Google on locally so local mirrors staging (public staging Web client ID, not a secret).
       # APP_AUTH_GOOGLE_ENABLED=false shows the Google-off look; base and test profiles stay off (AUTH-98).
+      google-email-adoption: ${APP_AUTH_GOOGLE_EMAIL_ADOPTION:true}
       google:
         enabled: ${APP_AUTH_GOOGLE_ENABLED:true}
         client-id: ${APP_AUTH_GOOGLE_CLIENT_ID:153081588001-1ioqv0oapthkng24al9v5ufss8c2ihv4.apps.googleusercontent.com}

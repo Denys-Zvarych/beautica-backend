@@ -47,7 +47,7 @@ class SocialRegisterIT extends AbstractSocialAuthIT {
     }
 
     @Test
-    @DisplayName("registers a CLIENT: 201 AuthResponse, no password, identity row, consent stamped, no email, ticket used")
+    @DisplayName("registers a CLIENT: 201 AuthResponse, no password, identity row, consent stamped, Gmail adopted, ticket used")
     void should_registerClient_withNoPasswordAndNoEmail() {
         String sub = "g-" + UUID.randomUUID();
         String phone = newPhone();
@@ -62,7 +62,9 @@ class SocialRegisterIT extends AbstractSocialAuthIT {
         UUID userId = UUID.fromString(auth.at("/userId").asText());
         Map<String, Object> user = jdbcTemplate.queryForMap("SELECT * FROM users WHERE id = ?", userId);
         assertThat(user.get("password_hash")).isNull();
-        assertThat(user.get("email")).isNull();
+        assertThat(user).containsEntry("email", "olena@gmail.com").containsEntry("email_verified", true)
+                .containsEntry("email_source", "GOOGLE").containsEntry("manual_email", null);
+        assertThat(auth.at("/email").asText()).isEqualTo("olena@gmail.com");
         assertThat(user).containsEntry("phone_number", phone).containsEntry("role", "CLIENT");
         assertThat(user.get("phone_verified_at")).isNotNull();
         assertThat(user.get("terms_accepted_at")).isNotNull();
@@ -276,10 +278,10 @@ class SocialRegisterIT extends AbstractSocialAuthIT {
     }
 
     @Test
-    @DisplayName("AUTH-103: a provider-verified email is kept on the identity only; users.email stays NULL and unconfirmed")
+    @DisplayName("AUTH-103: a non-Gmail provider email is kept on the identity only; users.email stays NULL and unconfirmed")
     void should_keepUserEmailNull_when_googleEmailVerified() {
         String sub = "g-" + UUID.randomUUID();
-        String providerEmail = "verified-" + UUID.randomUUID() + "@gmail.com";
+        String providerEmail = "verified-" + UUID.randomUUID() + "@salon.ua";
         String social = data(googleSignIn(googleToken(sub).claim("email", providerEmail)
                 .claim("email_verified", true).rs256())).at("/socialTicket").asText();
 

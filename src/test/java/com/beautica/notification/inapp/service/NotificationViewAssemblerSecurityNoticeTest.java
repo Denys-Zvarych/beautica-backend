@@ -105,6 +105,26 @@ class NotificationViewAssemblerSecurityNoticeTest {
     }
 
     @Test
+    @DisplayName("an email notice with no value (email removed) keeps non-null params")
+    void should_keepParams_when_emailNoticeHasNoValue() {
+        InAppNotification row = securityRow(InAppNotificationType.SECURITY_EMAIL_CHANGED, null);
+
+        NotificationResponse view = assembler.assemble(List.of(row), userId, Role.CLIENT).get(0);
+
+        assertThat(view.params()).isEqualTo(NotificationParams.securityNotice(null));
+    }
+
+    @Test
+    @DisplayName("a step-up lockout notice has no value and keeps non-null params")
+    void should_keepParams_when_stepUpLockoutNotice() {
+        InAppNotification row = securityRow(InAppNotificationType.SECURITY_STEP_UP_LOCKOUT, null);
+
+        NotificationResponse view = assembler.assemble(List.of(row), userId, Role.CLIENT).get(0);
+
+        assertThat(view.params()).isEqualTo(NotificationParams.securityNotice(null));
+    }
+
+    @Test
     @DisplayName("a feed of security notices only loads no user rows")
     void should_notLoadSubjectUsers_when_onlySecurityNotices() {
         InAppNotification row = securityRow(InAppNotificationType.SECURITY_PHONE_CHANGED, MASKED_AT_CHANGE);

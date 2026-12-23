@@ -20,6 +20,16 @@ public final class ClientBuildFloors {
      */
     public static final int APP_CHECK_LIMITED_USE_MIN_VERSION_CODE = 14;
 
+    /**
+     * B689 (D21) — first Android build that verifies change-password by phone (M690): the floor for
+     * {@code APP_AUTH_APPLE_EMAIL_ADOPTION=true}. Not released yet, so the rule refuses every staging/prod boot with
+     * the Apple flag on; set to the M690 {@code versionCode} at that release.
+     */
+    public static final int PROVIDER_EMAIL_MIN_VERSION_CODE = Integer.MAX_VALUE;
+
+    /** B689 (D21) — the iOS twin (build number). Not released yet; set at the M690 release. */
+    public static final int PROVIDER_EMAIL_MIN_IOS_BUILD_NUMBER = Integer.MAX_VALUE;
+
     private ClientBuildFloors() {
     }
 }

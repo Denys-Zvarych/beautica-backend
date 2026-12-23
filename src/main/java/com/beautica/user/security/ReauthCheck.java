@@ -16,6 +16,8 @@ import com.beautica.common.exception.VerificationException;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.stereotype.Component;
 
+import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -41,7 +43,11 @@ public class ReauthCheck {
     public enum Result {
         OK(null),
         PASSWORD_INVALID(VerificationException.Code.CURRENT_PASSWORD_INVALID),
-        REAUTH_INVALID(VerificationException.Code.REAUTH_INVALID);
+        /** B689 (D16) — {@link #verifyScoped} only: the same 400, and the caller ends every session. */
+        PASSWORD_INVALID_ACCOUNT_CAP(VerificationException.Code.CURRENT_PASSWORD_INVALID),
+        REAUTH_INVALID(VerificationException.Code.REAUTH_INVALID),
+        /** B689 (D23) — {@link #verifyScoped} only: the session is over; the caller answers 401. */
+        SESSION_ENDED(null);
 
         private final VerificationException.Code failureCode;
 
@@ -53,7 +59,7 @@ public class ReauthCheck {
             return this == OK;
         }
 
-        /** @return the 400 code of a refusal; never called for {@link #OK} */
+        /** @return the 400 code of a refusal; never called for {@link #OK} or {@link #SESSION_ENDED} */
         public VerificationException.Code failureCode() {
             return failureCode;
         }
@@ -89,15 +95,19 @@ public class ReauthCheck {
     }
 
     /**
-     * S1: as {@link #verify}, but wrong passwords count in the separate scoped lockout under {@code lockoutKey}
-     * (identity step-up: {@code identity-step-up:<userId>:<network>}), never in the AUTH-D19 one.
+     * The identity step-up (link / unlink): as {@link #verify}, but wrong passwords count in the account's step-up
+     * count (B689 D16), never in the AUTH-D19 lockout.
+     *
+     * @param tokenIssuedAt {@code iat} of the caller's access token
      */
-    public Result verifyScoped(UUID userId, String lockoutKey, String passwordHash, String currentPassword,
+    public Result verifyScoped(UUID userId, Instant tokenIssuedAt, String passwordHash, String currentPassword,
                                ReauthTokenDto reauthToken) {
-        return verifyInternal(userId, lockoutKey, passwordHash, currentPassword, reauthToken);
+        return verifyInternal(userId, Objects.requireNonNull(tokenIssuedAt), passwordHash, currentPassword,
+                reauthToken);
     }
 
-    private Result verifyInternal(UUID userId, String lockoutKey, String passwordHash, String currentPassword,
+    /** {@code tokenIssuedAt == null}: the AUTH-D19 path. */
+    private Result verifyInternal(UUID userId, Instant tokenIssuedAt, String passwordHash, String currentPassword,
                                   ReauthTokenDto reauthToken) {
         boolean hasPassword = passwordHash != null && !passwordHash.isBlank();
         if (!hasPassword && reauthToken != null) {
@@ -107,10 +117,17 @@ public class ReauthCheck {
         if (!hasPassword && !passwordSent) {
             return Result.REAUTH_INVALID;
         }
-        boolean passwordOk = lockoutKey == null
-                ? currentPasswordCheck.verify(userId, passwordHash, currentPassword)
-                : currentPasswordCheck.verifyScoped(lockoutKey, passwordHash, currentPassword);
-        return passwordOk ? Result.OK : Result.PASSWORD_INVALID;
+        if (tokenIssuedAt == null) {
+            return currentPasswordCheck.verify(userId, passwordHash, currentPassword)
+                    ? Result.OK : Result.PASSWORD_INVALID;
+        }
+        return switch (currentPasswordCheck.verifyScoped(
+                userId, tokenIssuedAt, passwordHash, currentPassword)) {
+            case MATCHED -> Result.OK;
+            case REFUSED -> Result.PASSWORD_INVALID;
+            case REFUSED_AT_ACCOUNT_CAP -> Result.PASSWORD_INVALID_ACCOUNT_CAP;
+            case SESSION_ENDED -> Result.SESSION_ENDED;
+        };
     }
 
     /** Only the password path — the under-lock re-check of an account that turned out to have a password. */

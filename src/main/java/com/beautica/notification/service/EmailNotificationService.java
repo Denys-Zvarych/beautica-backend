@@ -595,6 +595,7 @@ public class EmailNotificationService {
         ctx.setVariable("password", kind == ContactChangeKind.PASSWORD);
         ctx.setVariable("identityLinked", kind == ContactChangeKind.IDENTITY_LINKED);
         ctx.setVariable("identityUnlinked", kind == ContactChangeKind.IDENTITY_UNLINKED);
+        ctx.setVariable("lockout", kind == ContactChangeKind.STEP_UP_LOCKOUT);
         ctx.setVariable("atLabel", atLabel);
         ctx.setVariable("maskedValue", maskedNewValue);
         try {
@@ -611,6 +612,7 @@ public class EmailNotificationService {
             case PASSWORD -> "Beautica: пароль змінено";
             case IDENTITY_LINKED -> "Beautica: додано спосіб входу";
             case IDENTITY_UNLINKED -> "Beautica: спосіб входу відключено";
+            case STEP_UP_LOCKOUT -> "Beautica: забагато невдалих спроб пароля";
         };
     }
 

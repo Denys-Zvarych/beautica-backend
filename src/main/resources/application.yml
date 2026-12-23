@@ -404,6 +404,9 @@ app:
     # B671 (D6, D7, D8) — social sign-in. Both providers OFF by default. Exactly ONE Google Web client ID per
     # environment (no comma, no whitespace); boot fails when google.enabled=true with an empty ID. Apple built, OFF (B674).
     social:
+      # B689 (D8) — whether the provider's email may become the notifications email; restart to flip.
+      google-email-adoption: ${APP_AUTH_GOOGLE_EMAIL_ADOPTION:false}
+      apple-email-adoption: ${APP_AUTH_APPLE_EMAIL_ADOPTION:false}
       google:
         enabled: ${APP_AUTH_GOOGLE_ENABLED:false}
         client-id: ${APP_AUTH_GOOGLE_CLIENT_ID:}

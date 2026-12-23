@@ -11,5 +11,7 @@ public enum ContactChangeKind {
     /** B672 (D14, AUTH-117) — a sign-in provider was linked to the account (sent to the confirmed email). */
     IDENTITY_LINKED,
     /** B672 (D14, AUTH-117) — a sign-in provider was unlinked from the account (sent to the confirmed email). */
-    IDENTITY_UNLINKED
+    IDENTITY_UNLINKED,
+    /** B689 (D16) — every session ended after too many wrong passwords (sent to the confirmed email); no value. */
+    STEP_UP_LOCKOUT
 }

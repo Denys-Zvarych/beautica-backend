@@ -13,6 +13,7 @@ import com.beautica.common.exception.NotFoundException;
 import com.beautica.common.exception.VerificationException;
 import com.beautica.common.util.UaMobilePhone;
 import com.beautica.user.CurrentPasswordRow;
+import com.beautica.user.PasswordResetTicketRepository;
 import com.beautica.user.User;
 import com.beautica.user.UserRepository;
 import com.beautica.user.security.ContactChangeNotifier;
@@ -53,6 +54,7 @@ public class UserPhoneService {
     private final ClientPhoneAttachService clientPhoneAttachService;
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
+    private final PasswordResetTicketRepository passwordResetTicketRepository;
 
     public UserPhoneService(PhoneOtpService phoneOtpService,
                             UserRepository userRepository,
@@ -61,7 +63,9 @@ public class UserPhoneService {
                             ContactChangeNotifier contactChangeNotifier,
                             ClientPhoneAttachService clientPhoneAttachService,
                             PlatformTransactionManager transactionManager,
-                            Clock clock) {
+                            Clock clock,
+                            PasswordResetTicketRepository passwordResetTicketRepository) {
+        this.passwordResetTicketRepository = passwordResetTicketRepository;
         this.phoneOtpService = phoneOtpService;
         this.userRepository = userRepository;
         this.userProfileCacheEvictor = userProfileCacheEvictor;
@@ -132,6 +136,7 @@ public class UserPhoneService {
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new NotFoundException("User not found"));
         boolean change = user.isPhoneVerified();
+        boolean replacesVerifiedNumber = change && !phone.equals(user.getPhoneNumber());
         PhoneOtpPurpose purpose = purposeFor(user);
         if (change) {
             ReauthCheck.Result proof = proofUnderLock(preChecked, user, currentPassword);
@@ -147,6 +152,10 @@ public class UserPhoneService {
         }
         user.markPhoneVerified(phone, clock.instant());
         PhoneRegistrationService.saveClaimingPhone(userRepository, user);
+        if (replacesVerifiedNumber) {
+            // B689 (D22): a reset ticket obtained through the old number dies with it (users -> phone_otps -> tickets).
+            passwordResetTicketRepository.markAllUsedByUserId(userId);
+        }
         if (user.getRole() == Role.CLIENT) {
             // B527 (CLI-62): add AND change attach — rows already attached under the old phone stay (D4); only the new
             // phone's guest / walk-in bookings attach after this commit, in their own transaction (audit LOW).

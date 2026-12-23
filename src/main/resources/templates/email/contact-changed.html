@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title th:text="${identityLinked} ? 'Додано спосіб входу' : (${identityUnlinked} ? 'Спосіб входу відключено' : (${password} ? 'Пароль змінено' : (${phone} ? 'Номер телефону змінено' : 'Email для сповіщень змінено')))">Номер телефону змінено</title>
+  <title th:text="${lockout} ? 'Забагато невдалих спроб пароля' : (${identityLinked} ? 'Додано спосіб входу' : (${identityUnlinked} ? 'Спосіб входу відключено' : (${password} ? 'Пароль змінено' : (${phone} ? 'Номер телефону змінено' : (${maskedValue == null} ? 'Email для сповіщень видалено' : 'Email для сповіщень змінено')))))">Номер телефону змінено</title>
 </head>
 <body style="margin:0;padding:0;background-color:#E6DDD0;font-family:'Nunito','Trebuchet MS',Arial,sans-serif;">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#E6DDD0;">
@@ -24,8 +24,14 @@
             <!-- Heading -->
             <tr><td style="color:#0D0906;font-size:22px;font-weight:700;line-height:1.3;padding-bottom:12px;
                            font-family:'Nunito','Trebuchet MS',Arial,sans-serif;"
-                    th:text="${identityLinked} ? 'Додано спосіб входу' : (${identityUnlinked} ? 'Спосіб входу відключено' : (${password} ? 'Пароль змінено' : (${phone} ? 'Номер телефону змінено' : 'Email для сповіщень змінено')))">
+                    th:text="${lockout} ? 'Забагато невдалих спроб пароля' : (${identityLinked} ? 'Додано спосіб входу' : (${identityUnlinked} ? 'Спосіб входу відключено' : (${password} ? 'Пароль змінено' : (${phone} ? 'Номер телефону змінено' : (${maskedValue == null} ? 'Email для сповіщень видалено' : 'Email для сповіщень змінено')))))">
               Номер телефону змінено
+            </td></tr>
+
+            <!-- B689 (D16): every session ended at the wrong-password limit -->
+            <tr th:if="${lockout}"><td style="color:#3D2B1A;font-size:15px;line-height:1.7;padding-bottom:20px;
+                           font-family:'Nunito','Trebuchet MS',Arial,sans-serif;">
+              Усі сеанси завершено — увійдіть знову.
             </td></tr>
 
             <!-- AUTH-D26 (a): password reset — fixed copy, no value, never a code -->
@@ -52,7 +58,13 @@
             </td></tr>
 
             <!-- Body text: the masked new value only, never a code -->
-            <tr th:unless="${password or identityLinked or identityUnlinked}"><td style="color:#3D2B1A;font-size:15px;line-height:1.7;padding-bottom:20px;
+            <!-- B689 (D7): the notifications email was removed (a provider left and no own email remained) -->
+            <tr th:if="${not lockout and not phone and not password and not identityLinked and not identityUnlinked and maskedValue == null}"><td style="color:#3D2B1A;font-size:15px;line-height:1.7;padding-bottom:20px;
+                           font-family:'Nunito','Trebuchet MS',Arial,sans-serif;">
+              Email для сповіщень вашого облікового запису Beautica видалено.
+            </td></tr>
+
+            <tr th:unless="${password or identityLinked or identityUnlinked or maskedValue == null}"><td style="color:#3D2B1A;font-size:15px;line-height:1.7;padding-bottom:20px;
                            font-family:'Nunito','Trebuchet MS',Arial,sans-serif;">
               <span th:text="${phone} ? 'Новий номер вашого облікового запису Beautica:' : 'Новий email для сповіщень вашого облікового запису Beautica:'">Новий номер вашого облікового запису Beautica:</span>
               <strong th:text="${maskedValue}">+380*****4567</strong>

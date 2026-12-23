@@ -14,6 +14,15 @@ public final class SecurityNoticeExpectedCopy {
     /** Push / feed title of {@code SECURITY_EMAIL_CHANGED}. */
     public static final String PUSH_TITLE_EMAIL = "Email для сповіщень змінено";
 
+    /** Push / feed title of {@code SECURITY_STEP_UP_LOCKOUT} (B689). */
+    public static final String PUSH_TITLE_STEP_UP_LOCKOUT = "Забагато невдалих спроб пароля";
+
+    /** Lock-screen body of {@code SECURITY_STEP_UP_LOCKOUT}. */
+    public static final String PUSH_BODY_STEP_UP_LOCKOUT = "Усі сеанси завершено — увійдіть знову.";
+
+    /** Email subject of the step-up lockout notice. */
+    public static final String EMAIL_SUBJECT_STEP_UP_LOCKOUT = "Beautica: забагато невдалих спроб пароля";
+
     /** The AUTH-D19 line closing every channel's notice. */
     public static final String SUPPORT_LINE = "Якщо це не ви — зверніться в підтримку.";
 

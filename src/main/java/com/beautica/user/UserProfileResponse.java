@@ -1,5 +1,6 @@
 package com.beautica.user;
 
+import com.beautica.auth.social.SocialProvider;
 import com.beautica.location.SettlementDisplayNames;
 import com.beautica.location.entity.SettlementType;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -137,7 +138,12 @@ public record UserProfileResponse(
          */
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "True when the account has a password; "
                 + "false for a social-only account (no password login until one is created).")
-        boolean hasPassword
+        boolean hasPassword,
+
+        /** B689 (D6) — the provider that manages {@link #email} ({@code users.email_source}); null = none. */
+        @Schema(types = {"string", "null"}, nullable = true, allowableValues = {"GOOGLE", "APPLE"},
+                description = "Provider that manages the notifications email; null when the user manages it.")
+        SocialProvider emailManagedBy
 ) {
 
     // NOTE — there is deliberately NO `from(User)` convenience overload.
@@ -203,7 +209,8 @@ public record UserProfileResponse(
                 user.getAvatarUrl(),
                 user.isPhoneVerified(),
                 phoneRequiredBy,
-                user.hasPassword()
+                user.hasPassword(),
+                user.getEmailSource()
         );
     }
 }

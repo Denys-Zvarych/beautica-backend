@@ -139,6 +139,8 @@ public final class PushCopy {
             // B672 (D14, AUTH-117) — the mobile ARB titles must match (M677).
             case SECURITY_IDENTITY_LINKED -> "Додано спосіб входу";
             case SECURITY_IDENTITY_UNLINKED -> "Спосіб входу відключено";
+            // B689 (D16) — the mobile ARB title must match (M690).
+            case SECURITY_STEP_UP_LOCKOUT -> "Забагато невдалих спроб пароля";
         };
     }
 
@@ -238,7 +240,7 @@ public final class PushCopy {
         };
     }
 
-    /** AUTH-D19 copy line closing every security notice (feed, push and email). */
+    /** AUTH-D19 copy line closing every security notice (feed, push and email) except the push of the step-up lockout. */
     public static final String SECURITY_NOTICE_SUPPORT_LINE = "Якщо це не ви — зверніться в підтримку.";
 
     /**
@@ -247,6 +249,9 @@ public final class PushCopy {
      * ({@code params.maskedContact}) and the email. {@code params} is non-null here (the subject row exists).
      */
     private static String securityNoticeBody(InAppNotificationType type) {
+        if (type == InAppNotificationType.SECURITY_STEP_UP_LOCKOUT) {
+            return STEP_UP_LOCKOUT_NOTICE_LINE;
+        }
         // AUTH-D26 (a): the password notice names no contact value, so its full sentence fits the lock screen.
         return type == InAppNotificationType.SECURITY_PASSWORD_RESET
                 ? PASSWORD_RESET_NOTICE_LINE + " " + SECURITY_NOTICE_SUPPORT_LINE
@@ -255,6 +260,9 @@ public final class PushCopy {
 
     /** AUTH-D26 (a) — the first sentence of the password-reset notice (push and email). */
     public static final String PASSWORD_RESET_NOTICE_LINE = "Пароль до вашого акаунта змінено.";
+
+    /** B689 (D16) — the session-end notice body. */
+    public static final String STEP_UP_LOCKOUT_NOTICE_LINE = "Усі сеанси завершено — увійдіть знову.";
 
     private static String contentRemovedBody(ModeratedContentKind kind) {
         if (kind == ModeratedContentKind.PORTFOLIO_PHOTO) {

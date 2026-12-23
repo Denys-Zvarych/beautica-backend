@@ -23,6 +23,10 @@ import java.util.UUID;
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
+    /** Request attribute holding the accepted access token's {@code iat} ({@link Instant}). */
+    public static final String TOKEN_ISSUED_AT_ATTRIBUTE =
+            JwtAuthenticationFilter.class.getName() + ".tokenIssuedAt";
+
     private static final Logger log = LoggerFactory.getLogger(JwtAuthenticationFilter.class);
 
     private final JwtTokenProvider jwtTokenProvider;
@@ -112,6 +116,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                         List.of(authority)
                 );
                 authentication.setDetails(userId);
+                // B689 (D23): link / unlink re-check the session against this under the users row lock.
+                request.setAttribute(TOKEN_ISSUED_AT_ATTRIBUTE, jwtTokenProvider.getIssuedAt(claims));
 
                 SecurityContextHolder.getContext().setAuthentication(authentication);
             } catch (JwtException ex) {

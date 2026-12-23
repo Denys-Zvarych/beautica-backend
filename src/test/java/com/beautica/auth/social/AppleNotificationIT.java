@@ -100,6 +100,7 @@ class AppleNotificationIT extends AbstractAppleIT {
         assertOk(notify(notification("email-disabled", sub).claim("jti", "j1").rs256()));
         Object disabled = jdbcTemplate.queryForObject("SELECT email_relay_disabled FROM user_identity WHERE subject = ?",
                 Object.class, sub);
+        clock.advance(java.time.Duration.ofSeconds(1)); // B689 (D10): a relay event must be later than the last one
         assertOk(notify(notification("email-enabled", sub).claim("jti", "j2").rs256()));
         Object enabled = jdbcTemplate.queryForObject("SELECT email_relay_disabled FROM user_identity WHERE subject = ?",
                 Object.class, sub);

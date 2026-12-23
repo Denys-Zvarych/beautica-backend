@@ -59,6 +59,14 @@ public class UserIdentity {
     @Column(name = "email_relay_disabled", nullable = false)
     private boolean emailRelayDisabled;
 
+    /** B689 (D3 step 1b, V284) — this link was made over the wrong-password limit: it never sets the email. */
+    @Column(name = "email_adoption_blocked", nullable = false)
+    private boolean emailAdoptionBlocked;
+
+    /** B689 (D10, V284) — {@code event_time} of the last applied Apple relay event. */
+    @Column(name = "email_relay_event_at")
+    private Instant emailRelayEventAt;
+
     @Column(name = "apple_refresh_token_enc")
     private byte[] appleRefreshTokenEnc;
 
@@ -118,6 +126,16 @@ public class UserIdentity {
         this.updatedAt = now;
     }
 
+    /** B689 (D3 step 1b) — set once, on a link made over the wrong-password limit; a relink makes a new row. */
+    public void setEmailAdoptionBlocked(boolean blocked) {
+        this.emailAdoptionBlocked = blocked;
+    }
+
+    /** B689 (D10) — {@code event_time} of the Apple relay event just applied. */
+    public void setEmailRelayEventAt(Instant eventTime) {
+        this.emailRelayEventAt = eventTime;
+    }
+
     /** Snapshot changed, or the last login stamp is an hour old or more — otherwise a sign-in writes no identity row. */
     public boolean needsLoginRecord(String newEmail, boolean newEmailVerified, Instant now) {
         boolean snapshotChanged = newEmail != null
@@ -166,6 +184,14 @@ public class UserIdentity {
 
     public boolean isEmailRelayDisabled() {
         return emailRelayDisabled;
+    }
+
+    public boolean isEmailAdoptionBlocked() {
+        return emailAdoptionBlocked;
+    }
+
+    public Instant getEmailRelayEventAt() {
+        return emailRelayEventAt;
     }
 
     public String getAppleClientId() {

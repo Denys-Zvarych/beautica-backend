@@ -319,7 +319,7 @@ class InAppNotificationRepositoryIT extends AbstractDataJpaTest {
             "REVIEW_ABOUT_YOU_REMOVED",
             // B516: security notices carry no booking — covered by V246InAppSecurityNoticeTypeMigrationTest
             "SECURITY_PHONE_CHANGED", "SECURITY_EMAIL_CHANGED", "SECURITY_PASSWORD_RESET",
-            "SECURITY_IDENTITY_LINKED", "SECURITY_IDENTITY_UNLINKED"})
+            "SECURITY_IDENTITY_LINKED", "SECURITY_IDENTITY_UNLINKED", "SECURITY_STEP_UP_LOCKOUT"})
     @DisplayName("in_app_notification_dedup_key_chk (V183) — every one of the 10 booking-keyed TYPE literals accepts "
             + "the common TYPE:uuid form, not just the 2-3 spot-checked above")
     void should_acceptTypeColonUuid_when_everyEnumType(InAppNotificationType type) {
@@ -676,7 +676,7 @@ class InAppNotificationRepositoryIT extends AbstractDataJpaTest {
     @EnumSource(value = InAppNotificationType.class, names = {"INVITE_ACCEPTED",
             // B516: security notices carry no booking by design (V246 shape) — see V246InAppSecurityNoticeTypeMigrationTest
             "SECURITY_PHONE_CHANGED", "SECURITY_EMAIL_CHANGED", "SECURITY_PASSWORD_RESET",
-            "SECURITY_IDENTITY_LINKED", "SECURITY_IDENTITY_UNLINKED"}, mode = EnumSource.Mode.EXCLUDE)
+            "SECURITY_IDENTITY_LINKED", "SECURITY_IDENTITY_UNLINKED", "SECURITY_STEP_UP_LOCKOUT"}, mode = EnumSource.Mode.EXCLUDE)
     @DisplayName("in_app_notification_shape_chk — every booking/review type requires booking_id or "
             + "appointment_id; a raw INSERT with neither set is rejected")
     void should_rejectWithNoBookingOrAppointment_when_rawInsert(InAppNotificationType type) {
@@ -695,7 +695,7 @@ class InAppNotificationRepositoryIT extends AbstractDataJpaTest {
             "REVIEW_ABOUT_YOU_REMOVED",
             // B516: security notices carry no booking — covered by V246InAppSecurityNoticeTypeMigrationTest
             "SECURITY_PHONE_CHANGED", "SECURITY_EMAIL_CHANGED", "SECURITY_PASSWORD_RESET",
-            "SECURITY_IDENTITY_LINKED", "SECURITY_IDENTITY_UNLINKED"})
+            "SECURITY_IDENTITY_LINKED", "SECURITY_IDENTITY_UNLINKED", "SECURITY_STEP_UP_LOCKOUT"})
     @DisplayName("in_app_notification_shape_chk — booking_id alone satisfies every booking/review type")
     void should_acceptWithBookingIdOnly_when_rawInsert(InAppNotificationType type) {
         int inserted = repository.insertIgnoringDuplicate(UUID.randomUUID(), client.getId(), type.name(),
@@ -1439,7 +1439,7 @@ class InAppNotificationRepositoryIT extends AbstractDataJpaTest {
             "REVIEW_ABOUT_YOU_REMOVED",
             // B516: security notices carry no booking — covered by V246InAppSecurityNoticeTypeMigrationTest
             "SECURITY_PHONE_CHANGED", "SECURITY_EMAIL_CHANGED", "SECURITY_PASSWORD_RESET",
-            "SECURITY_IDENTITY_LINKED", "SECURITY_IDENTITY_UNLINKED"})
+            "SECURITY_IDENTITY_LINKED", "SECURITY_IDENTITY_UNLINKED", "SECURITY_STEP_UP_LOCKOUT"})
     @DisplayName("insertForRecipientsWithPush writes exactly one INAPP_PUSH row per feed row, for every "
             + "type — aggregate_id is the feed row id, status PENDING, NO payload (ids only)")
     void should_writeOnePushRowPerFeedRow_when_insertForRecipientsWithPush(InAppNotificationType type) {

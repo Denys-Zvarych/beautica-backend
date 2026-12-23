@@ -172,12 +172,19 @@ public abstract class AbstractAppleIT extends AbstractIdentityIT {
      * JSON string Apple sends. A null {@code sub} leaves the sub out of the events.
      */
     protected OidcTokenFixture.Builder notification(String type, String sub) {
+        return notification(type, sub, clock.millis());
+    }
+
+    /** B689 — as above with a chosen {@code event_time} (number, string, or {@code null} to leave it out). */
+    protected OidcTokenFixture.Builder notification(String type, String sub, Object eventTime) {
         Map<String, Object> events = new java.util.LinkedHashMap<>();
         events.put("type", type);
         if (sub != null) {
             events.put("sub", sub);
         }
-        events.put("event_time", clock.millis());
+        if (eventTime != null) {
+            events.put("event_time", eventTime);
+        }
         try {
             return OidcTokenFixture.apple(clock.instant()).without("sub").without("email").without("email_verified")
                     .without("is_private_email").claim("events", objectMapper.writeValueAsString(events));
@@ -199,6 +206,14 @@ public abstract class AbstractAppleIT extends AbstractIdentityIT {
                         + "VALUES (?, ?, 'APPLE', ?, ?, true, ?, ?, now(), now())",
                 UUID.randomUUID(), userId, sub, "ap-" + UUID.randomUUID() + "@privaterelay.appleid.com",
                 cipher.seal(plainToken, SocialTokenCipher.aad(SocialProvider.APPLE, sub)), clientId);
+    }
+
+    /** B689 — as above with an explicit link time. */
+    protected void linkAppleIdentityWithToken(UUID userId, String sub, String clientId, String plainToken,
+                                              java.time.Instant createdAt) {
+        linkAppleIdentityWithToken(userId, sub, clientId, plainToken);
+        jdbcTemplate.update("UPDATE user_identity SET created_at = ? WHERE provider = 'APPLE' AND subject = ?",
+                java.sql.Timestamp.from(createdAt), sub);
     }
 
     /** A signed-in password account that also holds the Apple identity {@code sub} with a sealed token. */

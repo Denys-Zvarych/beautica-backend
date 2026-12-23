@@ -144,6 +144,7 @@ class SupportControllerTest {
     @DisplayName("POST /support/contact — 202 when authenticated user sends a valid message")
     void should_return202_when_validContactSubmitted() throws Exception {
         var userId = UUID.randomUUID();
+        when(supportService.senderEmail(userId)).thenReturn("client@beautica.test");
         when(supportService.contact(eq(userId), eq("client@beautica.test"), any(), any()))
                 .thenReturn(ContactSupportResponse.accepted());
 
@@ -176,10 +177,12 @@ class SupportControllerTest {
     // ── identity comes from the security context, NOT the body ───────────────────────
 
     @Test
-    @DisplayName("POST /support/contact — identity is taken from the JWT principal, not the request body")
+    @DisplayName("POST /support/contact — sender is the JWT user; the address is the account's current confirmed email")
     void should_useSecurityContextIdentity_when_submitting() throws Exception {
         var contextUserId = UUID.randomUUID();
-        var contextEmail = "real-sender@beautica.test";
+        var contextEmail = "token-address@beautica.test";
+        var accountEmail = "account-address@beautica.test";
+        when(supportService.senderEmail(contextUserId)).thenReturn(accountEmail);
         when(supportService.contact(any(), any(), any(), any()))
                 .thenReturn(ContactSupportResponse.accepted());
 
@@ -194,7 +197,7 @@ class SupportControllerTest {
         ArgumentCaptor<String> emailCaptor = ArgumentCaptor.forClass(String.class);
         verify(supportService).contact(idCaptor.capture(), emailCaptor.capture(), any(), any());
         assertThat(idCaptor.getValue()).isEqualTo(contextUserId);
-        assertThat(emailCaptor.getValue()).isEqualTo(contextEmail);
+        assertThat(emailCaptor.getValue()).isEqualTo(accountEmail);
     }
 
     // ── 401 unauthenticated ──────────────────────────────────────────────────────────
