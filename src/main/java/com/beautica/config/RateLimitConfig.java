@@ -715,7 +715,8 @@ public class RateLimitConfig {
     // not one either. This route is a strictly worse smishing surface than the decline path that
     // already has its own tighter bucket: decline targets an already-OTP-VERIFIED guest phone,
     // whereas here a self-registered INDEPENDENT_MASTER with a 24/7 schedule can loop create/cancel
-    // and push Beautica-branded copy — carrying an attacker-chosen {serviceName} — at any Ukrainian
+    // and push Beautica-branded copy at any Ukrainian number that never consented. Since phase 693 the
+    // SMS carries no provider text at creation; the limit stays because it is still a Beautica SMS to a
     // number that never consented.
     //
     // Sizing mirrors bookingDeclineCapacity exactly (10/60s), and for the same reason: it is the

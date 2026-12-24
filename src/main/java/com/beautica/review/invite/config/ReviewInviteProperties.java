@@ -55,29 +55,23 @@ public record ReviewInviteProperties(
 ) {
 
     /**
-     * Phase 435 (user decisions 2026-11-04): the user's thank-you copy, «Beautica:» title first (every SMS starts
-     * with it), then a blank line; the full {@code https://} link follows on its own line — the bare
-     * {@code beautica.app/...} was not tappable on real phones. The user's «🤍» is left out: a non-BMP emoji has no
-     * UCS-2 form and Turbosms / carrier support for it is unverified. The link is
-     * {@code {app.frontend.base-url}}{@value #REVIEW_PATH}{@code {token}} (built by {@code ReviewInviteSmsText});
-     * in prod that renders to 122 chars = two UCS-2 segments.
+     * Phase 693 (user decision 2026-12-24): the short invite, «Beautica:» first (every SMS starts with it), then the
+     * full {@code https://} link on the same line — the bare {@code beautica.app/...} was not tappable on real phones.
+     * The link is {@code {app.frontend.base-url}}{@value #REVIEW_PATH}{@code {token}} (built by
+     * {@code ReviewInviteSmsText}); in prod the text is exactly 70 chars = one UCS-2 segment.
      */
-    public static final String SMS_COPY =
-            "Beautica: Дякуємо, що обрали наш сервіс. Залиште свій відгук про Ваш візит!\n\n";
+    public static final String SMS_COPY = "Beautica: залиште відгук ";
     /** Website 019 serves the review page at {@code {origin}/r/{token}}. */
     public static final String REVIEW_PATH = "/r/";
 
-    /**
-     * Two concatenated UCS-2 SMS segments (2 × 67 chars after the UDH; Cyrillic forces UCS-2). Phase 435 raised
-     * this from one segment (70) — the new copy renders to 122.
-     */
-    public static final int MAX_UCS2_CHARS = 134;
+    /** One UCS-2 SMS segment (70 chars; Cyrillic forces UCS-2). Phase 693 lowered this from two segments (134). */
+    public static final int MAX_UCS2_CHARS = 70;
     /** Raw token length: 16 random bytes, base64url without padding. */
     public static final int TOKEN_LENGTH = 22;
 
     /**
      * The only {@code app.frontend.base-url} a PROD invite may link to (enforced by {@code EnvironmentFingerprintGuard}
-     * rule {@code prod-review-invite-sms-link} when invites are enabled; also the only origin whose two-segment
+     * rule {@code prod-review-invite-sms-link} when invites are enabled; also the only origin whose one-segment
      * budget overrun fails the boot).
      */
     public static final String PROD_ORIGIN = "https://beautica.app";

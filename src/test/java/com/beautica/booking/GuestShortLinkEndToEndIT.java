@@ -1,7 +1,6 @@
 package com.beautica.booking;
 
 import com.beautica.booking.crypto.GuestCancelTokenCipher;
-import com.beautica.common.TimeZones;
 import com.beautica.notification.service.NotificationOutboxDrainWorker;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.DisplayName;
@@ -15,7 +14,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.TestPropertySource;
 
 import java.time.OffsetDateTime;
-import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.UUID;
 import java.util.regex.Matcher;
@@ -27,7 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Phase 435 follow-up QA — the short guest link end to end, on the PRODUCTION origin {@code https://beautica.app}:
  * the confirmation SMS the guest actually receives (Turbosms wire) carries {@code https://beautica.app/c/<16 base62>},
  * that token opens {@code GET /api/v1/book/cancel/{token}}; a row issued before the short format (legacy UUID, sealed)
- * is still linked as {@code /c/<uuid>} and still opens; the salon «Адреса: … (note)» line and its URL-like-note drop.
+ * is still linked as {@code /c/<uuid>} and still opens; the reminder has a bare address line, with no label or location note.
  *
  * <p>Own context ({@code app.frontend.base-url} overridden) so the literal production link shape is asserted, not a
  * {@code localhost} stand-in. Every booking is created through the public LINK route, so the token, its hash and its
@@ -50,8 +48,8 @@ class GuestShortLinkEndToEndIT extends AbstractWalkInBookingSmsIT {
     private GuestCancelTokenCipher guestCancelTokenCipher;
 
     @Test
-    @DisplayName("LINK salon booking → confirmation SMS is the exact salon copy with «Адреса: Хрещатик 10 (вхід з двору)» "
-            + "and «Скасувати: https://beautica.app/c/<16>»; that token opens the page (CONFIRMED, same address + note)")
+    @DisplayName("LINK salon booking → confirmation SMS is the exact copy ending in "
+            + "https://beautica.app/c/<16>; that token opens the page (CONFIRMED, same address + note)")
     void should_sendShortLinkThatOpensPage_when_linkBookingConfirmed() throws Exception {
         // Arrange
         setSalon("Студія Лілія", "вхід з двору");
@@ -67,12 +65,7 @@ class GuestShortLinkEndToEndIT extends AbstractWalkInBookingSmsIT {
         Matcher link = SHORT_LINK.matcher(sms);
         assertThat(link.find()).as("SMS ends with the short production link, sms=%s", sms).isTrue();
         String token = link.group(1);
-        ZonedDateTime kyiv = startsAt.atZoneSameInstant(TimeZones.KYIV);
-        assertThat(sms).isEqualTo("Beautica: Ваш запис підтверджено!\n\n"
-                + DATE_FMT.format(kyiv) + " о " + HH_MM.format(kyiv) + "\n"
-                + "Салон Студія Лілія, майстер " + MASTER_NAME + ".\n"
-                + "Адреса: Хрещатик 10 (вхід з двору)\n"
-                + "Скасувати: https://beautica.app/c/" + token);
+        assertThat(sms).isEqualTo(GuestMessageExpectedCopy.confirmation(startsAt, "https://beautica.app/c/" + token));
         assertThat(readJson(created.getBody()).path("cancelUrl").asText())
                 .as("create response and SMS carry the same link").isEqualTo("https://beautica.app/c/" + token);
 
@@ -109,16 +102,16 @@ class GuestShortLinkEndToEndIT extends AbstractWalkInBookingSmsIT {
 
         // Assert
         assertThat(sentText()).as("legacy token keeps its UUID spelling under the short /c/ path")
-                .contains("\nАдреса: Хрещатик 10\n")
-                .endsWith("\nСкасувати запис: https://beautica.app/c/" + legacy);
+                .contains("\nХрещатик 10\n")
+                .endsWith("\nСкасувати: https://beautica.app/c/" + legacy);
         ResponseEntity<String> page = getPage(legacy.toString());
         assertThat(page.getStatusCode()).as(page.getBody()).isEqualTo(HttpStatus.OK);
         assertThat(readJson(page.getBody()).path("status").asText()).isEqualTo("CONFIRMED");
     }
 
     @Test
-    @DisplayName("salon note that looks like a link («пишіть t.me/studio») → reminder keeps «Адреса: Хрещатик 10» with "
-            + "NO brackets, the page returns locationNote null; the note text never reaches the SMS")
+    @DisplayName("salon note that looks like a link («пишіть t.me/studio») → reminder keeps «Хрещатик 10», "
+            + "no note, the page returns locationNote null; the note text never reaches the SMS")
     void should_dropNoteKeepAddress_when_salonLocationNoteIsUrlLike() throws Exception {
         // Arrange
         setSalon("Студія Лілія", "пишіть t.me/studio");
@@ -135,11 +128,8 @@ class GuestShortLinkEndToEndIT extends AbstractWalkInBookingSmsIT {
         // Assert
         OffsetDateTime remindedStart = jdbcTemplate.queryForObject(
                 "SELECT starts_at FROM bookings WHERE id = ?", OffsetDateTime.class, bookingId);
-        String time = HH_MM.format(remindedStart.atZoneSameInstant(TimeZones.KYIV));
-        assertThat(sentText()).isEqualTo("Beautica: Нагадуємо, що завтра у Вас запис!\n\n"
-                + "Студія Лілія | " + MASTER_NAME + " | " + SERVICE_NAME + " о " + time + "\n"
-                + "Адреса: Хрещатик 10\n"
-                + "Скасувати запис: " + cancelUrl).doesNotContain("t.me");
+        assertThat(sentText()).isEqualTo(GuestMessageExpectedCopy.reminder24h(
+                remindedStart, "Студія Лілія, " + MASTER_NAME, "Хрещатик 10", cancelUrl)).doesNotContain("t.me");
         JsonNode page = readJson(getPage(cancelUrl.substring(cancelUrl.lastIndexOf('/') + 1)).getBody());
         assertThat(page.path("address").asText()).isEqualTo("Хрещатик 10");
         assertThat(page.get("locationNote").isNull()).as("URL-like note is null on the page too").isTrue();

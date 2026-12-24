@@ -1,5 +1,6 @@
 package com.beautica.booking.service;
 
+import com.beautica.booking.GuestMessageExpectedCopy;
 import com.beautica.booking.crypto.GuestCancelTokenCipher;
 import com.beautica.booking.crypto.GuestCancelTokenCipherFixtures;
 import com.beautica.booking.domain.GuestCancelToken;
@@ -110,22 +111,16 @@ class GuestBookingDetailsTextTest {
     }
 
     @Test
-    @DisplayName("render exactly the salon confirmation SMS — salon, master, address with note, own page link")
-    void should_renderSalonConfirmationSms_when_singleSalonBooking() {
+    @DisplayName("render exactly the confirmation SMS — date/time and own page link, no salon, master or address")
+    void should_renderConfirmationSms_when_singleSalonBooking() {
         Booking lead = booking(BOOKING_ID, "Манікюр", STARTS_AT, BookingStatus.CONFIRMED, "350.00", null);
         found(lead);
 
         Optional<String> text = detailsText.render(BOOKING_ID, PROVEN);
 
-        assertThat(text).contains("""
-                Beautica: Ваш запис підтверджено!
-
-                03.11.2026 о 10:00
-                Салон Beauty Room, майстер Марія Левченко.
-                Адреса: вул. Хрещатик 1 (вхід з двору)
-                Скасувати: https://beautica.app/c/Ab3dE5gH7jK9mN1p""");
+        assertThat(text).contains(GuestMessageExpectedCopy.confirmation(STARTS_AT, LINK));
         assertThat(text).as("Telegram text == the LINK confirmation SMS text")
-                .contains(GuestConfirmationSmsText.render(SMS.getConfirmationSalon(), SMS.getConfirmation(), lead, LINK));
+                .contains(GuestConfirmationSmsText.render(SMS.getConfirmation(), lead, LINK));
     }
 
     @Test
@@ -144,13 +139,13 @@ class GuestBookingDetailsTextTest {
 
         String text = detailsText.render(BOOKING_ID, PROVEN).orElseThrow();
 
-        assertThat(text).contains("\n03.11.2026 о 10:00\n").endsWith("\nСкасувати: " + LINK)
+        assertThat(text).isEqualTo(GuestMessageExpectedCopy.confirmation(STARTS_AT, LINK))
                 .doesNotContain("Стрижка").doesNotContain("Ціна");
     }
 
     @Test
-    @DisplayName("render the independent-master SMS with the master's own address and note")
-    void should_renderMasterConfirmationSms_when_independentMaster() {
+    @DisplayName("render the same three lines for an independent master — no name, address or note")
+    void should_renderConfirmationSms_when_independentMaster() {
         Booking lead = booking(BOOKING_ID, "Манікюр", STARTS_AT, BookingStatus.CONFIRMED, "350.50", null);
         when(lead.getSalon()).thenReturn(null);
         User masterUser = mock(User.class);
@@ -162,44 +157,13 @@ class GuestBookingDetailsTextTest {
 
         String text = detailsText.render(BOOKING_ID, PROVEN).orElseThrow();
 
-        assertThat(text).isEqualTo("""
-                Beautica: Ваш запис підтверджено!
-
-                03.11.2026 о 10:00
-                Майстер Марія Левченко.
-                Адреса: вул. Січових Стрільців (2 поверх)
-                Скасувати: https://beautica.app/c/Ab3dE5gH7jK9mN1p""");
+        assertThat(text).isEqualTo(GuestMessageExpectedCopy.confirmation(STARTS_AT, LINK));
         assertThat(text).isEqualTo(
-                GuestConfirmationSmsText.render(SMS.getConfirmationSalon(), SMS.getConfirmation(), lead, LINK));
+                GuestConfirmationSmsText.render(SMS.getConfirmation(), lead, LINK));
     }
 
     @Test
-    @DisplayName("omit the address line (and its note) when the salon has no address")
-    void should_omitAddressLine_when_salonHasNoAddress() {
-        when(salon.getStreet()).thenReturn(" ");
-        when(salon.getBuildingNo()).thenReturn(null);
-        found(booking(BOOKING_ID, "Манікюр", STARTS_AT, BookingStatus.CONFIRMED, "350.00", null));
-
-        String text = detailsText.render(BOOKING_ID, PROVEN).orElseThrow();
-
-        assertThat(text).doesNotContain("Адреса:").doesNotContain("вхід з двору");
-    }
-
-    @Test
-    @DisplayName("sanitise provider text like the SMS — a URL-like salon name and note are dropped")
-    void should_dropUrlLikeProviderText_when_rendered() {
-        when(salon.getName()).thenReturn("Знижки на beauty-deals.com");
-        when(salon.getLocationNote()).thenReturn("t.me/promo");
-        found(booking(BOOKING_ID, "Манікюр", STARTS_AT, BookingStatus.CONFIRMED, "350.00", null));
-
-        String text = detailsText.render(BOOKING_ID, PROVEN).orElseThrow();
-
-        assertThat(text).contains("\nМайстер Марія Левченко.\nАдреса: вул. Хрещатик 1\n")
-                .doesNotContain("beauty-deals").doesNotContain("t.me");
-    }
-
-    @Test
-    @DisplayName("drop the «Скасувати:» line when the row has no sealed token (created before V230)")
+    @DisplayName("drop the link line when the row has no sealed token (created before V230)")
     void should_dropCancelLine_when_noSealedToken() {
         Booking lead = booking(BOOKING_ID, "Манікюр", STARTS_AT, BookingStatus.CONFIRMED, "350.00", null);
         when(lead.getCancelTokenSealed()).thenReturn(null);
@@ -207,7 +171,7 @@ class GuestBookingDetailsTextTest {
 
         String text = detailsText.render(BOOKING_ID, PROVEN).orElseThrow();
 
-        assertThat(text).endsWith("(вхід з двору)").doesNotContain("Скасувати");
+        assertThat(text).isEqualTo(GuestMessageExpectedCopy.confirmation(STARTS_AT, null));
     }
 
     @Test
@@ -281,7 +245,7 @@ class GuestBookingDetailsTextTest {
         String text = detailsText.render(BOOKING_ID, PROVEN).orElseThrow();
 
         assertThat(text).isEqualTo(GuestConfirmationSmsText.render(
-                SMS.getWalkInConfirmationSalon(), SMS.getWalkInConfirmation(), lead, LINK));
+                SMS.getWalkInConfirmation(), lead, LINK));
         assertThat(text).doesNotContain("Мій ");
         verify(bookingRepository, times(1)).findWithVisitForGuestDetails(BOOKING_ID);
         verify(bookingRepository, never()).findByAppointmentIdWithGraph(any());

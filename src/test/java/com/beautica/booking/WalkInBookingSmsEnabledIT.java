@@ -8,6 +8,7 @@ import com.beautica.notification.sms.TurbosmsService;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.TestPropertySource;
@@ -37,6 +38,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("WalkInBookingSmsEnabledIT — app.booking.sms.enabled=true, the release state")
 class WalkInBookingSmsEnabledIT extends AbstractWalkInBookingSmsIT {
 
+    @Value("${app.frontend.base-url}")
+    private String frontendBaseUrl;
+
     @Test
     @DisplayName("flag on — the injected SmsService is Turbosms, and it is still the only one")
     void should_injectExactlyOneTurbosmsService_when_theFlagIsTrue() {
@@ -60,19 +64,15 @@ class WalkInBookingSmsEnabledIT extends AbstractWalkInBookingSmsIT {
     }
 
     @Test
-    @DisplayName("flag on — the body names the salon, the master, the date and the Kyiv wall-clock time, no service")
-    void should_renderMasterNameDateAndTime_when_theGateIsOn() throws Exception {
+    @DisplayName("flag on — the body is the date, the Kyiv wall-clock time and the link: no salon, master or service")
+    void should_renderDateAndTimeWithNoName_when_theGateIsOn() throws Exception {
         OffsetDateTime startsAt = tomorrowAtNoon();
         assertThat(createWalkIn(startsAt).getStatusCode()).isEqualTo(HttpStatus.CREATED);
 
         String text = sentTurbosmsPayload().path("sms").path("text").asText();
         assertThat(text)
-                .as("the MASTER's name, not the guest's — the client is being told who they will see")
-                .contains(MASTER_NAME)
-                .doesNotContain(GUEST_NAME)
-                // Phase 435: salon variant — the salon's name and the performing master, and no
-                // service name at all (neither the provider's custom nor the platform one).
-                .contains("Салон " + fixtureSalonName(salon.salonId()) + ", майстер " + MASTER_NAME + ".")
+                .as("phase 693: no guest, master, salon or service name")
+                .doesNotContain(GUEST_NAME, MASTER_NAME, fixtureSalonName(salon.salonId()))
                 .doesNotContain(platformServiceName())
                 .doesNotContain(SERVICE_NAME)
                 .contains(DATE_FMT.format(startsAt.atZoneSameInstant(TimeZones.KYIV)))
@@ -84,13 +84,17 @@ class WalkInBookingSmsEnabledIT extends AbstractWalkInBookingSmsIT {
     @Test
     @DisplayName("flag on — the walk-in body carries the visit cancel link whose hash the header stores")
     void should_carryVisitCancelLink_when_theGateIsOn() throws Exception {
-        assertThat(createWalkIn(tomorrowAtNoon()).getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        OffsetDateTime startsAt = tomorrowAtNoon();
+        assertThat(createWalkIn(startsAt).getStatusCode()).isEqualTo(HttpStatus.CREATED);
 
         String text = sentTurbosmsPayload().path("sms").path("text").asText();
+        assertThat(text).as("the whole walk-in confirmation, nothing more or less")
+                .isEqualTo(GuestMessageExpectedCopy.confirmation(startsAt,
+                        frontendBaseUrl + "/c/" + tokenOf(text).value()));
         assertThat(text)
                 .as("no unresolved placeholder")
                 .doesNotContain("{")
-                .contains("Скасувати: ")
+                .startsWith(GuestMessageExpectedCopy.CONFIRMATION_HEADLINE)
                 .doesNotContain("за телефоном майстра")
                 .containsPattern("/c/[0-9A-Za-z]{16}$");
         GuestCancelToken token = tokenOf(text);
@@ -211,7 +215,7 @@ class WalkInBookingSmsEnabledIT extends AbstractWalkInBookingSmsIT {
 
     /** Phase 413 D4 (after 412) — with the walk-in SMS gate on, a walk-in joins the 24h sweep. */
     @Test
-    @DisplayName("flag on — the 24h sweep reminds a walk-in once, naming the platform service type")
+    @DisplayName("flag on — the 24h sweep reminds a walk-in once, naming no service")
     void should_remindWalkIn_when_theGateIsOn() throws Exception {
         assertThat(createWalkIn(tomorrowAtNoon()).getStatusCode()).isEqualTo(HttpStatus.CREATED);
         resetTurbosms();
@@ -222,7 +226,7 @@ class WalkInBookingSmsEnabledIT extends AbstractWalkInBookingSmsIT {
         JsonNode sent = sentTurbosmsPayload();
         assertThat(sent.path("recipients").get(0).asText()).isEqualTo(E164_PHONE);
         assertThat(sent.path("sms").path("text").asText())
-                .contains("Нагадуємо").contains(platformServiceName()).doesNotContain(SERVICE_NAME);
+                .contains("завтра у Вас запис о ").doesNotContain(platformServiceName(), SERVICE_NAME);
         assertThat(onlyBooking().get("reminder_sent")).isEqualTo(true);
     }
 
@@ -370,10 +374,10 @@ class WalkInBookingSmsEnabledIT extends AbstractWalkInBookingSmsIT {
                 .as("addressed to the OTP-verified guest phone the token carries")
                 .isEqualTo(LINK_PHONE);
         assertThat(sent.path("sms").path("text").asText())
-                .as("the LINK template carries the self-cancel link and (phase 435) no service name")
-                .contains("Скасувати:")
-                .contains(MASTER_NAME)
-                .doesNotContain(SERVICE_NAME);
+                .as("the LINK template carries the self-cancel link and no master or service name")
+                .startsWith(GuestMessageExpectedCopy.CONFIRMATION_HEADLINE)
+                .containsPattern(GuestMessageExpectedCopy.CANCEL_LINK_SUFFIX_REGEX)
+                .doesNotContain(MASTER_NAME, SERVICE_NAME);
     }
 
     /**
@@ -394,9 +398,11 @@ class WalkInBookingSmsEnabledIT extends AbstractWalkInBookingSmsIT {
         assertThat(sent.path("recipients").get(0).asText()).isEqualTo(LINK_PHONE);
         assertThat(sent.path("sms").path("text").asText())
                 .as("the reminder template, not the confirmation one")
-                .contains("Нагадуємо")
-                .contains(SERVICE_NAME);
+                .contains("завтра у Вас запис о ")
+                .contains(MASTER_NAME)
+                .doesNotContain(SERVICE_NAME);
         assertThat(onlyBooking().get("reminder_sent")).isEqualTo(true);
+        assertNoPiiInLogs(LINK_PHONE, LINK_SUBSCRIBER_DIGITS);
     }
 
     // ════════════════════════════════════════════════════════════════════════════════
@@ -404,16 +410,13 @@ class WalkInBookingSmsEnabledIT extends AbstractWalkInBookingSmsIT {
     // ════════════════════════════════════════════════════════════════════════════════
 
     /**
-     * The headline row: a 5-service walk-in must still send exactly ONE Turbosms request, and its
-     * BODY must actually widen to name every service beyond the first — a bare call-count assertion
-     * would pass even against the pre-22.13 first-service-only text, since a 3+-service visit sent
-     * exactly one message either way (see {@code StaffBookingServiceTest} for the mutation-check that
-     * moving the call inside the per-item loop turns count-only assertions red; this row is the
-     * complementary "count alone is not enough" proof).
+     * The headline row: a 5-service walk-in must still send exactly ONE Turbosms request, and its body names no
+     * service and no count of the others (phase 435 / 693). The call count alone would pass whatever the text said
+     * (see {@code StaffBookingServiceTest} for the mutation-check that moving the call inside the per-item loop turns
+     * count-only assertions red).
      */
     @Test
-    @DisplayName("flag on — a 5-service visit dispatches exactly ONE message naming the first service "
-            + "and counting the rest")
+    @DisplayName("flag on — a 5-service visit dispatches exactly ONE message, naming no service")
     void should_dispatchExactlyOneMessage_when_fiveServiceWalkIn() throws Exception {
         String firstServicePlatformName = platformServiceName();
         List<UUID> masterServiceIds = new ArrayList<>();

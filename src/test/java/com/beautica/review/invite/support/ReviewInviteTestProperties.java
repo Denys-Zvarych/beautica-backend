@@ -10,11 +10,11 @@ public final class ReviewInviteTestProperties {
 
     public static final String MIN_POLICY_VERSION = "2026-10-20";
     /**
-     * The locked phase-435 prod review-invite SMS up to the token, as a LITERAL (never derived from main constants),
+     * The locked phase-693 prod review-invite SMS up to the token, as a LITERAL (never derived from main constants),
      * so every consumer pins the copy; {@code ReviewInviteSmsTextTest} asserts production builds exactly this.
      */
     public static final String PROD_SMS_PREFIX =
-            "Beautica: Дякуємо, що обрали наш сервіс. Залиште свій відгук про Ваш візит!\n\nhttps://beautica.app/r/";
+            "Beautica: залиште відгук https://beautica.app/r/";
 
     private ReviewInviteTestProperties() {
     }

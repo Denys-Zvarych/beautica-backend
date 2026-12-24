@@ -3,7 +3,6 @@ package com.beautica.booking.service;
 import com.beautica.booking.domain.GuestCancelToken;
 import com.beautica.booking.crypto.GuestCancelTokenCipher;
 import com.beautica.booking.domain.GuestConfirmationSmsText;
-import com.beautica.booking.domain.GuestSmsProviderText;
 import com.beautica.booking.domain.MasterBookability;
 import com.beautica.booking.dto.AppointmentDetailResponse;
 import com.beautica.booking.dto.StaffBookingCommand;
@@ -192,8 +191,8 @@ public class StaffBookingService {
      * <p>The bucket caps how fast ONE staff account can spend; this caps how much any ONE Ukrainian
      * number can be made to receive, no matter how many staff accounts, masters or salons are used
      * to do it. Without it a self-registered {@code INDEPENDENT_MASTER} with a 24/7 schedule could
-     * loop create/cancel and push Beautica-branded copy — with an attacker-chosen {@code
-     * serviceName} inside it — at a number that never consented.
+     * loop create/cancel and push Beautica-branded copy at a number that never consented. Since phase 693 the SMS
+     * carries no provider text at creation; the limit stays because it is still a Beautica SMS to such a number.
      *
      * <p>Counted in the DATABASE rather than in a Caffeine bucket on purpose: the count must survive
      * a restart and hold across instances, and {@code bookings} already records exactly the fact
@@ -658,20 +657,8 @@ public class StaffBookingService {
      * never {@code items.get(0).endsAt()} — so a future template that surfaces the visit's finish time
      * cannot silently inherit a wrong value from this method's call sites.
      *
-     * <p><b>Phase 435 — no service name.</b> The copy (user decision 2026-11-04) is date/time, master
-     * and cancel link only, so no {@code serviceName} is substituted: the platform-name lookup and the
-     * «та ще N послуг(и)» phrase that used to feed it are gone. This also closes the provider-text
-     * channel the platform name existed to narrow (security LOW, 2026-08-19) — no service text of any
-     * kind reaches a phone that never opted in.
-     *
-     * <p>{@code masterName} is narrowed by {@code @NoDigits} plus the no-control-character pattern on every
-     * registration DTO, which still admits dots ({@code t.me/promo}). It is capped to
-     * {@link GuestSmsProviderText#MAX_PERSON_NAME} chars and, since audit-fix cycle 2, DROPPED when it looks like a
-     * URL: the SMS then has no «Майстер …» line (salon variant: «Салон {salonName}.»).
-     *
-     * <p>Phase 435 — a SALON walk-in uses the salon variant, which also names the salon (the salon the visit is
-     * booked at, {@code master.getSalon()}). Audit-fix: the salon name goes through {@link GuestSmsProviderText} —
-     * one line, ≤ 40 chars, and DROPPED (independent-master copy instead) when it looks like a URL/domain.
+     * <p><b>Phase 693</b> — the copy is title, date/time and the guest's own page only: no service, master, salon or
+     * address text of any kind reaches a phone that never opted in.
      */
     private String buildWalkInConfirmationSms(
             Booking first, OffsetDateTime startsAt, OffsetDateTime endsAt, String cancelUrl) {
@@ -681,10 +668,7 @@ public class StaffBookingService {
             throw new BusinessException(HttpStatus.INTERNAL_SERVER_ERROR,
                     "Visit end precedes its own start");
         }
-        // Phase 435 follow-up: the shared renderer (also the LINK SMS and the Telegram details). `first` is the visit's
-        // first item: it starts at `startsAt` and carries the same `master` / `master.getSalon()` instances.
-        BookingSmsProperties.Sms sms = smsProperties.getSms();
-        return GuestConfirmationSmsText.render(
-                sms.getWalkInConfirmationSalon(), sms.getWalkInConfirmation(), first, cancelUrl);
+        // The shared renderer (also the LINK SMS and the Telegram details). `first` is the visit's first item.
+        return GuestConfirmationSmsText.render(smsProperties.getSms().getWalkInConfirmation(), first, cancelUrl);
     }
 }

@@ -74,7 +74,7 @@ class NotificationServiceTest {
             com.beautica.booking.crypto.GuestCancelTokenCipherFixtures.testCipher();
     private static final UUID GUEST_TOKEN = UUID.fromString("123e4567-e89b-12d3-a456-426614174000");
     private static final String DETAILS_LINE =
-            "\n\nДеталі або записатись знову " + FRONTEND_BASE_URL + "/c/" + GUEST_TOKEN;
+            com.beautica.booking.GuestMessageExpectedCopy.DETAILS_PARAGRAPH_PREFIX + FRONTEND_BASE_URL + "/c/" + GUEST_TOKEN;
 
     @BeforeEach
     void setUp() {

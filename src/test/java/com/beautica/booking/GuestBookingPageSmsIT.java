@@ -43,7 +43,7 @@ class GuestBookingPageSmsIT extends AbstractWalkInBookingSmsIT {
     @Autowired
     private NotificationOutboxDrainWorker drainWorker;
 
-    // ── provider decline → «Деталі або записатись знову {own page}» ──────────────────────────
+    // ── provider decline → «Деталі: {own page}» ──────────────────────────
 
     @Test
     @DisplayName("provider declines a LINK single booking → ONE SMS whose «Деталі» link is the guest's own page "
@@ -59,7 +59,7 @@ class GuestBookingPageSmsIT extends AbstractWalkInBookingSmsIT {
         drainWorker.drain();
 
         assertThat(decline.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-        assertThat(sentText()).isEqualTo(cancelledBody(startsAt) + "\n\nДеталі або записатись знову " + cancelUrl);
+        assertThat(sentText()).isEqualTo(cancelledBody(startsAt) + GuestMessageExpectedCopy.DETAILS_PARAGRAPH_PREFIX + cancelUrl);
         assertThat(sentTurbosmsPayload().path("recipients").get(0).asText()).isEqualTo(LINK_PHONE);
         ResponseEntity<String> page = getPage(tokenOf(cancelUrl));
         assertThat(page.getStatusCode()).as(page.getBody()).isEqualTo(HttpStatus.OK);
@@ -90,7 +90,7 @@ class GuestBookingPageSmsIT extends AbstractWalkInBookingSmsIT {
 
         assertThat(decline.getStatusCode()).as(decline.getBody()).isEqualTo(HttpStatus.NO_CONTENT);
 
-        assertThat(sentText()).isEqualTo(cancelledBody(startsAt) + "\n\nДеталі або записатись знову " + cancelUrl);
+        assertThat(sentText()).isEqualTo(cancelledBody(startsAt) + GuestMessageExpectedCopy.DETAILS_PARAGRAPH_PREFIX + cancelUrl);
     }
 
     @Test
@@ -162,8 +162,8 @@ class GuestBookingPageSmsIT extends AbstractWalkInBookingSmsIT {
     // ── 24h reminder, salon variant ───────────────────────────────────────────────────────────
 
     @Test
-    @DisplayName("24h reminder for a SALON LINK booking → exact salon variant: salon | master | service line, the "
-            + "salon's «Адреса:» line and the guest's own page as «Скасувати запис:»")
+    @DisplayName("24h reminder for a SALON LINK booking → «salon, master», the salon's address and the "
+            + "guest's own page")
     void should_sendSalonReminderWithAddressAndOwnPage_when_salonBookingDueTomorrow() throws Exception {
         jdbcTemplate.update("UPDATE salons SET name = 'Студія Лілія', street = 'Хрещатик', building_no = '10', "
                 + "location_note = 'вхід з двору' WHERE id = ?", salon.salonId());
@@ -176,11 +176,8 @@ class GuestBookingPageSmsIT extends AbstractWalkInBookingSmsIT {
 
         OffsetDateTime remindedStart = jdbcTemplate.queryForObject(
                 "SELECT starts_at FROM bookings WHERE id = ?", OffsetDateTime.class, bookingId);
-        String time = HH_MM.format(remindedStart.atZoneSameInstant(TimeZones.KYIV));
-        assertThat(sentText()).isEqualTo("Beautica: Нагадуємо, що завтра у Вас запис!\n\n"
-                + "Студія Лілія | " + MASTER_NAME + " | " + SERVICE_NAME + " о " + time + "\n"
-                + "Адреса: Хрещатик 10 (вхід з двору)\n"
-                + "Скасувати запис: " + cancelUrl);
+        assertThat(sentText()).isEqualTo(GuestMessageExpectedCopy.reminder24h(
+                remindedStart, "Студія Лілія, " + MASTER_NAME, "Хрещатик 10", cancelUrl));
         assertThat(sentTurbosmsPayload().path("recipients").get(0).asText()).isEqualTo(LINK_PHONE);
     }
 
