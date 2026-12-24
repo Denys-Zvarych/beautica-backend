@@ -26,7 +26,7 @@ class GuestProviderCancellationSmsTextTest {
     /** Kyiv 10:00 on Mon 26.10.2026 (EET, UTC+2 — the day after the DST switch). */
     private static final OffsetDateTime STARTS_AT = OffsetDateTime.parse("2026-10-26T08:00:00Z");
     private static final String BODY = "Beautica: Ваш запис 26.10.2026 о 10:00 скасовано.";
-    private static final String DETAILS = "\n\nДеталі або записатись знову ";
+    private static final String DETAILS = com.beautica.booking.GuestMessageExpectedCopy.DETAILS_PARAGRAPH_PREFIX;
     private static final int SINGLE_UCS2_SEGMENT = 70;
     /** A guest booking page as it would be built (phase 435 follow-up): https origin + /c/ + a legacy UUID token (59 chars). */
     private static final String GUEST_PAGE =
@@ -93,7 +93,7 @@ class GuestProviderCancellationSmsTextTest {
 
         // Assert
         assertThat(sms).isEqualTo(BODY + DETAILS + GUEST_PAGE);
-        assertThat(sms).hasSize(138);
+        assertThat(sms).hasSize(118);
     }
 
     @Test
@@ -126,12 +126,12 @@ class GuestProviderCancellationSmsTextTest {
     }
 
     @Test
-    @DisplayName("with a link, the «Деталі» paragraph follows a blank line (138 chars, three segments)")
+    @DisplayName("with a link, the «Деталі» paragraph follows a blank line (118 chars, two segments)")
     void should_appendDetailsParagraph_when_linkPresent() {
         String sms = text.render(STARTS_AT, Optional.of(GUEST_PAGE));
 
         assertThat(sms).isEqualTo(BODY + DETAILS + GUEST_PAGE);
-        assertThat(sms).hasSize(138);
+        assertThat(sms).hasSize(118);
         assertThat(sms.length()).isLessThanOrEqualTo(GuestProviderCancellationSmsText.MAX_UCS2_CHARS);
     }
 

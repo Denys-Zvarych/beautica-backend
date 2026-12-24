@@ -94,8 +94,8 @@ import java.util.UUID;
  *   this one route and the tighter budget covers both: it takes the PER-MASTER advisory lock
  *   ({@code BookingSlotLockGuard.lockMasterAndAssertFree}), keyed on the TARGET master rather than
  *   the caller, so an unthrottled staff token degrades availability for every real CLIENT booking
- *   that master; AND since 22.7 every success dispatches a Beautica-branded SMS, carrying a
- *   provider-authored {@code serviceName}, to a staff-TYPED number that never consented. The second
+ *   that master; AND since 22.7 every success dispatches a Beautica-branded SMS to a staff-TYPED
+ *   number that never consented (no provider text in it since phase 693). The second
  *   is a strictly worse smishing surface than {@code bookingDeclineBuckets}' — decline at least
  *   targets an already-OTP-verified guest — so it gets the same 10/60s shape, which being 3x tighter
  *   than the create budget it left also still bounds the lock contention. Per-ACTOR only; the

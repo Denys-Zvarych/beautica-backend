@@ -250,7 +250,6 @@ class ReviewAccountRealFlowsUnchangedIT extends AbstractWalkInBookingSmsIT {
         assertThat(sentTurbosmsPayload().path("recipients").get(0).asText()).isEqualTo(E164_PHONE);
         assertThat(sentText())
                 .startsWith(CONFIRMATION_HEADLINE)
-                .contains("Салон " + fixtureSalonName(salon.salonId()) + ", майстер " + MASTER_NAME + ".")
                 .containsPattern(CANCEL_LINK_SUFFIX_REGEX);
     }
 
@@ -263,7 +262,10 @@ class ReviewAccountRealFlowsUnchangedIT extends AbstractWalkInBookingSmsIT {
 
         runReminderSweep(bookingId);
 
-        assertThat(sentText()).startsWith(salonReminderPrefix("завтра") + SERVICE_NAME + " о ");
+        assertThat(sentText()).matches("(?s)Beautica: завтра у Вас запис о \\d{2}:\\d{2}\n.*")
+                // The fixture's 38-char salon name does not fit two SMS parts next to the link: the master stays.
+                .contains("\n" + MASTER_NAME + "\n")
+                .doesNotContain(fixtureSalonName(salon.salonId()));
         assertThat(sentTurbosmsPayload().path("recipients").get(0).asText()).isEqualTo(LINK_PHONE);
         assertThat(onlyBooking().get("reminder_sent")).isEqualTo(true);
     }

@@ -1,5 +1,6 @@
 package com.beautica.booking.service;
 
+import com.beautica.booking.GuestMessageExpectedCopy;
 import com.beautica.booking.domain.GuestCancelToken;
 import com.beautica.booking.crypto.GuestCancelTokenCipherFixtures;
 import com.beautica.notification.channel.GuestMessageRouters;
@@ -937,19 +938,16 @@ class StaffBookingServiceTest {
         }
 
         @Test
-        @DisplayName("should_renderSalonMasterDateAndTimeInKyivCivilTime_when_sending")
-        void should_renderSalonMasterDateAndTimeInKyivCivilTime_when_sending() {
+        @DisplayName("should_renderKyivDateAndTimeWithNoProviderName_when_sending")
+        void should_renderKyivDateAndTimeWithNoProviderName_when_sending() {
             stubHappyPath(salonMaster(), assignment(null, null));
 
             create(command(guest(RAW_PHONE)));
 
+            // START is 2026-06-10T12:00+03:00 — the client reads a wall clock, not the UTC instant.
             assertThat(captureSmsText())
-                    .contains("Марія Левченко")
-                    .contains(SALON_NAME)
-                    // START is 2026-06-10T12:00+03:00 — the client reads a wall clock, not the UTC
-                    // instant the column stores.
-                    .contains("10.06.2026")
-                    .contains("12:00");
+                    .contains("10.06.2026 о 12:00")
+                    .doesNotContain("Марія Левченко", SALON_NAME);
         }
 
         /**
@@ -964,7 +962,7 @@ class StaffBookingServiceTest {
             create(command(guest(RAW_PHONE)));
 
             String text = captureSmsText();
-            assertThat(text).doesNotContain("{cancelUrl}").contains("Скасувати: " + CANCEL_BASE_URL + "/c/");
+            assertThat(text).doesNotContain("{cancelUrl}").contains("\n" + CANCEL_BASE_URL + "/c/");
             GuestCancelToken token = GuestCancelToken.valueOf(text.substring(text.lastIndexOf('/') + 1));
             assertThat(token.value()).as("phase 435 follow-up: a new token is 16 base62 chars").matches("[0-9A-Za-z]{16}");
             ArgumentCaptor<Appointment> header = ArgumentCaptor.forClass(Appointment.class);
@@ -1021,23 +1019,19 @@ class StaffBookingServiceTest {
          * break) shows up here even if every fragment still matches.
          */
         @Test
-        @DisplayName("phase 435: a SALON walk-in SMS renders the exact salon variant — salon and performing master")
-        void should_renderExactSalonVariant_when_salonWalkIn() {
+        @DisplayName("phase 693: a SALON walk-in SMS is exactly title, date/time and link")
+        void should_renderDateTimeAndLinkOnly_when_salonWalkIn() {
             stubHappyPath(salonMaster(), assignment(null, null));
 
             create(command(guest(RAW_PHONE)));
 
-            assertThat(captureSmsText()).isEqualTo(
-                    "Beautica: Ваш запис підтверджено!\n\n"
-                            + "10.06.2026 о 12:00\n"
-                            + "Салон Beauty Room, майстер Марія Левченко.\n"
-                            + "Скасувати: " + CANCEL_BASE_URL + "/c/"
-                            + header().getCancelToken().value());
+            assertThat(captureSmsText()).isEqualTo(GuestMessageExpectedCopy.confirmation(
+                    START, CANCEL_BASE_URL + "/c/" + header().getCancelToken().value()));
         }
 
         @Test
-        @DisplayName("phase 435 follow-up: a salon walk-in SMS carries the salon address with its location note")
-        void should_renderSalonAddressWithNote_when_salonHasThem() {
+        @DisplayName("phase 693: a salon walk-in SMS carries no address or location note")
+        void should_renderNoAddress_when_salonHasAddressAndNote() {
             Master master = salonMaster();
             ReflectionTestUtils.setField(master.getSalon(), "street", "Хрещатик");
             ReflectionTestUtils.setField(master.getSalon(), "buildingNo", "10");
@@ -1046,106 +1040,19 @@ class StaffBookingServiceTest {
 
             create(command(guest(RAW_PHONE)));
 
-            assertThat(captureSmsText()).isEqualTo(
-                    "Beautica: Ваш запис підтверджено!\n\n"
-                            + "10.06.2026 о 12:00\n"
-                            + "Салон Beauty Room, майстер Марія Левченко.\n"
-                            + "Адреса: Хрещатик 10 (вхід з двору)\n"
-                            + "Скасувати: " + CANCEL_BASE_URL + "/c/"
-                            + header().getCancelToken().value());
+            assertThat(captureSmsText()).isEqualTo(GuestMessageExpectedCopy.confirmation(
+                    START, CANCEL_BASE_URL + "/c/" + header().getCancelToken().value()));
         }
 
         @Test
-        @DisplayName("phase 435 follow-up: an independent master's own address without a note renders no brackets")
-        void should_renderAddressWithoutBrackets_when_noLocationNote() {
-            Master master = independentMaster();
-            ReflectionTestUtils.setField(master.getUser(), "street", "Сагайдачного");
-            ReflectionTestUtils.setField(master.getUser(), "buildingNo", "3А");
-            stubHappyPath(master, assignmentOf(master, null, null));
-
-            createAs(masterUserId, command(new StaffBookingScope.Self(masterUserId), guest(RAW_PHONE)));
-
-            assertThat(captureSmsText()).contains("\nМайстер Марія Левченко.\nАдреса: Сагайдачного 3А\nСкасувати: ")
-                    .doesNotContain("(");
-        }
-
-        @Test
-        @DisplayName("phase 435: an INDEPENDENT-master walk-in SMS renders the exact master copy, no salon line")
-        void should_renderExactMasterVariant_when_independentWalkIn() {
+        @DisplayName("phase 693: an INDEPENDENT-master walk-in SMS is the same three lines")
+        void should_renderDateTimeAndLinkOnly_when_independentWalkIn() {
             stubHappyPath(independentMaster(), assignmentOf(independentMaster(), null, null));
 
             createAs(masterUserId, command(new StaffBookingScope.Self(masterUserId), guest(RAW_PHONE)));
 
-            assertThat(captureSmsText()).isEqualTo(
-                    "Beautica: Ваш запис підтверджено!\n\n"
-                            + "10.06.2026 о 12:00\n"
-                            + "Майстер Марія Левченко.\n"
-                            + "Скасувати: " + CANCEL_BASE_URL + "/c/"
-                            + header().getCancelToken().value());
-        }
-
-        @Test
-        @DisplayName("phase 435 audit-fix: a long salon name is cut to 40 chars with «…» in the walk-in SMS")
-        void should_truncateSalonName_when_walkInSmsRendered() {
-            String longName = "Студія краси та догляду Лілія на Подолі біля метро Контрактова";
-            stubHappyPath(salonMasterNamed(longName), assignment(null, null));
-
-            create(command(guest(RAW_PHONE)));
-
-            String expectedSalon = longName.substring(0, 39).stripTrailing() + "…";
-            assertThat(expectedSalon).hasSizeLessThanOrEqualTo(40);
-            assertThat(captureSmsText())
-                    .contains("Салон " + expectedSalon + ", майстер Марія Левченко.\n")
-                    .doesNotContain(longName);
-        }
-
-        @Test
-        @DisplayName("phase 435 audit-fix: a URL-like salon name is dropped with the «Салон» part (master copy instead)")
-        void should_dropUrlLikeSalonName() {
-            stubHappyPath(salonMasterNamed("Знижки на beauty-deals.com"), assignment(null, null));
-
-            create(command(guest(RAW_PHONE)));
-
-            assertThat(captureSmsText()).isEqualTo(
-                    "Beautica: Ваш запис підтверджено!\n\n"
-                            + "10.06.2026 о 12:00\n"
-                            + "Майстер Марія Левченко.\n"
-                            + "Скасувати: " + CANCEL_BASE_URL + "/c/"
-                            + header().getCancelToken().value());
-        }
-
-        @Test
-        @DisplayName("audit-fix cycle 2: a URL-like master name is dropped — no «Майстер» line; salon variant «Салон X.»")
-        void should_omitMasterName_when_masterNameIsUrlLike() {
-            Master salonMaster = salonMaster();
-            ReflectionTestUtils.setField(salonMaster.getUser(), "firstName", "bit.ly/sale");
-            ReflectionTestUtils.setField(salonMaster.getUser(), "lastName", "Знижки");
-            stubHappyPath(salonMaster, assignment(null, null));
-
-            create(command(guest(RAW_PHONE)));
-
-            assertThat(captureSmsText()).isEqualTo(
-                    "Beautica: Ваш запис підтверджено!\n\n"
-                            + "10.06.2026 о 12:00\n"
-                            + "Салон Beauty Room.\n"
-                            + "Скасувати: " + CANCEL_BASE_URL + "/c/"
-                            + header().getCancelToken().value());
-        }
-
-        @Test
-        @DisplayName("audit-fix cycle 2: an independent master with a URL-like name gets the SMS without the «Майстер» line")
-        void should_omitMasterLine_when_independentMasterNameIsUrlLike() {
-            Master master = independentMaster();
-            ReflectionTestUtils.setField(master.getUser(), "firstName", "t . me/promo");
-            stubHappyPath(master, assignmentOf(master, null, null));
-
-            createAs(masterUserId, command(new StaffBookingScope.Self(masterUserId), guest(RAW_PHONE)));
-
-            assertThat(captureSmsText()).isEqualTo(
-                    "Beautica: Ваш запис підтверджено!\n\n"
-                            + "10.06.2026 о 12:00\n"
-                            + "Скасувати: " + CANCEL_BASE_URL + "/c/"
-                            + header().getCancelToken().value());
+            assertThat(captureSmsText()).isEqualTo(GuestMessageExpectedCopy.confirmation(
+                    START, CANCEL_BASE_URL + "/c/" + header().getCancelToken().value()));
         }
 
         /**

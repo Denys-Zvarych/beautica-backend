@@ -20,7 +20,7 @@ import java.util.regex.Pattern;
  * <pre>
  * Beautica: Ваш запис 26.10.2026 о 10:00 перенесено.
  *
- * Деталі або записатись знову {url}
+ * Деталі: {url}
  * </pre>
  *
  * <ul>

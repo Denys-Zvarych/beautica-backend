@@ -1,5 +1,6 @@
 package com.beautica.booking.job;
 
+import com.beautica.booking.GuestMessageExpectedCopy;
 import com.beautica.booking.entity.Booking;
 import com.beautica.booking.event.GuestRemindersDueEvent;
 import com.beautica.booking.event.GuestRemindersDueEvent.ReminderType;
@@ -177,9 +178,9 @@ class BookingReminderJobTwoHourTest {
         assertThat(event.type()).isEqualTo(ReminderType.H2);
         assertThat(event.reminders()).singleElement().satisfies(r -> {
             assertThat(r.phoneE164()).isEqualTo("+380501111111");
-            // Phase 435 copy; this master has no address, so the «Адреса:» paragraph is dropped whole.
-            assertThat(r.text()).isEqualTo("Beautica: Нагадуємо, що сьогодні у Вас запис!\n\n"
-                    + "Марія Левченко | Манікюр о 14:00");
+            // This master has no address and the row no sealed token: two lines.
+            assertThat(r.text()).isEqualTo(GuestMessageExpectedCopy.reminder2h(
+                    booking.getStartsAt(), "Марія Левченко", null, null));
         });
         verify(bookingRepository).claimTwoHourRemindersByIds(any());
         verify(bookingRepository, never()).claimRemindersByIds(any());
@@ -420,7 +421,7 @@ class BookingReminderJobTwoHourTest {
                 transactionManager, org.mockito.Mockito.mock(com.beautica.common.security.ReviewAccountWall.class));
     }
 
-    // ── phase 435 copy: independent vs salon variant, optional address line, visit phrase ──────────
+    // ── phase 693 copy: provider line, optional address and link lines, one reminder per visit ──────────
 
     @Test
     @DisplayName("phase 435: an independent master's reminder names the master and their own address")
@@ -438,9 +439,7 @@ class BookingReminderJobTwoHourTest {
 
         // Assert
         assertThat(publishedEvent().reminders()).singleElement().satisfies(r -> assertThat(r.text()).isEqualTo(
-                "Beautica: Нагадуємо, що сьогодні у Вас запис!\n\n"
-                        + "Марія Левченко | Манікюр о 14:00\n"
-                        + "Адреса: Хуторівка 40А"));
+                GuestMessageExpectedCopy.reminder2h(booking.getStartsAt(), "Марія Левченко", "Хуторівка 40А", null)));
     }
 
     @Test
@@ -460,13 +459,11 @@ class BookingReminderJobTwoHourTest {
 
         // Assert
         assertThat(publishedEvent().reminders()).singleElement().satisfies(r -> assertThat(r.text()).isEqualTo(
-                "Beautica: Нагадуємо, що сьогодні у Вас запис!\n\n"
-                        + "Beauty Room | Марія Левченко | Манікюр о 14:00\n"
-                        + "Адреса: Хрещатик 10"));
+                GuestMessageExpectedCopy.reminder2h(booking.getStartsAt(), "Beauty Room, Марія Левченко", "Хрещатик 10", null)));
     }
 
     @Test
-    @DisplayName("phase 435: a salon with no address drops the «Адреса:» paragraph; provider line breaks are flattened")
+    @DisplayName("phase 693: a salon with no address drops the address line; provider line breaks are flattened")
     void should_dropAddressLineAndFlattenSalonName_when_salonHasNoAddress() {
         // Arrange
         Salon salon = Salon.builder().id(UUID.randomUUID()).name("Beauty\nRoom").street("  ").isActive(true).build();
@@ -480,36 +477,36 @@ class BookingReminderJobTwoHourTest {
 
         // Assert
         assertThat(publishedEvent().reminders()).singleElement().satisfies(r -> assertThat(r.text()).isEqualTo(
-                "Beautica: Нагадуємо, що сьогодні у Вас запис!\n\n"
-                        + "Beauty Room | Марія Левченко | Манікюр о 14:00"));
+                GuestMessageExpectedCopy.reminder2h(booking.getStartsAt(), "Beauty Room, Марія Левченко", null, null)));
     }
 
     @Test
-    @DisplayName("phase 435: a three-service visit names the first service «та ще 2 послуги» (CONFIRMED item count)")
-    void should_nameFirstServiceAndCountTheRest_when_visitReminded() {
-        // Arrange
+    @DisplayName("phase 693: a three-service visit gets ONE reminder with the first service's time and no «та ще»")
+    void should_remindOnceWithFirstServiceTime_when_threeServiceVisitDue() {
+        // Arrange — due rows deliberately out of order; the earliest one leads
         UUID appointmentId = UUID.randomUUID();
-        Booking lead = guestBooking("+380501111111", MIDDAY_KYIV.plus(Duration.ofHours(2)),
-                MIDDAY_KYIV.minus(Duration.ofDays(1)));
-        lead.setAppointment(com.beautica.booking.entity.Appointment.builder().id(appointmentId).build());
+        var header = com.beautica.booking.entity.Appointment.builder().id(appointmentId).build();
+        List<Booking> items = java.util.stream.IntStream.of(10, 0, 5)
+                .mapToObj(offset -> guestBooking("+380501111111",
+                        MIDDAY_KYIV.plus(Duration.ofHours(2)).plus(Duration.ofMinutes(offset)),
+                        MIDDAY_KYIV.minus(Duration.ofDays(1))))
+                .toList();
+        items.forEach(item -> item.setAppointment(header));
         when(bookingRepository.findGuestBookingsForTwoHourReminder(any(), any(), anyBoolean(), any()))
-                .thenReturn(List.of(lead));
-        when(bookingRepository.countConfirmedItemsByAppointmentIds(List.of(appointmentId)))
-                .thenReturn(List.of(new BookingRepository.VisitItemCount() {
-                    @Override public UUID getAppointmentId() { return appointmentId; }
-                    @Override public long getItemCount() { return 3; }
-                }));
+                .thenReturn(items);
 
         // Act
         jobAt(MIDDAY_KYIV).sweepTwoHour();
 
         // Assert
-        assertThat(publishedEvent().reminders()).singleElement().satisfies(r ->
-                assertThat(r.text()).contains("Марія Левченко | Манікюр та ще 2 послуги о 14:00"));
+        assertThat(publishedEvent().reminders()).singleElement().satisfies(r -> assertThat(r.text())
+                .isEqualTo(GuestMessageExpectedCopy.reminder2h(
+                        items.get(1).getStartsAt(), "Марія Левченко", null, null))
+                .doesNotContain("та ще", "Манікюр"));
     }
 
     @Test
-    @DisplayName("phase 435 follow-up: a sealed-token reminder renders address (note) and the short own-page link, no blank lines")
+    @DisplayName("phase 693: a sealed-token reminder renders the address (no note) and the short own-page link")
     void should_appendCancelLine_when_tokenSealed() {
         // Arrange
         Salon salon = Salon.builder().id(UUID.randomUUID()).name("Beauty Room").street("Хрещатик").buildingNo("10")
@@ -527,10 +524,8 @@ class BookingReminderJobTwoHourTest {
 
         // Assert
         assertThat(publishedEvent().reminders()).singleElement().satisfies(r -> assertThat(r.text()).isEqualTo(
-                "Beautica: Нагадуємо, що сьогодні у Вас запис!\n\n"
-                        + "Beauty Room | Марія Левченко | Манікюр о 14:00\n"
-                        + "Адреса: Хрещатик 10 (вхід з двору)\n"
-                        + "Скасувати запис: https://beautica.app/c/" + booking.getCancelToken().value()));
+                GuestMessageExpectedCopy.reminder2h(booking.getStartsAt(), "Beauty Room, Марія Левченко", "Хрещатик 10", 
+                        "https://beautica.app/c/" + booking.getCancelToken().value())));
     }
 
     @Test
@@ -552,7 +547,7 @@ class BookingReminderJobTwoHourTest {
 
         // Assert
         assertThat(publishedEvent().reminders()).singleElement().satisfies(r -> assertThat(r.text())
-                .endsWith("\nСкасувати запис: https://beautica.app/c/" + headerToken));
+                .endsWith("\nСкасувати: https://beautica.app/c/" + headerToken));
     }
 
     private static final com.beautica.booking.crypto.GuestCancelTokenCipher CIPHER =

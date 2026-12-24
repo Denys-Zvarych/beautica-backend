@@ -5,11 +5,6 @@ import com.beautica.common.util.Placeholders;
 import com.beautica.salon.entity.Salon;
 import com.beautica.user.User;
 
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
-
 /**
  * Phase 435 — where a guest's visit happens (and, since the follow-up, its {@link #locationNote}), as shown to an account-less guest (reminder SMS, public cancel page).
  *
@@ -52,26 +47,8 @@ public final class GuestVisitAddress {
     }
 
     /**
-     * Phase 435 follow-up — the SMS / Telegram placeholder values for the «Адреса: {address} ({locationNote})» line:
-     * the address ({@link GuestSmsProviderText#address}) under every key of {@code addressKeys}, and the note
-     * ({@link GuestSmsProviderText#locationNote}) under {@link GuestSmsProviderText#LOCATION_NOTE} — only when the
-     * address is kept. Empty map when there is no usable address.
-     */
-    public static Map<String, String> smsValues(Booking booking, Set<String> addressKeys) {
-        Optional<String> address = GuestSmsProviderText.address(of(booking));
-        if (address.isEmpty()) {
-            return Map.of();
-        }
-        Map<String, String> values = new HashMap<>();
-        addressKeys.forEach(key -> values.put(key, address.get()));
-        GuestSmsProviderText.locationNote(locationNote(booking))
-                .ifPresent(note -> values.put(GuestSmsProviderText.LOCATION_NOTE, note));
-        return values;
-    }
-
-    /**
      * Phase 435 follow-up — the note for the public guest page ({@code CancelTokenInfoResponse#locationNote}): the same
-     * rules as the SMS ({@link GuestSmsProviderText#locationNote}), and {@code null} whenever there is no address.
+     * provider-text rules as the SMS values ({@link GuestSmsProviderText#locationNote}), and {@code null} whenever there is no address.
      */
     public static String pageLocationNote(Booking booking) {
         if (of(booking) == null) {

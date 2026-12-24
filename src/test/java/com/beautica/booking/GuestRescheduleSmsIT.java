@@ -590,7 +590,7 @@ class GuestRescheduleSmsIT extends AbstractWalkInBookingSmsIT {
 
     /** Phase 435 — sealed-token rows (public create, walk-in): the body plus the guest's own page paragraph. */
     private static String expectedSms(OffsetDateTime newStart, String pageUrl) {
-        return expectedSms(newStart) + "\n\nДеталі або записатись знову " + pageUrl;
+        return expectedSms(newStart) + GuestMessageExpectedCopy.DETAILS_PARAGRAPH_PREFIX + pageUrl;
     }
 
     /** The guest's own page ({@code /c/{token}}, phase 435 follow-up) a walk-in confirmation SMS carries. */

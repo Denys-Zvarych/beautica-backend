@@ -45,9 +45,9 @@ class ReminderRearmAfterRescheduleIT extends AbstractWalkInBookingSmsIT {
 
     private static final Instant NOW = LocalDate.now(TimeZones.KYIV)
             .atTime(12, 0).atZone(TimeZones.KYIV).toInstant();
-    private static final String REMINDER_MARKER = "Beautica: Нагадуємо, що ";
-    private static final String DAY_BEFORE_MARKER = "що завтра у Вас запис";
-    private static final String SAME_DAY_MARKER = "що сьогодні у Вас запис";
+    private static final String REMINDER_MARKER = "Beautica: ";
+    private static final String DAY_BEFORE_MARKER = "Beautica: завтра у Вас запис о ";
+    private static final String SAME_DAY_MARKER = "Beautica: сьогодні у Вас запис о ";
 
     @Autowired private BookingReminderJob reminderJob;
     @Autowired private BookingService bookingService;
@@ -179,7 +179,7 @@ class ReminderRearmAfterRescheduleIT extends AbstractWalkInBookingSmsIT {
 
     /** Reminder SMS only — a reschedule may also enqueue its own (non-reminder) guest SMS. */
     private List<String> reminderTexts() {
-        return sentTexts().stream().filter(text -> text.startsWith(REMINDER_MARKER)).toList();
+        return sentTexts().stream().filter(text -> text.startsWith(REMINDER_MARKER) && text.contains("у Вас запис о ")).toList();
     }
 
     private boolean flag(String column, UUID bookingId) {

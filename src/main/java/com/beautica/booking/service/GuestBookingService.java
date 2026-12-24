@@ -732,15 +732,12 @@ public class GuestBookingService {
      * platform copy — and with {@code {date}}/{@code {time}} could rearrange the layout around it.
      * A single pass copies substituted values out verbatim, so data can never become markup.
      *
-     * <p><b>Phase 435 — no service name</b> (user decision 2026-11-04): the copy is date/time, master
-     * and cancel link only, so a visit's «та ще N послуг(и)» phrase is gone with it. A SALON booking uses the
-     * salon variant, which also names the salon (flattened to one line — provider text).
+     * <p><b>Phase 693</b> — the copy is title, date/time and the guest's own page only (no service, master, salon
+     * or address).
      */
     private String buildConfirmationSms(Booking saved, String cancelUrl) {
-        // Phase 435 follow-up: the shared renderer (also the walk-in SMS and the Telegram details) — provider text
-        // via GuestSmsProviderText, the «Адреса: … (note)» line from GuestVisitAddress. `saved` carries `master`.
-        BookingSmsProperties.Sms sms = smsProperties.getSms();
-        return GuestConfirmationSmsText.render(sms.getConfirmationSalon(), sms.getConfirmation(), saved, cancelUrl);
+        // The shared renderer (also the walk-in SMS and the Telegram details).
+        return GuestConfirmationSmsText.render(smsProperties.getSms().getConfirmation(), saved, cancelUrl);
     }
 
     private GuestBookingResponse buildResponse(Master master, MasterServiceAssignment msa,
