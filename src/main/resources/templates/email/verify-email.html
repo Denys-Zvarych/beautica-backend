@@ -30,7 +30,8 @@
             <!-- Body text -->
             <tr><td style="color:#3D2B1A;font-size:15px;line-height:1.7;padding-bottom:28px;
                            font-family:'Nunito','Trebuchet MS',Arial,sans-serif;">
-              Введіть цей код у застосунку Beautica, щоб завершити реєстрацію.
+              <span th:unless="${notificationEmail}">Введіть цей код у застосунку Beautica, щоб завершити реєстрацію.</span>
+              <span th:if="${notificationEmail}">Введіть цей код у застосунку Beautica, щоб підтвердити email для сповіщень.</span>
             </td></tr>
 
             <!-- OTP code block -->
@@ -59,7 +60,8 @@
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
             <tr><td style="color:#9A836E;font-size:12px;line-height:1.6;
                            font-family:'Nunito','Trebuchet MS',Arial,sans-serif;">
-              Якщо ви не реєструвалися в Beautica, проігноруйте цей лист.
+              <span th:unless="${notificationEmail}">Якщо ви не реєструвалися в Beautica, проігноруйте цей лист.</span>
+              <span th:if="${notificationEmail}">Якщо ви не вказували цей email у Beautica, проігноруйте цей лист.</span>
             </td></tr>
           </table>
         </td></tr>

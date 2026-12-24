@@ -38,15 +38,14 @@ import java.util.Objects;
  * fixtures) to have every association populated up front. What WAS wasteful is fixed:
  * {@link #leadServiceName()} no longer builds the whole name list to read element 0.
  *
- * <p><b>{@link #lead()} and its twin inside {@link #items()} are DIFFERENT instances, hydrated by
- * different queries.</b> On the drain path the lead comes from {@code findAllByIdsWithGraph} and the
- * items from {@code findByAppointmentIdsWithGraph} — two statements, two sessions, both detached by
- * the time a channel sees them. So the lead row appears twice with different graphs loaded: only
- * {@link #lead()} has {@code client}, {@code master} and {@code salon} fetched, while the copy in
- * {@link #items()} carries them as uninitialised proxies. Read every recipient, note and party
- * PROPERTY off {@link #lead()}; from an item, read only service names, scalars and party
- * IDENTIFIERS. Touching {@code items().get(i).getClient().getEmail()} compiles, passes any unit test
- * built from mocks, and throws {@code LazyInitializationException} in production.
+ * <p><b>{@link #lead()} and {@link #items()} come from different queries.</b> The lead comes from
+ * {@code findAllByIdsWithGraph}, which fetches {@code client}, {@code master} and {@code salon}; the items come from
+ * {@code findByAppointmentIdsWithGraph}, which fetches none of them. On the drain path
+ * ({@code NotificationOutboxDrainWorker#dispatchAll}) an item's parties are still readable, because they are the
+ * ones the lead query already loaded — the .ics builder relies on it, and
+ * {@code MasterSelfDeletionFutureBookingsIT}'s two-service case proves it against the real database. A caller that
+ * loads the two outside that scope gets uninitialised proxies, and reading a party property off an item then throws
+ * {@code LazyInitializationException}: prefer {@link #lead()} for recipient, note and party properties.
  *
  * <p><b>Notes are deliberately absent.</b> No accessor on this type exposes {@code clientComment},
  * {@code clientCancellationNote} or {@code providerComment} — booking notes are never logged and

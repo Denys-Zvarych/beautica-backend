@@ -123,7 +123,7 @@ class NotificationEmailServiceTest {
         verify(pendingEmailRepository).save(saved.capture());
         assertThat(saved.getValue().getEmail()).isEqualTo(EMAIL);
         assertThat(saved.getValue().getExpiresAt()).isEqualTo(NOW.plus(Duration.ofMinutes(15)));
-        verify(emailNotificationService).sendVerificationEmail(EMAIL, CODE);
+        verify(emailNotificationService).sendNotificationEmailCode(EMAIL, CODE);
         assertThat(user.getEmail()).as("NTF-56: never written before verify").isNull();
         assertThat(user.isEmailVerified()).isFalse();
     }
@@ -138,7 +138,7 @@ class NotificationEmailServiceTest {
         assertThatCode(() -> service.requestCode(USER_ID, EMAIL)).doesNotThrowAnyException();
 
         verify(userRepository, never()).existsByEmailOnOtherUser(anyString(), any());
-        verify(emailNotificationService).sendVerificationEmail(EMAIL, CODE);
+        verify(emailNotificationService).sendNotificationEmailCode(EMAIL, CODE);
     }
 
     @Test
@@ -189,7 +189,7 @@ class NotificationEmailServiceTest {
                 .isInstanceOfSatisfying(ResendThrottledException.class,
                         e -> assertThat(e.getRetryAfterSeconds()).isEqualTo(51));
 
-        verify(emailNotificationService, never()).sendVerificationEmail(anyString(), anyString());
+        verify(emailNotificationService, never()).sendNotificationEmailCode(anyString(), anyString());
     }
 
     @Test

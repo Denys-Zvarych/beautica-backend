@@ -70,8 +70,8 @@
               <strong th:text="${maskedValue}">+380*****4567</strong>
             </td></tr>
 
-            <!-- Support line (AUTH-D19) -->
-            <tr><td style="color:#6A4A28;font-size:14px;line-height:1.6;padding-bottom:8px;
+            <!-- Support line (AUTH-D19); the identity notice already asks to contact support in its own row -->
+            <tr th:unless="${identityLinked or identityUnlinked}"><td style="color:#6A4A28;font-size:14px;line-height:1.6;padding-bottom:8px;
                            font-family:'Nunito','Trebuchet MS',Arial,sans-serif;">
               Якщо це не ви — зверніться в підтримку.
             </td></tr>

@@ -6,14 +6,15 @@
              serviceLabel (String — «Послуга» / «Послуги», resolved in Java),
              startsAt (String — pre-formatted),
              visitHeader (String, NULLABLE — «пт, 21 листопада, 14:00–16:30»; null for a
-                            single-service visit, which suppresses the whole row)
+                            single-service visit, which suppresses the whole row),
+             independent (Boolean — the booking has no salon; missing = the salon copy)
 
-  Sent when a salon owner removes a master and this client's future booking(s) with that master
-  were auto-declined. One entry is enqueued per VISIT (D12), so a multi-service visit renders
+  Sent when a salon owner removes a master, or a salon master or independent master deletes their
+  account, and this client's future booking(s) with that master were auto-declined. One entry is enqueued per VISIT (D12), so a multi-service visit renders
   every declined service, not just one.
 
-  Deliberately a SIBLING of email/salon-closed, not a reuse: the salon did not close, only the
-  master left it, and this copy must never say otherwise or name a replacement master (no
+  Deliberately a SIBLING of email/salon-closed, not a reuse: for a salon master the salon did not
+  close, only the master left it, and this copy must never say otherwise or name a replacement master (no
   reassignment machinery exists).
 
   Per the locked track-25 rule this template MUST NOT reference clientComment,
@@ -25,7 +26,7 @@
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>Майстра більше немає в салоні</title>
+  <title th:text="${independent == true} ? 'Майстер більше не приймає' : 'Майстра більше немає в салоні'">Майстра більше немає в салоні</title>
 </head>
 <body style="margin:0;padding:0;background-color:#E6DDD0;font-family:'Nunito','Trebuchet MS',Arial,sans-serif;">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#E6DDD0;">
@@ -48,7 +49,8 @@
             <tr><td align="center" style="padding-bottom:8px;">
               <span style="display:inline-block;background:#F0E0D6;color:#8B3A3A;
                            font-size:13px;font-weight:700;padding:6px 16px;border-radius:20px;
-                           font-family:'Nunito','Trebuchet MS',Arial,sans-serif;">
+                           font-family:'Nunito','Trebuchet MS',Arial,sans-serif;"
+                    th:text="${independent == true} ? '✕ Майстер більше не приймає' : '✕ Майстра більше немає в салоні'">
                 ✕ Майстра більше немає в салоні
               </span>
             </td></tr>
@@ -64,8 +66,9 @@
             <tr><td style="color:#3D2B1A;font-size:15px;line-height:1.7;padding-bottom:20px;
                            font-family:'Nunito','Trebuchet MS',Arial,sans-serif;">
               Вітаємо, <strong th:text="${clientName}" style="color:#0D0906;">Клієнт</strong>!
-              На жаль, майстер, який мав прийняти вас, більше не працює в цьому салоні.
-              Ваше бронювання скасовано і не буде виконано.
+              <span th:unless="${independent == true}">На жаль, майстер, який мав прийняти вас, більше не працює в цьому салоні.
+              Ваше бронювання скасовано і не буде виконано.</span>
+              <span th:if="${independent == true}">На жаль, майстер, який мав прийняти вас, більше не приймає клієнтів у Beautica. Ваше бронювання скасовано і не буде виконано.</span>
             </td></tr>
 
             <!-- Booking details table -->
@@ -116,7 +119,8 @@
 
             <!-- Suggestion -->
             <tr><td style="color:#3D2B1A;font-size:15px;line-height:1.7;padding-bottom:16px;
-                           font-family:'Nunito','Trebuchet MS',Arial,sans-serif;">
+                           font-family:'Nunito','Trebuchet MS',Arial,sans-serif;"
+                    th:text="${independent == true} ? 'Спробуйте обрати іншого майстра на Beautica.' : 'Спробуйте обрати іншого майстра в цьому салоні або на Beautica.'">
               Спробуйте обрати іншого майстра в цьому салоні або на Beautica.
             </td></tr>
           </table>

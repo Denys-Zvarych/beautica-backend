@@ -139,4 +139,28 @@ class ContactChangedEmailTest {
         assertThat(renderedHtml()).contains("Google ***")
                 .contains(SecurityNoticeExpectedCopy.EMAIL_IDENTITY_SETTINGS_POINTER);
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = ContactChangeKind.class,
+            names = {"IDENTITY_LINKED", "IDENTITY_UNLINKED"})
+    @DisplayName("an identity notice asks to contact support exactly once")
+    void should_mentionSupportOnce_when_identityNotice(ContactChangeKind kind) throws Exception {
+        service.sendContactChangedEmail("olena@beautica.test", kind, "Google o***@gmail.com", "20.12.2026 12:00");
+
+        String html = com.beautica.notification.EmailContentExpectedCopy.visible(renderedHtml());
+
+        assertThat(html.split("зверніться в підтримку", -1)).hasSize(2);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = ContactChangeKind.class,
+            names = {"IDENTITY_LINKED", "IDENTITY_UNLINKED"}, mode = org.junit.jupiter.params.provider.EnumSource.Mode.EXCLUDE)
+    @DisplayName("every other notice keeps the common support line, once")
+    void should_keepCommonSupportLine_when_otherKind(ContactChangeKind kind) throws Exception {
+        service.sendContactChangedEmail("olena@beautica.test", kind, "+380*****4567");
+
+        String html = com.beautica.notification.EmailContentExpectedCopy.visible(renderedHtml());
+
+        assertThat(html.split(java.util.regex.Pattern.quote(SecurityNoticeExpectedCopy.SUPPORT_LINE), -1)).hasSize(2);
+    }
 }
