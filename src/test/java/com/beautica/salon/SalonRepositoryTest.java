@@ -1,6 +1,5 @@
 package com.beautica.salon;
 
-import java.util.ArrayList;
 import com.beautica.AbstractDataJpaTest;
 import com.beautica.auth.Role;
 import com.beautica.TestConstants;
@@ -12,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.TestEntityManager;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
