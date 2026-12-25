@@ -1,5 +1,6 @@
 package com.beautica.salon;
 
+import java.util.ArrayList;
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.auth.JwtTokenProvider;
 import com.beautica.auth.Role;
@@ -216,6 +217,34 @@ class SalonRecreateAfterDeleteIT extends AbstractIntegrationTest {
         assertThat(List.of(userMe.path("street").asText(), userMe.path("buildingNo").asText()))
                 .as("/users/me address follows the new primary C")
                 .containsExactly("Lysenka St", "9");
+    }
+
+    @Test
+    @DisplayName("B695 — delete the main of three → /salons/mine is [second (main), third], unchanged by a later edit")
+    void should_keepSalonListOrder_when_mainSalonDeletedAndAnotherEdited() throws Exception {
+        String token = ownerToken();
+        UUID first = createSalon(token, "Order first");
+        UUID second = createSalon(token, "Order second", "Franka St", "42");
+        UUID third = createSalon(token, "Order third", "Lysenka St", "9");
+
+        deleteSalon(token, first);
+
+        assertThat(mineIds(token)).containsExactly(second, third);
+        assertThat(isPrimary(second)).isTrue();
+
+        ResponseEntity<String> edit = restTemplate.exchange("/api/v1/salons/" + second, HttpMethod.PATCH,
+                new HttpEntity<>(objectMapper.writeValueAsString(Map.of(
+                        "description", "edited", "street", "Franka St", "buildingNo", "42")), headers(token)),
+                String.class);
+        assertThat(edit.getStatusCode()).as("PATCH /salons — body: %s", edit.getBody()).isEqualTo(HttpStatus.OK);
+
+        assertThat(mineIds(token)).containsExactly(second, third);
+    }
+
+    private List<UUID> mineIds(String token) throws Exception {
+        List<UUID> ids = new ArrayList<>();
+        get("/api/v1/salons/mine", token).forEach(s -> ids.add(UUID.fromString(s.path("id").asText())));
+        return ids;
     }
 
     @Test

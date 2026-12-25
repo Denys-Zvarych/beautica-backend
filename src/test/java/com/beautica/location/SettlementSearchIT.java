@@ -240,16 +240,11 @@ class SettlementSearchIT extends AbstractIntegrationTest {
         void should_orderMajorSettlementsByName_when_queryIsAbsent() throws Exception {
             List<String> served = namesOf(getData(null));
 
-            // Compared against the DATABASE's own ordering rather than Java's String::compareTo:
-            // the sort runs in PostgreSQL under the database collation, and Java's UTF-16 code
-            // point order is a different order for Cyrillic. Asserting the Java order would pin
-            // the wrong contract and could fail on data that is correctly sorted.
-            List<String> expected = jdbcTemplate.queryForList(
-                    "SELECT c.name_uk FROM cities c JOIN oblasts o ON o.id = c.oblast_id "
-                            + "WHERE c.is_major ORDER BY c.name_uk, o.name_uk, c.id",
-                    String.class);
-
-            assertThat(served).containsExactlyElementsOf(expected);
+            // Literal on purpose: comparing with the database's default order cannot catch a missing
+            // COLLATE, because that order is code-point order (І, Ї before А) in the test image.
+            assertThat(served.subList(0, 12)).containsExactly(
+                    "Бердичів", "Біла Церква", "Бровари", "Вишневе", "Вінниця", "Дніпро",
+                    "Дрогобич", "Житомир", "Запоріжжя", "Івано-Франківськ", "Ізмаїл", "Ірпінь");
         }
 
         @Test

@@ -121,7 +121,7 @@ public interface PlatformCategoryRepository extends JpaRepository<PlatformCatego
             SELECT pc FROM PlatformCategory pc
              WHERE pc.status = com.beautica.service.entity.PlatformCategoryStatus.APPROVED
                AND pc.active = true
-             ORDER BY pc.displayName
+             ORDER BY collate(pc.displayName as `uk-x-icu`)
             """)
     List<PlatformCategory> findApprovedActive();
 
@@ -133,7 +133,7 @@ public interface PlatformCategoryRepository extends JpaRepository<PlatformCatego
     @Query("""
             SELECT pc FROM PlatformCategory pc
              WHERE pc.status = com.beautica.service.entity.PlatformCategoryStatus.APPROVED
-             ORDER BY pc.displayName
+             ORDER BY collate(pc.displayName as `uk-x-icu`)
             """)
     List<PlatformCategory> findApprovedIncludingHidden();
 

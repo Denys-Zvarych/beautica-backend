@@ -1,5 +1,6 @@
 package com.beautica.catalog.admin;
 
+import com.beautica.support.UkrainianOrder;
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.booking.dto.CreateBookingRequest;
 import com.beautica.catalog.CatalogCacheEvictor;
@@ -373,6 +374,37 @@ class InternalCatalogControllerIT extends AbstractIntegrationTest {
         assertThat(activeByName).containsExactlyInAnyOrderEntriesOf(Map.of(TYPE_A, true, TYPE_B, false));
         assertThat(unknown.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(malformed.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    @DisplayName("B695 — GET /categories is ordered by display name in the Ukrainian alphabet")
+    void should_orderCategoriesByUkrainianAlphabet_when_listed() throws Exception {
+        fixture.insertCategory(CATEGORY_2, "Яблунева категорія", "APPROVED", null,
+                Instant.parse("2020-01-01T10:00:00Z"));
+
+        ResponseEntity<String> response = call(HttpMethod.GET, BASE + "/categories", CATALOG_KEY, null, null);
+
+        assertOk(response);
+        List<String> labels = new ArrayList<>();
+        json(response).path("data").forEach(c -> labels.add(c.path("displayName").asText()));
+        assertThat(labels)
+                .contains(CATEGORY_LABEL, "Яблунева категорія")
+                .containsExactlyElementsOf(UkrainianOrder.sorted(jdbcTemplate, labels));
+    }
+
+    @Test
+    @DisplayName("B695 — GET /categories/{name}/service-types is ordered by name in the Ukrainian alphabet")
+    void should_orderTypesByUkrainianAlphabet_when_listed() throws Exception {
+        String typeC = "Атсістчистка";
+        insertType(typeC, "", "it504-type-c");
+
+        ResponseEntity<String> response =
+                call(HttpMethod.GET, BASE + "/categories/" + CATEGORY + "/service-types", CATALOG_KEY, null, null);
+
+        assertOk(response);
+        List<String> names = new ArrayList<>();
+        json(response).path("data").forEach(t -> names.add(t.path("nameUk").asText()));
+        assertThat(names).containsExactly(typeC, TYPE_A, TYPE_B);
     }
 
     // ── type rename / hide ─────────────────────────────────────────────────────

@@ -1,5 +1,6 @@
 package com.beautica.service.repository;
 
+import com.beautica.support.UkrainianOrder;
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.service.entity.ServiceType;
 import org.junit.jupiter.api.AfterEach;
@@ -29,8 +30,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * </ul>
  *
  * <p>{@link AbstractIntegrationTest#cleanDb()} does NOT truncate {@code service_types}
- * (reference / catalog data), so the V74+V75 seed is stable across classes. The single
- * inactive row this test inserts is removed in {@link #cleanInsertedRow()} so the
+ * (reference / catalog data), so the V74+V75 seed is stable across classes. A row a test
+ * inserts is removed in {@link #cleanInsertedRow()} so the
  * per-bucket counts other IT classes rely on stay intact.
  */
 @DisplayName("ServiceTypeRepository.findActiveByPlatformCategoryName — Testcontainers IT")
@@ -42,14 +43,30 @@ class ServiceTypePlatformCategoryRepositoryTest extends AbstractIntegrationTest 
     @Autowired
     private PlatformTransactionManager transactionManager;
 
-    private UUID insertedInactiveId;
+    private UUID insertedId;
 
     @AfterEach
     void cleanInsertedRow() {
-        if (insertedInactiveId != null) {
-            jdbcTemplate.update("DELETE FROM service_types WHERE id = ?", insertedInactiveId);
-            insertedInactiveId = null;
+        if (insertedId != null) {
+            jdbcTemplate.update("DELETE FROM service_types WHERE id = ?", insertedId);
+            insertedId = null;
         }
+    }
+
+    /**
+     * A valid category_id is required by the NOT NULL FK on service_types.category_id, and
+     * platform_category_name is FK-constrained to a platform_categories slug.
+     */
+    private UUID insertLashType(String nameUk, boolean active) {
+        UUID categoryId = jdbcTemplate.queryForObject(
+                "SELECT id FROM service_categories LIMIT 1", UUID.class);
+        UUID id = UUID.randomUUID();
+        jdbcTemplate.update(
+                "INSERT INTO service_types "
+                + "(id, category_id, name_uk, slug, is_active, platform_category_name) "
+                + "VALUES (?, ?, ?, ?, ?, 'LASH_EXTENSIONS')",
+                id, categoryId, nameUk, "lash-it-" + id, active);
+        return id;
     }
 
     @Test
@@ -82,14 +99,21 @@ class ServiceTypePlatformCategoryRepositoryTest extends AbstractIntegrationTest 
     @Test
     @DisplayName("orders results by name_uk ASC")
     void should_orderByNameUkAscending_when_categoryNameIsLashExtensions() {
+        // The seeded names alone sort the same by code point, so they cannot catch a missing COLLATE.
+        String geName = "Ґ тестовий тип вій";
+        insertedId = insertLashType(geName, true);
+
         List<ServiceType> result =
                 serviceTypeRepository.findActiveByPlatformCategoryName("LASH_EXTENSIONS");
 
         List<String> namesUk = result.stream().map(ServiceType::getNameUk).toList();
 
+        assertThat(namesUk.indexOf(geName))
+                .as("Ґ sorts right after Г, not after Я as in code-point order")
+                .isBetween(0, namesUk.size() - 2);
         assertThat(namesUk)
-                .as("repository ORDER BY t.nameUk ASC must produce a Ukrainian-collated ascending order")
-                .isSortedAccordingTo(String::compareTo);
+                .as("repository ORDER BY must produce a Ukrainian-collated ascending order")
+                .containsExactlyElementsOf(UkrainianOrder.sorted(jdbcTemplate, namesUk));
     }
 
     @Test
@@ -97,20 +121,7 @@ class ServiceTypePlatformCategoryRepositoryTest extends AbstractIntegrationTest 
     void should_excludeInactiveRows_when_inactiveTypeShareSlug() {
         int activeBefore = serviceTypeRepository.findActiveByPlatformCategoryName("LASH_EXTENSIONS").size();
 
-        // Insert an inactive LASH_EXTENSIONS type. A valid category_id is required by the
-        // NOT NULL FK on service_types.category_id, and platform_category_name is FK-
-        // constrained to an active platform_categories slug — reuse any seeded category.
-        UUID categoryId = jdbcTemplate.queryForObject(
-                "SELECT id FROM service_categories LIMIT 1", UUID.class);
-        insertedInactiveId = UUID.randomUUID();
-        jdbcTemplate.update(
-                "INSERT INTO service_types "
-                + "(id, category_id, name_uk, slug, is_active, platform_category_name) "
-                + "VALUES (?, ?, ?, ?, FALSE, 'LASH_EXTENSIONS')",
-                insertedInactiveId,
-                categoryId,
-                "Неактивний тип вій",
-                "lash-inactive-it-" + insertedInactiveId);
+        insertedId = insertLashType("Неактивний тип вій", false);
 
         List<ServiceType> result =
                 serviceTypeRepository.findActiveByPlatformCategoryName("LASH_EXTENSIONS");
@@ -118,7 +129,7 @@ class ServiceTypePlatformCategoryRepositoryTest extends AbstractIntegrationTest 
         assertThat(result)
                 .as("the inactive row must NOT appear — is_active = true predicate")
                 .hasSize(activeBefore)
-                .noneMatch(t -> insertedInactiveId.equals(t.getId()));
+                .noneMatch(t -> insertedId.equals(t.getId()));
     }
 
     @Test
