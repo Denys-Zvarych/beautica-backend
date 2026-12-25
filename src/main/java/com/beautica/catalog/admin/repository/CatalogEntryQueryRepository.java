@@ -29,7 +29,7 @@ public class CatalogEntryQueryRepository {
                    (SELECT COUNT(*) FROM service_types st WHERE st.platform_category_name = pc.name) AS type_count,
                    pc.icon_key
               FROM platform_categories pc
-             ORDER BY pc.display_name, pc.name
+             ORDER BY pc.display_name COLLATE "uk-x-icu", pc.name
             """;
 
     private static final String SERVICE_TYPES_SQL = """
@@ -37,7 +37,7 @@ public class CatalogEntryQueryRepository {
                    (SELECT COUNT(*) FROM service_definitions sd WHERE sd.service_type_id = st.id) AS usage_count
               FROM service_types st
              WHERE st.platform_category_name = :category
-             ORDER BY st.name_uk, st.id
+             ORDER BY st.name_uk COLLATE "uk-x-icu", st.id
             """;
 
     private static final String CATEGORY_EXISTS_SQL =

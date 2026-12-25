@@ -41,23 +41,30 @@ public interface CityRepository extends JpaRepository<City, UUID> {
      * from the user rather than page it. The full-settlement surface is Phase 326's search
      * endpoint, which owns paging and its own index.
      *
-     * <p>Backed by {@code idx_cities_oblast_city_name} (V172) —
-     * {@code (oblast_id, name_uk) WHERE settlement_type = 'CITY'}.
+     * <p>Filtered through {@code idx_cities_oblast_city_name} (V172) —
+     * {@code (oblast_id, name_uk) WHERE settlement_type = 'CITY'}. The index serves the filter only:
+     * the order is {@code COLLATE "uk-x-icu"}, sorted separately over at most 44 rows.
      *
      * <p><b>This comment previously claimed the type predicate was "a filter on the
      * already-ordered index range" of V52's {@code idx_cities_oblast_id}. It was not.</b> That
      * index has no predicate, so the filter ran ABOVE the scan, on the heap: measured on
      * Львівська (the largest oblast), <b>1 884 Rows Removed by Filter</b> to return 44 rows,
      * 54 shared buffers, 0.35–0.89 ms. V172's partial index holds only the 353 CITY rows,
-     * pre-ordered by {@code name_uk} within each oblast, taking the same query to an Index Only
-     * Scan with 0 rows filtered, 30 shared buffers and 0.18 ms — for 40 kB / 353 entries.
+     * so the filter removes 0 rows — for 40 kB / 353 entries.
      *
      * @param oblastId       surrogate PK of the parent oblast
      * @param settlementType kind of populated place to return
-     * @return matching settlements in the oblast ordered by {@code name_uk ASC}
+     * @return matching settlements in the oblast in the Ukrainian alphabet
      */
-    List<City> findByOblastIdAndSettlementTypeOrderByNameUkAsc(UUID oblastId,
-                                                               SettlementType settlementType);
+    @Query("""
+            SELECT c FROM City c
+             WHERE c.oblast.id = :oblastId
+               AND c.settlementType = :settlementType
+             ORDER BY collate(c.nameUk as `uk-x-icu`)
+            """)
+    List<City> findByOblastIdAndSettlementTypeOrderByNameUkAsc(
+            @Param("oblastId") UUID oblastId,
+            @Param("settlementType") SettlementType settlementType);
 
 
     /**
@@ -162,13 +169,13 @@ public interface CityRepository extends JpaRepository<City, UUID> {
      * cascade finder records applies: a hard cap on an alphabetical picker hides its tail from the
      * user rather than paging it.
      *
-     * <p>Backed by {@code idx_cities_major_name_uk} (V170) — {@code (name_uk) WHERE is_major}, 50
-     * entries. Measured on the fully populated table: Bitmap Index Scan on that index, 0.31 ms.
+     * <p>Filtered through {@code idx_cities_major_name_uk} (V170) — {@code (name_uk) WHERE is_major}, 50
+     * entries. The index serves the filter only; the {@code COLLATE "uk-x-icu"} sort of the 50 rows is separate.
      *
      * <p>Shares {@link SettlementSearchRow} with {@link #searchByName} so both halves of the
      * endpoint map through one projection and one DTO factory.
      *
-     * @return the 50 curated major settlements with their oblast labels, ordered by {@code name_uk}
+     * @return the 50 curated major settlements with their oblast labels, in the Ukrainian alphabet
      */
     @Query(value = """
             SELECT c.id              AS "settlementId",
@@ -179,7 +186,7 @@ public interface CityRepository extends JpaRepository<City, UUID> {
             FROM cities c
             JOIN oblasts o ON o.id = c.oblast_id
             WHERE c.is_major
-            ORDER BY c.name_uk, o.name_uk, c.id
+            ORDER BY c.name_uk COLLATE "uk-x-icu", o.name_uk COLLATE "uk-x-icu", c.id
             """, nativeQuery = true)
     List<SettlementSearchRow> findMajorSettlements();
 

@@ -68,7 +68,7 @@ import java.util.UUID;
                 // Same for idx_cities_oblast_city_name (V172):
                 // `ON cities (oblast_id, name_uk) WHERE settlement_type = 'CITY'`.
                 // It backs CityRepository#findByOblastIdAndSettlementTypeOrderByNameUkAsc
-                // — 353 entries instead of 25 698, index-only, no sort, no filter.
+                // — 353 entries instead of 25 698, no filter. The sort is separate (uk-x-icu).
         }
 )
 @Getter

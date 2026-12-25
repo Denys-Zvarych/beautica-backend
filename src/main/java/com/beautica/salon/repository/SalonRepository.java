@@ -55,7 +55,17 @@ import java.util.UUID;
  */
 public interface SalonRepository extends JpaRepository<Salon, UUID> {
 
-    List<Salon> findAllByOwnerIdAndIsActiveTrue(UUID ownerId);
+    /**
+     * The owner's active salons: main salon first, then oldest first, then id. The same three keys as
+     * {@link #findFirstByOwnerIdAndIsActiveTrueOrderByIsPrimaryDescCreatedAtAscIdAsc}, which picks the next
+     * main salon on delete, so the list does not reshuffle after a reload.
+     */
+    @Query("""
+            SELECT s FROM Salon s
+             WHERE s.owner.id = :ownerId AND s.isActive = true
+             ORDER BY s.isPrimary DESC, s.createdAt ASC, s.id ASC
+            """)
+    List<Salon> findAllByOwnerIdAndIsActiveTrue(@Param("ownerId") UUID ownerId);
 
     /**
      * Returns the IDs of all active salons owned by the given owner.
@@ -971,7 +981,7 @@ public interface SalonRepository extends JpaRepository<Salon, UUID> {
     }
 
     /**
-     * Every ACTIVE salon the owner owns, in ONE statement, ordered by name (the link-list order).
+     * Every ACTIVE salon the owner owns, in ONE statement, ordered by name in the Ukrainian alphabet (the link-list order).
      * Bounded by {@code SalonService.MAX_ACTIVE_SALONS_PER_OWNER}; backed by the V46 partial index
      * {@code idx_salons_owner_active_created}. Native since phase 378 (the revoke flag is unmapped).
      */
@@ -980,7 +990,7 @@ public interface SalonRepository extends JpaRepository<Salon, UUID> {
                    (s.booking_link_revoked_at IS NOT NULL) AS "revoked"
               FROM salons s
              WHERE s.owner_id = :ownerId AND s.is_active = true
-             ORDER BY s.name, s.id
+             ORDER BY s.name COLLATE "uk-x-icu", s.id
             """, nativeQuery = true)
     List<SalonBookingLinkRow> findBookingLinkRowsByOwnerId(@Param("ownerId") UUID ownerId);
 

@@ -87,6 +87,22 @@ class PlatformCategoryRepositoryTest extends AbstractDataJpaTest {
     }
 
     @Test
+    @DisplayName("B695 — both picker finders follow the Ukrainian alphabet (Ґ after Г, Є after Е, І and Ї after И)")
+    void should_orderByUkrainianAlphabet_when_listingApproved() {
+        List<String> alphabet = List.of("Г", "Ґ", "Е", "Є", "И", "І", "Ї", "Й");
+        for (int i = alphabet.size() - 1; i >= 0; i--) {
+            approved("LETTER_" + i, alphabet.get(i));
+        }
+
+        assertThat(repository.findApprovedActive())
+                .extracting(PlatformCategory::getDisplayName)
+                .containsExactlyElementsOf(alphabet);
+        assertThat(repository.findApprovedIncludingHidden())
+                .extracting(PlatformCategory::getDisplayName)
+                .containsExactlyElementsOf(alphabet);
+    }
+
+    @Test
     @DisplayName("excludes an APPROVED-but-inactive row")
     void should_excludeInactive_when_findApprovedActive() {
         // The entity exposes no APPROVED+inactive transition (reject() sets REJECTED),

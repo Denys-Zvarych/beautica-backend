@@ -259,6 +259,21 @@ class BookingLinkIT extends AbstractIntegrationTest {
     }
 
     @Test
+    @DisplayName("B695 — salon links are ordered by salon name in the Ukrainian alphabet")
+    void should_orderSalonLinksByUkrainianAlphabet_when_ownerHasSeveralSalons() throws Exception {
+        UUID iris = BookableMasterSeeder.insertSalon(jdbcTemplate, "Ірис");
+        UUID ownerMasterId = insertOwnerMaster(iris);
+        UUID avrora = insertSiblingSalon(ownerOf(iris), "Аврора");
+        UUID yana = insertSiblingSalon(ownerOf(iris), "Яна");
+
+        JsonNode links = mine(masterToken(ownerMasterId, Role.SALON_OWNER)).path("links");
+
+        List<String> salonIds = new ArrayList<>();
+        links.forEach(link -> salonIds.add(link.path("salonId").asText()));
+        assertThat(salonIds).containsExactly(avrora.toString(), iris.toString(), yana.toString());
+    }
+
+    @Test
     @DisplayName("salon admin → only the SALON link of the salon it is bound to, never the owner's other salon")
     void should_returnBoundSalonLinkOnly_when_salonAdmin() throws Exception {
         UUID salonId = BookableMasterSeeder.insertSalon(jdbcTemplate, "Admin Salon");

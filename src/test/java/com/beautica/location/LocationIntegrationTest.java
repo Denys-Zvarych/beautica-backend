@@ -1,5 +1,6 @@
 package com.beautica.location;
 
+import com.beautica.support.UkrainianOrder;
 import com.beautica.AbstractIntegrationTest;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -126,11 +127,14 @@ class LocationIntegrationTest extends AbstractIntegrationTest {
                         + "Phase 326's search endpoint, not this cascade.")
                 .doesNotContain("Луганська");
 
-        List<String> sorted = new ArrayList<>(names);
-        sorted.sort(String::compareTo);
         assertThat(names)
-                .as("oblasts must be returned ordered by name_uk ascending")
-                .containsExactlyElementsOf(sorted);
+                .as("oblasts must follow the Ukrainian alphabet")
+                .containsExactlyElementsOf(UkrainianOrder.sorted(jdbcTemplate, names));
+        assertThat(names)
+                .as("І sorts after З, not before А as in code-point order")
+                .containsSubsequence("Запорізька", "Івано-Франківська");
+        assertThat(names.indexOf("Івано-Франківська"))
+                .isEqualTo(names.indexOf("Запорізька") + 1);
 
         JsonNode first = data.get(0);
         assertThat(first.path("id").asText()).isNotBlank();
@@ -240,11 +244,9 @@ class LocationIntegrationTest extends AbstractIntegrationTest {
                     .isEqualTo(kyivCityId.toString());
             names.add(n.path("nameUk").asText());
         });
-        List<String> sorted = new ArrayList<>(names);
-        sorted.sort(String::compareTo);
         assertThat(names)
-                .as("districts must be returned ordered by name_uk ascending")
-                .containsExactlyElementsOf(sorted);
+                .as("districts must follow the Ukrainian alphabet")
+                .containsExactlyElementsOf(UkrainianOrder.sorted(jdbcTemplate, names));
     }
 
     @Test

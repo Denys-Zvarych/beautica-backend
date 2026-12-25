@@ -61,7 +61,7 @@ public interface ServiceTypeRepository extends JpaRepository<ServiceType, UUID>,
      * Eager-loads the category association in a single JOIN FETCH query.
      * Use for list endpoints that project category fields to avoid N+1 queries.
      */
-    @Query("SELECT t FROM ServiceType t JOIN FETCH t.category WHERE t.active = true ORDER BY t.nameUk ASC")
+    @Query("SELECT t FROM ServiceType t JOIN FETCH t.category WHERE t.active = true ORDER BY collate(t.nameUk as `uk-x-icu`)")
     List<ServiceType> findAllActiveWithCategory();
 
     /**
@@ -80,7 +80,7 @@ public interface ServiceTypeRepository extends JpaRepository<ServiceType, UUID>,
             JOIN FETCH t.category
             WHERE t.category.id = :categoryId
               AND t.active = true
-            ORDER BY t.nameUk ASC
+            ORDER BY collate(t.nameUk as `uk-x-icu`)
             """)
     List<ServiceType> findByCategoryWithCategory(@Param("categoryId") UUID categoryId);
 
@@ -134,14 +134,14 @@ public interface ServiceTypeRepository extends JpaRepository<ServiceType, UUID>,
      * {@code is_active = TRUE}; FULL since V265, B504, so hidden-inclusive admin reads use it too).
      *
      * <p>Phase doc specified "display order" but no {@code display_order} column
-     * exists on {@code service_types} — ordering falls back to {@code nameUk ASC},
-     * consistent with every other active-type finder in this repository.
+     * exists on {@code service_types} — ordering falls back to {@code nameUk}
+     * in the Ukrainian alphabet ({@code COLLATE "uk-x-icu"}).
      */
     @Query("""
             SELECT t FROM ServiceType t
             WHERE t.platformCategoryName = :categoryName
               AND t.active = true
-            ORDER BY t.nameUk ASC
+            ORDER BY collate(t.nameUk as `uk-x-icu`)
             """)
     List<ServiceType> findActiveByPlatformCategoryName(@Param("categoryName") String categoryName);
 
