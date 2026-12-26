@@ -4,6 +4,9 @@ A Railway cron service built from this directory. Once a day it runs `pg_dump`, 
 `age` (public recipient only) and `PUT`s it to a dedicated R2 bucket. It runs to completion and exits.
 Design and decisions: `docs/backend-phases/phase-366-db-backup-restore.md`.
 
+Railway settings are set by hand in the dashboard (Railway reads no file from this repo): Dockerfile build, root directory
+`ops/db-backup`, Cron Schedule `0 2 * * *` (UTC), Restart Policy `Never`.
+
 ```
 pg_dump --format=custom  ->  pg_restore --list (must list flyway_schema_history data)  ->  age -r  ->  PUT daily/ (+ weekly/)
 ```
