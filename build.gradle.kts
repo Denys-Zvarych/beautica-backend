@@ -30,6 +30,15 @@ repositories {
 // newest 11.x on Maven Central; Boot dependency management is kept.
 extra["flyway.version"] = "11.20.3"
 
+// CVE patch overrides on the Boot 3.4.5 line (managed: Tomcat 10.1.40, Jackson 2.18.3, pgjdbc 42.7.5).
+// Delete all three with the Boot upgrade, once its BOM manages versions at least this new.
+// Tomcat: multipart DoS (CVE-2025-48988, CVE-2025-61795) and chunked smuggling (CVE-2026-24880).
+extra["tomcat.version"] = "10.1.62"
+// Jackson: quadratic number check on long numeric strings (CVE-2026-89407).
+extra["jackson-bom.version"] = "2.18.11"
+// pgjdbc: CVE-2026-42198.
+extra["postgresql.version"] = "42.7.15"
+
 // Override Spring Boot BOM's Testcontainers 1.19.8 with 1.20.4.
 // Reason: docker-java 3.3.6 (TC 1.19.8) negotiates Docker API version 1.32,
 // which Docker Engine 25+ rejects (minimum supported is 1.40).
