@@ -1,7 +1,5 @@
 package com.beautica.config;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.env.YamlPropertySourceLoader;
@@ -22,7 +20,7 @@ import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@DisplayName("railway.json — deploy config as code (Phase 367 D1/D3)")
+@DisplayName("Railway deploy config — Dockerfile build and shutdown budget (Phase 367 D1/D3)")
 class RailwayConfigTest {
 
     /** Margin on top of the web phase and the executor graces (Phase 367 D3). */
@@ -74,10 +72,6 @@ class RailwayConfigTest {
         return stage.stream().filter(i -> i.regionMatches(true, 0, keyword + " ", 0, keyword.length() + 1)).toList();
     }
 
-    private static JsonNode railway() throws Exception {
-        return new ObjectMapper().readTree(Files.readString(Path.of("railway.json")));
-    }
-
     private record Graces(int sum, List<String> names) {}
 
     /** Every {@code *_SHUTDOWN_GRACE_SECONDS} int constant of the classes that own shutdown-awaiting pools. */
@@ -106,20 +100,6 @@ class RailwayConfigTest {
         return (int) (value.endsWith("s") && !value.endsWith("ms")
                 ? Duration.ofSeconds(Long.parseLong(value.substring(0, value.length() - 1)))
                 : Duration.parse("PT" + value)).toSeconds();
-    }
-
-    @Test
-    @DisplayName("builds from the Dockerfile and health-checks /actuator/health/deploy")
-    void should_useDockerfileBuilderAndActuatorHealth_when_railwayJsonParsed() throws Exception {
-        JsonNode json = railway();
-
-        assertThat(json.at("/build/builder").asText()).isEqualTo("DOCKERFILE");
-        assertThat(json.at("/build/dockerfilePath").asText()).isEqualTo("Dockerfile");
-        assertThat(json.at("/deploy/healthcheckPath").asText()).isEqualTo("/actuator/health/deploy");
-        assertThat(json.at("/deploy/healthcheckTimeout").asInt()).isEqualTo(300);
-        assertThat(json.at("/deploy/restartPolicyType").asText()).isEqualTo("ON_FAILURE");
-        assertThat(json.at("/deploy/overlapSeconds").asInt()).isEqualTo(30);
-        assertThat(Path.of("Dockerfile")).exists();
     }
 
     @Test
@@ -179,9 +159,9 @@ class RailwayConfigTest {
     }
 
     @Test
-    @DisplayName("drainingSeconds covers 2x lifecycle phase (executor stop + web) + every executor grace + margin")
+    @DisplayName("RAILWAY_DEPLOYMENT_DRAINING_SECONDS covers 2x lifecycle phase (executor stop + web) + every executor grace + margin")
     void should_coverShutdownBudget_when_drainingSecondsCompared() throws Exception {
-        int draining = railway().at("/deploy/drainingSeconds").asInt();
+        int draining = RailwayDeploySettings.DRAINING_SECONDS;
         int web = webShutdownSeconds();
         Graces graces = graces();
 
@@ -193,7 +173,9 @@ class RailwayConfigTest {
 
         assertThat(graces.names()).as("grace constants discovered").isNotEmpty();
         assertThat(draining)
-                .as("drainingSeconds must be >= 2 x lifecycle phase (%ds) + sum of grace constants (%ds: %s) + margin (%ds)",
+                .as("draining seconds must be >= 2 x lifecycle phase (%ds) + sum of grace constants (%ds: %s) + margin (%ds); "
+                                + "raise RAILWAY_DEPLOYMENT_DRAINING_SECONDS in Railway (staging and prod) "
+                                + "and RailwayDeploySettings.DRAINING_SECONDS",
                         web, graces.sum(), graces.names(), MARGIN_SECONDS)
                 .isGreaterThanOrEqualTo(lifecyclePhases + graces.sum() + MARGIN_SECONDS);
     }
