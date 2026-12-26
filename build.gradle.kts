@@ -167,7 +167,7 @@ tasks.withType<Test> {
     // Repo files read by source-guard tests (RailwayConfigTest, GracefulShutdownConfigTest, ci/*,
     // PostgresImagePinConsistencyTest) are not on the test classpath, so without these inputs a change
     // to only one of them leaves `test` UP-TO-DATE / FROM-CACHE and replays a stale green.
-    inputs.files("Dockerfile", "railway.json", "gradle/wrapper/gradle-wrapper.properties")
+    inputs.files("Dockerfile", "gradle/wrapper/gradle-wrapper.properties")
         .withPropertyName("deployConfigFiles")
         .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(

@@ -17,7 +17,7 @@ sentry:
   traces-sample-rate: 0.05
 
 spring:
-  # Phase 367 D3: pair with railway.json drainingSeconds (= this + sum of executor graces + margin; RailwayConfigTest).
+  # Phase 367 D3: pair with Railway RAILWAY_DEPLOYMENT_DRAINING_SECONDS (= this + sum of executor graces + margin; RailwayConfigTest).
   lifecycle:
     timeout-per-shutdown-phase: 20s
 
