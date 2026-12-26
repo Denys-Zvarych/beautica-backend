@@ -43,7 +43,7 @@ public interface OblastRepository extends JpaRepository<Oblast, UUID> {
      * resolves to a 353-entry partial-index probe per oblast, not a scan of 25 698 rows.
      *
      * @param settlementType the settlement kind an oblast must contain to be offered
-     * @return matching oblasts ordered by {@code name_uk ASC}
+     * @return matching oblasts in the Ukrainian alphabet ({@code COLLATE "uk-x-icu"})
      */
     @Query("""
             SELECT o FROM Oblast o
@@ -51,7 +51,7 @@ public interface OblastRepository extends JpaRepository<Oblast, UUID> {
                 SELECT 1 FROM City c
                  WHERE c.oblast = o
                    AND c.settlementType = :settlementType)
-            ORDER BY o.nameUk ASC
+            ORDER BY collate(o.nameUk as `uk-x-icu`)
             """)
     List<Oblast> findWithSettlementTypeOrderByNameUkAsc(
             @Param("settlementType") SettlementType settlementType);

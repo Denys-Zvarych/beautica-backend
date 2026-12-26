@@ -1,6 +1,9 @@
 package com.beautica.auth;
 
 import com.beautica.auth.dto.VerifyPasswordResetOtpRequest;
+import com.beautica.auth.phoneotp.PhoneOtpPurpose;
+import com.beautica.auth.phoneotp.PhoneOtpService;
+import com.beautica.auth.phoneotp.PhoneOtpStoreUnavailableException;
 import com.beautica.common.exception.VerificationException;
 import com.beautica.config.PasswordResetOtpPolicyConfig;
 import com.beautica.user.PasswordResetTicket;
@@ -69,7 +72,7 @@ class PasswordResetOtpProcessorTest {
 
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder(4);
     @Mock
-    private com.beautica.auth.phoneotp.PhoneOtpService phoneOtpService;
+    private PhoneOtpService phoneOtpService;
 
     private PasswordResetOtpProcessor processor;
 
@@ -412,7 +415,7 @@ class PasswordResetOtpProcessorTest {
     void should_mintTicket_when_smsCodeMatchesForPhoneOnlyAccount() {
         var userId = UUID.randomUUID();
         when(userRepository.findByVerifiedPhoneForUpdate(PHONE)).thenReturn(Optional.of(phoneOnlyUser(userId)));
-        when(phoneOtpService.consumeCode(PHONE, "123456", com.beautica.auth.phoneotp.PhoneOtpPurpose.PASSWORD_RESET))
+        when(phoneOtpService.consumeCode(PHONE, "123456", PhoneOtpPurpose.PASSWORD_RESET))
                 .thenReturn(true);
         when(tokenGenerator.generateToken()).thenReturn(RAW_TICKET);
         when(tokenGenerator.hash(RAW_TICKET)).thenReturn(HASHED_TICKET);
@@ -427,7 +430,7 @@ class PasswordResetOtpProcessorTest {
     @DisplayName("B516: phone identifier, wrong SMS code -> INVALID_CODE, no ticket")
     void should_throwInvalidCode_when_smsCodeWrong() {
         when(userRepository.findByVerifiedPhoneForUpdate(PHONE)).thenReturn(Optional.of(phoneOnlyUser(UUID.randomUUID())));
-        when(phoneOtpService.consumeCode(PHONE, "000000", com.beautica.auth.phoneotp.PhoneOtpPurpose.PASSWORD_RESET))
+        when(phoneOtpService.consumeCode(PHONE, "000000", PhoneOtpPurpose.PASSWORD_RESET))
                 .thenReturn(false);
 
         assertThatThrownBy(() -> processor.verifyAndIssueTicket(
@@ -478,7 +481,7 @@ class PasswordResetOtpProcessorTest {
         User user = phoneOnlyUser(UUID.randomUUID());
         user.setPasswordResetFailedTotal((short) (CUMULATIVE_THRESHOLD - 1));
         when(userRepository.findByVerifiedPhoneForUpdate(PHONE)).thenReturn(Optional.of(user));
-        when(phoneOtpService.consumeCode(PHONE, "000000", com.beautica.auth.phoneotp.PhoneOtpPurpose.PASSWORD_RESET))
+        when(phoneOtpService.consumeCode(PHONE, "000000", PhoneOtpPurpose.PASSWORD_RESET))
                 .thenReturn(false);
 
         assertThatThrownBy(() -> processor.verifyAndIssueTicket(new VerifyPasswordResetOtpRequest(null, "000000", PHONE)))
@@ -510,7 +513,7 @@ class PasswordResetOtpProcessorTest {
         User user = phoneOnlyUser(UUID.randomUUID());
         user.setPasswordResetFailedTotal((short) 3);
         when(userRepository.findByVerifiedPhoneForUpdate(PHONE)).thenReturn(Optional.of(user));
-        when(phoneOtpService.consumeCode(PHONE, "123456", com.beautica.auth.phoneotp.PhoneOtpPurpose.PASSWORD_RESET))
+        when(phoneOtpService.consumeCode(PHONE, "123456", PhoneOtpPurpose.PASSWORD_RESET))
                 .thenReturn(true);
         when(tokenGenerator.generateToken()).thenReturn(RAW_TICKET);
         when(tokenGenerator.hash(RAW_TICKET)).thenReturn(HASHED_TICKET);
@@ -519,5 +522,23 @@ class PasswordResetOtpProcessorTest {
 
         assertThat(user.getPasswordResetFailedTotal()).isZero();
         assertThat(user.getPasswordResetLockedUntil()).isNull();
+    }
+
+    @Test
+    @DisplayName("should_returnInvalidCodeDecoyWithoutCounting_when_storeUnavailableOnSmsResetVerify (AUTH-96/S2)")
+    void should_answerInvalidCode_when_consumeCodeStoreUnavailable() {
+        User user = phoneOnlyUser(UUID.randomUUID());
+        user.setPasswordResetFailedTotal((short) 3);
+        when(userRepository.findByVerifiedPhoneForUpdate(PHONE)).thenReturn(Optional.of(user));
+        when(phoneOtpService.consumeCode(PHONE, "123456", PhoneOtpPurpose.PASSWORD_RESET))
+                .thenThrow(new PhoneOtpStoreUnavailableException());
+
+        assertThatThrownBy(() -> processor.verifyAndIssueTicket(new VerifyPasswordResetOtpRequest(null, "123456", PHONE)))
+                .isInstanceOfSatisfying(VerificationException.class,
+                        e -> assertThat(e.getCode()).isEqualTo(VerificationException.Code.INVALID_CODE));
+
+        assertThat(user.getPasswordResetFailedTotal()).isEqualTo((short) 3);
+        assertThat(user.getPasswordResetLockedUntil()).isNull();
+        verify(passwordResetTicketRepository, never()).save(any());
     }
 }

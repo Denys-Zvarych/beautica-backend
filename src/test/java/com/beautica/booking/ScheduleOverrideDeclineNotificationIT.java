@@ -205,7 +205,7 @@ class ScheduleOverrideDeclineNotificationIT extends AbstractWalkInBookingSmsIT {
 
         assertThat(put.getStatusCode()).as("override body=%s", put.getBody()).isEqualTo(HttpStatus.OK);
         String text = sentText();
-        assertThat(text).isEqualTo(expectedBody(startsAt) + "\n\nДеталі або записатись знову " + guest.cancelUrl());
+        assertThat(text).isEqualTo(expectedBody(startsAt) + GuestMessageExpectedCopy.DETAILS_PARAGRAPH_PREFIX + guest.cancelUrl());
         assertThat(guest.cancelUrl()).contains("/c/");
         assertThat(sentTurbosmsPayload().path("recipients").get(0).asText()).isEqualTo(LINK_PHONE);
     }
@@ -419,7 +419,7 @@ class ScheduleOverrideDeclineNotificationIT extends AbstractWalkInBookingSmsIT {
         assertThat(put.getStatusCode()).as("override body=%s", put.getBody()).isEqualTo(HttpStatus.OK);
         org.mockito.ArgumentCaptor<String> text = org.mockito.ArgumentCaptor.forClass(String.class);
         verify(telegramMessenger).sendWaiting(eq(LINKED_CHAT), text.capture());
-        assertThat(text.getValue()).isEqualTo(expectedBody(startsAt) + "\n\nДеталі або записатись знову "
+        assertThat(text.getValue()).isEqualTo(expectedBody(startsAt) + GuestMessageExpectedCopy.DETAILS_PARAGRAPH_PREFIX
                 + guest.cancelUrl());
         TURBOSMS.verify(0, postRequestedFor(urlEqualTo(TURBOSMS_PATH)));
     }

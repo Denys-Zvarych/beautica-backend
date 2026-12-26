@@ -5,11 +5,13 @@ import com.beautica.config.appcheck.AppCheckProperties;
 import com.beautica.booking.closure.ClosureReminderProperties;
 import com.beautica.booking.crypto.GuestCancelTokenCipherProperties;
 import com.beautica.booking.retention.GuestPiiRetentionProperties;
+import com.beautica.common.observability.DbLatencyMonitorProperties;
 import com.beautica.common.observability.ExternalCallSentryLimitProperties;
 import com.beautica.moderation.config.ModerationActionLinkProperties;
 import com.beautica.moderation.config.ModerationProperties;
 import com.beautica.clientnote.crypto.ClientNoteCipherProperties;
 import com.beautica.notification.crypto.OutboxCipherProperties;
+import com.beautica.notification.service.OutboxBacklogMonitorProperties;
 import com.beautica.review.config.ClientRatingProperties;
 import com.beautica.review.invite.config.ReviewInviteProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -49,12 +51,15 @@ import org.springframework.context.annotation.Configuration;
         CloudflareCdnProperties.class,
         ClientVersionProperties.class,
         ExternalCallSentryLimitProperties.class,
+        DbLatencyMonitorProperties.class,
         AuthConsentProperties.class,
         AppCheckProperties.class,
         InviteSmsPolicyConfig.class,
         AuthLimitsProperties.class,
         CatalogIconProperties.class,
-        ClientRatingProperties.class
+        ClientRatingProperties.class,
+        OutboxBacklogMonitorProperties.class,
+        SocialAuthProperties.class
 })
 public class AppConfigProperties {
 }

@@ -10,14 +10,17 @@ import com.beautica.auth.dto.ResendVerificationRequest;
 import com.beautica.auth.dto.SelfRegistrationRole;
 import com.beautica.auth.dto.VerifyEmailRequest;
 import com.beautica.common.exception.BusinessException;
+import com.beautica.common.exception.SocialAuthException;
 import com.beautica.common.exception.EmailAlreadyRegisteredException;
 import com.beautica.common.exception.EmailNotVerifiedException;
+import com.beautica.common.exception.InvalidCredentialsException;
 import com.beautica.common.exception.ResendThrottledException;
 import com.beautica.common.exception.VerificationException;
 import com.beautica.common.util.UaMobilePhone;
 import com.beautica.config.VerificationPolicyConfig;
 import com.beautica.master.service.MasterService;
 import com.beautica.notification.service.EmailNotificationService;
+import com.beautica.user.RefreshToken;
 import com.beautica.user.RefreshTokenRepository;
 import com.beautica.user.User;
 import com.beautica.user.UserRepository;
@@ -28,6 +31,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.http.HttpStatus;
+import org.springframework.lang.Nullable;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -369,8 +373,43 @@ public class AuthService {
      *
      * @param clientKey the client key of AUTH-D27 (e): an IPv6 client's /64, an IPv4 address as is
      */
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public AuthResponse login(LoginRequest request, String clientKey) {
+        VerifiedCredentials verified = verifyCredentials(request, clientKey, null);
+        loginFailureLimiter.reset(verified.lockKey(), clientKey);
+        return writeTx.execute(status -> buildAuthResponse(verified.user()));
+    }
+
+    /**
+     * The account a successful {@link #login} credential check names, plus the lockout key it was counted under.
+     * Never logged: it carries the entity.
+     */
+    public record VerifiedCredentials(User user, String lockKey, String passwordHash) {
+        @Override
+        public String toString() {
+            return "VerifiedCredentials[]";
+        }
+    }
+
+    /**
+     * The AUTH-08 credential check shared by {@link #login} and social link-login (B672 D5): locked pair, dummy-hash
+     * timing, wrong password, inactive account and legacy unverified account — every refusal is the same 401 (except
+     * the documented 403 for a legacy account) and counts toward the same {@link LoginFailureLimiter}. Issues no
+     * tokens and does NOT reset the lockout: the caller does that once it has accepted the account. Deliberately NOT
+     * transactional itself — it joins the caller's transaction if there is one (link-login's, with
+     * {@code noRollbackFor InvalidCredentialsException}) and runs bare under {@link #login} (BCrypt holds no
+     * connection).
+     *
+     * <p>An account with NO password (AUTH-107, D7) is compared against the dummy hash, so it costs the same BCrypt
+     * time as a wrong password, and always fails — even for the password that happens to equal the dummy's.
+     *
+     * @param requiredUserId when non-null, a correct password of ANY OTHER account is treated exactly as a wrong
+     *                       password (counted, same 401) — link-login's matched-user binding (D5 step 3)
+     * @throws InvalidCredentialsException 401
+     * @throws SocialAuthException         409 {@code PASSWORD_NOT_SET}: {@code requiredUserId} is this active account and
+     *                                     it has no password
+     * @throws EmailNotVerifiedException   403, legacy account with neither verified phone nor confirmed email
+     */
+    public VerifiedCredentials verifyCredentials(LoginRequest request, String clientKey, UUID requiredUserId) {
         String key = lockKey(request.loginIdentifier().strip());
         if (loginFailureLimiter.isLocked(key, clientKey)) {
             // AUTH-08: a locked reply costs the same BCrypt time as any other 401, so its speed is no oracle.
@@ -385,7 +424,16 @@ public class AuthService {
             passwordEncoder.matches(request.password(), DUMMY_PASSWORD_HASH);
             throw invalidCredentials();
         }
-        if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+        boolean hasPassword = user.hasPassword();
+        // B687 (D9): link-login's ticket already proved the email or phone, so its holder may learn there is no password
+        // to check (no BCrypt, no AUTH-08 failure). Public login never passes requiredUserId and keeps the 401.
+        if (!hasPassword && user.getId().equals(requiredUserId) && user.isActive()) {
+            throw new SocialAuthException(SocialAuthException.Code.PASSWORD_NOT_SET);
+        }
+        boolean matches = passwordEncoder.matches(request.password(),
+                hasPassword ? user.getPasswordHash() : DUMMY_PASSWORD_HASH);
+        boolean boundAccount = requiredUserId == null || requiredUserId.equals(user.getId());
+        if (!hasPassword || !matches || !boundAccount) {
             loginFailureLimiter.recordFailure(key, clientKey);
             throw invalidCredentials();
         }
@@ -402,9 +450,12 @@ public class AuthService {
         if (!user.hasVerifiedIdentity()) {
             throw new EmailNotVerifiedException(user.getEmail());
         }
+        return new VerifiedCredentials(user, key, user.getPasswordHash());
+    }
 
-        loginFailureLimiter.reset(key, clientKey);
-        return writeTx.execute(status -> buildAuthResponse(user));
+    /** Clears the AUTH-08 lockout of a pair the caller has accepted (link-login, after {@link #verifyCredentials}). */
+    public void resetLoginFailures(String lockKey, String clientKey) {
+        loginFailureLimiter.reset(lockKey, clientKey);
     }
 
     /**
@@ -429,7 +480,7 @@ public class AuthService {
     }
 
     private static BusinessException invalidCredentials() {
-        return new BusinessException(HttpStatus.UNAUTHORIZED, "Invalid email or password");
+        return new InvalidCredentialsException();
     }
 
     @Transactional
@@ -438,28 +489,21 @@ public class AuthService {
                 .orElseThrow(() -> new BusinessException(HttpStatus.UNAUTHORIZED, "Refresh token not found"));
 
         if (storedToken.isRevoked()) {
-            // Reuse detection: an already-revoked refresh token being presented again means
-            // this rotation chain has been compromised — either the token was stolen and both
-            // the legitimate holder and an attacker have rotated from it, or it is a straight
-            // replay after the legitimate holder already rotated. Either way, a single-token
-            // revoke is not enough: the attacker may be holding a later, still-valid token from
-            // the same chain. Revoke every token in the family so the whole chain is dead.
-            //
-            // Must commit independently of this method's own transaction: refresh() is
-            // @Transactional with default rollback rules, and the very next line throws a
-            // BusinessException (a RuntimeException) to return the 401. That marks THIS
-            // transaction rollback-only, so if the revoke ran inside it, Spring's
-            // TransactionInterceptor would roll the bulk UPDATE back before commit — the
-            // caller still gets a 401, but every sibling token in the family silently
-            // survives (including one an attacker may have already rotated to), making the
-            // whole feature a no-op. Deliberately NOT `noRollbackFor = BusinessException.class`
-            // on refresh(): that would also spare rollback for any OTHER BusinessException
-            // thrown later in this method (expired token, inactive/unverified user), which
-            // is a correctness hazard unrelated to reuse detection. A dedicated REQUIRES_NEW
-            // method scopes the no-rollback behaviour to exactly this one statement. Called
-            // via `self` — see the field javadoc for why the proxy indirection is required.
-            self.revokeFamilyIndependently(storedToken.getFamilyId());
-            throw new BusinessException(HttpStatus.UNAUTHORIZED, "Refresh token has been revoked");
+            throw reuseDetected(storedToken);
+        }
+
+        // S6 (D11): serialise with unlink / reset-password / logout / account deletion, which all take the users row
+        // lock before deleting refresh tokens (lock order: users, then refresh_tokens). Without it a refresh racing a
+        // session end inserts a refresh token the end's deleteByUserId never saw.
+        var user = userRepository.findByIdForUpdate(storedToken.getUserId())
+                .orElseThrow(() -> new BusinessException(HttpStatus.UNAUTHORIZED, "User not found"));
+        // Re-read the token under PESSIMISTIC_WRITE with fresh state: a session end that ran first deleted it.
+        if (!refreshTokenRepository.refreshForUpdate(storedToken)) {
+            throw new BusinessException(HttpStatus.UNAUTHORIZED, "Refresh token not found");
+        }
+        if (storedToken.isRevoked()) {
+            // A concurrent refresh of the same token won the race: it is now a re-presented rotated token (AUTH-09).
+            throw reuseDetected(storedToken);
         }
 
         if (storedToken.getExpiresAt().isBefore(clock.instant())) {
@@ -468,9 +512,6 @@ public class AuthService {
 
         storedToken.revoke();
         refreshTokenRepository.save(storedToken);
-
-        var user = userRepository.findById(storedToken.getUserId())
-                .orElseThrow(() -> new BusinessException(HttpStatus.UNAUTHORIZED, "User not found"));
 
         if (!user.isActive()) {
             throw new BusinessException(HttpStatus.UNAUTHORIZED, "Refresh token not found");
@@ -482,9 +523,35 @@ public class AuthService {
         }
 
         // The replacement token inherits this chain's familyId — see
-        // AuthResponseBuilder#buildAuthResponse(User, UUID) — so reuse detection above can
+        // AuthResponseBuilder#buildAuthResponse(User, UUID) — so reuse detection can
         // trace and revoke the whole chain, not just whichever single token gets replayed.
         return authResponseBuilder.buildAuthResponse(user, storedToken.getFamilyId());
+    }
+
+    /** AUTH-09 reuse detection: revokes the whole family in its own transaction, then yields the 401 to throw. */
+    private BusinessException reuseDetected(RefreshToken storedToken) {
+        // Reuse detection: an already-revoked refresh token being presented again means
+        // this rotation chain has been compromised — either the token was stolen and both
+        // the legitimate holder and an attacker have rotated from it, or it is a straight
+        // replay after the legitimate holder already rotated. Either way, a single-token
+        // revoke is not enough: the attacker may be holding a later, still-valid token from
+        // the same chain. Revoke every token in the family so the whole chain is dead.
+        //
+        // Must commit independently of this method's own transaction: refresh() is
+        // @Transactional with default rollback rules, and the very next line throws a
+        // BusinessException (a RuntimeException) to return the 401. That marks THIS
+        // transaction rollback-only, so if the revoke ran inside it, Spring's
+        // TransactionInterceptor would roll the bulk UPDATE back before commit — the
+        // caller still gets a 401, but every sibling token in the family silently
+        // survives (including one an attacker may have already rotated to), making the
+        // whole feature a no-op. Deliberately NOT `noRollbackFor = BusinessException.class`
+        // on refresh(): that would also spare rollback for any OTHER BusinessException
+        // thrown later in this method (expired token, inactive/unverified user), which
+        // is a correctness hazard unrelated to reuse detection. A dedicated REQUIRES_NEW
+        // method scopes the no-rollback behaviour to exactly this one statement. Called
+        // via `self` — see the field javadoc for why the proxy indirection is required.
+        self.revokeFamilyIndependently(storedToken.getFamilyId());
+        return new BusinessException(HttpStatus.UNAUTHORIZED, "Refresh token has been revoked");
     }
 
     /**
@@ -593,22 +660,26 @@ public class AuthService {
     }
 
     /**
-     * Logs a user out: revokes every refresh token for the user, and denylists the
-     * {@code jti} of the access token used to authenticate this logout request so it
-     * cannot be replayed for the remainder of its TTL. Access tokens are otherwise
-     * stateless JWTs verified purely by signature + expiry — see
-     * {@link AccessTokenDenylist} for why that previously left a compromised or
-     * just-logged-out access token fully usable until it naturally expired.
+     * B687 (D11, AUTH-10) — ends ONE device's session: the refresh token is the credential (RFC 7009 style), the bearer
+     * optional. Every token of the presented token's family is deleted, even when it was already rotated or has
+     * expired (possession of any link of the chain is proof); never {@code /auth/refresh}'s reuse detection. An unknown
+     * token changes nothing, the bearer included. Lock order: {@code users} row, then {@code refresh_tokens}.
      *
-     * @param accessToken the raw Bearer token from the logout request, or {@code null}
-     *                     if it could not be extracted (defensive only — the endpoint
-     *                     requires authentication, so this is not expected in
-     *                     practice). When {@code null} or unparseable, only the
-     *                     refresh-token revocation takes effect.
+     * @param callerId    the authenticated caller, or null when the call carried no usable bearer
+     * @param accessToken the bearer sent with the call, or null; denylisted only when the refresh token was found
      */
     @Transactional
-    public void logout(UUID userId, String accessToken) {
-        refreshTokenRepository.deleteByUserId(userId);
+    public void logout(String refreshToken, @Nullable UUID callerId, @Nullable String accessToken) {
+        var stored = refreshTokenRepository.findByToken(tokenGenerator.hash(refreshToken));
+        if (stored.isEmpty()) {
+            return;
+        }
+        RefreshToken token = stored.get();
+        userRepository.findByIdForUpdate(token.getUserId());
+        refreshTokenRepository.deleteByFamilyId(token.getFamilyId());
+        if (callerId != null && !callerId.equals(token.getUserId())) {
+            log.warn("logout_foreign_refresh_token");
+        }
         denylistAccessToken(accessToken);
     }
 
@@ -621,8 +692,7 @@ public class AuthService {
      * responsible for their own refresh-token cleanup (a hard-deleted user's {@code
      * refresh_tokens} rows are removed by {@code ON DELETE CASCADE} instead).
      *
-     * <p>No-op for a {@code null} token (defensive only — every caller's endpoint requires
-     * authentication) and swallows an unparseable one at {@code DEBUG}, exactly as {@link #logout}
+     * <p>No-op for a {@code null} token (logout may be called without a bearer) and swallows an unparseable one at {@code DEBUG}, exactly as {@link #logout}
      * always has: a token that cannot be parsed cannot be replayed as itself either.
      */
     public void denylistAccessToken(String accessToken) {

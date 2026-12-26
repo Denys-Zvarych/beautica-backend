@@ -23,7 +23,8 @@ import org.springframework.stereotype.Component;
  * connection stalled the pool). No {@code @Transactional} here on purpose.
  *
  * <p>A bookkeeping failure (that pool busy past its 1 s wait, a statement timeout) fails CLOSED: no reservation = no
- * compare = the generic wrong-code answer. Logged by exception class only, never the phone or the code.
+ * compare; the verify answers 503 (AUTH-96), never the wrong-code answer. Logged by exception class only, never the
+ * phone or the code.
  */
 @Component
 public class PhoneOtpAttemptRecorder {
@@ -75,17 +76,27 @@ public class PhoneOtpAttemptRecorder {
                 .register(meterRegistry);
     }
 
+    /** Outcome of {@link #reserveAttempt} (AUTH-96). */
+    public enum Reservation {
+        /** One compare was reserved. */
+        RESERVED,
+        /** The code is used, capped or gone (0 rows updated). */
+        REFUSED,
+        /** The reservation could not be written (pool wait, statement timeout, connection failure). */
+        UNAVAILABLE
+    }
+
     /**
      * @param cap the per-code compare ceiling ({@link PhoneOtp#MAX_VERIFY_ATTEMPTS} by default)
-     * @return {@code true} when one compare was reserved; {@code false} when the code is used, capped or gone, or the
-     *         reservation could not be written
+     * @return {@link Reservation#RESERVED} when one compare was reserved; {@link Reservation#REFUSED} when the code is
+     *         used, capped or gone; {@link Reservation#UNAVAILABLE} when the reservation could not be written
      */
-    public boolean reserveAttempt(Long otpId, int cap) {
+    public Reservation reserveAttempt(Long otpId, int cap) {
         try {
-            return jdbc.update(RESERVE_SQL, otpId, cap) == 1;
+            return jdbc.update(RESERVE_SQL, otpId, cap) == 1 ? Reservation.RESERVED : Reservation.REFUSED;
         } catch (DataAccessException e) {
             log.warn("OTP attempt reservation failed: {}", e.getClass().getSimpleName());
-            return false;
+            return Reservation.UNAVAILABLE;
         }
     }
 

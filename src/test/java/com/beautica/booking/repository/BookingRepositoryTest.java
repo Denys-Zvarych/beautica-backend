@@ -1363,8 +1363,8 @@ class BookingRepositoryTest extends AbstractDataJpaTest {
     }
 
     @Test
-    @DisplayName("should_returnWholeVisitWithServiceTypeFetched_when_bookingBelongsToVisit")
-    void should_returnWholeVisitWithServiceTypeFetched_when_bookingBelongsToVisit() {
+    @DisplayName("should_returnWholeVisitWithHeaderFetched_when_bookingBelongsToVisit")
+    void should_returnWholeVisitWithHeaderFetched_when_bookingBelongsToVisit() {
         Appointment visit = Appointment.staffAppointment(null, "Олена", "Коваль", "+380501234567",
                 master.getUser().getId());
         em.persist(visit);
@@ -1380,10 +1380,14 @@ class BookingRepositoryTest extends AbstractDataJpaTest {
         assertThat(rows).extracting(Booking::getId)
                 .containsExactlyInAnyOrder(lead.getId(), second.getId())
                 .doesNotContain(unrelated.getId());
-        assertThat(rows).allSatisfy(row -> assertThat(
-                Hibernate.isInitialized(row.getMasterService().getServiceDefinition().getServiceType()))
-                .as("walk-in names read sd.serviceType: fetched in the same statement, no lazy load")
-                .isTrue());
+        assertThat(rows).allSatisfy(row -> {
+            assertThat(Hibernate.isInitialized(row.getAppointment()))
+                    .as("the link is built from the visit header: fetched in the same statement")
+                    .isTrue();
+            assertThat(Hibernate.isInitialized(row.getMasterService()))
+                    .as("the details text reads no service: not fetched")
+                    .isFalse();
+        });
     }
 
     @Test
@@ -1398,5 +1402,6 @@ class BookingRepositoryTest extends AbstractDataJpaTest {
         List<Booking> rows = bookingRepository.findWithVisitForGuestDetails(single.getId());
 
         assertThat(rows).extracting(Booking::getId).containsExactly(single.getId());
+        assertThat(rows.get(0).getAppointment()).isNull();
     }
 }

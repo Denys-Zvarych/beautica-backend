@@ -85,6 +85,7 @@ public class StaffAccountSelfDeletionService {
     private final ServiceRepository serviceRepository;
     private final ServicePhotoBlobPurger servicePhotoBlobPurger;
     private final ClientNoteService clientNoteService;
+    private final AccountIdentityCleanup accountIdentityCleanup;
 
     private static final Set<Role> SELF_DELETABLE_ROLES =
             Set.of(Role.SALON_ADMIN, Role.SALON_MASTER, Role.INDEPENDENT_MASTER);
@@ -251,6 +252,9 @@ public class StaffAccountSelfDeletionService {
         // tokensValidAfter/user-profile cache evictions for this one user.
         // Phase 363 audit H2: hands over the masters rows step 5 already resolved with the SAME
         // findAllByUserIdInWithUser predicate, so the disposal does not run that query a second time.
+        // B673 (D6, SUP-79): the identity-cleanup hook, in this transaction and BEFORE the users delete (a throwing hook
+        // rolls the whole deletion back); the user row lock of step 1 is the D11 lock.
+        accountIdentityCleanup.beforeUserDelete(userId);
         staffAccountDisposalService.dispose(
                 userId, salonId, List.of(userId), StaffDisposalReason.SELF_DELETE, ownMasters);
 

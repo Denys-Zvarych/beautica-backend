@@ -2,6 +2,7 @@ package com.beautica.auth;
 
 import com.beautica.auth.dto.AuthResponse;
 import com.beautica.auth.dto.LoginRequest;
+import com.beautica.auth.dto.LogoutRequest;
 import com.beautica.auth.dto.RefreshRequest;
 import com.beautica.auth.dto.RegisterRequest;
 import com.beautica.auth.dto.RegistrationResponse;
@@ -210,6 +211,23 @@ class AuthControllerIT extends AbstractIntegrationTest {
     }
 
     @Test
+    @DisplayName("should return 401 (never 500) when the login password attempt is 100 characters — over BCrypt's 72 bytes (AUTH-08)")
+    void should_return401_when_loginPasswordExceedsBcryptLimit() {
+        var email = "long.password@beautica.com";
+        restTemplate.postForEntity("/api/v1/auth/register",
+                new RegisterRequest(email, "Mypassword1", SelfRegistrationRole.CLIENT, "Test", "User", "+380501234567", null),
+                String.class);
+        verifyEmailInDb(email);
+
+        ResponseEntity<String> response = restTemplate.postForEntity(
+                "/api/v1/auth/login",
+                new LoginRequest(email, "A1" + "b".repeat(98)),
+                String.class);
+
+        assertThat(response.getStatusCode()).as(response.getBody()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
     @DisplayName("should return 200 with a new rotated token pair when refresh token is valid")
     void should_return200WithNewTokenPair_when_refreshWithValidToken() throws Exception {
         var email = "refresh.user@beautica.com";
@@ -268,6 +286,7 @@ class AuthControllerIT extends AbstractIntegrationTest {
         var loginBody = objectMapper.readValue(
                 loginResp.getBody(), new TypeReference<ApiResponse<AuthResponse>>() {});
         String accessToken = loginBody.data().accessToken();
+        String refreshToken = loginBody.data().refreshToken();
 
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth(accessToken);
@@ -277,7 +296,7 @@ class AuthControllerIT extends AbstractIntegrationTest {
         ResponseEntity<Void> logoutResp = restTemplate.exchange(
                 "/api/v1/auth/logout",
                 HttpMethod.POST,
-                new HttpEntity<>(headers),
+                new HttpEntity<>(new LogoutRequest(refreshToken), headers),
                 Void.class);
 
         assertThat(logoutResp.getStatusCode())
@@ -286,17 +305,11 @@ class AuthControllerIT extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("should return 401 when logout is called without an Authorization header")
-    void should_return401_when_logoutWithoutJwt() {
-        log.debug("Arrange: no Authorization header prepared");
+    @DisplayName("should return 400 when logout is called with no body (bearer not required, B687)")
+    void should_return400_when_logoutWithoutBody() {
+        ResponseEntity<String> response = restTemplate.postForEntity("/api/v1/auth/logout", null, String.class);
 
-        log.debug("Act: POST /auth/logout with no Authorization header");
-        ResponseEntity<String> response = restTemplate.postForEntity(
-                "/api/v1/auth/logout", null, String.class);
-
-        assertThat(response.getStatusCode())
-                .as("status for logout without Authorization header")
-                .isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(response.getStatusCode()).isIn(HttpStatus.BAD_REQUEST, HttpStatus.UNSUPPORTED_MEDIA_TYPE);
     }
 
     @Test
@@ -319,6 +332,7 @@ class AuthControllerIT extends AbstractIntegrationTest {
         var loginBody = objectMapper.readValue(
                 loginResp.getBody(), new TypeReference<ApiResponse<AuthResponse>>() {});
         String accessToken = loginBody.data().accessToken();
+        String refreshToken = loginBody.data().refreshToken();
 
         HttpHeaders authHeaders = new HttpHeaders();
         authHeaders.setBearerAuth(accessToken);
@@ -337,7 +351,7 @@ class AuthControllerIT extends AbstractIntegrationTest {
         ResponseEntity<Void> logoutResp = restTemplate.exchange(
                 "/api/v1/auth/logout",
                 HttpMethod.POST,
-                new HttpEntity<>(authHeaders),
+                new HttpEntity<>(new LogoutRequest(refreshToken), authHeaders),
                 Void.class);
         assertThat(logoutResp.getStatusCode())
                 .as("status for logout with valid Bearer token")

@@ -6,6 +6,7 @@ import com.beautica.auth.phoneotp.PhoneOtp;
 import com.beautica.auth.phoneotp.PhoneOtpService;
 import com.beautica.user.email.NotificationEmailService;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
 import java.time.Duration;
@@ -22,6 +23,7 @@ import java.time.Duration;
  *   <li>{@code login-max-failures} / {@code login-lock-window} — login and current-password lockout ({@link LoginFailureLimiter});</li>
  *   <li>{@code otp-verify-ip-capacity} / {@code guest-booking-ip-capacity} — per-IP buckets per 15 min ({@link AuthRateLimitFilter});</li>
  *   <li>{@code phone-failed-verifies-per-day} — wrong SMS codes per phone per rolling 24 h, every purpose (AUTH-D26 c);</li>
+ *   <li>{@code social-signin-ip-capacity} — per-IP bucket of {@code POST /auth/social/google|apple} per 15 min (B672);</li>
  *   <li>{@code otp-resend-cooldown-seconds} — gap between two SMS codes to one phone for one purpose (AUTH-D27 a).</li>
  * </ul>
  */
@@ -35,9 +37,21 @@ public record AuthLimitsProperties(
         @DefaultValue("" + AuthRateLimitFilter.OTP_VERIFY_CAPACITY) long otpVerifyIpCapacity,
         @DefaultValue("" + AuthRateLimitFilter.GUEST_BOOKING_CAPACITY) long guestBookingIpCapacity,
         @DefaultValue("" + PhoneOtpService.MAX_FAILED_VERIFIES_PER_DAY) int phoneFailedVerifiesPerDay,
-        @DefaultValue("" + PhoneOtpService.RESEND_COOLDOWN_SECONDS) int otpResendCooldownSeconds
+        @DefaultValue("" + PhoneOtpService.RESEND_COOLDOWN_SECONDS) int otpResendCooldownSeconds,
+        @DefaultValue("" + RateLimitConfig.SOCIAL_SIGNIN_CAPACITY) long socialSigninIpCapacity
 ) {
 
+    /** The pre-B672 nine-key shape; the social sign-in cap is its production default. */
+    public AuthLimitsProperties(int phoneOtpMaxSendsPerWindow, int phoneOtpMaxVerifyAttempts,
+                                int emailCodeMaxVerifyAttempts, int loginMaxFailures, Duration loginLockWindow,
+                                long otpVerifyIpCapacity, long guestBookingIpCapacity,
+                                int phoneFailedVerifiesPerDay, int otpResendCooldownSeconds) {
+        this(phoneOtpMaxSendsPerWindow, phoneOtpMaxVerifyAttempts, emailCodeMaxVerifyAttempts, loginMaxFailures,
+                loginLockWindow, otpVerifyIpCapacity, guestBookingIpCapacity, phoneFailedVerifiesPerDay,
+                otpResendCooldownSeconds, RateLimitConfig.SOCIAL_SIGNIN_CAPACITY);
+    }
+
+    @ConstructorBinding
     public AuthLimitsProperties {
         requirePositive(phoneOtpMaxSendsPerWindow, "phone-otp-max-sends-per-window");
         requirePositive(phoneOtpMaxVerifyAttempts, "phone-otp-max-verify-attempts");
@@ -47,6 +61,7 @@ public record AuthLimitsProperties(
         requirePositive(guestBookingIpCapacity, "guest-booking-ip-capacity");
         requirePositive(phoneFailedVerifiesPerDay, "phone-failed-verifies-per-day");
         requirePositive(otpResendCooldownSeconds, "otp-resend-cooldown-seconds");
+        requirePositive(socialSigninIpCapacity, "social-signin-ip-capacity");
         if (loginLockWindow == null || loginLockWindow.isNegative() || loginLockWindow.isZero()) {
             throw new IllegalStateException("app.auth-limits.login-lock-window must be a positive duration");
         }
@@ -63,7 +78,8 @@ public record AuthLimitsProperties(
                 AuthRateLimitFilter.OTP_VERIFY_CAPACITY,
                 AuthRateLimitFilter.GUEST_BOOKING_CAPACITY,
                 PhoneOtpService.MAX_FAILED_VERIFIES_PER_DAY,
-                PhoneOtpService.RESEND_COOLDOWN_SECONDS);
+                PhoneOtpService.RESEND_COOLDOWN_SECONDS,
+                RateLimitConfig.SOCIAL_SIGNIN_CAPACITY);
     }
 
     private static void requirePositive(long value, String key) {

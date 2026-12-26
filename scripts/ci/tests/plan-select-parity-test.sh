@@ -16,6 +16,8 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "${1:-$HERE/../../..}" && pwd)"
+# shellcheck source=../../_portable.sh
+source "$HERE/../../_portable.sh"
 python3 -c 'import yaml' 2>/dev/null || { echo "plan-select-parity-test: python3 + PyYAML required" >&2; exit 1; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -99,7 +101,7 @@ echo "trusted_sha=$trusted_sha" >> "$GITHUB_OUTPUT"
 echo "forbid_script=$forbid_script" >> "$GITHUB_OUTPUT"
 if [[ -n "$forbid_script" ]]; then echo "forbid_in_plan=true" >> "$GITHUB_OUTPUT"; else echo "forbid_in_plan=false" >> "$GITHUB_OUTPUT"; fi
 PRE567_SELECT_STEP
-got=$(sha256sum "$work/old.sh" | cut -d' ' -f1)
+got=$(pt_sha256sum "$work/old.sh" | cut -d' ' -f1)
 [[ "$got" == "$PRE567_SHA256" ]] || { echo "FAIL frozen pre-567 step altered ($got)"; exit 1; }
 if git -C "$ROOT" cat-file -e 1cb3020d:.github/workflows/pr-validate.yml 2>/dev/null; then
   git -C "$ROOT" show 1cb3020d:.github/workflows/pr-validate.yml >"$work/old.yml"

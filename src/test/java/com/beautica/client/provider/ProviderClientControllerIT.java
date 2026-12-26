@@ -27,6 +27,8 @@ import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
@@ -82,6 +84,31 @@ class ProviderClientControllerIT extends AbstractIntegrationTest {
         List<JsonNode> out = new ArrayList<>();
         json(resp).path("data").path("data").forEach(out::add);
         return out;
+    }
+
+    /**
+     * No value anywhere in {@code node} carries {@code rating}: neither a number equal to it nor a string naming it as a
+     * standalone number, with a dot or a comma. A string that is wholly an ISO date-time or a UUID is skipped: a
+     * timestamp such as {@code 11:41:44.55135Z} is not a rating.
+     */
+    static void assertNoRatingValue(JsonNode node, String rating) {
+        if (node.isContainerNode()) {
+            node.forEach(child -> assertNoRatingValue(child, rating));
+        } else if (node.isNumber()) {
+            assertThat(node.decimalValue()).isNotEqualByComparingTo(rating);
+        } else if (node.isTextual() && !isDateTimeOrUuid(node.asText())) {
+            assertThat(node.asText()).doesNotContainPattern(
+                    "(?<![0-9])(?<![0-9][.,])" + rating.replace(".", "[.,]") + "0*(?![0-9]|[.,][0-9])");
+        }
+    }
+
+    private static boolean isDateTimeOrUuid(String value) {
+        try {
+            DateTimeFormatter.ISO_DATE_TIME.parse(value);
+            return true;
+        } catch (DateTimeParseException notADateTime) {
+            return value.matches("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}");
+        }
     }
 
     private static JsonNode byName(List<JsonNode> rows, String name) {
@@ -600,7 +627,7 @@ class ProviderClientControllerIT extends AbstractIntegrationTest {
 
         assertThat(row.path("ratingAvg").isNull()).as(resp.getBody()).isTrue();
         assertThat(row.path("ratingCount").asInt(-1)).isZero();
-        assertThat(resp.getBody()).doesNotContain("4.5");
+        assertNoRatingValue(json(resp), "4.5");
     }
 
     @Test

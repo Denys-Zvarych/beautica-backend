@@ -39,6 +39,8 @@ import java.util.UUID;
  *       {@code users} row, and on first-salon registration auto-creates the owner-master row.</li>
  *   <li>{@code SalonService#removeAdmin} / {@code #rotateAdmin} — mutate {@code users.salon_id},
  *       which {@code UserProfileResponse.salonId} surfaces.</li>
+ *   <li>{@code ProviderEmailAdopter} (B689) — adopt, switch and release change {@code users.email}, which
+ *       {@code UserProfileResponse.email} / {@code emailManagedBy} surface.</li>
  *   <li>{@code EmailVerificationProcessor#verifyAndReturnUserId} — flips
  *       {@code users.email_verified}, which {@code UserProfileResponse.emailVerified} surfaces.</li>
  *   <li>{@code SalonService#deleteSalonStaff} (Phase 290, private helper of

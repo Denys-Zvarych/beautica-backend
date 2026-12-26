@@ -2,7 +2,7 @@
   "$schema": "https://railway.com/railway.schema.json",
   "build": { "builder": "DOCKERFILE", "dockerfilePath": "Dockerfile" },
   "deploy": {
-    "healthcheckPath": "/actuator/health",
+    "healthcheckPath": "/actuator/health/deploy",
     "healthcheckTimeout": 300,
     "drainingSeconds": 290,
     "overlapSeconds": 30,

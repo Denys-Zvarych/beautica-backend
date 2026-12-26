@@ -172,8 +172,8 @@ class GuestMessageRoutingIT extends AbstractWalkInBookingSmsIT {
         reminderJob.sweepTwoHour();
 
         assertThat(telegramTexts()).containsExactly(
-                salonReminderPrefix("завтра") + SERVICE_NAME + " о " + kyivTime(in24h),
-                salonReminderPrefix("сьогодні") + SERVICE_NAME + " о " + kyivTime(in2h));
+                GuestMessageExpectedCopy.reminder24h(in24h, salonProviderLine(), null, null),
+                GuestMessageExpectedCopy.reminder2h(in2h, salonProviderLine(), null, null));
         assertThat(telegramRequests()).allSatisfy(r ->
                 assertThat(json(r).path("chat_id").asLong()).isEqualTo(ALLOWED_CHAT));
         TURBOSMS.verify(0, postRequestedFor(urlEqualTo(TURBOSMS_PATH)));
@@ -206,7 +206,7 @@ class GuestMessageRoutingIT extends AbstractWalkInBookingSmsIT {
         reminderJob.sweepTwoHour();
 
         assertThat(sentText()).isEqualTo(
-                salonReminderPrefix("сьогодні") + SERVICE_NAME + " о " + kyivTime(in2h));
+                GuestMessageExpectedCopy.reminder2h(in2h, salonProviderLine(), null, null));
         assertThat(telegramRequests()).isEmpty();
     }
 
@@ -234,7 +234,7 @@ class GuestMessageRoutingIT extends AbstractWalkInBookingSmsIT {
         reminderJob.sweepTwoHour();
 
         assertThat(telegramRequests()).hasSize(1);
-        assertThat(sentText()).contains("що сьогодні у Вас запис");
+        assertThat(sentText()).contains("сьогодні у Вас запис о");
         assertThat(jdbcTemplate.queryForObject("SELECT status FROM telegram_links", String.class))
                 .isEqualTo("BLOCKED");
         assertThat(logMessages()).noneMatch(line -> line.contains("bot was blocked by the user"));
@@ -244,7 +244,7 @@ class GuestMessageRoutingIT extends AbstractWalkInBookingSmsIT {
         insertLinkBooking(LINK_PHONE, at(now.plus(Duration.ofHours(24))));
         reminderJob.sendReminders();
 
-        assertThat(sentText()).contains("що завтра у Вас запис");
+        assertThat(sentText()).contains("завтра у Вас запис о");
         assertThat(telegramRequests()).isEmpty();
     }
 
@@ -274,7 +274,7 @@ class GuestMessageRoutingIT extends AbstractWalkInBookingSmsIT {
         reminderJob.sweepTwoHour();
 
         assertThat(telegramRequests()).isEmpty();
-        assertThat(sentText()).contains("що сьогодні у Вас запис");
+        assertThat(sentText()).contains("сьогодні у Вас запис о");
         assertThat(sentTurbosmsPayload().path("recipients").get(0).asText()).isEqualTo(STRANGER_PHONE);
         assertThat(jdbcTemplate.queryForObject("SELECT status FROM telegram_links", String.class))
                 .isEqualTo("ACTIVE");
@@ -419,12 +419,12 @@ class GuestMessageRoutingIT extends AbstractWalkInBookingSmsIT {
         assertThat(telegramRequests()).as("the webhook replies inline, never through the Bot API").isEmpty();
         awaitTelegramRequests(1);
         assertThat(telegramTexts()).as("the booking details follow the LINKED reply")
-                .singleElement().asString().startsWith(CONFIRMATION_HEADLINE + "\n\n");
+                .singleElement().asString().startsWith(CONFIRMATION_HEADLINE + "\n");
         stubTelegram(200, OK_BODY);
 
         reminderJob.sendReminders();
 
-        assertThat(telegramTexts()).singleElement().asString().contains("що завтра у Вас запис");
+        assertThat(telegramTexts()).singleElement().asString().contains("завтра у Вас запис о");
         assertThat(json(telegramRequests().get(0)).path("chat_id").asLong()).isEqualTo(ALLOWED_CHAT);
         TURBOSMS.verify(0, postRequestedFor(urlEqualTo(TURBOSMS_PATH)));
 
@@ -435,7 +435,7 @@ class GuestMessageRoutingIT extends AbstractWalkInBookingSmsIT {
         reminderJob.sendReminders();
 
         assertThat(telegramRequests()).as("one Telegram attempt, answered 403").hasSize(1);
-        assertThat(sentText()).as("the same reminder falls back to SMS").contains("що завтра у Вас запис");
+        assertThat(sentText()).as("the same reminder falls back to SMS").contains("завтра у Вас запис о");
         assertThat(linkStatusAndChat()).isEqualTo("BLOCKED/" + ALLOWED_CHAT);
 
         resetTurbosms();
@@ -445,7 +445,7 @@ class GuestMessageRoutingIT extends AbstractWalkInBookingSmsIT {
 
         reminderJob.sendReminders();
 
-        assertThat(sentText()).contains("що завтра у Вас запис");
+        assertThat(sentText()).contains("завтра у Вас запис о");
         assertThat(telegramRequests()).as("a BLOCKED link is never tried again").isEmpty();
         assertNoPiiInLogs(LINK_PHONE, LINK_SUBSCRIBER_DIGITS);
     }
@@ -470,14 +470,9 @@ class GuestMessageRoutingIT extends AbstractWalkInBookingSmsIT {
         assertThat(readJson(linked.getBody()).path("text").asText()).startsWith("Тепер усі сповіщення");
         assertThat(telegramRequests()).as("the details are scheduled after the reply, not sent inline").isEmpty();
         awaitTelegramRequests(1);
-        String salonName = jdbcTemplate.queryForObject("SELECT name FROM salons WHERE id = ?", String.class,
-                salon.salonId());
         // Phase 435 follow-up: the details ARE the confirmation SMS copy (row inserted without a sealed token → no
-        // «Скасувати:» line).
-        assertThat(telegramTexts()).containsExactly(CONFIRMATION_HEADLINE + "\n\n"
-                + DATE_FMT.format(startsAt.atZoneSameInstant(TimeZones.KYIV)) + " о " + kyivTime(startsAt) + "\n"
-                + "Салон " + salonName + ", майстер " + MASTER_NAME + ".\n"
-                + "Адреса: вул. Хрещатик 1");
+        // link line).
+        assertThat(telegramTexts()).containsExactly(GuestMessageExpectedCopy.confirmation(startsAt, null));
         assertThat(json(telegramRequests().get(0)).path("chat_id").asLong()).isEqualTo(ALLOWED_CHAT);
         TURBOSMS.verify(0, postRequestedFor(urlEqualTo(TURBOSMS_PATH)));
 
@@ -510,9 +505,7 @@ class GuestMessageRoutingIT extends AbstractWalkInBookingSmsIT {
         awaitTelegramRequests(1);
         assertThat(telegramTexts()).singleElement().asString()
                 .as("phase 435 follow-up: the visit's confirmation SMS copy — the lead's start, no service list")
-                .startsWith(CONFIRMATION_HEADLINE + "\n\n"
-                        + DATE_FMT.format(startsAt.atZoneSameInstant(TimeZones.KYIV)) + " о " + kyivTime(startsAt) + "\n")
-                .contains("\nСалон ")
+                .isEqualTo(GuestMessageExpectedCopy.confirmation(startsAt, null))
                 .doesNotContain("Педикюр")
                 .doesNotContain("Ціна");
         TURBOSMS.verify(0, postRequestedFor(urlEqualTo(TURBOSMS_PATH)));
@@ -520,7 +513,7 @@ class GuestMessageRoutingIT extends AbstractWalkInBookingSmsIT {
 
     @Test
     @DisplayName("phase 435 follow-up (\"same sms should be in telegram\"): a public booking's confirmation SMS and the "
-            + "Telegram details after linking are the SAME text — address with note, short own-page link")
+            + "Telegram details after linking are the SAME text — title, date/time, short own-page link")
     void should_sendConfirmationSmsTextToTelegram_when_guestLinksAfterPublicBooking() throws Exception {
         jdbcTemplate.update("UPDATE salons SET street = 'Хрещатик', building_no = '10', location_note = 'вхід з двору' "
                 + "WHERE id = ?", salon.salonId());
@@ -540,8 +533,8 @@ class GuestMessageRoutingIT extends AbstractWalkInBookingSmsIT {
 
         awaitTelegramRequests(1);
         assertThat(telegramTexts()).containsExactly(sms);
-        assertThat(sms).contains("\nАдреса: Хрещатик 10 (вхід з двору)\nСкасувати: ")
-                .endsWith(readJson(created.getBody()).findValue("cancelUrl").asText())
+        assertThat(sms).isEqualTo(GuestMessageExpectedCopy.confirmation(
+                        tomorrowKyivAt(12), readJson(created.getBody()).findValue("cancelUrl").asText()))
                 .containsPattern(CANCEL_LINK_SUFFIX_REGEX);
         TURBOSMS.verify(0, postRequestedFor(urlEqualTo(TURBOSMS_PATH)));
     }
@@ -716,7 +709,7 @@ class GuestMessageRoutingIT extends AbstractWalkInBookingSmsIT {
 
     @Test
     @DisplayName("phase 435 follow-up QA: provider reschedule of a linked PUBLIC-route guest (sealed token) → Telegram "
-            + "carries the full SMS copy incl. «Деталі або записатись знову» + the guest's own /c/<16> page; no SMS")
+            + "carries the full SMS copy incl. «Деталі» + the guest's own /c/<16> page; no SMS")
     void should_sendRescheduleWithOwnPageLinkToTelegram_when_linkedPublicBookingMoved() throws Exception {
         // Arrange
         link(LINK_PHONE, ALLOWED_CHAT);

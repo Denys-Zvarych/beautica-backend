@@ -1,5 +1,6 @@
 package com.beautica.notification.channel;
 
+import com.beautica.booking.GuestMessageExpectedCopy;
 import com.beautica.booking.event.GuestReminderDispatcher;
 import com.beautica.booking.service.BookingSmsDispatcher;
 import com.beautica.config.TelegramConfig;
@@ -131,37 +132,28 @@ class GuestMessageRouterTest {
         assertThat(telegramText.getValue()).isEqualTo(smsText.getValue()).isEqualTo(text);
     }
 
+    private static final String SHORT_LINK = "https://beautica.app/c/Ab3dE5gH7jK9mN1p";
+
     /** The final copy of each routed kind (phase 435 follow-up), with realistic values. */
     private static final java.util.Map<GuestMessageKind, String> FINAL_TEXTS = java.util.Map.of(
-            GuestMessageKind.GUEST_CONFIRMATION, """
-                    Beautica: Ваш запис підтверджено!
-                    Студія Лілія | Марія Левченко | Манікюр 27.10.2026 о 14:00
-                    Адреса: Хрещатик 10 (вхід з двору)
-                    Скасувати: https://beautica.app/c/Ab3dE5gH7jK9mN1p""",
-            GuestMessageKind.WALK_IN_CONFIRMATION, """
-                    Beautica: Ваш запис підтверджено!
-                    Студія Лілія | Марія Левченко | Манікюр 27.10.2026 о 14:00
-                    Скасувати: https://beautica.app/c/Ab3dE5gH7jK9mN1p""",
-            GuestMessageKind.GUEST_REMINDER_24H, """
-                    Beautica: Нагадуємо, що завтра у Вас запис!
-
-                    Студія Лілія | Марія Левченко | Манікюр о 14:00
-                    Адреса: Хрещатик 10 (вхід з двору)
-                    Скасувати запис: https://beautica.app/c/Ab3dE5gH7jK9mN1p""",
-            GuestMessageKind.GUEST_REMINDER_2H, """
-                    Beautica: Нагадуємо, що сьогодні у Вас запис!
-
-                    Марія Левченко | Манікюр о 14:00
-                    Адреса: Сагайдачного 3А
-                    Скасувати запис: https://beautica.app/c/Ab3dE5gH7jK9mN1p""",
+            GuestMessageKind.GUEST_CONFIRMATION, GuestMessageExpectedCopy.confirmation(
+                    java.time.OffsetDateTime.parse("2026-10-27T14:00:00+02:00"), SHORT_LINK),
+            GuestMessageKind.WALK_IN_CONFIRMATION, GuestMessageExpectedCopy.confirmation(
+                    java.time.OffsetDateTime.parse("2026-10-27T14:00:00+02:00"), SHORT_LINK),
+            GuestMessageKind.GUEST_REMINDER_24H, GuestMessageExpectedCopy.reminder24h(
+                    java.time.OffsetDateTime.parse("2026-10-27T14:00:00+02:00"),
+                    "Студія Лілія, Марія Левченко", "Хрещатик 10", SHORT_LINK),
+            GuestMessageKind.GUEST_REMINDER_2H, GuestMessageExpectedCopy.reminder2h(
+                    java.time.OffsetDateTime.parse("2026-10-27T14:00:00+02:00"),
+                    "Марія Левченко", "Сагайдачного 3А", SHORT_LINK),
             GuestMessageKind.GUEST_PROVIDER_CANCELLATION, """
                     Beautica: Ваш запис 26.10.2026 о 10:00 скасовано.
 
-                    Деталі або записатись знову https://beautica.app/c/Ab3dE5gH7jK9mN1p""",
+                    Деталі: https://beautica.app/c/Ab3dE5gH7jK9mN1p""",
             GuestMessageKind.GUEST_PROVIDER_RESCHEDULE, """
                     Beautica: Ваш запис перенесено на 27.10.2026 о 12:00.
 
-                    Деталі або записатись знову https://beautica.app/c/Ab3dE5gH7jK9mN1p""",
+                    Деталі: https://beautica.app/c/Ab3dE5gH7jK9mN1p""",
             GuestMessageKind.GUEST_REVIEW_INVITE, ReviewInviteTestProperties.PROD_SMS_PREFIX + "token");
 
     @Test

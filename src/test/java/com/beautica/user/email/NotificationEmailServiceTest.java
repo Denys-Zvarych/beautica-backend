@@ -67,6 +67,7 @@ class NotificationEmailServiceTest {
     @Mock private EmailNotificationService emailNotificationService;
     @Mock private UserProfileCacheEvictor userProfileCacheEvictor;
     @Mock private ContactChangeNotifier contactChangeNotifier;
+    @Mock private com.beautica.user.PasswordResetTicketRepository passwordResetTicketRepository;
 
     private NotificationEmailService service;
     private User user;
@@ -80,22 +81,27 @@ class NotificationEmailServiceTest {
         when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
         // verify-only pre-read (request-code never reads it)
         lenient().when(userRepository.findCurrentPasswordRow(USER_ID))
-                .thenReturn(Optional.of(new CurrentPasswordRow(PASSWORD_HASH, true)));
+                .thenReturn(Optional.of(new CurrentPasswordRow(PASSWORD_HASH, true, null)));
     }
 
     /** The ONE per-account lockout, as shared with the phone-change path (a single Spring bean in the app). */
     private final PasswordEncoder encoder = spy(ENCODER);
     private final CurrentPasswordCheck sharedPasswordCheck =
-            new CurrentPasswordCheck(encoder, new LoginFailureLimiter(Clock.fixed(NOW, ZoneOffset.UTC)));
+            new CurrentPasswordCheck(encoder, new LoginFailureLimiter(Clock.fixed(NOW, ZoneOffset.UTC)), Clock.fixed(NOW, ZoneOffset.UTC));
 
     private NotificationEmailService serviceWith(TaskExecutor emailExecutor) {
         var policy = new VerificationPolicyConfig(10, Duration.ofMinutes(15), Duration.ofHours(24),
                 Duration.ofSeconds(60));
         return new NotificationEmailService(userRepository, pendingEmailRepository, tokenGenerator,
                 emailNotificationService, emailExecutor, policy, userProfileCacheEvictor,
-                sharedPasswordCheck, contactChangeNotifier,
+                new com.beautica.user.security.ReauthCheck(sharedPasswordCheck,
+                org.mockito.Mockito.mock(com.beautica.auth.social.GoogleTokenVerifier.class),
+                org.mockito.Mockito.mock(com.beautica.auth.social.apple.AppleTokenVerifier.class),
+                org.mockito.Mockito.mock(com.beautica.auth.social.UserIdentityRepository.class),
+                org.mockito.Mockito.mock(com.beautica.auth.social.AuthReplayGuard.class),
+                new io.micrometer.core.instrument.simple.SimpleMeterRegistry()), contactChangeNotifier,
                 org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class),
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                Clock.fixed(NOW, ZoneOffset.UTC), passwordResetTicketRepository);
     }
 
     private PendingEmail pending(Instant sentAt) {
@@ -117,7 +123,7 @@ class NotificationEmailServiceTest {
         verify(pendingEmailRepository).save(saved.capture());
         assertThat(saved.getValue().getEmail()).isEqualTo(EMAIL);
         assertThat(saved.getValue().getExpiresAt()).isEqualTo(NOW.plus(Duration.ofMinutes(15)));
-        verify(emailNotificationService).sendVerificationEmail(EMAIL, CODE);
+        verify(emailNotificationService).sendNotificationEmailCode(EMAIL, CODE);
         assertThat(user.getEmail()).as("NTF-56: never written before verify").isNull();
         assertThat(user.isEmailVerified()).isFalse();
     }
@@ -132,7 +138,7 @@ class NotificationEmailServiceTest {
         assertThatCode(() -> service.requestCode(USER_ID, EMAIL)).doesNotThrowAnyException();
 
         verify(userRepository, never()).existsByEmailOnOtherUser(anyString(), any());
-        verify(emailNotificationService).sendVerificationEmail(EMAIL, CODE);
+        verify(emailNotificationService).sendNotificationEmailCode(EMAIL, CODE);
     }
 
     @Test
@@ -183,7 +189,7 @@ class NotificationEmailServiceTest {
                 .isInstanceOfSatisfying(ResendThrottledException.class,
                         e -> assertThat(e.getRetryAfterSeconds()).isEqualTo(51));
 
-        verify(emailNotificationService, never()).sendVerificationEmail(anyString(), anyString());
+        verify(emailNotificationService, never()).sendNotificationEmailCode(anyString(), anyString());
     }
 
     @Test

@@ -89,6 +89,22 @@ class EmailServiceLinesAllTemplatesTest {
                         ServiceLineExpectedCopy.DURATION, ServiceLineExpectedCopy.RANGE_PRICE));
     }
 
+    /** Every client / provider booking e-mail; the salon-side reschedule shows old + new times instead. */
+    private static Stream<String> datedTemplates() {
+        return Stream.concat(listTemplates(), singleTemplates()
+                .filter(template -> !template.equals("booking-rescheduled-by-salon-provider")));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("datedTemplates")
+    @DisplayName("every booking template shows the visit date")
+    void should_showTheDate_when_bookingTemplateProcessed(String template) {
+        String html = templateEngine.process("email/" + template,
+                context(ServiceLineExpectedCopy.line(FIRST), ServiceLineExpectedCopy.lines(FIRST)));
+
+        assertThat(html).as("%s must render startsAt", template).contains("10:00, 20 травня 2026");
+    }
+
     private Context context(ServiceLine single, List<ServiceLine> lines) {
         var ctx = new Context();
         ctx.setVariable("masterName", "Оксана");

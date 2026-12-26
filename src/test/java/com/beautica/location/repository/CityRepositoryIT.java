@@ -1,5 +1,6 @@
 package com.beautica.location.repository;
 
+import com.beautica.support.UkrainianOrder;
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.location.KeyedSettlementDisplayNames;
 import com.beautica.location.SettlementDisplayNames;
@@ -95,7 +96,7 @@ class CityRepositoryIT extends AbstractIntegrationTest {
                 .as("the picker is alphabetical; V171 inserts in CSV order, so an unsorted finder "
                         + "would still look plausible on a spot check")
                 .hasSizeGreaterThan(1)
-                .isSortedAccordingTo(java.util.Comparator.naturalOrder());
+                .containsExactlyElementsOf(UkrainianOrder.sorted(jdbcTemplate, names));
     }
 
     @Test

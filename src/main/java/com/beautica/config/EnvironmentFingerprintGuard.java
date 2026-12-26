@@ -144,6 +144,8 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
         if (environment != DeployEnvironment.LOCAL) {
             checkAuthLimits(env, violations);
             checkPhoneFirstRollout(env, log, violations);
+            checkAppleEmailAdoption(env, ClientBuildFloors.PROVIDER_EMAIL_MIN_VERSION_CODE,
+                    ClientBuildFloors.PROVIDER_EMAIL_MIN_IOS_BUILD_NUMBER, log, violations);
             checkR2Bucket(env, environment, violations);
             checkLinkBaseUrls(env, environment, violations);
             checkInternalApiKey(env, violations);
@@ -321,6 +323,8 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
         addIfAbove(loosened, "otp-verify-ip-capacity", limits.otpVerifyIpCapacity(), defaults.otpVerifyIpCapacity());
         addIfAbove(loosened, "guest-booking-ip-capacity", limits.guestBookingIpCapacity(),
                 defaults.guestBookingIpCapacity());
+        addIfAbove(loosened, "social-signin-ip-capacity", limits.socialSigninIpCapacity(),
+                defaults.socialSigninIpCapacity());
         addIfAbove(loosened, "phone-failed-verifies-per-day", limits.phoneFailedVerifiesPerDay(),
                 defaults.phoneFailedVerifiesPerDay());
         if (limits.otpResendCooldownSeconds() < defaults.otpResendCooldownSeconds()) {
@@ -379,6 +383,38 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
                 && minVersionCode < ClientBuildFloors.APP_CHECK_LIMITED_USE_MIN_VERSION_CODE) {
             violations.add("rule phone-first-rollout: " + APP_CHECK_REPLAY_MODE + " ENFORCE needs "
                     + ANDROID_MIN_VERSION_CODE + " >= " + ClientBuildFloors.APP_CHECK_LIMITED_USE_MIN_VERSION_CODE);
+        }
+    }
+
+    static final String APPLE_EMAIL_ADOPTION = "app.auth.social.apple-email-adoption";
+    static final String IOS_MIN_BUILD_NUMBER = "app.client-version.ios.min-build-number";
+
+    /**
+     * B689 (D10 (5), rule {@code apple-email-adoption}, staging and prod only): the Apple adoption flag needs both
+     * forced-update minimums at or above the first build that verifies change-password by phone. A value that cannot
+     * be bound fails closed. The floors are parameters so tests can inject them.
+     */
+    static void checkAppleEmailAdoption(Environment env, int androidFloor, int iosFloor, Log log,
+                                        List<String> violations) {
+        boolean adoption;
+        int androidMin;
+        int iosMin;
+        try {
+            Binder binder = Binder.get(env);
+            adoption = binder.bind(APPLE_EMAIL_ADOPTION, Boolean.class).orElse(false);
+            androidMin = binder.bind(ANDROID_MIN_VERSION_CODE, Integer.class).orElse(0);
+            iosMin = binder.bind(IOS_MIN_BUILD_NUMBER, Integer.class).orElse(0);
+        } catch (org.springframework.boot.context.properties.bind.BindException e) {
+            violations.add("rule apple-email-adoption: " + APPLE_EMAIL_ADOPTION + ", " + ANDROID_MIN_VERSION_CODE
+                    + " or " + IOS_MIN_BUILD_NUMBER + " could not be bound");
+            return;
+        }
+        log.info("Apple email adoption: enabled=" + adoption + " android-min-version-code=" + androidMin
+                + " ios-min-build-number=" + iosMin + " android-floor=" + androidFloor + " ios-floor=" + iosFloor);
+        if (adoption && (androidMin < androidFloor || iosMin < iosFloor)) {
+            violations.add("rule apple-email-adoption: " + APPLE_EMAIL_ADOPTION + " true needs "
+                    + ANDROID_MIN_VERSION_CODE + " >= " + androidFloor + " and " + IOS_MIN_BUILD_NUMBER + " >= "
+                    + iosFloor);
         }
     }
 
@@ -644,6 +680,8 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
         }
         checkProdTurnstile(env, violations);
         checkProdAppCheck(env, violations);
+        checkProdSocialJwksUrl(env, violations);
+        checkProdAppleUrls(env, violations);
         checkProdReviewInviteLink(env, violations);
         // The EFFECTIVE recipient: APP_ADMIN_EMAIL (relaxed binding of app.admin-email) overrides ADMIN_EMAIL.
         String effective = readOrNull(env, "app.admin-email");
@@ -684,16 +722,29 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
             violations.add("rule prod-smsclub-sender-blank: SMSCLUB_SENDER_NAME (app.sms.smsclub.sender-name) must not "
                     + "be blank in prod when beautica.sms.mode=smsclub");
         }
-        // Phase 439 audit-fix: the Bearer token rides every call, so only the real SMSClub endpoint may receive it in
-        // prod (same intent as prod-brevo-api-base-url / prod-telegram-api-base-url); unset resolves to the default.
+        checkSmsClubUrls(env, violations, "prod");
+    }
+
+    /**
+     * Phase 439 audit-fix / 669: the Bearer token rides every send and balance call, so only the real SMSClub
+     * endpoints may receive it (same intent as prod-brevo-api-base-url / prod-telegram-api-base-url); unset resolves
+     * to the default. Rules: {@code <env>-smsclub-base-url} and {@code <env>-smsclub-balance-url}.
+     */
+    private static void checkSmsClubUrls(Environment env, List<String> violations, String rulePrefix) {
         String baseUrl = boundOrNull(env, SMSCLUB_BASE_URL_PROPERTY);
         if (baseUrl != null && !SmsClubProperties.DEFAULT_BASE_URL.equals(baseUrl)) {
-            violations.add("rule prod-smsclub-base-url: " + SMSCLUB_BASE_URL_PROPERTY + " must be exactly "
-                    + SmsClubProperties.DEFAULT_BASE_URL + " in prod");
+            violations.add("rule " + rulePrefix + "-smsclub-base-url: " + SMSCLUB_BASE_URL_PROPERTY
+                    + " must be exactly " + SmsClubProperties.DEFAULT_BASE_URL + " in " + rulePrefix);
+        }
+        String balanceUrl = boundOrNull(env, SMSCLUB_BALANCE_URL_PROPERTY);
+        if (balanceUrl != null && !SmsClubProperties.DEFAULT_BALANCE_URL.equals(balanceUrl)) {
+            violations.add("rule " + rulePrefix + "-smsclub-balance-url: " + SMSCLUB_BALANCE_URL_PROPERTY
+                    + " must be exactly " + SmsClubProperties.DEFAULT_BALANCE_URL + " in " + rulePrefix);
         }
     }
 
     static final String SMSCLUB_BASE_URL_PROPERTY = "app.sms.smsclub.base-url";
+    static final String SMSCLUB_BALANCE_URL_PROPERTY = "app.sms.smsclub.balance-url";
 
     private static String smsClubToken(Environment env) {
         return firstNonBlank(readOrNull(env, "SMSCLUB_TOKEN"), readOrNull(env, "app.sms.smsclub.token"));
@@ -821,6 +872,33 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
         if (jwksUrl != null && !AppCheckProperties.GOOGLE_JWKS_URL.equals(jwksUrl.strip())) {
             violations.add("rule prod-app-check-jwks-url: app.auth.app-check.jwks-url must be exactly "
                     + AppCheckProperties.GOOGLE_JWKS_URL + " in prod");
+        }
+    }
+
+    /** B671 — prod verifies Google ID tokens only against Google's own signing keys. */
+    private static void checkProdSocialJwksUrl(Environment env, List<String> violations) {
+        String jwksUrl = boundOrNull(env, "app.auth.social.google.jwks-url");
+        if (jwksUrl != null && !SocialAuthProperties.GOOGLE_JWKS_URL.equals(jwksUrl.strip())) {
+            violations.add("rule prod-google-jwks-url: app.auth.social.google.jwks-url must be exactly "
+                    + SocialAuthProperties.GOOGLE_JWKS_URL + " in prod");
+        }
+    }
+
+    /**
+     * B687 (B-Q1) — prod trusts Apple's keys and sends Apple codes and refresh tokens only to Apple: the three URLs,
+     * when overridden, must be exactly Apple's.
+     */
+    private static void checkProdAppleUrls(Environment env, List<String> violations) {
+        checkProdAppleUrl(env, violations, "jwks-url", SocialAuthProperties.APPLE_JWKS_URL);
+        checkProdAppleUrl(env, violations, "token-url", SocialAuthProperties.APPLE_TOKEN_URL);
+        checkProdAppleUrl(env, violations, "revoke-url", SocialAuthProperties.APPLE_REVOKE_URL);
+    }
+
+    private static void checkProdAppleUrl(Environment env, List<String> violations, String key, String expected) {
+        String url = boundOrNull(env, "app.auth.social.apple." + key);
+        if (url != null && !expected.equals(url.strip())) {
+            violations.add("rule prod-apple-" + key + ": app.auth.social.apple." + key + " must be exactly "
+                    + expected + " in prod");
         }
     }
 
@@ -1005,6 +1083,11 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
         if (smsMode != SmsMode.SMSCLUB && !isBlank(smsClubToken(env))) {
             violations.add("rule staging-smsclub-token-present: SMSCLUB_TOKEN must be blank in staging unless "
                     + "beautica.sms.mode=smsclub");
+        }
+        // Phase 669 R4: real smsclub mode with a token must send it only to the real endpoints; capture / blank token
+        // stays unpinned so WireMock tests are unaffected.
+        if (smsMode == SmsMode.SMSCLUB && !isBlank(smsClubToken(env))) {
+            checkSmsClubUrls(env, violations, "staging");
         }
         // Phase 382 D7: a REAL secret on staging is a leak risk and would reject the test widget's dummy token.
         String turnstileSecret = boundOrNull(env, "app.turnstile.secret-key");

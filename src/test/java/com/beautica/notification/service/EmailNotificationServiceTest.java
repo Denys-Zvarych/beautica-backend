@@ -4,7 +4,9 @@ import com.beautica.auth.Role;
 import com.beautica.booking.entity.Booking;
 import com.beautica.booking.enums.BookingStatus;
 import com.beautica.master.entity.Master;
+import com.beautica.notification.BookingIcsExpectedContent;
 import com.beautica.notification.BookingReminderEmailExpectedCopy;
+import com.beautica.notification.EmailContentExpectedCopy;
 import com.beautica.notification.RequestDecisionEmailExpectedCopy;
 import com.beautica.notification.ServiceLineExpectedCopy;
 import com.beautica.notification.email.ServiceLine;
@@ -14,13 +16,17 @@ import com.beautica.user.User;
 import jakarta.mail.BodyPart;
 import jakarta.mail.Message;
 import jakarta.mail.MessagingException;
+import jakarta.mail.Part;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 import jakarta.mail.internet.MimeMultipart;
+import java.util.ArrayList;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -492,6 +498,7 @@ class EmailNotificationServiceTest {
                 "Тест", "Клієнт", "Майстер", "Іванов", "Тест послуга",
                 OffsetDateTime.of(2025, 7, 1, 9, 0, 0, 0, ZoneOffset.UTC)
         );
+        lenient().when(booking.getSalon()).thenReturn(mock(com.beautica.salon.entity.Salon.class));
         ArgumentCaptor<String> templateCaptor = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<IContext> contextCaptor = ArgumentCaptor.forClass(IContext.class);
 
@@ -502,7 +509,7 @@ class EmailNotificationServiceTest {
 
         assertThat(templateCaptor.getValue()).isEqualTo("email/master-removed");
         assertThat(realMessage.getSubject())
-                .isEqualTo("Майстра більше немає в салоні — ваше бронювання скасовано");
+                .isEqualTo(com.beautica.notification.EmailContentExpectedCopy.SALON_MASTER_REMOVED_SUBJECT);
 
         Context captured = (Context) contextCaptor.getValue();
         assertThat(captured.getVariable("clientName")).isEqualTo("Тест Клієнт");
@@ -1874,5 +1881,105 @@ class EmailNotificationServiceTest {
         assertThat(attachments).singleElement().satisfies(part ->
                 assertThat(part.getContentType()).containsIgnoringCase("method=CANCEL"));
         assertThat(icsText(attachments.get(0))).doesNotContain("SENTINEL");
+    }
+
+    // -------------------------------------------------------------------------
+    // Phone-test fixes: cascade .ics CANCEL, independent-master subject, decline date
+    // -------------------------------------------------------------------------
+
+    private void sendCascade(EmailNotificationService target, String cascade, BookingVisit visit) {
+        if (cascade.equals("salon-closed")) {
+            target.sendSalonClosedEmail(ICS_CLIENT_EMAIL, visit);
+        } else {
+            target.sendMasterRemovedEmail(ICS_CLIENT_EMAIL, visit);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"salon-closed,1", "salon-closed,2", "master-removed,1",
+            "master-removed,2"})
+    @DisplayName("salon closed / master removed attach one CANCEL .ics per booking, with the booking's UID")
+    void should_attachOneCancelIcsPerBooking_when_cascadeCancels(String cascade, int services) throws Exception {
+        // Arrange
+        MimeMessage message = stubRealMessage();
+        Booking lead = icsBooking("Манікюр", ICS_START, BookingStatus.DECLINED);
+        List<Booking> items = new ArrayList<>(List.of(lead));
+        if (services == 2) {
+            items.add(icsBooking("Педикюр", ICS_START.plusMinutes(60), BookingStatus.DECLINED));
+        }
+        items.forEach(item -> lenient().when(item.getDurationMinutesAtBooking()).thenReturn(60));
+
+        // Act
+        sendCascade(icsService(), cascade, BookingVisit.of(lead, items));
+
+        // Assert
+        List<Part> attachments = attachmentsOf(message);
+        assertThat(attachments).hasSize(services);
+        for (int i = 0; i < services; i++) {
+            assertThat(BookingIcsExpectedContent.lines(icsText(attachments.get(i)))).contains(
+                    BookingIcsExpectedContent.METHOD_CANCEL,
+                    BookingIcsExpectedContent.STATUS_CANCELLED,
+                    BookingIcsExpectedContent.uidLine(items.get(i).getId()));
+        }
+    }
+
+    @Test
+    @DisplayName("a master with no salon gets the independent subject and copy")
+    void should_useIndependentSubject_when_bookingHasNoSalon() throws Exception {
+        MimeMessage message = stubRealMessage();
+        Booking booking = icsBooking("Манікюр", ICS_START, BookingStatus.DECLINED);
+
+        icsService().sendMasterRemovedEmail(ICS_CLIENT_EMAIL, BookingVisit.single(booking));
+
+        assertThat(message.getSubject())
+                .isEqualTo(EmailContentExpectedCopy.INDEPENDENT_REMOVED_SUBJECT);
+        assertThat(EmailContentExpectedCopy.visible(htmlOf(message)))
+                .contains(EmailContentExpectedCopy.INDEPENDENT_REMOVED_LAST_LINE);
+    }
+
+    @Test
+    @DisplayName("a one-service decline e-mail shows the visit date and time")
+    void should_showDate_when_declinedEmailSent() throws Exception {
+        MimeMessage message = stubRealMessage();
+        Booking booking = icsBooking("Манікюр", ICS_START, BookingStatus.DECLINED);
+
+        icsService().sendBookingDeclinedEmail(ICS_CLIENT_EMAIL, booking);
+
+        assertThat(EmailContentExpectedCopy.visible(htmlOf(message)))
+                .contains(EmailContentExpectedCopy.DATE_ROW_LABEL, "10:00, 20 травня 2026");
+    }
+
+    @Test
+    @DisplayName("the notifications-email code e-mail keeps the subject and says what the code confirms")
+    void should_sendNotificationCopy_when_sendNotificationEmailCodeCalled() throws Exception {
+        MimeMessage message = stubRealMessage();
+
+        icsService().sendNotificationEmailCode(ICS_CLIENT_EMAIL, "836274");
+
+        assertThat(message.getSubject()).isEqualTo("Код підтвердження Beautica");
+        assertThat(EmailContentExpectedCopy.visible(htmlOf(message)))
+                .contains("836274", EmailContentExpectedCopy.NOTIFICATION_CODE_BODY,
+                        EmailContentExpectedCopy.NOTIFICATION_CODE_FOOTER);
+    }
+
+    @Test
+    @DisplayName("one booking's .ics failing to build still sends the e-mail with the other booking's .ics")
+    void should_sendEmailWithOtherIcs_when_oneIcsBuildThrows() throws Exception {
+        // Arrange
+        MimeMessage message = stubRealMessage();
+        Booking lead = icsBooking("Манікюр", ICS_START, BookingStatus.DECLINED);
+        Booking second = icsBooking("Педикюр", ICS_START.plusMinutes(60), BookingStatus.DECLINED);
+        lenient().when(lead.getDurationMinutesAtBooking()).thenReturn(60);
+        lenient().when(second.getDurationMinutesAtBooking()).thenReturn(60);
+        when(lead.getUpdatedAt()).thenThrow(new IllegalStateException("boom"));
+
+        // Act
+        icsService().sendSalonClosedEmail(ICS_CLIENT_EMAIL, BookingVisit.of(lead, List.of(lead, second)));
+
+        // Assert
+        verify(mailSender).send(message);
+        assertThat(attachmentsOf(message)).singleElement().satisfies(part ->
+                assertThat(BookingIcsExpectedContent.lines(icsText(part)))
+                        .contains(BookingIcsExpectedContent.uidLine(second.getId())));
     }
 }

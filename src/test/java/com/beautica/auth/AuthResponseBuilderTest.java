@@ -57,7 +57,7 @@ class AuthResponseBuilderTest {
         authResponseBuilder = new AuthResponseBuilder(
                 jwtTokenProvider, jwtConfig, tokenGenerator, refreshTokenRepository, clock);
 
-        when(jwtTokenProvider.generateAccessToken(any(), any(), any())).thenReturn("access-tok");
+        when(jwtTokenProvider.generateAccessToken(any(), any(), any(), any(Instant.class))).thenReturn("access-tok");
         when(jwtTokenProvider.generateRefreshToken(any())).thenReturn("raw-refresh-tok");
         when(tokenGenerator.hash("raw-refresh-tok")).thenReturn("hashed-refresh-tok");
         when(refreshTokenRepository.save(any(RefreshToken.class))).thenAnswer(inv -> inv.getArgument(0));

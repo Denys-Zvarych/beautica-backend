@@ -18,7 +18,7 @@ public final class ClientReceiptEmailExpectedCopy {
     public static final String PROVIDER_RESCHEDULE_SUBJECT = "Бронювання перенесено";
     public static final String SELF_RESCHEDULE_HEADING = "Ви перенесли запис";
     public static final String SELF_RESCHEDULE_LEAD = "Ви перенесли запис на новий час:";
-    public static final String PROVIDER_RESCHEDULE_LEAD = "Ваш майстер переніс бронювання на новий час:";
+    public static final String PROVIDER_RESCHEDULE_LEAD = "Ваше бронювання перенесено на новий час:";
     public static final String CANCEL_HEADING = "Ви скасували запис";
     public static final String CANCEL_LEAD = "Ваш запис скасовано:";
     /** The performing master's e-mail on a client cancel (unchanged). */

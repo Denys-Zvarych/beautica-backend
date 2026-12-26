@@ -52,12 +52,11 @@ class BodyMassageCategorySeedIT extends AbstractIntegrationTest {
 
     /**
      * Locked D2 spelling, in the order the API returns them: alphabetical by {@code name_uk}
-     * (user decision 2026-11-10 — no custom ordering). Latin «SPA-процедура» sorts before
-     * Cyrillic; prefix names («Авторський масаж» / «… + маска») sort shorter-first. The same
-     * order holds under both C (musl) and en_US (glibc) collation.
+     * (user decision 2026-11-10 — no custom ordering) under {@code COLLATE "uk-x-icu"}, so Latin
+     * «SPA-процедура» comes after the Ukrainian names (B695 D7); prefix names («Авторський масаж» /
+     * «… + маска») sort shorter-first.
      */
     private static final List<String> SERVICE_TYPE_NAMES = List.of(
-            "SPA-процедура",
             "Авторський масаж",
             "Авторський масаж + маска",
             "Антицелюлітний масаж",
@@ -67,7 +66,8 @@ class BodyMassageCategorySeedIT extends AbstractIntegrationTest {
             "Класичний масаж спини",
             "Лімфодренажний масаж",
             "Релакс масаж",
-            "Спортивний масаж");
+            "Спортивний масаж",
+            "SPA-процедура");
 
     /** Alphabetical neighbours of «Масаж і догляд за тілом» in the seeded approved list. */
     private static final String PREVIOUS_CATEGORY = "Макіяж";

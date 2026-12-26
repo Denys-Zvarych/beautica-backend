@@ -84,6 +84,7 @@ class EmailNotificationServiceNoRecipientTest {
     void should_sendNothing_when_accountEmailRecipientMissing() {
         service.sendRequestDecisionEmail(null, RequestKind.CATEGORY_REQUEST, true, "Манікюр", null);
         service.sendVerificationEmail(null, "123456");
+        service.sendNotificationEmailCode(null, "123456");
 
         verifyNoInteractions(mailSender, templateEngine);
     }

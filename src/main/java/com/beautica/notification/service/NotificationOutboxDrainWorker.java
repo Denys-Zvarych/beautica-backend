@@ -2,6 +2,7 @@ package com.beautica.notification.service;
 
 import com.beautica.booking.entity.Booking;
 import com.beautica.booking.repository.BookingRepository;
+import com.beautica.common.observability.ExternalCallFailure;
 import com.beautica.notification.crypto.OutboxPayloadCipher;
 import com.beautica.notification.entity.NotificationOutboxEntry;
 import com.beautica.notification.entity.OutboxEventType;
@@ -445,8 +446,10 @@ public class NotificationOutboxDrainWorker {
                 }
             }
         }
-        results.stream().filter(r -> r.status() == OutboxStatus.DEAD).forEach(r ->
-                meterRegistry.counter(METRIC_DEAD).increment());
+        results.stream().filter(r -> r.status() == OutboxStatus.DEAD).forEach(r -> {
+            meterRegistry.counter(METRIC_DEAD).increment();
+            alertDead(r.entry(), r.attempts());
+        });
         if (emailBreakerTripped) {
             meterRegistry.counter(METRIC_BREAKER_TRIPS).increment();
             // Counts only — never addresses or entry payloads.
@@ -461,6 +464,15 @@ public class NotificationOutboxDrainWorker {
                     SMS_BREAKER_THRESHOLD, deferredSmsRows);
         }
         return results;
+    }
+
+    /**
+     * Phase 668 D5 — the single ERROR (Sentry) line for a row that gave up. {@code detail} carries only the event
+     * type and attempt count: never the entry id, the last error text or a recipient.
+     */
+    private static void alertDead(NotificationOutboxEntry entry, int attempts) {
+        ExternalCallFailure.of("outbox", "dispatch").reason("dead_letter")
+                .detail("event=" + entry.getEventType().name() + " attempts=" + attempts).log(log);
     }
 
     /** Whether a dispatch failure is a transient e-mail relay failure, the only kind the e-mail breaker counts. */

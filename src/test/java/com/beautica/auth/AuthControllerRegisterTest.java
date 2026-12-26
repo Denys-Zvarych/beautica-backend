@@ -94,6 +94,9 @@ class AuthControllerRegisterTest {
     @MockBean
     private JwtTokenProvider jwtTokenProvider;
 
+    @MockBean
+    private com.beautica.auth.social.ProviderEmailAdopter providerEmailAdopter;
+
     // ── Tests ─────────────────────────────────────────────────────────────────
 
     private static final String VALID_BODY = """

@@ -1,5 +1,7 @@
 package com.beautica.user.email;
 
+import com.beautica.auth.social.dto.ReauthTokenDto;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
@@ -21,8 +23,16 @@ public record NotificationEmailVerifyRequest(
         @Pattern(regexp = "^[0-9]{6}$", message = "Code must be exactly 6 digits")
         String code,
         @Size(max = 128, message = "Password must not exceed 128 characters")
-        String currentPassword
+        String currentPassword,
+        @Valid
+        ReauthTokenDto reauthToken
 ) {
+
+    /** The pre-B672 shape (no {@code reauthToken}). */
+    public NotificationEmailVerifyRequest(String email, String code, String currentPassword) {
+        this(email, code, currentPassword, null);
+    }
+
     /** The email (PII), the code and the password must never reach a log line. */
     @Override
     public String toString() {

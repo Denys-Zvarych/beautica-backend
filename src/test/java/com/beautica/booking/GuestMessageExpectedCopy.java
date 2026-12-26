@@ -10,7 +10,7 @@ import java.time.format.DateTimeFormatter;
  * Pre-push gate rule 4 (orchestrate.md Step 2.9): new or changed tests take expected guest copy from here, never a
  * re-typed literal, so a copy change breaks in one place. Values are written out (not read from the production
  * template) on purpose: an assertion against the renderer's own constant would pass whatever the renderer says.
- * The builders below therefore mirror the production DEFAULT templates ({@code BookingSmsProperties.Sms#reschedule},
+ * The builders below therefore mirror the production DEFAULT templates ({@code BookingSmsProperties.Sms#confirmation / reminder / reminder2h / reschedule},
  * {@code GuestProviderCancellationSmsText.BODY / DETAILS}) and the shared {@code dd.MM.yyyy} / {@code HH:mm} Kyiv
  * formats, so a production copy change fails here instead of silently passing.
  */
@@ -30,12 +30,43 @@ public final class GuestMessageExpectedCopy {
             "^Beautica: Ваш запис \\d{2}\\.\\d{2}\\.\\d{4} о \\d{2}:\\d{2} скасовано\\.";
 
     /** Paragraph appended to reschedule / provider-cancellation copy when the guest's own page can be linked. */
-    private static final String DETAILS_PARAGRAPH_PREFIX = "\n\nДеталі або записатись знову ";
+    public static final String DETAILS_PARAGRAPH_PREFIX = "\n\nДеталі: ";
 
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd.MM.yyyy");
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm");
 
     private GuestMessageExpectedCopy() {
+    }
+
+    /** Phase 693 — the booking confirmation (LINK and walk-in); a {@code null} link leaves two lines. */
+    public static String confirmation(OffsetDateTime start, String cancelUrl) {
+        var kyiv = start.atZoneSameInstant(TimeZones.KYIV);
+        return CONFIRMATION_HEADLINE + "\n" + DATE_FMT.format(kyiv) + " о " + TIME_FMT.format(kyiv)
+                + line(cancelUrl);
+    }
+
+    /**
+     * Phase 693 — the 24h reminder. {@code providerLine} is the expected second line as the caller states it («salon,
+     * master», the master or the salon alone); a {@code null} argument means its line is absent.
+     */
+    public static String reminder24h(OffsetDateTime start, String providerLine, String address, String cancelUrl) {
+        return reminder("завтра", start, providerLine, address, cancelUrl);
+    }
+
+    /** Phase 693 — the 2h reminder; see {@link #reminder24h}. */
+    public static String reminder2h(OffsetDateTime start, String providerLine, String address, String cancelUrl) {
+        return reminder("сьогодні", start, providerLine, address, cancelUrl);
+    }
+
+    private static String reminder(String day, OffsetDateTime start, String providerLine, String address,
+                                   String cancelUrl) {
+        var kyiv = start.atZoneSameInstant(TimeZones.KYIV);
+        return "Beautica: " + day + " у Вас запис о " + TIME_FMT.format(kyiv)
+                + line(providerLine) + line(address) + (cancelUrl == null ? "" : line("Скасувати: " + cancelUrl));
+    }
+
+    private static String line(String value) {
+        return value == null ? "" : "\n" + value;
     }
 
     /**
@@ -71,7 +102,7 @@ public final class GuestMessageExpectedCopy {
                 + DETAILS_PARAGRAPH_PREFIX + pageUrl;
     }
 
-    /** Provider reschedule plus the «Деталі або записатись знову {url}» paragraph. */
+    /** Provider reschedule plus the «Деталі: {url}» paragraph. */
     public static String rescheduleWithDetails(OffsetDateTime newStart, String pageUrl) {
         return reschedule(newStart) + DETAILS_PARAGRAPH_PREFIX + pageUrl;
     }

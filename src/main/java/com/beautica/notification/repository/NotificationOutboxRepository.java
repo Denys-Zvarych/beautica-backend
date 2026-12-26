@@ -15,6 +15,7 @@ import org.springframework.validation.annotation.Validated;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Validated
@@ -333,4 +334,23 @@ public interface NotificationOutboxRepository extends JpaRepository<Notification
                                        WHERE s.owner_id = :ownerId)
             """, nativeQuery = true)
     int deletePendingInvitesForOwnerSalons(@Param("ownerId") UUID ownerId);
+
+    /**
+     * Phase 668 D3 — the instant the oldest currently deliverable PENDING row became eligible
+     * ({@code not_before} for a deferred row, else {@code created_at}); empty when nothing is waiting.
+     * <p>R1 bound: {@code COALESCE(not_before, created_at) >= created_at}, so no eligible row created after the
+     * oldest plain (not_before IS NULL) PENDING row {@code c*} can beat {@code c*}; the outer scan is limited to rows
+     * created at or before {@code c*}. Same result as the unbounded min, with an early exit on {@code idx_outbox_pending}.
+     * With no plain row the bound is {@code infinity} (all deferred rows are scanned).
+     */
+    @Query(nativeQuery = true, value = """
+            SELECT min(COALESCE(not_before, created_at)) FROM notification_outbox
+            WHERE status = 'PENDING' AND (not_before IS NULL OR not_before <= now())
+              AND created_at <= COALESCE(
+                    (SELECT created_at FROM notification_outbox
+                      WHERE status = 'PENDING' AND not_before IS NULL
+                      ORDER BY created_at LIMIT 1),
+                    'infinity'::timestamptz)
+            """)
+    Optional<Instant> findOldestEligiblePendingAt();
 }

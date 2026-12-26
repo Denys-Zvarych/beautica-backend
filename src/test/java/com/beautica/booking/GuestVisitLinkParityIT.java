@@ -5,7 +5,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
@@ -664,8 +663,7 @@ class GuestVisitLinkParityIT extends AbstractIntegrationTest {
                 org.mockito.ArgumentMatchers.anyString());
         verify(smsService, times(1)).send(org.mockito.ArgumentMatchers.eq(legacyPhone),
                 org.mockito.ArgumentMatchers.anyString());
-        verify(smsService, never()).send(org.mockito.ArgumentMatchers.eq(GUEST_PHONE),
-                org.mockito.ArgumentMatchers.contains(" ")); // no malformed extra send
+        org.mockito.Mockito.verifyNoMoreInteractions(smsService); // no extra or malformed send to anyone
 
         List<Map<String, Object>> visitItems = jdbcTemplate.queryForList(
                 "SELECT reminder_sent FROM bookings WHERE appointment_id = ?", visit.appointmentId());

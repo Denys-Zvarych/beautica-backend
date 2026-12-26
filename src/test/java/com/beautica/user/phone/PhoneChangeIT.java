@@ -245,4 +245,131 @@ class PhoneChangeIT extends AbstractPhoneIdentityIT {
         assertThat(feed.findValuesAsText("maskedContact")).as("feed: %s", feed)
                 .containsExactlyInAnyOrder(ContactMask.phone(secondPhone), ContactMask.phone(thirdPhone));
     }
+
+    // ── B689 D22: a replaced verified number voids the reset tickets ────────────
+
+    private static final String FORGOT_URL = "/api/v1/auth/forgot-password";
+    private static final String VERIFY_OTP_URL = "/api/v1/auth/verify-password-reset-otp";
+    private static final String RESET_URL = "/api/v1/auth/reset-password";
+
+    private ResponseEntity<String> verifyResetOtp(String identifier, String code) {
+        return post(VERIFY_OTP_URL, Map.of("identifier", identifier, "code", code));
+    }
+
+    private String smsResetCode(String phone) {
+        assertThat(post(FORGOT_URL, Map.of("identifier", phone)).getStatusCode()).isEqualTo(HttpStatus.OK);
+        return lastCodeSentTo(phone);
+    }
+
+    private String mailedResetCode(String email) {
+        assertThat(post(FORGOT_URL, Map.of("identifier", email)).getStatusCode()).isEqualTo(HttpStatus.OK);
+        var code = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(emailNotificationService, timeout(MAIL_WAIT_MS))
+                .sendPasswordResetOtpEmail(any(com.beautica.user.User.class), code.capture());
+        return code.getValue();
+    }
+
+    private String resetTicket(String identifier, String code) throws Exception {
+        ResponseEntity<String> verified = verifyResetOtp(identifier, code);
+        assertThat(verified.getStatusCode()).as(verified.getBody()).isEqualTo(HttpStatus.OK);
+        return json(verified).at("/data/resetTicket").asText();
+    }
+
+    private HttpStatus resetWith(String ticket) {
+        return HttpStatus.valueOf(post(RESET_URL, Map.of("resetTicket", ticket, "newPassword", "N3w!Passw0rd#x"))
+                .getStatusCode().value());
+    }
+
+    private void changePhone(String token, String phone) {
+        postAs(token, UserPhoneOtpIT.PHONE_SEND_URL, Map.of("phone", phone));
+        ResponseEntity<String> verified = verifyChange(token, phone, lastCodeSentTo(phone), PASSWORD);
+        assertThat(verified.getStatusCode()).as(verified.getBody()).isEqualTo(HttpStatus.OK);
+    }
+
+    @Test
+    void should_killResetTicketFromOldNumber_when_phoneReplaced() throws Exception {
+        String oldPhone = newPhone();
+        String newPhone = newPhone();
+        seedUser("CLIENT", null, false, oldPhone, null);
+        String token = accessToken(oldPhone);
+        String ticket = resetTicket(oldPhone, smsResetCode(oldPhone));
+
+        changePhone(token, newPhone);
+
+        assertThat(resetWith(ticket)).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(post(LOGIN_URL, Map.of("identifier", newPhone, "password", PASSWORD)).getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+    }
+
+    @Test
+    void should_keepEmailedResetCode_when_phoneReplaced() throws Exception {
+        String email = newEmail();
+        String oldPhone = newPhone();
+        seedUser("CLIENT", email, true, oldPhone, null);
+        String token = accessToken(oldPhone);
+        String code = mailedResetCode(email);
+
+        changePhone(token, newPhone());
+
+        assertThat(resetTicket(email, code)).isNotBlank();
+    }
+
+    @Test
+    void should_answerInvalidCode_when_smsResetCodeOfReplacedNumber() throws Exception {
+        String oldPhone = newPhone();
+        String newPhone = newPhone();
+        seedUser("CLIENT", null, false, oldPhone, null);
+        String token = accessToken(oldPhone);
+        String code = smsResetCode(oldPhone);
+
+        changePhone(token, newPhone);
+
+        for (String identifier : new String[] {oldPhone, newPhone}) {
+            ResponseEntity<String> late = verifyResetOtp(identifier, code);
+            assertThat(late.getStatusCode()).as(late.getBody()).isEqualTo(HttpStatus.BAD_REQUEST);
+            assertThat(json(late).at("/data/code").asText()).isEqualTo("INVALID_CODE");
+        }
+    }
+
+    @Test
+    void should_keepResetTicket_when_sameNumberVerifiedAgain() throws Exception {
+        String email = newEmail();
+        String phone = newPhone();
+        seedUser("CLIENT", email, true, phone, null);
+        String token = accessToken(phone);
+        String ticket = resetTicket(email, mailedResetCode(email));
+
+        changePhone(token, phone);
+
+        assertThat(resetWith(ticket)).isEqualTo(HttpStatus.OK);
+    }
+
+    @Test
+    void should_keepResetTicket_when_firstPhoneAdded() throws Exception {
+        String email = newEmail();
+        seedUser("CLIENT", email, true, null, null);
+        String token = accessToken(email);
+        String ticket = resetTicket(email, mailedResetCode(email));
+
+        changePhone(token, newPhone());
+
+        assertThat(resetWith(ticket)).isEqualTo(HttpStatus.OK);
+    }
+
+    @Test
+    void should_keepResetTicket_when_changeRefusedAsAlreadyRegistered() throws Exception {
+        String oldPhone = newPhone();
+        String taken = newPhone();
+        seedUser("CLIENT", null, false, oldPhone, null);
+        seedUser("CLIENT", null, false, taken, null);
+        String token = accessToken(oldPhone);
+        String ticket = resetTicket(oldPhone, smsResetCode(oldPhone));
+        elapseResendCooldown(taken);
+        postAs(token, UserPhoneOtpIT.PHONE_SEND_URL, Map.of("phone", taken));
+
+        ResponseEntity<String> refused = verifyChange(token, taken, lastCodeSentTo(taken), PASSWORD);
+
+        assertThat(refused.getStatusCode()).as(refused.getBody()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(resetWith(ticket)).isEqualTo(HttpStatus.OK);
+    }
 }

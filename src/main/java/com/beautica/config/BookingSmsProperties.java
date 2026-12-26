@@ -11,7 +11,7 @@ import org.springframework.validation.annotation.Validated;
  * (Phase 13.3). Binding prefix {@code app.booking}.
  *
  * <p>The SMS bodies are Ukrainian copy with {@code {placeholder}} tokens
- * substituted by {@code GuestBookingService} / {@code BookingReminderJob}. Kept
+ * substituted by {@code GuestConfirmationSmsText} / {@code GuestReminderSmsText}. Kept
  * in config (not hardcoded) so copy can be tuned without a redeploy. No secret
  * data — the templates are not sensitive — but the rendered text (a guest's
  * appointment details) is still never logged (Anti-Bug §I).
@@ -153,128 +153,44 @@ public class BookingSmsProperties {
         private boolean enabled = false;
 
         /**
-         * Confirmation template. Placeholders: {@code {date}}, {@code {time}}, {@code {masterName}},
-         * {@code {cancelUrl}}. Phase 435 (user decision 2026-11-04): no {@code {serviceName}} — it is no
-         * longer substituted. Phase 435 follow-up: the optional «Адреса: {address} ({locationNote})» line (dropped
-         * without an address; brackets dropped without a note) — rendered by {@code GuestConfirmationSmsText}, which
-         * also renders the Telegram details after linking, so both channels carry the same text.
+         * Confirmation template (phase 693, user decision 2026-12-24). Placeholders: {@code {date}}, {@code {time}},
+         * {@code {cancelUrl}}; the link line is dropped without a link. Rendered by
+         * {@code GuestConfirmationSmsText}, which also renders the Telegram details after linking, so both channels
+         * carry the same text. Kept identical to its {@code application.yml} key.
          */
         private String confirmation =
-                "Beautica: Ваш запис підтверджено!\n\n"
+                "Beautica: Ваш запис підтверджено!\n"
                         + "{date} о {time}\n"
-                        + "Майстер {masterName}.\n"
-                        + "Адреса: {address} ({locationNote})\n"
-                        + "Скасувати: {cancelUrl}";
+                        + "{cancelUrl}";
 
         /**
-         * 24h reminder template (phase 435 copy, user decision 2026-11-04). Placeholders: {@code {masterName}},
-         * {@code {serviceName}} (a visit: «first та ще N послуг(и)»), {@code {time}}, {@code {address}}. The
-         * {@code {address}} line is OPTIONAL — dropped whole when the booking has no address
-         * ({@code Placeholders#formatDroppingEmptyLines}). So is the optional «Скасувати запис: {cancelUrl}» line —
-         * the guest's own booking page rebuilt from the sealed token (V230), dropped when it cannot be built. The
-         * user's «✨» is not in the copy (no UCS-2-safe emoji; see the phase-435 doc).
+         * 24h reminder template (phase 693). Placeholders: {@code {time}}, {@code {provider}} («salon, master» or
+         * the master alone), {@code {address}}, {@code {cancelUrl}}. The last three are OPTIONAL — a line is dropped
+         * whole when its value is absent (the «Скасувати: » label goes with the link). Rendered by {@code GuestReminderSmsText}, which drops the salon name when
+         * the text would exceed two SMS parts. Kept identical to its {@code application.yml} key.
          */
         private String reminder =
-                "Beautica: Нагадуємо, що завтра у Вас запис!\n\n"
-                        + "{masterName} | {serviceName} о {time}\n"
-                        + "Адреса: {address} ({locationNote})\n"
-                        + "Скасувати запис: {cancelUrl}";
+                "Beautica: завтра у Вас запис о {time}\n"
+                        + "{provider}\n"
+                        + "{address}\n"
+                        + "Скасувати: {cancelUrl}";
 
         /**
          * Walk-in (STAFF-sourced) confirmation template — the SMS a master's own walk-in client
          * receives after the provider keys the appointment in (Phase 22.7). Placeholders:
-         * {@code {date}}, {@code {time}}, {@code {masterName}}, {@code {cancelUrl}} (phase 435: no
-         * {@code {serviceName}}).
-         *
-         * <p><b>Phase 412 D3 — gains {@code {cancelUrl}}</b> (reverses 254 D's «must never gain one»).
-         * The walk-in visit header now carries a one-time cancel token (V226), and
-         * {@code StaffBookingService} always maps {@code cancelUrl} to that visit's
-         * {@code /book/cancel/{token}} link, so the placeholder can no longer render literally. Value
-         * per D3 (architect, 2026-10-31) = the LINK confirmation layout ending in «Скасувати: {cancelUrl}»;
-         * the pre-412 «Скасувати — за телефоном майстра.» line is dropped. 3 UCS-2 segments (~154 chars) for a typical
-         * master/service.
+         * {@code {date}}, {@code {time}}, {@code {cancelUrl}}.
          *
          * <p>Kept separate from {@link #confirmation} (the LINK copy) even though the wording matches
          * (phase 435, user decision 2026-11-04): its copy may diverge again without touching the LINK SMS.
          *
          * <h4>Two homes, kept identical (phase 412 D3)</h4>
-         * D3 restores the {@code app.booking.sms.walk-in-confirmation} key in {@code application.yml},
-         * so — like every sibling template here — the yml value is the LIVE one and this literal is the
-         * fallback for a context without that file. Change both together.
+         * The {@code app.booking.sms.walk-in-confirmation} key in {@code application.yml} is the LIVE value and this
+         * literal is the fallback for a context without that file. Change both together.
          */
         private String walkInConfirmation =
-                "Beautica: Ваш запис підтверджено!\n\n"
+                "Beautica: Ваш запис підтверджено!\n"
                         + "{date} о {time}\n"
-                        + "Майстер {masterName}.\n"
-                        + "Адреса: {address} ({locationNote})\n"
-                        + "Скасувати: {cancelUrl}";
-
-        /**
-         * Phase 435 — SALON variants (user decision 2026-11-04): a salon booking names the salon AND the
-         * performing master; the independent-master copy above stays as is. Picked by whether the booking has a
-         * salon. Placeholders add {@code {salonName}} (salon reminders also {@code {salonAddress}}, an optional
-         * line dropped when the salon has no address). Kept identical to their {@code application.yml} keys.
-         */
-        private String confirmationSalon =
-                "Beautica: Ваш запис підтверджено!\n\n"
-                        + "{date} о {time}\n"
-                        + "Салон {salonName}, майстер {masterName}.\n"
-                        + "Адреса: {address} ({locationNote})\n"
-                        + "Скасувати: {cancelUrl}";
-
-        /** Phase 435 — salon variant of {@link #walkInConfirmation}; same copy as {@link #confirmationSalon}. */
-        private String walkInConfirmationSalon =
-                "Beautica: Ваш запис підтверджено!\n\n"
-                        + "{date} о {time}\n"
-                        + "Салон {salonName}, майстер {masterName}.\n"
-                        + "Адреса: {address} ({locationNote})\n"
-                        + "Скасувати: {cancelUrl}";
-
-        /** Phase 435 — salon variant of {@link #reminder}. */
-        private String reminderSalon =
-                "Beautica: Нагадуємо, що завтра у Вас запис!\n\n"
-                        + "{salonName} | {masterName} | {serviceName} о {time}\n"
-                        + "Адреса: {salonAddress} ({locationNote})\n"
-                        + "Скасувати запис: {cancelUrl}";
-
-        /** Phase 435 — salon variant of {@link #reminder2h} (Java default only, like {@code reminder2h}). */
-        private String reminder2hSalon =
-                "Beautica: Нагадуємо, що сьогодні у Вас запис!\n\n"
-                        + "{salonName} | {masterName} | {serviceName} о {time}\n"
-                        + "Адреса: {salonAddress} ({locationNote})\n"
-                        + "Скасувати запис: {cancelUrl}";
-
-        public String getConfirmationSalon() {
-            return confirmationSalon;
-        }
-
-        public void setConfirmationSalon(String confirmationSalon) {
-            this.confirmationSalon = confirmationSalon;
-        }
-
-        public String getWalkInConfirmationSalon() {
-            return walkInConfirmationSalon;
-        }
-
-        public void setWalkInConfirmationSalon(String walkInConfirmationSalon) {
-            this.walkInConfirmationSalon = walkInConfirmationSalon;
-        }
-
-        public String getReminderSalon() {
-            return reminderSalon;
-        }
-
-        public void setReminderSalon(String reminderSalon) {
-            this.reminderSalon = reminderSalon;
-        }
-
-        public String getReminder2hSalon() {
-            return reminder2hSalon;
-        }
-
-        public void setReminder2hSalon(String reminder2hSalon) {
-            this.reminder2hSalon = reminder2hSalon;
-        }
+                        + "{cancelUrl}";
 
         public String getConfirmation() {
             return confirmation;
@@ -305,14 +221,15 @@ public class BookingSmsProperties {
         }
 
         /**
-         * Phase 413 D5 / 435 — the 2h-before reminder: the 24h copy with «сьогодні». Java default only (walk-in precedent: no yml copy). "Сьогодні"
-         * is safe: the sweep sends only 09:00–21:00 Kyiv with a 1h45–2h15 lead, so the visit is the same day.
+         * Phase 413 D5 / 693 — the 2h-before reminder: the 24h copy with «сьогодні». Java default only (no yml copy).
+         * "Сьогодні" is safe: the sweep sends only 09:00–21:00 Kyiv with a 1h45–2h15 lead, so the visit is the same
+         * day.
          */
         private String reminder2h =
-                "Beautica: Нагадуємо, що сьогодні у Вас запис!\n\n"
-                        + "{masterName} | {serviceName} о {time}\n"
-                        + "Адреса: {address} ({locationNote})\n"
-                        + "Скасувати запис: {cancelUrl}";
+                "Beautica: сьогодні у Вас запис о {time}\n"
+                        + "{provider}\n"
+                        + "{address}\n"
+                        + "Скасувати: {cancelUrl}";
 
         public String getReminder2h() {
             return reminder2h;
@@ -337,7 +254,7 @@ public class BookingSmsProperties {
          * <p>53 UCS-2 chars rendered (one segment; phase 435 follow-up wording «перенесено на {date} о {time}.»). {@code GuestRescheduleSmsText} fails boot when an
          * override drops a placeholder or renders over two UCS-2 segments (134 chars). Phase 435 (user
          * decision 2026-11-04): new wording, and {@code GuestRescheduleSmsText} appends the shared
-         * «Деталі або записатись знову {url}» paragraph after this body when a rebook link exists.
+         * «Деталі: {url}» paragraph after this body when the guest's own page can be linked.
          *
          * <p>Like {@link #walkInConfirmation}, this Java literal is the SINGLE source of the copy:
          * {@code application.yml} carries no {@code reschedule:} key. Override per environment with

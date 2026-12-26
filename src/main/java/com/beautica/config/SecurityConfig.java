@@ -97,7 +97,18 @@ public class SecurityConfig {
                             "/api/v1/auth/register/phone/otp/send",
                             "/api/v1/auth/register/phone/otp/verify",
                             "/api/v1/auth/login",
+                            // B672 (AUTH-98) — social sign-in: the caller has no session yet. Apple joins in B674.
+                            "/api/v1/auth/social/google",
+                            // B674 — Apple (built, flag-gated in the controller) and its server-to-server notifications.
+                            "/api/v1/auth/social/apple",
+                            "/api/v1/auth/social/apple/nonce",
+                            "/api/v1/auth/apple/notifications",
+                            "/api/v1/auth/social/register",
+                            "/api/v1/auth/social/link-login",
                             "/api/v1/auth/refresh",
+                            // B687 (D11): the refresh token in the body is the credential; a dead access token must
+                            // not stop a device from signing out.
+                            "/api/v1/auth/logout",
                             "/api/v1/auth/invite/accept",
                             "/api/v1/auth/verify-email",
                             "/api/v1/auth/resend-verification",
@@ -118,6 +129,8 @@ public class SecurityConfig {
                         auth.requestMatchers("/api-docs/**", "/api-docs").permitAll();
                     }
                     auth.requestMatchers(HttpMethod.GET, "/actuator/health").permitAll();
+                    // Phase 668 D8: Railway deploy healthcheck group — exact path, no wildcard (outboxBacklog stays closed).
+                    auth.requestMatchers(HttpMethod.GET, "/actuator/health/deploy").permitAll();
                     // Audit cycle-3 (finding 3) — MUST stay ABOVE the "/salons/{salonId}" matcher
                     // below, for the same reason "/masters/me" and "/reviews/me" stay above their
                     // wildcard siblings: a PathPattern "{var}" matches ANY single segment, so

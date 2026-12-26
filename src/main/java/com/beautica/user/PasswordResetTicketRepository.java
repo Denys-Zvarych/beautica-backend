@@ -51,6 +51,10 @@ public interface PasswordResetTicketRepository extends JpaRepository<PasswordRes
         return findByTicketHashForUpdateNoLockTimeout(ticketHash);
     }
 
+    /** The ticket's owner as a scalar: no entity, no lock, so the users row can be locked first (B689 D22). */
+    @Query("SELECT t.userId FROM PasswordResetTicket t WHERE t.ticketHash = :ticketHash")
+    Optional<UUID> findUserIdByTicketHash(@Param("ticketHash") String ticketHash);
+
     /**
      * Bulk-marks all unused reset tickets for the given user as consumed.
      *

@@ -38,13 +38,14 @@ class ContactChangeNotifierTest {
 
     @Mock private InAppNotificationService inAppNotificationService;
     @Mock private EmailNotificationService emailNotificationService;
+    @Mock private com.beautica.user.UserRepository userRepository;
 
     private ContactChangeNotifier notifier;
 
     @BeforeEach
     void setUp() {
         notifier = new ContactChangeNotifier(inAppNotificationService, emailNotificationService, Runnable::run,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                Clock.fixed(NOW, ZoneOffset.UTC), userRepository);
     }
 
     private static User phoneUser(String confirmedEmail) {
@@ -103,7 +104,7 @@ class ContactChangeNotifierTest {
     void should_notThrowAndStillWriteFeedNotice_when_emailExecutorRejects() {
         var saturated = new ContactChangeNotifier(inAppNotificationService, emailNotificationService, task -> {
             throw new TaskRejectedException("queue full");
-        }, Clock.fixed(NOW, ZoneOffset.UTC));
+        }, Clock.fixed(NOW, ZoneOffset.UTC), userRepository);
 
         assertThatCode(() -> saturated.emailChanged(USER_ID, "old@beautica.test", "new@beautica.test"))
                 .doesNotThrowAnyException();
@@ -113,9 +114,23 @@ class ContactChangeNotifierTest {
     }
 
     @Test
+    @DisplayName("the step-up lockout writes the feed notice with no value and mails the confirmed address")
+    void should_notifyFeedAndConfirmedEmail_when_stepUpLockout() {
+        org.mockito.Mockito.when(userRepository.findConfirmedEmailById(USER_ID))
+                .thenReturn(java.util.Optional.of("olena@beautica.test"));
+
+        notifier.stepUpLockout(USER_ID);
+
+        verify(inAppNotificationService).notifySecurityNotice(
+                InAppNotificationType.SECURITY_STEP_UP_LOCKOUT, USER_ID, null, NOW);
+        verify(emailNotificationService).sendContactChangedEmail(
+                "olena@beautica.test", ContactChangeKind.STEP_UP_LOCKOUT, null);
+    }
+
+    @Test
     @DisplayName("password reset with a confirmed email — feed notice plus contact-changed email")
     void should_notifyFeedAndConfirmedEmail_when_passwordReset() {
-        notifier.passwordReset(phoneUser("olena@beautica.test"));
+        notifier.passwordReset(phoneUser("olena@beautica.test"), java.util.List.of());
 
         verify(inAppNotificationService).notifySecurityNotice(
                 InAppNotificationType.SECURITY_PASSWORD_RESET, USER_ID, null, NOW);
@@ -126,10 +141,22 @@ class ContactChangeNotifierTest {
     @Test
     @DisplayName("password reset without a confirmed email — feed notice only, no email")
     void should_notifyFeedOnly_when_passwordResetWithoutConfirmedEmail() {
-        notifier.passwordReset(phoneUser(null));
+        notifier.passwordReset(phoneUser(null), java.util.List.of());
 
         verify(inAppNotificationService).notifySecurityNotice(
                 InAppNotificationType.SECURITY_PASSWORD_RESET, USER_ID, null, NOW);
         verifyNoInteractions(emailNotificationService);
+    }
+
+    @Test
+    @DisplayName("password reset lists the kept sign-in providers (masked) in the email, which has no action link")
+    void should_listLinkedProvidersInEmail_when_passwordResetKeepsIdentities() {
+        var google = com.beautica.auth.social.UserIdentity.link(USER_ID, com.beautica.auth.social.SocialProvider.GOOGLE,
+                "sub-1", "olena@gmail.com", true, false, NOW);
+
+        notifier.passwordReset(phoneUser("olena@beautica.test"), java.util.List.of(google));
+
+        verify(emailNotificationService).sendContactChangedEmail(
+                "olena@beautica.test", ContactChangeKind.PASSWORD, "Google o***@gmail.com");
     }
 }

@@ -19,7 +19,7 @@ import java.util.Optional;
  * <pre>
  * Beautica: Ваш запис 26.10.2026 о 10:00 скасовано.
  *
- * Деталі або записатись знову {url}
+ * Деталі: {url}
  * </pre>
  *
  * <ul>
@@ -33,9 +33,9 @@ import java.util.Optional;
  *       created before V230, an undecryptable value) the whole «Деталі…» paragraph is dropped — the body goes
  *       alone (49 chars, one UCS-2 segment).</li>
  *   <li><b>Length.</b> The paragraph is appended only while the whole text fits {@link #MAX_UCS2_CHARS}
- *       (two concatenated UCS-2 segments): a {@code /book/cancel/{uuid}} link on {@code https://beautica.app}
- *       renders to 49 + 30 + 69 = 148, so the paragraph is kept only when the configured origin is short
- *       enough — see {@link #withDetails}.</li>
+ *       (three concatenated UCS-2 segments): a {@code /book/cancel/{uuid}} link on {@code https://beautica.app}
+ *       renders to 49 + 10 + 69 = 128, so only a very long configured origin drops it — see
+ *       {@link #withDetails}.</li>
  * </ul>
  *
  * <p>Date/time are the same {@code dd.MM.yyyy} / {@code HH:mm} Kyiv wall-clock formats as every
@@ -46,9 +46,8 @@ import java.util.Optional;
 public class GuestProviderCancellationSmsText {
 
     /**
-     * Three concatenated UCS-2 segments (3 × 67 chars after the UDH). Phase 435 raised it from two (134): the
-     * mandated paragraph label (30) plus a full {@code https://…/book/cancel/{uuid}} link (69 on beautica.app)
-     * cannot fit two segments after the 49-char body.
+     * Three concatenated UCS-2 segments (3 × 67 chars after the UDH). Phase 435 raised it from two (134) for the
+     * longer paragraph label of that time; phase 693 shortened the label to «Деталі: » and left the cap as it was.
      */
     static final int MAX_UCS2_CHARS = 201;
 
@@ -57,7 +56,7 @@ public class GuestProviderCancellationSmsText {
 
     static final String BODY = "Beautica: Ваш запис {date} о {time} скасовано.";
     /** Phase 435 — the guest-page paragraph shared with {@link GuestRescheduleSmsText}. */
-    static final String DETAILS = "\n\nДеталі або записатись знову {url}";
+    static final String DETAILS = "\n\nДеталі: {url}";
 
     private final GuestBookingPageLinks pageLinks;
 

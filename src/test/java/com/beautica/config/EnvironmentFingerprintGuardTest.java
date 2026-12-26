@@ -1,5 +1,6 @@
 package com.beautica.config;
 
+import java.util.Map;
 import com.beautica.support.TestSecrets;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -1804,6 +1805,39 @@ class EnvironmentFingerprintGuardTest {
     }
 
     @Test
+    @DisplayName("phase 669 R4: staging smsclub + token + overridden URLs fails naming each staging rule, no value echoed")
+    void should_failStaging_when_smsClubUrlsOverriddenWithToken() {
+        MockEnvironment env = stagingEnv().withProperty("SMSCLUB_TOKEN", SMSCLUB_TOKEN)
+                .withProperty("app.sms.smsclub.base-url", "http://evil-zq.example/sms/send")
+                .withProperty("app.sms.smsclub.balance-url", "http://evil-zq.example/sms/balance");
+
+        assertThatThrownBy(() -> run(env, DeployEnvironment.STAGING, SmsMode.SMSCLUB))
+                .hasMessageContaining("rule staging-smsclub-base-url")
+                .hasMessageContaining("rule staging-smsclub-balance-url")
+                .message().doesNotContain("evil-zq.example");
+    }
+
+    @Test
+    @DisplayName("phase 669 R4: staging smsclub + token + default URLs passes")
+    void should_passStaging_when_smsClubUrlsAreDefaults() {
+        MockEnvironment env = stagingEnv().withProperty("SMSCLUB_TOKEN", SMSCLUB_TOKEN)
+                .withProperty("app.sms.smsclub.base-url", "https://im.smsclub.mobi/sms/send")
+                .withProperty("app.sms.smsclub.balance-url", "https://im.smsclub.mobi/sms/balance");
+
+        assertThatCode(() -> run(env, DeployEnvironment.STAGING, SmsMode.SMSCLUB)).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("phase 669 R4: staging capture + WireMock URLs stays unpinned and passes")
+    void should_passStaging_when_captureModeUsesWireMockUrls() {
+        MockEnvironment env = stagingEnv()
+                .withProperty("app.sms.smsclub.base-url", "http://127.0.0.1:8089/sms/send")
+                .withProperty("app.sms.smsclub.balance-url", "http://127.0.0.1:8089/sms/balance");
+
+        assertThatCode(() -> run(env, DeployEnvironment.STAGING, SmsMode.CAPTURE)).doesNotThrowAnyException();
+    }
+
+    @Test
     @DisplayName("phase 439: prod-smsclub-sender-blank — an explicitly blank sender name fails; unset uses the default")
     void should_fail_when_prodSmsClubSenderIsBlank() {
         MockEnvironment raw = prodEnv().withProperty("SMSCLUB_TOKEN", SMSCLUB_TOKEN).withProperty("SMSCLUB_SENDER_NAME", "");
@@ -1841,6 +1875,34 @@ class EnvironmentFingerprintGuardTest {
                 .withProperty("app.sms.smsclub.base-url", "https://im.smsclub.mobi/sms/send");
 
         assertThatCode(() -> run(env, DeployEnvironment.PROD, SmsMode.SMSCLUB)).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("phase 669: prod-smsclub-balance-url — any balance endpoint other than the SMSClub one fails, no value echoed")
+    void should_failProdBoot_when_smsClubBalanceUrlOverridden() {
+        MockEnvironment env = prodEnv().withProperty("SMSCLUB_TOKEN", SMSCLUB_TOKEN)
+                .withProperty("app.sms.smsclub.balance-url", "https://evil.example/sms/balance");
+
+        assertThatThrownBy(() -> run(env, DeployEnvironment.PROD, SmsMode.SMSCLUB))
+                .hasMessageContaining("rule prod-smsclub-balance-url")
+                .message().doesNotContain("evil.example");
+    }
+
+    @Test
+    @DisplayName("phase 669: prod-smsclub-balance-url — the default balance URL passes in prod")
+    void should_pass_when_prodSmsClubBalanceUrlIsTheRealEndpoint() {
+        MockEnvironment env = prodEnv().withProperty("SMSCLUB_TOKEN", SMSCLUB_TOKEN)
+                .withProperty("app.sms.smsclub.balance-url", "https://im.smsclub.mobi/sms/balance");
+
+        assertThatCode(() -> run(env, DeployEnvironment.PROD, SmsMode.SMSCLUB)).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("phase 669: a WireMock balance URL passes on staging")
+    void should_pass_when_stagingUsesWireMockBalanceUrl() {
+        MockEnvironment env = stagingEnv().withProperty("app.sms.smsclub.balance-url", "http://127.0.0.1:8089/sms/balance");
+
+        assertThatCode(() -> run(env, DeployEnvironment.STAGING, SmsMode.CAPTURE)).doesNotThrowAnyException();
     }
 
     @Test
@@ -1953,6 +2015,29 @@ class EnvironmentFingerprintGuardTest {
     }
 
     @Test
+    @DisplayName("prod with a non-Google social JWKS URL fails naming prod-google-jwks-url")
+    void should_fail_when_prodGoogleJwksUrlRedirected() {
+        MockEnvironment env = prodEnv().withProperty("app.auth.social.google.jwks-url", "https://evil.example/certs");
+
+        assertThatThrownBy(() -> run(env, DeployEnvironment.PROD, SmsMode.TURBOSMS))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("prod-google-jwks-url");
+    }
+
+    @Test
+    @DisplayName("prod with the default Google certs URL passes the social JWKS rule")
+    void should_notViolateGoogleJwksRule_when_prodUsesGoogleCerts() {
+        MockEnvironment env = prodEnv().withProperty("app.auth.social.google.jwks-url",
+                "https://www.googleapis.com/oauth2/v3/certs");
+
+        try {
+            run(env, DeployEnvironment.PROD, SmsMode.TURBOSMS);
+        } catch (IllegalStateException e) {
+            assertThat(e.getMessage()).doesNotContain("prod-google-jwks-url");
+        }
+    }
+
+    @Test
     @DisplayName("audit-fix: prod,local profile pair fails the local-profile rule")
     void should_fail_when_localProfileActiveWithProd() {
         MockEnvironment env = prodEnv();
@@ -1992,6 +2077,7 @@ class EnvironmentFingerprintGuardTest {
                 Arguments.of("login-max-failures", (long) d.loginMaxFailures()),
                 Arguments.of("otp-verify-ip-capacity", d.otpVerifyIpCapacity()),
                 Arguments.of("guest-booking-ip-capacity", d.guestBookingIpCapacity()),
+                Arguments.of("social-signin-ip-capacity", d.socialSigninIpCapacity()),
                 Arguments.of("phone-failed-verifies-per-day", (long) d.phoneFailedVerifiesPerDay()));
     }
 
@@ -2095,6 +2181,59 @@ class EnvironmentFingerprintGuardTest {
         assertThatCode(() -> run(env, DeployEnvironment.PROD, SmsMode.TURBOSMS)).doesNotThrowAnyException();
     }
 
+    // ── B689 (D21) — Apple email adoption boot guard (rule apple-email-adoption) ──────────────────────
+
+    private static List<String> appleRule(MockEnvironment env, int androidFloor, int iosFloor) {
+        List<String> violations = new java.util.ArrayList<>();
+        EnvironmentFingerprintGuard.checkAppleEmailAdoption(env, androidFloor, iosFloor,
+                org.apache.commons.logging.LogFactory.getLog(EnvironmentFingerprintGuardTest.class), violations);
+        return violations;
+    }
+
+    @ParameterizedTest(name = "{0} android={1} ios={2} violates={3}")
+    @CsvSource({
+            "true,  29, 30, true",
+            "true,  30, 29, true",
+            "true,  30, 30, false",
+            "false, 0,  0,  false",
+            "maybe, 30, 30, true"})
+    @DisplayName("the Apple adoption flag needs both minimum builds at the floor")
+    void should_requireBothFloors_when_appleAdoptionOn(String flag, int android, int ios, boolean violates) {
+        MockEnvironment env = prodEnv().withProperty("app.auth.social.apple-email-adoption", flag)
+                .withProperty("app.client-version.android.min-version-code", String.valueOf(android))
+                .withProperty("app.client-version.ios.min-build-number", String.valueOf(ios));
+
+        List<String> violations = appleRule(env, 30, 30);
+
+        if (violates) {
+            assertThat(violations).singleElement().asString().startsWith("rule apple-email-adoption");
+        } else {
+            assertThat(violations).isEmpty();
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({"PROD", "STAGING"})
+    @DisplayName("until the M690 builds exist, the Apple adoption flag refuses a staging/prod boot")
+    void should_failBoot_when_appleAdoptionOnBeforeRelease(DeployEnvironment environment) {
+        MockEnvironment env = rolloutEnv(environment)
+                .withProperty("app.auth.social.apple-email-adoption", "true")
+                .withProperty("app.client-version.android.min-version-code", "1000")
+                .withProperty("app.client-version.ios.min-build-number", "1000");
+
+        assertThatThrownBy(() -> run(env, environment, smsModeFor(environment)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("rule apple-email-adoption");
+    }
+
+    @Test
+    @DisplayName("the local profile is not held to the Apple adoption floors")
+    void should_boot_when_appleAdoptionOnLocally() {
+        MockEnvironment env = new MockEnvironment().withProperty("app.auth.social.apple-email-adoption", "true");
+
+        assertThatCode(() -> run(env, DeployEnvironment.LOCAL, SmsMode.CAPTURE)).doesNotThrowAnyException();
+    }
+
     // ── AUTH-D29 — phone-first rollout boot guard (rule phone-first-rollout) ──────────────────────────
 
     private static MockEnvironment rolloutEnv(DeployEnvironment environment) {
@@ -2182,5 +2321,24 @@ class EnvironmentFingerprintGuardTest {
         assertThatThrownBy(() -> run(env, DeployEnvironment.PROD, SmsMode.TURBOSMS))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("rule phone-first-rollout");
+    }
+
+    @Test
+    @DisplayName("B687 (B-Q1): prod accepts exactly Apple's URLs and rejects a trailing slash, a look-alike host and http")
+    void should_requireExactAppleUrls_when_prod() {
+        Map<String, String> urls = Map.of(
+                "jwks-url", SocialAuthProperties.APPLE_JWKS_URL,
+                "token-url", SocialAuthProperties.APPLE_TOKEN_URL,
+                "revoke-url", SocialAuthProperties.APPLE_REVOKE_URL);
+        urls.forEach((key, exact) -> {
+            String property = "app.auth.social.apple." + key;
+            assertThatCode(() -> run(prodEnv().withProperty(property, exact), DeployEnvironment.PROD,
+                    SmsMode.TURBOSMS)).doesNotThrowAnyException();
+            for (String bad : List.of(exact + "/", exact.replace("appleid.apple.com", "appleid.apple.com.evil.example"),
+                    exact.replace("https://", "http://"))) {
+                assertThatThrownBy(() -> run(prodEnv().withProperty(property, bad), DeployEnvironment.PROD,
+                        SmsMode.TURBOSMS)).hasMessageContaining("prod-apple-" + key);
+            }
+        });
     }
 }

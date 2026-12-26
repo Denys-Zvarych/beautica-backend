@@ -174,7 +174,7 @@ class AuthSecurityTest extends AbstractIntegrationTest {
         HttpHeaders logoutHeaders = new HttpHeaders();
         logoutHeaders.setBearerAuth(accessToken);
         restTemplate.exchange("/api/v1/auth/logout", HttpMethod.POST,
-                new HttpEntity<>(logoutHeaders), Void.class);
+                new HttpEntity<>(new com.beautica.auth.dto.LogoutRequest(refreshToken), logoutHeaders), Void.class);
 
         log.debug("Act: attempt to use the revoked refresh token after logout, email={}", email);
         ResponseEntity<String> replayResp = restTemplate.postForEntity(

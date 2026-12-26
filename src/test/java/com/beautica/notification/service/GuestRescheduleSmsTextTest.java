@@ -129,7 +129,7 @@ class GuestRescheduleSmsTextTest {
 
         // Assert
         assertThat(sms).isEqualTo("Beautica: Ваш запис перенесено на 26.10.2026 о 10:00.\n\n"
-                + "Деталі або записатись знову https://beautica.app/c/123e4567-e89b-12d3-a456-426614174000");
+                + "Деталі: https://beautica.app/c/123e4567-e89b-12d3-a456-426614174000");
     }
 
     @Test
@@ -147,7 +147,7 @@ class GuestRescheduleSmsTextTest {
 
         // Assert
         assertThat(sms).isEqualTo("Beautica: Ваш запис перенесено на 26.10.2026 о 10:00.\n\n"
-                + "Деталі або записатись знову https://beautica.app/c/Ab3dE5gH7jK9mN1p");
+                + "Деталі: https://beautica.app/c/Ab3dE5gH7jK9mN1p");
         assertThat(sms.length()).as("2 concatenated UCS-2 parts").isLessThanOrEqualTo(134).isGreaterThan(ONE_SEGMENT);
     }
 

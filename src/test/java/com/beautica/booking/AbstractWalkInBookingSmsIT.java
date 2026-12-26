@@ -29,6 +29,7 @@ import org.springframework.test.context.DynamicPropertySource;
 
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -262,7 +263,7 @@ abstract class AbstractWalkInBookingSmsIT extends AbstractStaffBookingIT {
                 .as("the rendered body carries the client's appointment details (Anti-Bug §I)")
                 .noneMatch(line -> line.contains(SERVICE_NAME))
                 .noneMatch(line -> line.contains("запис підтверджено"))
-                .noneMatch(line -> line.contains("Нагадуємо"))
+                .noneMatch(line -> line.contains("у Вас запис о"))
                 .noneMatch(line -> line.contains("Нікому не кажіть"));
     }
 
@@ -277,10 +278,22 @@ abstract class AbstractWalkInBookingSmsIT extends AbstractStaffBookingIT {
      * by it.
      */
     protected List<String> logMessages() {
-        return logAppender.list.stream()
+        return snapshotLogEvents().stream()
                 .filter(event -> !event.getLoggerName().startsWith("com.beautica.support"))
                 .map(ILoggingEvent::getFormattedMessage)
                 .toList();
+    }
+
+    /**
+     * Copy of the captured events taken under the appender's own monitor. {@code AppenderBase.doAppend}
+     * is {@code synchronized} on the appender, and {@code ListAppender.list} is a plain
+     * {@link ArrayList}, so an unlocked read can overlap an async append and throw
+     * {@code ConcurrentModificationException}.
+     */
+    private List<ILoggingEvent> snapshotLogEvents() {
+        synchronized (logAppender) {
+            return new ArrayList<>(logAppender.list);
+        }
     }
 
     // ── Turbosms wire helpers ─────────────────────────────────────────────────────
@@ -396,13 +409,11 @@ abstract class AbstractWalkInBookingSmsIT extends AbstractStaffBookingIT {
 
     /** The single Turbosms message text — fails unless exactly one provider call was made. */
     /**
-     * Phase 435 — the start of a reminder for the fixture SALON booking (salon variant), up to the service name:
-     * {@code day} is «завтра» (24h) or «сьогодні» (2h). The fixture salon has no address, so the «Адреса:» line
-     * is dropped and the text ends with « о HH:mm».
+     * Phase 693 — the expected second line of a reminder for the fixture SALON booking: «salon, master». The fixture
+     * salon name is 38 characters, so a test whose text also carries an address and a link expects the master alone.
      */
-    protected String salonReminderPrefix(String day) {
-        return "Beautica: Нагадуємо, що " + day + " у Вас запис!\n\n"
-                + fixtureSalonName(salon.salonId()) + " | " + MASTER_NAME + " | ";
+    protected String salonProviderLine() {
+        return fixtureSalonName(salon.salonId()) + ", " + MASTER_NAME;
     }
 
     /** Every Turbosms message text recorded since the last reset, in order. Promoted from GuestRescheduleSmsIT (phase 478). */
@@ -450,7 +461,7 @@ abstract class AbstractWalkInBookingSmsIT extends AbstractStaffBookingIT {
 
     /**
      * Phase 435 — a public-route create, drained and cleared, plus the guest's own page link ({@code cancelUrl}) the
-     * create returned. The row carries the V230 sealed token, so provider SMS append «Деталі або записатись знову
+     * create returned. The row carries the V230 sealed token, so provider SMS append «Деталі:
      * {cancelUrl}».
      */
     protected record SettledGuest(UUID id, String cancelUrl) {}

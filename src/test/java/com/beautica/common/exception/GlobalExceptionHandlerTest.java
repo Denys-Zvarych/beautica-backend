@@ -1977,4 +1977,27 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getBody().data().code()).isEqualTo(code.name());
         assertThat(response.getBody().message()).isEqualTo(code.clientMessage());
     }
+
+    @Test
+    @DisplayName("B682: rejections for different reasons give byte-identical bodies")
+    void should_returnIdenticalBody_when_reasonsDiffer() throws Exception {
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper()
+                .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule());
+        var bodies = java.util.stream.Stream.of(
+                        com.beautica.auth.social.SocialTokenInvalidException.Reason.EXPIRED,
+                        com.beautica.auth.social.SocialTokenInvalidException.Reason.SIGNATURE,
+                        com.beautica.auth.social.SocialTokenInvalidException.Reason.REPLAY)
+                .map(r -> handler.handleSocialTokenInvalid(
+                        new com.beautica.auth.social.SocialTokenInvalidException(r)))
+                .map(r -> {
+                    try {
+                        return r.getStatusCode().value() + mapper.writeValueAsString(r.getBody());
+                    } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+                        throw new IllegalStateException(e);
+                    }
+                })
+                .distinct().toList();
+
+        org.assertj.core.api.Assertions.assertThat(bodies).hasSize(1);
+    }
 }

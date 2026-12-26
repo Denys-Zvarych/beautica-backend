@@ -1,6 +1,7 @@
 package com.beautica.notification;
 
 import com.beautica.notification.ServiceLineExpectedCopy;
+import static com.beautica.notification.EmailContentExpectedCopy.visible;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -670,5 +671,99 @@ class EmailTemplateRenderingTest {
         assertThat(templateEngine.process("email/verify-email", richContext())).contains("<img src=\"cid:beauticaLogo\"");
         assertThat(templateEngine.process("email/verify-email", hosted))
                 .contains("<img src=\"https://beautica.app/email/logo.png\"").doesNotContain("cid:");
+    }
+
+    // ── Phone-test fixes: decline date, independent master, code e-mail, neutral move / cancel copy ─────
+
+    private Context cascadeContext(Boolean independent) {
+        var ctx = new Context();
+        ctx.setVariable("clientName", "Сергій");
+        ctx.setVariable("serviceLines", ServiceLineExpectedCopy.lines("Стрижка"));
+        ctx.setVariable("serviceLabel", "Послуга");
+        ctx.setVariable("startsAt", "10:00, 20 травня 2026");
+        ctx.setVariable("visitHeader", null);
+        if (independent != null) {
+            ctx.setVariable("independent", independent);
+        }
+        return ctx;
+    }
+
+    @Test
+    @DisplayName("booking-declined shows the «Дата та час» row for a one-service decline")
+    void should_showDate_when_oneServiceDeclined() {
+        String html = visible(templateEngine.process("email/booking-declined", cascadeContext(null)));
+
+        assertThat(html).contains(EmailContentExpectedCopy.DATE_ROW_LABEL, "10:00, 20 травня 2026");
+    }
+
+    @Test
+    @DisplayName("master-removed for an independent master has its own copy and never mentions a salon")
+    void should_renderIndependentCopy_when_masterHasNoSalon() {
+        String html = visible(templateEngine.process("email/master-removed", cascadeContext(true)));
+
+        assertThat(html)
+                .contains("<title>" + EmailContentExpectedCopy.INDEPENDENT_REMOVED_TITLE + "</title>",
+                        EmailContentExpectedCopy.BADGE_PREFIX + EmailContentExpectedCopy.INDEPENDENT_REMOVED_TITLE,
+                        EmailContentExpectedCopy.INDEPENDENT_REMOVED_LAST_LINE)
+                .contains(EmailContentExpectedCopy.INDEPENDENT_REMOVED_BODY.split("(?<=\\.) "))
+                .doesNotContainIgnoringCase("салон");
+    }
+
+    @Test
+    @DisplayName("master-removed with no «independent» variable keeps the salon copy")
+    void should_keepSalonCopy_when_independentVariableMissing() {
+        String html = visible(templateEngine.process("email/master-removed", cascadeContext(null)));
+
+        assertThat(html)
+                .contains("<title>" + EmailContentExpectedCopy.SALON_MASTER_REMOVED_TITLE + "</title>",
+                        EmailContentExpectedCopy.BADGE_PREFIX + EmailContentExpectedCopy.SALON_MASTER_REMOVED_TITLE,
+                        EmailContentExpectedCopy.SALON_MASTER_REMOVED_LAST_LINE)
+                .contains(EmailContentExpectedCopy.SALON_MASTER_REMOVED_BODY.split("(?<=\\.) "))
+                .doesNotContain(EmailContentExpectedCopy.INDEPENDENT_REMOVED_TITLE);
+    }
+
+    @Test
+    @DisplayName("verify-email with notificationEmail on says it confirms the notifications email")
+    void should_renderNotificationEmailCopy_when_flagOn() {
+        var ctx = new Context();
+        ctx.setVariable("code", "836274");
+        ctx.setVariable("notificationEmail", true);
+
+        String html = visible(templateEngine.process("email/verify-email", ctx));
+
+        assertThat(html)
+                .contains("836274", EmailContentExpectedCopy.NOTIFICATION_CODE_BODY,
+                        EmailContentExpectedCopy.NOTIFICATION_CODE_FOOTER)
+                .doesNotContain(EmailContentExpectedCopy.REGISTRATION_CODE_BODY,
+                        EmailContentExpectedCopy.REGISTRATION_CODE_FOOTER);
+    }
+
+    @Test
+    @DisplayName("verify-email with no notificationEmail variable keeps the registration copy")
+    void should_keepRegistrationCopy_when_flagMissing() {
+        var ctx = new Context();
+        ctx.setVariable("code", "836274");
+
+        String html = visible(templateEngine.process("email/verify-email", ctx));
+
+        assertThat(html)
+                .contains(EmailContentExpectedCopy.REGISTRATION_CODE_BODY,
+                        EmailContentExpectedCopy.REGISTRATION_CODE_FOOTER)
+                .doesNotContain(EmailContentExpectedCopy.NOTIFICATION_CODE_BODY,
+                        EmailContentExpectedCopy.NOTIFICATION_CODE_FOOTER);
+    }
+
+    @Test
+    @DisplayName("provider-side move and cancel e-mails do not say who acted")
+    void should_notNameTheActor_when_providerMovedOrCancelled() {
+        var moved = richContext();
+        moved.setVariable("selfAction", false);
+
+        String movedHtml = visible(templateEngine.process("email/booking-rescheduled-client", moved));
+        String declinedHtml = visible(templateEngine.process("email/booking-declined", cascadeContext(null)));
+
+        assertThat(movedHtml).contains(ClientReceiptEmailExpectedCopy.PROVIDER_RESCHEDULE_LEAD);
+        assertThat(declinedHtml).contains(EmailContentExpectedCopy.PROVIDER_CANCEL_LEAD);
+        assertThat(movedHtml + declinedHtml).doesNotContain("майстер переніс", "виконавець");
     }
 }

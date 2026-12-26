@@ -104,6 +104,7 @@ public class ClientAccountDeletionService {
     private final UserProfileCacheEvictor userProfileCacheEvictor;
     private final AuthService authService;
     private final AccountBlobPurgeRegistrar accountBlobPurgeRegistrar;
+    private final AccountIdentityCleanup accountIdentityCleanup;
     private final Clock clock;
 
     /**
@@ -265,6 +266,9 @@ public class ClientAccountDeletionService {
         // fires as a pure no-op RI action. Every other FK on users (refresh_tokens, device_tokens,
         // password_reset_tickets, favorites) is a plain CASCADE and needs no explicit call here;
         // media_files.uploader_id is SET NULL (V193) and its own rows went in step 8b.
+        // B673 (D6, SUP-79): the identity-cleanup hook, in this transaction and BEFORE the delete (a throwing hook rolls
+        // the whole deletion back). The identity rows themselves go through ON DELETE CASCADE.
+        accountIdentityCleanup.beforeUserDelete(clientUserId);
         userRepository.deleteAllByIdInBatch(List.of(clientUserId));
 
         // Step 10 — LOAD-BEARING FOR SECURITY, not a perf nicety (mirrors the phase 295 audit

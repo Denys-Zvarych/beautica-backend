@@ -4,6 +4,7 @@ import com.beautica.auth.LoginFailureLimiter;
 import com.beautica.auth.Role;
 import com.beautica.auth.phoneotp.PhoneOtpPurpose;
 import com.beautica.auth.phoneotp.PhoneOtpService;
+import com.beautica.auth.phoneotp.PhoneOtpStoreUnavailableException;
 import com.beautica.common.cache.UserProfileCacheEvictor;
 import com.beautica.common.exception.IdentityException;
 import com.beautica.common.exception.VerificationException;
@@ -59,6 +60,7 @@ class UserPhoneServiceTest {
     @Mock private UserRepository userRepository;
     @Mock private UserProfileCacheEvictor userProfileCacheEvictor;
     @Mock private ContactChangeNotifier contactChangeNotifier;
+    @Mock private com.beautica.user.PasswordResetTicketRepository passwordResetTicketRepository;
 
     private UserPhoneService service;
 
@@ -69,15 +71,21 @@ class UserPhoneServiceTest {
         encoder = spy(ENCODER);
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         service = new UserPhoneService(phoneOtpService, userRepository, userProfileCacheEvictor,
-                new CurrentPasswordCheck(encoder, new LoginFailureLimiter(clock)), contactChangeNotifier,
+                new com.beautica.user.security.ReauthCheck(new CurrentPasswordCheck(encoder, new LoginFailureLimiter(clock), clock),
+                org.mockito.Mockito.mock(com.beautica.auth.social.GoogleTokenVerifier.class),
+                org.mockito.Mockito.mock(com.beautica.auth.social.apple.AppleTokenVerifier.class),
+                org.mockito.Mockito.mock(com.beautica.auth.social.UserIdentityRepository.class),
+                org.mockito.Mockito.mock(com.beautica.auth.social.AuthReplayGuard.class),
+                new io.micrometer.core.instrument.simple.SimpleMeterRegistry()), contactChangeNotifier,
                 clientPhoneAttachService,
-                org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class), clock);
+                org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class), clock,
+                passwordResetTicketRepository);
     }
 
     /** The non-locking pre-read and the locked read both see {@code user}. */
     private void stubAccount(User user) {
         when(userRepository.findCurrentPasswordRow(USER_ID))
-                .thenReturn(Optional.of(new CurrentPasswordRow(user.getPasswordHash(), user.isPhoneVerified())));
+                .thenReturn(Optional.of(new CurrentPasswordRow(user.getPasswordHash(), user.isPhoneVerified(), null)));
         when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
     }
 
@@ -164,6 +172,39 @@ class UserPhoneServiceTest {
                         .isEqualTo(VerificationException.Code.CURRENT_PASSWORD_INVALID));
 
         verify(phoneOtpService, never()).consumeCode(anyString(), anyString(), any(), any());
+        assertThat(user.getPhoneNumber()).isEqualTo(OLD_PHONE);
+        verifyNoInteractions(contactChangeNotifier);
+    }
+
+    @Test
+    @DisplayName("should_answer503_when_wrongPasswordAndReservationUnavailable")
+    void should_answer503_when_wrongPasswordAndReservationUnavailable() {
+        User user = verifiedUser();
+        stubAccount(user);
+        when(phoneOtpService.recordFailedAttempt(NEW_PHONE, PhoneOtpPurpose.PHONE_CHANGE, USER_ID))
+                .thenThrow(new PhoneOtpStoreUnavailableException());
+
+        assertThatThrownBy(() -> service.verifyCode(USER_ID, NEW_PHONE, "123456", "wrong-password"))
+                .isInstanceOf(PhoneOtpStoreUnavailableException.class)
+                .isNotInstanceOf(VerificationException.class);
+
+        verify(phoneOtpService, never()).consumeCode(anyString(), anyString(), any(), any());
+        assertThat(user.getPhoneNumber()).isEqualTo(OLD_PHONE);
+    }
+
+    @Test
+    @DisplayName("should_answer503_when_rightPasswordAndConsumeCodeStoreUnavailable")
+    void should_answer503_when_rightPasswordAndConsumeCodeStoreUnavailable() {
+        User user = verifiedUser();
+        stubAccount(user);
+        when(phoneOtpService.consumeCode(NEW_PHONE, "123456", PhoneOtpPurpose.PHONE_CHANGE, USER_ID))
+                .thenThrow(new PhoneOtpStoreUnavailableException());
+
+        assertThatThrownBy(() -> service.verifyCode(USER_ID, NEW_PHONE, "123456", PASSWORD))
+                .isInstanceOf(PhoneOtpStoreUnavailableException.class)
+                .isNotInstanceOf(VerificationException.class);
+
+        verify(phoneOtpService, never()).recordFailedAttempt(anyString(), any(), any());
         assertThat(user.getPhoneNumber()).isEqualTo(OLD_PHONE);
         verifyNoInteractions(contactChangeNotifier);
     }
@@ -322,7 +363,7 @@ class UserPhoneServiceTest {
     @DisplayName("when a concurrent first add verified the phone after the pre-read, the password is still required")
     void should_requirePassword_when_phoneVerifiedBetweenPreReadAndLock() {
         when(userRepository.findCurrentPasswordRow(USER_ID))
-                .thenReturn(Optional.of(new CurrentPasswordRow(PASSWORD_HASH, false)));
+                .thenReturn(Optional.of(new CurrentPasswordRow(PASSWORD_HASH, false, null)));
         when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(verifiedUser()));
         when(phoneOtpService.recordFailedAttempt(NEW_PHONE, PhoneOtpPurpose.PHONE_CHANGE, USER_ID)).thenReturn(true);
 

@@ -1,5 +1,11 @@
 package com.beautica.auth.filter;
 
+import com.beautica.support.MutableTestClock;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.test.system.CapturedOutput;
+import java.time.Instant;
+import jakarta.servlet.FilterChain;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import com.beautica.config.BookingInfoWorkerProperties;
 import com.beautica.config.ClientIpProperties;
 import com.github.benmanes.caffeine.cache.LoadingCache;
@@ -167,6 +173,83 @@ class AuthRateLimitFilterTest {
                           MockHttpServletResponse response,
                           MockFilterChain chain) throws ServletException, IOException {
         filter.doFilterInternal(request, response, chain);
+    }
+
+    // ==========================================================================
+    @Nested
+    @ExtendWith(OutputCaptureExtension.class)
+    @DisplayName("bucket refusals: counted every time, logged at most once per bucket per 60 s (B687, I3)")
+    class RefusalVisibility {
+
+        private final MutableTestClock clock = new MutableTestClock(Instant.parse("2026-12-23T10:00:00Z"));
+        private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
+
+        private AuthRateLimitFilter filterWithSocialCapacity(long capacity) {
+            long open = 1_000_000;
+            return new AuthRateLimitFilter(
+                    realBuckets(open), realBuckets(open), realBuckets(open), realBuckets(open),
+                    realBuckets(open), realBuckets(open), realBuckets(open), realBuckets(open),
+                    realBuckets(open), realBuckets(open), realBuckets(open), realBuckets(open),
+                    realBuckets(open), realBuckets(open), realBuckets(open), realBuckets(open),
+                    realBuckets(open), realBuckets(open), realBuckets(open), realBuckets(open),
+                    realBuckets(open), realBuckets(open), realBuckets(open), realBuckets(open), realBuckets(open),
+                    realBuckets(open), realBuckets(open), realBuckets(open), realBuckets(open),
+                    new BookingInfoWorkerProperties(),
+                    new ClientIpResolver(new ClientIpProperties(true)),
+                    new com.beautica.config.AuthLimitsProperties(3, 5, 5, 10, java.time.Duration.ofMinutes(15), 10, 10,
+                            10, 60, capacity),
+                    realBuckets(open),
+                    new RateLimitRefusals(registry, clock));
+        }
+
+        private int signIn(AuthRateLimitFilter target, FilterChain chain) throws Exception {
+            var response = new MockHttpServletResponse();
+            target.doFilterInternal(postRequest("/api/v1/auth/social/google"), response, chain);
+            return response.getStatus();
+        }
+
+        private java.util.List<String> lines(CapturedOutput output) {
+            return output.getAll().lines().filter(line -> line.contains("rate_limited bucket=")).toList();
+        }
+
+        private double count() {
+            var counter = registry.find("auth.rate_limited").tag("bucket", "social_signin").counter();
+            return counter == null ? 0 : counter.count();
+        }
+
+        @Test
+        @DisplayName("2 refusals in 60 s: 1 line, count 2; 60 s later the next line reports suppressed=1")
+        void should_sampleLineAndCountEveryRefusal_when_bucketRefuses(CapturedOutput output) throws Exception {
+            AuthRateLimitFilter target = filterWithSocialCapacity(1);
+            signIn(target, new MockFilterChain());
+
+            assertThat(signIn(target, new MockFilterChain())).isEqualTo(429);
+            assertThat(signIn(target, new MockFilterChain())).isEqualTo(429);
+
+            assertThat(lines(output)).singleElement().asString()
+                    .endsWith("rate_limited bucket=social_signin suppressed=0");
+            assertThat(count()).isEqualTo(2);
+
+            // the bucket4j refill runs on real time, so the bucket stays empty while the log clock moves
+            clock.advance(java.time.Duration.ofSeconds(60));
+            assertThat(signIn(target, new MockFilterChain())).isEqualTo(429);
+
+            assertThat(lines(output)).hasSize(2).last().asString()
+                    .endsWith("rate_limited bucket=social_signin suppressed=1");
+            assertThat(count()).isEqualTo(3);
+        }
+
+        @Test
+        @DisplayName("a 429 written downstream is neither logged nor counted")
+        void should_ignoreDownstream429_when_bucketAllowed(CapturedOutput output) throws Exception {
+            FilterChain downstream = (request, response) ->
+                    ((jakarta.servlet.http.HttpServletResponse) response).setStatus(429);
+
+            assertThat(signIn(filterWithSocialCapacity(10), downstream)).isEqualTo(429);
+
+            assertThat(lines(output)).isEmpty();
+            assertThat(count()).isZero();
+        }
     }
 
     // ==========================================================================

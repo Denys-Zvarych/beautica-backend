@@ -24,21 +24,16 @@ import java.util.stream.Stream;
  *
  * <p><b>Phase 435 follow-up (user decision 2026-11-04, "same sms should be in telegram").</b> The text IS the guest's
  * confirmation SMS, rendered by the same {@link GuestConfirmationSmsText} from the same templates — the walk-in copy
- * ({@code walk-in-confirmation[-salon]}) for a STAFF booking, the LINK copy ({@code confirmation[-salon]}) otherwise —
- * with the same {@code GuestSmsProviderText} sanitising of every provider value (closes the backlog INFO about raw
- * salon name / address in this message):
+ * ({@code walk-in-confirmation}) for a STAFF booking, the LINK copy ({@code confirmation}) otherwise:
  *
  * <pre>
  * Beautica: Ваш запис підтверджено!
- *
  * 26.10.2026 о 10:00
- * Салон Beauty Room, майстер Марія Левченко.
- * Адреса: Хрещатик 10 (вхід з двору)
- * Скасувати: https://beautica.app/c/{token}
+ * https://beautica.app/c/{token}
  * </pre>
  *
  * <p><b>Cancel link.</b> Rebuilt from the sealed token ({@link GuestBookingPageLinks}, the visit header's for a visit);
- * the «Скасувати:» line is dropped when it cannot be (a row created before V230). No booking note is ever rendered.
+ * the link line is dropped when it cannot be (a row created before V230). No booking note is ever rendered.
  * The text is never logged.
  *
  * <p><b>Phone re-check.</b> The proof bound a phone hash to the token's booking; if that booking's guest phone has
@@ -100,9 +95,7 @@ public class GuestBookingDetailsText {
         Booking first = items.get(0);
         BookingSmsProperties.Sms sms = smsProperties.getSms();
         boolean walkIn = first.getBookingSource() == BookingSource.STAFF;
-        return GuestConfirmationSmsText.render(
-                walkIn ? sms.getWalkInConfirmationSalon() : sms.getConfirmationSalon(),
-                walkIn ? sms.getWalkInConfirmation() : sms.getConfirmation(),
+        return GuestConfirmationSmsText.render(walkIn ? sms.getWalkInConfirmation() : sms.getConfirmation(),
                 first, pageLinks.forBooking(first).orElse(null));
     }
 }

@@ -36,6 +36,17 @@ class CatalogRepositoryTest extends AbstractDataJpaTest {
      */
     private static final String SEEDED_PLATFORM_CATEGORY = "NAIL_SERVICE";
 
+    /** Code-point order would start with Є and І and put Ґ last. */
+    private static final List<String> UKRAINIAN_ALPHABET_NAMES = List.of(
+            "Гель-лак", "Ґель-покриття", "Експрес-догляд", "Європейський манікюр", "Ідеальний манікюр");
+
+    private void persistUkrainianAlphabetTypes(CatalogCategory category, String slugSuffix) {
+        for (int i = UKRAINIAN_ALPHABET_NAMES.size() - 1; i >= 0; i--) {
+            persistServiceType(category, UKRAINIAN_ALPHABET_NAMES.get(i), "Type " + i,
+                    "alphabet-" + slugSuffix + i, true);
+        }
+    }
+
     @BeforeEach
     void cleanDatabase() {
         // FK order: service_types -> service_categories, and (V78) platform_categories
@@ -434,17 +445,15 @@ class CatalogRepositoryTest extends AbstractDataJpaTest {
         @DisplayName("should_returnResultsOrderedByNameUkAsc_when_multipleActiveTypesExist")
         void should_returnResultsOrderedByNameUkAsc_when_multipleActiveTypesExist() {
             var nails = persistCategory("Нігті", "Nails", 1);
-            persistServiceType(nails, "Педикюр класичний", "Classic Pedicure", "pedicure-fw1", true);
-            persistServiceType(nails, "Гель-лак",          "Gel Polish",       "gel-polish-fw2",true);
-            persistServiceType(nails, "Манікюр класичний", "Classic Manicure", "man-classic-fw1",true);
+            persistUkrainianAlphabetTypes(nails, "fw");
             em.flush();
 
             List<ServiceType> results = serviceTypeRepository.findAllActiveWithCategory();
 
             assertThat(results)
-                    .as("results must be ordered by name_uk ascending")
+                    .as("results must follow the Ukrainian alphabet, not code-point order")
                     .extracting(ServiceType::getNameUk)
-                    .isSortedAccordingTo(String::compareTo);
+                    .containsExactlyElementsOf(UKRAINIAN_ALPHABET_NAMES);
         }
 
         @Test
@@ -500,17 +509,15 @@ class CatalogRepositoryTest extends AbstractDataJpaTest {
         @DisplayName("should_returnTypesOrderedByNameUkAsc_when_multipleActiveTypesInCategory")
         void should_returnTypesOrderedByNameUkAsc_when_multipleActiveTypesInCategory() {
             var nails = persistCategory("Нігті", "Nails", 1);
-            persistServiceType(nails, "Педикюр",           "Pedicure",       "pedicure-bcc1",  true);
-            persistServiceType(nails, "Гель-лак",          "Gel Polish",     "gel-polish-bcc2", true);
-            persistServiceType(nails, "Манікюр класичний", "Classic Manicure","man-classic-bcc1",true);
+            persistUkrainianAlphabetTypes(nails, "bcc");
             em.flush();
 
             List<ServiceType> results = serviceTypeRepository.findByCategoryWithCategory(nails.getId());
 
             assertThat(results)
-                    .as("results must be ordered by name_uk ascending")
+                    .as("results must follow the Ukrainian alphabet, not code-point order")
                     .extracting(ServiceType::getNameUk)
-                    .isSortedAccordingTo(String::compareTo);
+                    .containsExactlyElementsOf(UKRAINIAN_ALPHABET_NAMES);
         }
 
         @Test

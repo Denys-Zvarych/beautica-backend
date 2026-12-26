@@ -14,6 +14,15 @@ public final class SecurityNoticeExpectedCopy {
     /** Push / feed title of {@code SECURITY_EMAIL_CHANGED}. */
     public static final String PUSH_TITLE_EMAIL = "Email для сповіщень змінено";
 
+    /** Push / feed title of {@code SECURITY_STEP_UP_LOCKOUT} (B689). */
+    public static final String PUSH_TITLE_STEP_UP_LOCKOUT = "Забагато невдалих спроб пароля";
+
+    /** Lock-screen body of {@code SECURITY_STEP_UP_LOCKOUT}. */
+    public static final String PUSH_BODY_STEP_UP_LOCKOUT = "Усі сеанси завершено — увійдіть знову.";
+
+    /** Email subject of the step-up lockout notice. */
+    public static final String EMAIL_SUBJECT_STEP_UP_LOCKOUT = "Beautica: забагато невдалих спроб пароля";
+
     /** The AUTH-D19 line closing every channel's notice. */
     public static final String SUPPORT_LINE = "Якщо це не ви — зверніться в підтримку.";
 
@@ -32,6 +41,41 @@ public final class SecurityNoticeExpectedCopy {
 
     /** Email subject after an email change (sent to the PREVIOUS confirmed email). */
     public static final String EMAIL_SUBJECT_EMAIL = "Beautica: email для сповіщень змінено";
+
+    /** Push / feed title of {@code SECURITY_IDENTITY_LINKED} (B672 D14); the mobile ARB copies it byte for byte. */
+    public static final String PUSH_TITLE_IDENTITY_LINKED = "Додано спосіб входу";
+
+    /** Push / feed title of {@code SECURITY_IDENTITY_UNLINKED} (B672 D14). */
+    public static final String PUSH_TITLE_IDENTITY_UNLINKED = "Спосіб входу відключено";
+
+    /** Email subject after a sign-in provider was linked (sent to the confirmed email). */
+    public static final String EMAIL_SUBJECT_IDENTITY_LINKED = "Beautica: додано спосіб входу";
+
+    /** Email subject after a sign-in provider was unlinked. */
+    public static final String EMAIL_SUBJECT_IDENTITY_UNLINKED = "Beautica: спосіб входу відключено";
+
+    /** The Settings section the identity notice email points to (B672 D14). */
+    public static final String EMAIL_IDENTITY_SETTINGS_POINTER = "«Налаштування — Вхід і безпека»";
+
+    /** The recovery pointer of the identity notice email (B672 D14). */
+    public static final String EMAIL_IDENTITY_FORGOT_POINTER = "«Забули пароль?»";
+
+    /** B673 (D9, AUTH-118) — the app route a reset notice's «Це не я — відключити» action opens; the provider name follows. */
+    public static final String UNLINK_ACTION_PATH_PREFIX = "/settings/sign-in-methods?unlink=";
+
+    /** B673 (D9) — the provider label the reset email's «linked providers» line starts with, for Google. */
+    public static final String RESET_EMAIL_PROVIDER_GOOGLE = "Google";
+
+    /** B673 (D9) — the provider label the reset email's «linked providers» line uses for Apple. */
+    public static final String RESET_EMAIL_PROVIDER_APPLE = "Apple";
+
+    /** B673 (D9) — the Settings section name the reset email's unlink hint points to (the bare section, not the identity-notice «Налаштування — …» pointer). */
+    public static final String RESET_EMAIL_SETTINGS_SECTION = "Вхід і безпека";
+
+    /** B673 (D9) — the unlink action's path for one provider ({@code /settings/sign-in-methods?unlink=GOOGLE}). */
+    public static String unlinkActionPath(String providerName) {
+        return UNLINK_ACTION_PATH_PREFIX + providerName;
+    }
 
     private SecurityNoticeExpectedCopy() {
     }

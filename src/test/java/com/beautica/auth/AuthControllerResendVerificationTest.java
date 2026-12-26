@@ -87,6 +87,9 @@ class AuthControllerResendVerificationTest {
     private ObjectMapper objectMapper;
 
     @MockBean
+    private com.beautica.auth.social.ProviderEmailAdopter providerEmailAdopter;
+
+    @MockBean
     private AuthService authService;
 
     @MockBean

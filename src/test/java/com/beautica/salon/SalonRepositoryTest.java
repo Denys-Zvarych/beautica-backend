@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.TestEntityManager;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -87,6 +88,72 @@ class SalonRepositoryTest extends AbstractDataJpaTest {
                 .extracting(s -> s.getOwner().getId())
                 .as("every returned salon must belong to the target owner")
                 .containsOnly(owner.getId());
+    }
+
+    @Test
+    @DisplayName("findAllByOwnerIdAndIsActiveTrue — main salon first, then oldest first")
+    void should_listMainSalonFirstThenOldest_when_ownerHasSeveralSalons() {
+        User owner = persistOwner("owner-order-");
+        // Insert order (newest, main, oldest) differs from the expected order (main, oldest, newest),
+        // and the main salon is neither the oldest nor the newest.
+        persistSalon(owner, "Newest", false, "2024-03-01T00:00:00Z");
+        persistSalon(owner, "Main", true, "2024-02-01T00:00:00Z");
+        persistSalon(owner, "Oldest", false, "2024-01-01T00:00:00Z");
+        em.clear();
+
+        List<Salon> results = salonRepository.findAllByOwnerIdAndIsActiveTrue(owner.getId());
+
+        assertThat(results).extracting(Salon::getName).containsExactly("Main", "Oldest", "Newest");
+    }
+
+    @Test
+    @DisplayName("findAllByOwnerIdAndIsActiveTrue — equal created_at falls back to id")
+    void should_orderById_when_salonsShareCreatedAt() {
+        User owner = persistOwner("owner-tie-");
+        List<UUID> ids = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            ids.add(persistSalon(owner, "Same age " + i, false, "2024-01-01T00:00:00Z"));
+        }
+        em.clear();
+
+        List<Salon> results = salonRepository.findAllByOwnerIdAndIsActiveTrue(owner.getId());
+
+        // PostgreSQL orders uuid byte-wise, which equals the order of the canonical hex strings.
+        assertThat(results)
+                .extracting(s -> s.getId().toString())
+                .containsExactlyElementsOf(ids.stream().map(UUID::toString).sorted().toList());
+    }
+
+    private User persistOwner(String emailPrefix) {
+        User owner = new User(
+                emailPrefix + UUID.randomUUID() + "@beautica.test",
+                TestConstants.HASHED_TEST_PASSWORD,
+                Role.SALON_OWNER,
+                "Fn",
+                "Ln",
+                "+380501234560"
+        );
+        em.persist(owner);
+        return owner;
+    }
+
+    private UUID persistSalon(User owner, String name, boolean primary, String createdAt) {
+        Salon salon = Salon.builder()
+                .cityId(testCityId())
+                .owner(owner)
+                .name(name)
+                .isActive(true)
+                .isPrimary(primary)
+                .build();
+        em.persist(salon);
+        em.flush();
+        // created_at is set by auditing and is not updatable through the entity.
+        em.getEntityManager()
+                .createNativeQuery("UPDATE salons SET created_at = CAST(:createdAt AS timestamptz) WHERE id = :id")
+                .setParameter("createdAt", createdAt)
+                .setParameter("id", salon.getId())
+                .executeUpdate();
+        return salon.getId();
     }
 
     @Test

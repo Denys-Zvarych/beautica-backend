@@ -1,11 +1,14 @@
 package com.beautica.location.repository;
 
 import com.beautica.AbstractIntegrationTest;
+import com.beautica.location.entity.CityDistrict;
+import com.beautica.support.UkrainianOrder;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -13,7 +16,8 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Integration coverage for {@link CityDistrictRepository#findNameUkById} — the
+ * Integration coverage for the {@link CityDistrictRepository#findByCityIdOrderByNameUkAsc}
+ * order and for {@link CityDistrictRepository#findNameUkById} — the
  * single-id district-label lookup that backs the {@code districtName} field on
  * {@code GET /users/me}.
  *
@@ -21,7 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * known-id test resolves a real seeded row from the DB rather than hardcoding a
  * UUID — the test stays correct if the KATOTTH snapshot changes.
  */
-@DisplayName("CityDistrictRepository.findNameUkById — integration")
+@DisplayName("CityDistrictRepository — integration")
 class CityDistrictRepositoryIT extends AbstractIntegrationTest {
 
     @Autowired
@@ -43,6 +47,21 @@ class CityDistrictRepositoryIT extends AbstractIntegrationTest {
         assertThat(resolved)
                 .as("a seeded district id must resolve to its denormalised name_uk")
                 .contains(expectedName);
+    }
+
+    @Test
+    @DisplayName("B695 — a city's districts follow the Ukrainian alphabet (І after А, not before it)")
+    void should_orderByUkrainianAlphabet_when_listingCityDistricts() {
+        UUID dnipro = jdbcTemplate.queryForObject(
+                "SELECT c.id FROM cities c JOIN city_districts d ON d.city_id = c.id "
+                        + "WHERE c.name_uk = 'Дніпро' AND d.name_uk = 'Індустріальний'", UUID.class);
+
+        List<String> names = cityDistrictRepository.findByCityIdOrderByNameUkAsc(dnipro).stream()
+                .map(CityDistrict::getNameUk)
+                .toList();
+
+        assertThat(names).startsWith("Амур-Нижньодніпровський", "Індустріальний");
+        assertThat(names).containsExactlyElementsOf(UkrainianOrder.sorted(jdbcTemplate, names));
     }
 
     @Test

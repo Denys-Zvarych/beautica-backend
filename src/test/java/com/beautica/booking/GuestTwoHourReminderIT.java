@@ -83,13 +83,13 @@ class GuestTwoHourReminderIT extends AbstractWalkInBookingSmsIT {
         UUID bookingId = insertLinkBooking(at(NOW.plus(Duration.ofHours(24))), NOW.minus(Duration.ofDays(2)));
 
         reminderJob.sendReminders();
-        assertThat(sentText()).contains("що завтра у Вас запис");
+        assertThat(sentText()).contains("завтра у Вас запис о");
         resetTurbosms();
         clock.set(NOW.plus(Duration.ofHours(22)));
         reminderJob.sweepTwoHour();
         reminderJob.sweepTwoHour();
 
-        assertThat(sentText()).isEqualTo(twoHourPrefix() + "12:00");
+        assertThat(sentText()).isEqualTo(twoHourText("12:00"));
         assertThat(jdbcTemplate.queryForObject("SELECT reminder_2h_sent FROM bookings WHERE id = ?",
                 Boolean.class, bookingId)).isTrue();
     }
@@ -101,9 +101,9 @@ class GuestTwoHourReminderIT extends AbstractWalkInBookingSmsIT {
 
         reminderJob.sweepTwoHour();
 
-        assertThat(sentText()).as("phase 435: a visit names its first service plus «та ще N послуга»")
-                .isEqualTo(salonReminderPrefix("сьогодні") + SERVICE_NAME + " та ще "
-                        + com.beautica.common.util.UkrainianPlurals.servicesPhrase(1) + " о 14:00");
+        assertThat(sentText()).as("phase 693: a visit gets the first item's time, no service and no count")
+                .isEqualTo(GuestMessageExpectedCopy.reminder2h(
+                        at(NOW.plus(Duration.ofHours(2))), salonProviderLine(), null, null));
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM bookings WHERE appointment_id = ? "
                 + "AND reminder_2h_sent", Integer.class, appointmentId)).isEqualTo(2);
     }
@@ -154,7 +154,7 @@ class GuestTwoHourReminderIT extends AbstractWalkInBookingSmsIT {
         reminderJob.sweepTwoHour();
         reminderJob.sendReminders();
 
-        assertThat(sentText()).contains("що завтра у Вас запис");
+        assertThat(sentText()).contains("завтра у Вас запис о");
         assertThat(reminded(twoHour)).as("flag off → not even claimed").isFalse();
     }
 
@@ -168,13 +168,13 @@ class GuestTwoHourReminderIT extends AbstractWalkInBookingSmsIT {
             reminderJob.sweepTwoHour();
         }
 
-        assertThat(sentText()).isEqualTo(twoHourPrefix() + "13:50");
+        assertThat(sentText()).isEqualTo(twoHourText("13:50"));
         assertThat(reminded(free)).isTrue();
         assertThat(reminded(held)).isFalse();
         resetTurbosms();
         clock.set(NOW.plus(Duration.ofMinutes(15)));
         reminderJob.sweepTwoHour();
-        assertThat(sentText()).isEqualTo(twoHourPrefix() + "14:05");
+        assertThat(sentText()).isEqualTo(twoHourText("14:05"));
         assertThat(reminded(held)).isTrue();
     }
 
@@ -183,7 +183,7 @@ class GuestTwoHourReminderIT extends AbstractWalkInBookingSmsIT {
     void should_notRemindAgain_when_serviceAddedToRemindedVisit() throws Exception {
         UUID appointmentId = insertLinkVisit(at(NOW.plus(Duration.ofMinutes(110))), 1);
         reminderJob.sweepTwoHour();
-        assertThat(sentText()).contains("що сьогодні у Вас запис");
+        assertThat(sentText()).contains("сьогодні у Вас запис о");
         resetTurbosms();
         UUID added = insertLinkBooking(at(NOW.plus(Duration.ofMinutes(125))), NOW.minus(Duration.ofDays(1)));
         jdbcTemplate.update("UPDATE bookings SET appointment_id = ? WHERE id = ?", appointmentId, added);
@@ -211,7 +211,7 @@ class GuestTwoHourReminderIT extends AbstractWalkInBookingSmsIT {
         reminderJob.sweepTwoHour();
 
         assertThat(twoHourReminders()).as("one reminder naming the moved item's NEW time").singleElement()
-                .satisfies(text -> assertThat(text).endsWith(" о " + kyivHhMm(newStart)));
+                .satisfies(text -> assertThat(text).startsWith(twoHourHeadline(newStart) + "\n"));
         assertThat(reminded(moved)).isTrue();
         assertThat(rearmed(moved)).as("claim clears the re-arm marker").isFalse();
         assertThat(reminded(sibling)).as("sibling keeps its flag").isTrue();
@@ -233,7 +233,7 @@ class GuestTwoHourReminderIT extends AbstractWalkInBookingSmsIT {
         reminderJob.sweepTwoHour();
 
         assertThat(twoHourReminders()).as("exactly one reminder, for the moved item").singleElement()
-                .satisfies(text -> assertThat(text).endsWith(" о " + kyivHhMm(newStart)));
+                .satisfies(text -> assertThat(text).startsWith(twoHourHeadline(newStart) + "\n"));
         assertThat(reminded(moved)).isTrue();
         assertThat(reminded(added)).as("added row not swept up by the moved row's claim").isFalse();
         resetTurbosms();
@@ -268,7 +268,7 @@ class GuestTwoHourReminderIT extends AbstractWalkInBookingSmsIT {
         reminderJob.sweepTwoHour();
 
         assertThat(twoHourReminders()).as("the moved row is reminded in its own window").singleElement()
-                .satisfies(text -> assertThat(text).endsWith(" о " + kyivHhMm(newStart)));
+                .satisfies(text -> assertThat(text).startsWith(twoHourHeadline(newStart) + "\n"));
         assertThat(reminded(moved)).isTrue();
         assertThat(reminded(added)).isFalse();
     }
@@ -291,7 +291,7 @@ class GuestTwoHourReminderIT extends AbstractWalkInBookingSmsIT {
         reminderJob.sweepTwoHour();
 
         assertThat(twoHourReminders()).as("one reminder, lead = the moved item").singleElement()
-                .satisfies(text -> assertThat(text).endsWith(" о " + kyivHhMm(newStart))
+                .satisfies(text -> assertThat(text).startsWith(twoHourHeadline(newStart) + "\n")
                         .doesNotContain(" о " + kyivHhMm(addedStart)));
         assertThat(reminded(moved)).isTrue();
         assertThat(rearmed(moved)).isFalse();
@@ -322,8 +322,7 @@ class GuestTwoHourReminderIT extends AbstractWalkInBookingSmsIT {
 
     /** 2 h reminder texts only — a reschedule may also send its own (non-reminder) guest SMS. */
     private List<String> twoHourReminders() {
-        String prefix = salonReminderPrefix("сьогодні");
-        return sentTexts().stream().filter(text -> text.startsWith(prefix)).toList();
+        return sentTexts().stream().filter(text -> text.startsWith("Beautica: сьогодні у Вас запис о ")).toList();
     }
 
     private boolean rearmed(UUID bookingId) {
@@ -392,9 +391,7 @@ class GuestTwoHourReminderIT extends AbstractWalkInBookingSmsIT {
 
         assertThat(reminded(bookingId)).isEqualTo(sends);
         if (sends) {
-            assertThat(sentText()).isEqualTo(twoHourPrefix()
-                    + java.time.format.DateTimeFormatter.ofPattern("HH:mm")
-                            .format(startsAt.atZoneSameInstant(com.beautica.common.TimeZones.KYIV)));
+            assertThat(sentText()).isEqualTo(twoHourText(kyivHhMm(startsAt)));
         } else {
             TURBOSMS.verify(0, postRequestedFor(urlEqualTo(TURBOSMS_PATH)));
         }
@@ -448,7 +445,7 @@ class GuestTwoHourReminderIT extends AbstractWalkInBookingSmsIT {
     // ── phase 413 D4 (after 412): walk-ins in the 2h sweep ────────────────────────────────────────
 
     @Test
-    @DisplayName("D4: STAFF walk-in visit with a phone → exactly one 2h reminder naming the platform service type")
+    @DisplayName("D4: STAFF walk-in visit with a phone → exactly one 2h reminder naming no service")
     void should_remindWalkInVisitOnce_when_walkInGateOn() throws Exception {
         UUID appointmentId = insertWalkInVisit(at(NOW.plus(Duration.ofMinutes(110))), 2);
 
@@ -456,9 +453,9 @@ class GuestTwoHourReminderIT extends AbstractWalkInBookingSmsIT {
         reminderJob.sweepTwoHour();
 
         assertThat(sentText())
-                .isEqualTo(salonReminderPrefix("сьогодні") + platformServiceName() + " та ще "
-                        + com.beautica.common.util.UkrainianPlurals.servicesPhrase(1) + " о 13:50")
-                .doesNotContain(SERVICE_NAME);
+                .isEqualTo(GuestMessageExpectedCopy.reminder2h(
+                        at(NOW.plus(Duration.ofMinutes(110))), salonProviderLine(), null, null))
+                .doesNotContain(SERVICE_NAME, platformServiceName());
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM bookings WHERE appointment_id = ? "
                 + "AND reminder_2h_sent", Integer.class, appointmentId)).isEqualTo(2);
     }
@@ -472,7 +469,7 @@ class GuestTwoHourReminderIT extends AbstractWalkInBookingSmsIT {
 
         reminderJob.sweepTwoHour();
 
-        assertThat(sentText()).isEqualTo(twoHourPrefix() + "14:00");
+        assertThat(sentText()).isEqualTo(twoHourText("14:00"));
         assertThat(reminded(link)).isTrue();
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM bookings WHERE appointment_id = ? "
                 + "AND reminder_2h_sent", Integer.class, appointmentId)).isZero();
@@ -550,9 +547,16 @@ class GuestTwoHourReminderIT extends AbstractWalkInBookingSmsIT {
         return appointmentId;
     }
 
-    /** Phase 435 — the fixture salon's 2h reminder up to the time (salon variant, no address). */
-    private String twoHourPrefix() {
-        return salonReminderPrefix("сьогодні") + SERVICE_NAME + " о ";
+    /** The whole 2h reminder for the fixture salon's booking starting at Kyiv {@code hhMm} (no address, no link). */
+    private String twoHourText(String hhMm) {
+        var start = java.time.ZonedDateTime.ofInstant(NOW, com.beautica.common.TimeZones.KYIV)
+                .with(java.time.LocalTime.parse(hhMm)).toOffsetDateTime();
+        return GuestMessageExpectedCopy.reminder2h(start, salonProviderLine(), null, null);
+    }
+
+    /** Phase 693 — the first line of a 2h reminder for a visit starting at {@code start}. */
+    private String twoHourHeadline(OffsetDateTime start) {
+        return "Beautica: сьогодні у Вас запис о " + kyivHhMm(start);
     }
 
     private String platformServiceName() {

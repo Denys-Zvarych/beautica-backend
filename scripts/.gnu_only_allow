@@ -1,0 +1,38 @@
+# Allow-list for scripts/forbid_gnu_only.sh — <path>:<line>:<fingerprint> (phase 659 D6, R2: exact lines only, no wildcards)
+#
+# Each entry is a justified exception with a `#` rationale above it. The fingerprint must appear on that exact line or the
+# entry FAILS as STALE (renumber by inspection, never by "whatever makes it green"). New GNU-isms are fixed with
+# scripts/_portable.sh pt_* or the D1 idiom (.claude/reference/portable-scripts.md in the root repo), not added here.
+
+# ops/db-backup/backup.sh runs ONLY inside the db-backup container image (Alpine + bash + GNU coreutils/busybox; Dockerfile CMD
+# is /bin/bash backup.sh, the file is COPYed alone, so it cannot source scripts/_portable.sh). It is never run on a Mac host.
+# Image-internal /bin/bash shebang (the image installs bash at /bin/bash):
+ops/db-backup/backup.sh:1:#!/bin/bash
+# Container-only Linux entropy source:
+ops/db-backup/backup.sh:107:/proc/sys
+ops/db-backup/backup.sh:108:/proc/sys
+# Container-only coreutils (the image pins them via apk):
+ops/db-backup/backup.sh:341:timeout
+ops/db-backup/backup.sh:348:timeout
+ops/db-backup/backup.sh:350:timeout
+ops/db-backup/backup.sh:355:timeout
+ops/db-backup/backup.sh:357:stat -c
+ops/db-backup/backup.sh:358:sha256sum
+ops/db-backup/backup.sh:358:timeout
+ops/db-backup/backup.sh:361:md5sum
+ops/db-backup/backup.sh:361:timeout
+
+# scripts/ci/plan-decide.sh and select-tests.sh are CI-only, Linux-runner-only, and run from a tree extracted with
+# `git archive <base> scripts/ci src/test/java/com/beautica/ci` (pr-validate.yml Plan job): scripts/_portable.sh is NOT in that
+# tree, so they cannot source it. select-tests.sh is also byte-pinned (workflow-meta-test.sh, CiScriptHardeningTest), so it is
+# left untouched. The realpath call sits in the `IN_CI` branch only.
+scripts/ci/plan-decide.sh:38:declare -A
+scripts/ci/select-tests.sh:60:realpath -m
+scripts/ci/select-tests.sh:61:realpath -m
+
+# plan-select-parity-test.sh lines 47, 92, 98 sit inside the quoted heredoc PRE567_SELECT_STEP: the FROZEN text of the pre-567
+# workflow step (sha256-pinned by PRE567_SHA256, compared byte-for-byte against 1cb3020d). It is data run on the Linux runner
+# image it was written for, never edited; changing it would break the pin.
+scripts/ci/tests/plan-select-parity-test.sh:47:grep -zE
+scripts/ci/tests/plan-select-parity-test.sh:92:grep -zE
+scripts/ci/tests/plan-select-parity-test.sh:98:${key,,}

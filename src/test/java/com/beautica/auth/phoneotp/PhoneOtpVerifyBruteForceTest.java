@@ -107,10 +107,10 @@ class PhoneOtpVerifyBruteForceTest {
         org.mockito.Mockito.doAnswer(inv -> {
                     int cap = inv.getArgument(1);
                     if (dbUsed.get() || dbAttempts.get() >= cap) {
-                        return false;
+                        return PhoneOtpAttemptRecorder.Reservation.REFUSED;
                     }
                     dbAttempts.incrementAndGet();
-                    return true;
+                    return PhoneOtpAttemptRecorder.Reservation.RESERVED;
                 }).when(attemptRecorder)
                 .reserveAttempt(any(), eq(PhoneOtp.MAX_VERIFY_ATTEMPTS));
         org.mockito.Mockito.doAnswer(inv -> {

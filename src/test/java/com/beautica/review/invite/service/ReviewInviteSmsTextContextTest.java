@@ -21,7 +21,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * 2026-11-05 staging regression: the guest review invite (SMS and, through {@code GuestMessageRouter}, Telegram)
  * carried only the link because {@code APP_BOOKING_REVIEW_INVITE_SMS_TEXT} overrode the copy. Proves in a real Spring
- * context that (a) a long staging origin over the two-segment budget still boots and renders the full thank-you copy,
+ * context that (a) a long staging origin over the one-segment budget still boots and renders the full invite copy,
  * and (b) the legacy property / env var — still set on staging — no longer changes the rendered text.
  */
 @DisplayName("ReviewInviteSmsText in a Spring context — 2026-11-05 staging link-only regression")
@@ -40,12 +40,12 @@ class ReviewInviteSmsTextContextTest {
             new SecureTokenGenerator(new OtpPepperConfig("unit-test-otp-pepper-min-32-characters!"));
 
     @Test
-    @DisplayName("staging origin over the 134-char budget: context starts and the invite carries the full thank-you copy")
+    @DisplayName("staging origin over the 134-char budget: context starts and the invite carries the full invite copy")
     void should_bootAndRenderFullCopy_when_stagingOriginExceedsBudget() {
         String token = tokens.generateToken(ReviewInviteSendService.TOKEN_BYTES);
         int rendered = ReviewInviteProperties.SMS_COPY.length() + STAGING_ORIGIN.length()
                 + ReviewInviteProperties.REVIEW_PATH.length() + token.length();
-        assertThat(rendered).as("fixture must overrun two UCS-2 segments, rendered=%s", rendered)
+        assertThat(rendered).as("fixture must overrun one UCS-2 segment, rendered=%s", rendered)
                 .isGreaterThan(ReviewInviteProperties.MAX_UCS2_CHARS);
 
         runner.withPropertyValues("app.frontend.base-url=" + STAGING_ORIGIN).run(context -> {

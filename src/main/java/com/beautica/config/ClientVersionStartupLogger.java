@@ -22,5 +22,8 @@ public class ClientVersionStartupLogger implements InitializingBean {
         ClientVersionProperties.Android android = clientVersionProperties.android();
         log.info("App client version (android): minVersionCode={}, latestVersionCode={}, storeUrl={}",
                 android.minVersionCode(), android.latestVersionCode(), android.storeUrl());
+        ClientVersionProperties.Ios ios = clientVersionProperties.ios();
+        log.info("App client version (ios): configured={}, minBuildNumber={}, latestBuildNumber={}, storeUrl={}",
+                ios.configured(), ios.minBuildNumber(), ios.latestBuildNumber(), ios.storeUrl());
     }
 }

@@ -12,6 +12,8 @@ import com.beautica.common.TimeZones;
 import com.beautica.notification.BookingIcsExpectedContent;
 import com.beautica.notification.ServiceLineExpectedCopy;
 import com.beautica.notification.ClientReceiptEmailExpectedCopy;
+import com.beautica.notification.EmailContentExpectedCopy;
+import com.beautica.salon.service.SalonService;
 import com.beautica.notification.service.BookingVisit;
 import com.beautica.notification.service.EmailDeliveryException;
 import com.beautica.notification.service.EmailNotificationService;
@@ -35,6 +37,9 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -85,6 +90,7 @@ class ClientBookingReceiptEmailIT extends AbstractWalkInBookingSmsIT {
     private static final DateTimeFormatter HH_MM = DateTimeFormatter.ofPattern("HH:mm");
 
     @Autowired private BookingService bookingService;
+    @Autowired private SalonService salonService;
     @Autowired private AppointmentTransitionService appointmentTransitionService;
     @Autowired private NotificationOutboxDrainWorker drainWorker;
     @Autowired private NotificationOutboxService outboxService;
@@ -121,12 +127,15 @@ class ClientBookingReceiptEmailIT extends AbstractWalkInBookingSmsIT {
         doAnswer(delegatesTo(real)).when(emailNotificationService)
                 .sendClientCancelledEmail(anyString(), any(BookingVisit.class));
         doAnswer(delegatesTo(real)).when(emailNotificationService).sendClientCancelReceiptEmail(anyString(), any());
+        doAnswer(delegatesTo(real)).when(emailNotificationService).sendSalonClosedEmail(anyString(), any());
+        doAnswer(delegatesTo(real)).when(emailNotificationService).sendMasterRemovedEmail(anyString(), any());
         client = insertUser("CLIENT", null);
     }
 
     @AfterEach
     void restoreClock() {
         clock.set(NOW);
+        SecurityContextHolder.clearContext();
     }
 
     @Test
@@ -767,7 +776,122 @@ class ClientBookingReceiptEmailIT extends AbstractWalkInBookingSmsIT {
                 .containsExactly(ClientReceiptEmailExpectedCopy.CONFIRMED_SUBJECT);
     }
 
+    @Test
+    @DisplayName("salon closed → after the drain the client gets the salon-closed e-mail with a CANCEL .ics on the "
+            + "confirmation's UID")
+    void should_cancelConfirmationEvent_when_salonClosed() throws Exception {
+        // Arrange
+        UUID bookingId = insertAppBooking(at(NOW.plus(Duration.ofDays(2))), null);
+        String confirmationUid = confirmAndTakeUid(bookingId);
+        authenticate(salon.ownerEmail(), Role.SALON_OWNER);
+
+        // Act
+        salonService.deactivateSalon(salon.ownerId(), salon.salonId());
+        drainWorker.drain();
+
+        // Assert
+        MimeMessage mail = onlyMailTo(client.email());
+        assertThat(mail.getSubject()).isEqualTo(EmailContentExpectedCopy.SALON_CLOSED_SUBJECT);
+        assertThat(BookingIcsExpectedContent.lines(onlyIcs(mail, "CANCEL"))).contains(
+                BookingIcsExpectedContent.METHOD_CANCEL, confirmationUid);
+    }
+
+    @Test
+    @DisplayName("owner removes a salon master → the client e-mail keeps the salon text and cancels the "
+            + "confirmation's calendar event")
+    void should_keepSalonTextAndCancelEvent_when_ownerRemovesSalonMaster() throws Exception {
+        // Arrange
+        SeededUser masterUser = insertUser("SALON_MASTER", salon.salonId());
+        UUID masterId = UUID.randomUUID();
+        jdbcTemplate.update("INSERT INTO masters (id, user_id, salon_id, master_type, is_active, created_at, "
+                + "updated_at) VALUES (?, ?, ?, 'SALON_MASTER', true, NOW(), NOW())",
+                masterId, masterUser.id(), salon.salonId());
+        UUID masterServiceId = UUID.randomUUID();
+        jdbcTemplate.update("INSERT INTO master_services (id, master_id, service_def_id, is_active, created_at, "
+                + "updated_at) SELECT ?, ?, service_def_id, true, NOW(), NOW() FROM master_services WHERE id = ?",
+                masterServiceId, masterId, salon.masterServiceId());
+        UUID bookingId = insertAppBooking(masterId, masterServiceId, at(NOW.plus(Duration.ofDays(2))), null);
+        String confirmationUid = confirmAndTakeUid(bookingId);
+        authenticate(salon.ownerEmail(), Role.SALON_OWNER);
+
+        // Act
+        salonService.removeMaster(salon.ownerId(), salon.salonId(), masterId);
+        drainWorker.drain();
+
+        // Assert
+        MimeMessage mail = onlyMailTo(client.email());
+        assertThat(mail.getSubject()).isEqualTo(EmailContentExpectedCopy.SALON_MASTER_REMOVED_SUBJECT);
+        assertThat(EmailContentExpectedCopy.visible(MimeMessageBodies.htmlBodyOf(mail)))
+                .contains(EmailContentExpectedCopy.SALON_MASTER_REMOVED_BODY,
+                        EmailContentExpectedCopy.SALON_MASTER_REMOVED_LAST_LINE)
+                .doesNotContain(EmailContentExpectedCopy.INDEPENDENT_REMOVED_TITLE);
+        assertThat(BookingIcsExpectedContent.lines(onlyIcs(mail, "CANCEL"))).contains(
+                BookingIcsExpectedContent.METHOD_CANCEL, confirmationUid);
+    }
+
+    @Test
+    @DisplayName("a salon admin moves the booking → the client reads the neutral «перенесено» text")
+    void should_useNeutralText_when_salonAdminReschedules() throws Exception {
+        // Arrange
+        UUID bookingId = insertAppBooking(at(NOW.plus(Duration.ofDays(2))), null);
+        SeededUser admin = insertUser("SALON_ADMIN", salon.salonId());
+        authenticate(admin.email(), Role.SALON_ADMIN);
+
+        // Act
+        bookingService.rescheduleBooking(admin.id(), Role.SALON_ADMIN, bookingId,
+                new RescheduleBookingRequest(at(NOW.plus(Duration.ofDays(3))), false));
+        drainWorker.drain();
+
+        // Assert
+        String html = EmailContentExpectedCopy.visible(MimeMessageBodies.htmlBodyOf(onlyMailTo(client.email())));
+        assertThat(html).contains(ClientReceiptEmailExpectedCopy.PROVIDER_RESCHEDULE_LEAD)
+                .doesNotContain("майстер переніс", "виконавець");
+    }
+
+    @Test
+    @DisplayName("a salon admin cancels the booking → neutral «скасовано» text and the visit date and time")
+    void should_useNeutralTextAndShowDate_when_salonAdminDeclines() throws Exception {
+        // Arrange
+        OffsetDateTime start = at(NOW.plus(Duration.ofDays(2)));
+        UUID bookingId = insertAppBooking(start, null);
+        SeededUser admin = insertUser("SALON_ADMIN", salon.salonId());
+        authenticate(admin.email(), Role.SALON_ADMIN);
+
+        // Act
+        bookingService.declineBooking(admin.id(), bookingId,
+                new StatusUpdateRequest(CancellationReason.PROVIDER_UNAVAILABLE, null));
+        drainWorker.drain();
+
+        // Assert
+        String html = EmailContentExpectedCopy.visible(MimeMessageBodies.htmlBodyOf(onlyMailTo(client.email())));
+        assertThat(html).contains(EmailContentExpectedCopy.PROVIDER_CANCEL_LEAD,
+                        EmailContentExpectedCopy.DATE_ROW_LABEL, kyivDateTime(start))
+                .doesNotContain("виконавець");
+    }
+
     // ── fixtures ──────────────────────────────────────────────────────────────
+
+    /** Sends the real confirmation, returns the UID line of its .ics and forgets the sent mail. */
+    private String confirmAndTakeUid(UUID bookingId) throws Exception {
+        enqueueConfirmed(bookingId);
+        drainWorker.drain();
+        String uid = BookingIcsExpectedContent.lines(onlyIcs(onlyMailTo(client.email()), "REQUEST")).stream()
+                .filter(line -> line.startsWith("UID:")).findFirst().orElseThrow();
+        assertThat(uid).isEqualTo(BookingIcsExpectedContent.uidLine(bookingId));
+        sentMails.clear();
+        return uid;
+    }
+
+    /** The services under test read the actor's role from the SecurityContext the HTTP filter would set. */
+    private void authenticate(String email, Role role) {
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                email, null, List.of(new SimpleGrantedAuthority("ROLE_" + role.name()))));
+    }
+
+    private static String kyivDateTime(OffsetDateTime t) {
+        return t.atZoneSameInstant(TimeZones.KYIV)
+                .format(DateTimeFormatter.ofPattern("HH:mm, d MMMM yyyy", Locale.forLanguageTag("uk")));
+    }
 
     /** Makes {@code user} the CLIENT account that owns {@code e164} as its VERIFIED phone (the B527 attach key). */
     private void givePhoneTo(SeededUser user, String e164) {
@@ -795,13 +919,17 @@ class ClientBookingReceiptEmailIT extends AbstractWalkInBookingSmsIT {
      * {@link #NOW}, so every later write raises {@code updated_at} (the .ics SEQUENCE source).
      */
     private UUID insertAppBooking(OffsetDateTime startsAt, UUID appointmentId) {
+        return insertAppBooking(salon.masterId(), salon.masterServiceId(), startsAt, appointmentId);
+    }
+
+    private UUID insertAppBooking(UUID masterId, UUID masterServiceId, OffsetDateTime startsAt, UUID appointmentId) {
         UUID bookingId = UUID.randomUUID();
         OffsetDateTime created = OffsetDateTime.ofInstant(NOW.minus(Duration.ofDays(2)), ZoneOffset.UTC);
         jdbcTemplate.update("INSERT INTO bookings (id, master_id, master_service_id, salon_id, client_id, status, "
                         + "starts_at, ends_at, price_at_booking, duration_minutes_at_booking, buffer_minutes_at_booking, "
                         + "booking_source, appointment_id, created_at, updated_at) "
                         + "VALUES (?, ?, ?, ?, ?, 'CONFIRMED', ?, ?, 350.00, 30, 0, 'APP', ?, ?, ?)",
-                bookingId, salon.masterId(), salon.masterServiceId(), salon.salonId(), client.id(), startsAt,
+                bookingId, masterId, masterServiceId, salon.salonId(), client.id(), startsAt,
                 startsAt.plusMinutes(30), appointmentId, created, created);
         return bookingId;
     }

@@ -36,7 +36,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * is a claim about what would actually be sent and billed.
  *
  * <p>Phase 435: rows created through the public route carry the V230 sealed token, so the SMS ends with
- * «Деталі або записатись знову {guest's own /book/cancel/ page}»; rows seeded directly
+ * «Деталі: {guest's own /book/cancel/ page}»; rows seeded directly
  * ({@link #insertConfirmedLinkBooking}, no sealed token — a pre-V230 row) get the body alone. No row
  * ever links a master or salon rebook page.
  *
@@ -555,7 +555,7 @@ class GuestProviderCancellationSmsIT extends AbstractWalkInBookingSmsIT {
 
     /** Phase 435 — the body plus the guest's own booking page paragraph (sealed-token rows). */
     private static String expectedWithPage(OffsetDateTime startsAt, String cancelUrl) {
-        return expectedBody(startsAt) + "\n\nДеталі або записатись знову " + cancelUrl;
+        return expectedBody(startsAt) + GuestMessageExpectedCopy.DETAILS_PARAGRAPH_PREFIX + cancelUrl;
     }
 
     private static OffsetDateTime startOf(Map<String, Object> row) {

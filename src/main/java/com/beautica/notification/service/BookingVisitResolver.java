@@ -41,19 +41,19 @@ import java.util.stream.Collectors;
  * genuinely query-free case is narrow: guest LINK bookings and the legacy {@code POST /bookings}
  * path. Batching is what actually bounds the cost — one statement per drain regardless of mix.
  *
- * <p><b>Detached-proxy safety.</b> This runs in the drain worker's phase 2, which is
- * {@code Propagation.NOT_SUPPORTED} with {@code open-in-view: false} — the booking is detached and
- * {@code booking.getAppointment()} is an uninitialised LAZY proxy. Only {@code getId()} is called on
- * the proxy, which Hibernate serves off the stored identifier without a statement and without
- * initialisation. The header STATUS is read only off the rows returned by
- * {@link BookingRepository#findByAppointmentIdsWithGraph}, which {@code JOIN FETCH}es the
- * appointment — never off the caller's proxy. Do not widen proxy access to any other property.
+ * <p><b>Lazy-proxy safety.</b> This runs in the drain worker's phase 2, which is
+ * {@code Propagation.NOT_SUPPORTED} with {@code open-in-view: false}: there is no transaction, and the
+ * lead's query does not fetch {@code booking.getAppointment()}. Only {@code getId()} is called on
+ * it, served off the stored identifier without a statement or initialisation. The header STATUS is
+ * read only off the rows returned by {@link BookingRepository#findByAppointmentIdsWithGraph}, which
+ * {@code JOIN FETCH}es the appointment — never off the caller's proxy.
  *
- * <p>The SAME rule governs the sibling rows this class hydrates: that query fetches only
- * {@code appointment}, {@code masterService} and {@code serviceDefinition}, so an item's
- * {@code master} and {@code client} are detached uninitialised proxies. The tenancy filter reads
- * their {@code getId()} and nothing else. {@code MultiServiceNotificationIT#should_takeNoFurtherStatement_when_theResolverReadsSiblingPartyIdsOffDetachedProxies}
- * pins that this costs zero statements and throws no {@code LazyInitializationException}.
+ * <p>For the sibling rows this class hydrates, that query fetches only {@code appointment},
+ * {@code masterService} and {@code serviceDefinition}, not {@code master} or {@code client}. The
+ * tenancy filter reads their {@code getId()} and nothing else, so it never depends on them being
+ * loaded. Later readers on the drain path can read them where the lead query already loaded the
+ * same rows (see {@link BookingVisit}). {@code MultiServiceNotificationIT#should_takeNoFurtherStatement_when_theResolverReadsSiblingPartyIdsOffDetachedProxies}
+ * pins that the id reads cost zero statements and throw no {@code LazyInitializationException}.
  */
 @Component
 @RequiredArgsConstructor

@@ -45,7 +45,8 @@ public interface UserRepository extends JpaRepository<User, UUID>, TransactionLo
      * SMS (no confirmed email, a verified phone), so App Check runs BEFORE the row lock is taken. Scalar projection
      * for the same stale-entity reason as {@link #findPasswordResetEligibleByEmail}. Empty for a deleted account.
      */
-    @Query("SELECT CASE WHEN (u.email IS NULL OR u.emailVerified = false) AND u.phoneVerifiedAt IS NOT NULL "
+    @Query("SELECT CASE WHEN (u.email IS NULL OR u.emailVerified = false "
+            + "OR u.emailSource = com.beautica.auth.social.SocialProvider.APPLE) AND u.phoneVerifiedAt IS NOT NULL "
             + "THEN true ELSE false END FROM User u WHERE u.id = :userId")
     Optional<Boolean> findPasswordResetSmsBranchById(@Param("userId") UUID userId);
 
@@ -86,6 +87,10 @@ public interface UserRepository extends JpaRepository<User, UUID>, TransactionLo
     @Query("SELECT COUNT(u) > 0 FROM User u WHERE u.email = :email AND u.id <> :userId")
     boolean existsByEmailOnOtherUser(@Param("email") String email, @Param("userId") UUID userId);
 
+    /** B689 (D13) — column-only read of the CONFIRMED email; empty when there is none. */
+    @Query("SELECT u.email FROM User u WHERE u.id = :userId AND u.emailVerified = true AND u.email IS NOT NULL")
+    Optional<String> findConfirmedEmailById(@Param("userId") UUID userId);
+
     /**
      * B516 (AUTH-45) — column-only read for the verified-phone gate: role and whether the phone is verified. Empty
      * for a deleted account. A projection, not an entity: the gate runs before the handler's own transaction.
@@ -102,7 +107,8 @@ public interface UserRepository extends JpaRepository<User, UUID>, TransactionLo
      * a deleted account.
      */
     @Query("SELECT new com.beautica.user.CurrentPasswordRow(u.passwordHash, "
-            + "CASE WHEN u.phoneVerifiedAt IS NOT NULL THEN true ELSE false END) FROM User u WHERE u.id = :userId")
+            + "CASE WHEN u.phoneVerifiedAt IS NOT NULL THEN true ELSE false END, u.emailSource) "
+            + "FROM User u WHERE u.id = :userId")
     Optional<CurrentPasswordRow> findCurrentPasswordRow(@Param("userId") UUID userId);
 
     /** B516 (AUTH-D18) — forgot-password by phone: the VERIFIED account, row-locked (cooldown TOCTOU, as by email). */

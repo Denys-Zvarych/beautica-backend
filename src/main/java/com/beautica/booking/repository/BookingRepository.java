@@ -973,20 +973,14 @@ public interface BookingRepository extends JpaRepository<Booking, UUID>, Booking
      * ONE statement, for {@code GuestBookingDetailsText} (Telegram details after linking). Without an
      * {@code appointment_id} the subquery yields {@code NULL}, so only the booking itself matches.
      *
-     * <p>Dedicated query on purpose: it is {@link #findByAppointmentIdWithGraph}'s graph plus
-     * {@code sd.serviceType}, which {@code GuestSmsServiceName} reads for a {@code STAFF} walk-in (platform name)
-     * and which the two widely shared graph queries must not be widened to fetch. {@code b.client} is not fetched:
-     * the caller only null-checks it, which the FK answers without a statement. Bounded by one visit
-     * ({@code SlotCalculationService.MAX_SERVICES_PER_VISIT} rows); no ordering — the caller sorts.
+     * <p>The details text needs only booking columns and the visit header, whose sealed token builds the link, so only
+     * {@code b.appointment} is fetched. {@code b.client} is only null-checked, which the FK answers without a
+     * statement. Bounded by one visit ({@code SlotCalculationService.MAX_SERVICES_PER_VISIT} rows); no ordering — the
+     * caller sorts.
      */
     @Query("""
             SELECT b FROM Booking b
-            JOIN FETCH b.master m
-            LEFT JOIN FETCH m.user
-            LEFT JOIN FETCH b.salon
-            JOIN FETCH b.masterService ms
-            JOIN FETCH ms.serviceDefinition sd
-            JOIN FETCH sd.serviceType
+            LEFT JOIN FETCH b.appointment
             WHERE b.id = :bookingId
                OR b.appointment.id = (SELECT l.appointment.id FROM Booking l WHERE l.id = :bookingId)
             """)
@@ -2572,29 +2566,6 @@ public interface BookingRepository extends JpaRepository<Booking, UUID>, Booking
     List<UUID> claimVisitRemindersByAppointmentIds(@Param("appointmentIds") Collection<UUID> appointmentIds);
 
     // ── Guest 2h-before reminder sweep (Phase 413) ────────────────────────────
-    /** Phase 435 — one visit's still-{@code CONFIRMED} item count (see {@link #countConfirmedItemsByAppointmentIds}). */
-    interface VisitItemCount {
-        UUID getAppointmentId();
-
-        long getItemCount();
-    }
-
-    /**
-     * Phase 435 — the {@code CONFIRMED} item count of each given visit, for the reminder's «та ще N послуг(и)»
-     * phrase. One grouped statement per sweep (bounded by the sweep's claimed visits), on the partial index
-     * {@code idx_bookings_appointment}; counts every item, including a tail outside the sweep window, and skips
-     * items a per-item decline already cancelled.
-     */
-    @Query("""
-            SELECT b.appointment.id AS appointmentId, COUNT(b) AS itemCount
-              FROM Booking b
-             WHERE b.appointment.id IN :appointmentIds
-               AND b.status = com.beautica.booking.enums.BookingStatus.CONFIRMED
-             GROUP BY b.appointment.id
-            """)
-    List<VisitItemCount> countConfirmedItemsByAppointmentIds(
-            @Param("appointmentIds") Collection<UUID> appointmentIds);
-
     /** Phase 408/413 audit-fix — rows one 2h sweep tick selects (and therefore claims) at most. */
     int TWO_HOUR_REMINDER_BATCH_CAP = 500;
 

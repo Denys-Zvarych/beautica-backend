@@ -1,5 +1,6 @@
 package com.beautica.booking.job;
 
+import com.beautica.booking.GuestMessageExpectedCopy;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -239,23 +240,20 @@ class BookingReminderJobTest {
     }
 
     @Test
-    @DisplayName("the reminder SMS must not expand a {time} placeholder that arrived inside the service name")
-    void should_notExpandAPlaceholderThatArrivedAsAValue_when_aServiceNameContainsOne() {
-        // buildReminderSms substituted {serviceName} BEFORE {time} with chained String.replace, so
-        // the later replace re-scanned the name it had just written in. The service name is
-        // provider-controlled free text, so a provider naming a service "Манікюр {time}" rendered a
-        // SECOND, provider-positioned time inside copy the guest reads as platform text — and SMS is
-        // the only channel a guest has.
-        Booking due = guestBooking("+380501111113", "Манікюр {time}");
+    @DisplayName("the reminder SMS must not expand a {time} placeholder that arrived inside a provider value")
+    void should_notExpandAPlaceholderThatArrivedAsAValue_when_aMasterNameContainsOne() {
+        // Provider text is only ever a VALUE (single pass): chained String.replace would re-scan the name it had
+        // just written and fabricate a second, provider-positioned time inside platform copy.
+        Booking due = guestBooking("+380501111113");
+        due.getMaster().getUser().setLastName("Левченко {time}");
         when(bookingRepository.findGuestBookingsForReminder(any(), any(), anyBoolean())).thenReturn(List.of(due));
 
         job.sendReminders();
 
         assertThat(publishedEvent().reminders().get(0).text())
                 .as("the literal braces from the DATA must survive as text, never be expanded")
-                .contains("Манікюр {time}")
-                .as("the real time appears exactly once, where the TEMPLATE puts it — a provider must "
-                        + "not be able to fabricate a second appointment time")
+                .contains("Марія Левченко {time}")
+                .as("the real time appears exactly once, where the TEMPLATE puts it")
                 .containsOnlyOnce("10:00");
     }
 
@@ -279,8 +277,8 @@ class BookingReminderJobTest {
     }
 
     @Test
-    @DisplayName("should include walk-ins and name the PLATFORM service type when the walk-in SMS gate is on")
-    void should_includeWalkInsWithPlatformServiceName_when_smsGateOn() {
+    @DisplayName("should include walk-ins when the walk-in SMS gate is on, naming no service at all")
+    void should_includeWalkInsWithNoServiceName_when_smsGateOn() {
         BookingSmsProperties properties = new BookingSmsProperties();
         properties.getSms().setEnabled(true);
         job = new BookingReminderJob(bookingRepository, properties, events,
@@ -296,13 +294,16 @@ class BookingReminderJobTest {
 
         GuestRemindersDueEvent.GuestReminderSms sms = publishedEvent().reminders().get(0);
         assertThat(sms.phoneE164()).isEqualTo("+380503333335");
-        assertThat(sms.text()).contains("Манікюр класичний").doesNotContain("example.test");
+        assertThat(sms.text())
+                .isEqualTo(GuestMessageExpectedCopy.reminder24h(
+                        walkIn.getStartsAt(), "Марія Левченко", null, null))
+                .doesNotContain("Манікюр", "example.test");
     }
 
     @Test
-    @DisplayName("phase 435 follow-up: an over-long salon reminder drops the location note first, keeps the address, stays within the cap")
-    void should_capReminderLength_when_addressLong() {
-        // Arrange — every provider value is long: salon 60, master 2×30, service 60, address 100, note 100, plus the link
+    @DisplayName("phase 693: a long salon reminder drops the salon name, keeps the capped master and address")
+    void should_dropSalonKeepMasterAndAddress_when_valuesAreLong() {
+        // Arrange — salon 60, master 2×30, address 100, plus the link
         Booking booking = longSalonBooking("п".repeat(100));
         when(bookingRepository.findGuestBookingsForReminder(any(), any(), anyBoolean())).thenReturn(List.of(booking));
 
@@ -310,16 +311,13 @@ class BookingReminderJobTest {
         job.sendReminders();
 
         // Assert
-        String text = publishedEvent().reminders().get(0).text();
-        assertThat(text.length()).isLessThanOrEqualTo(com.beautica.booking.domain.GuestSmsProviderText.MAX_SMS_CHARS);
-        assertThat(text).contains("\nАдреса: вулиця " + "Х".repeat(52) + "…\n").doesNotContain("п".repeat(10))
-                .doesNotContain("(")
-                .startsWith("Beautica: Нагадуємо, що завтра у Вас запис!\n\nСтудія " + "С".repeat(32) + "… | ")
-                .endsWith("\nСкасувати запис: https://beautica.app/c/" + booking.getCancelToken().value());
+        assertThat(publishedEvent().reminders().get(0).text()).isEqualTo(GuestMessageExpectedCopy.reminder24h(
+                booking.getStartsAt(), "Олександра" + "а".repeat(20) + " Левченко…", "вулиця " + "Х".repeat(52) + "…",
+                "https://beautica.app/c/" + booking.getCancelToken().value()));
     }
 
     @Test
-    @DisplayName("phase 435 follow-up: the salon reminder renders the exact copy — no blank lines, address with note")
+    @DisplayName("phase 693: a salon reminder renders the exact copy — «salon, master», address without the note")
     void should_renderExactSalonReminder_when_salonHasAddressAndNote() {
         // Arrange
         User user = new User("m@beautica.test", "x", com.beautica.auth.Role.SALON_MASTER, "Марія", "Левченко", null);
@@ -341,12 +339,9 @@ class BookingReminderJobTest {
         job.sendReminders();
 
         // Assert
-        assertThat(publishedEvent().reminders().get(0).text()).isEqualTo("""
-                Beautica: Нагадуємо, що завтра у Вас запис!
-
-                Beauty Room | Марія Левченко | Манікюр о 14:00
-                Адреса: Хрещатик 10 (вхід з двору)
-                Скасувати запис: https://beautica.app/c/""" + booking.getCancelToken().value());
+        assertThat(publishedEvent().reminders().get(0).text()).isEqualTo(GuestMessageExpectedCopy.reminder24h(
+                booking.getStartsAt(), "Beauty Room, Марія Левченко", "Хрещатик 10",
+                "https://beautica.app/c/" + booking.getCancelToken().value()));
     }
 
     private static Booking longSalonBooking(String locationNote) {
@@ -375,7 +370,7 @@ class BookingReminderJobTest {
     }
 
     @Test
-    @DisplayName("audit-fix cycle 2: a URL-like master name is dropped with its reminder segment (independent + salon)")
+    @DisplayName("audit-fix cycle 2: a URL-like master name is dropped from the reminder (independent + salon)")
     void should_omitMasterName_when_masterNameIsUrlLike() {
         // Arrange
         User user = new User("m@beautica.test", "x", com.beautica.auth.Role.SALON_MASTER, "t.me/promo", "Знижки", null);
@@ -401,11 +396,11 @@ class BookingReminderJobTest {
         // Assert
         List<GuestRemindersDueEvent.GuestReminderSms> sms = publishedEvent().reminders();
         assertThat(sms).extracting(GuestRemindersDueEvent.GuestReminderSms::text)
-                .noneMatch(text -> text.contains("t.me") || text.contains("Знижки") || text.contains("|  |"));
+                .noneMatch(text -> text.contains("t.me") || text.contains("Знижки"));
         assertThat(sms.get(0).text())
-                .isEqualTo("Beautica: Нагадуємо, що завтра у Вас запис!\n\nМанікюр о 10:00");
+                .isEqualTo(GuestMessageExpectedCopy.reminder24h(start, null, null, null));
         assertThat(sms.get(1).text())
-                .isEqualTo("Beautica: Нагадуємо, що завтра у Вас запис!\n\nBeauty Room | Манікюр о 10:00");
+                .isEqualTo(GuestMessageExpectedCopy.reminder24h(start, "Beauty Room", null, null));
     }
 
     // ── phase 494: registered-client (APP) e-mail leg ────────────────────────────────────────────

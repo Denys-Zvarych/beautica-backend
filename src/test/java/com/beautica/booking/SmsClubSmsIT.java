@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import com.beautica.common.exception.ServiceUnavailableMessages;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -66,6 +67,9 @@ class SmsClubSmsIT extends AbstractWalkInBookingSmsIT {
         SMSCLUB.start();
         Runtime.getRuntime().addShutdownHook(new Thread(SMSCLUB::stop));
     }
+
+    @Value("${app.frontend.base-url}")
+    private String frontendBaseUrl;
 
     @DynamicPropertySource
     static void smsClubEndpoint(DynamicPropertyRegistry registry) {
@@ -121,14 +125,20 @@ class SmsClubSmsIT extends AbstractWalkInBookingSmsIT {
     void should_sendWalkInConfirmationOnce_when_gateIsOn() throws Exception {
         stubSuccessFor(E164_PHONE);
 
-        ResponseEntity<String> resp = createWalkIn(tomorrowAtNoon());
+        java.time.OffsetDateTime startsAt = tomorrowAtNoon();
+
+        ResponseEntity<String> resp = createWalkIn(startsAt);
 
         assertConfirmedWalkInBody(resp);
         JsonNode sent = onlySmsClubPayload();
         assertThat(sent.path("phone").get(0).asText()).isEqualTo(E164_PHONE.substring(1));
         assertThat(sent.path("lifetime").asInt()).isEqualTo(60);
         assertThat(sent.path("src_addr").asText()).isEqualTo("Beauty");
-        assertThat(sent.path("message").asText()).contains(MASTER_NAME);
+        String message = sent.path("message").asText();
+        String token = message.substring(message.lastIndexOf('/') + 1);
+        assertThat(message).as("the whole walk-in confirmation, nothing more or less")
+                .isEqualTo(GuestMessageExpectedCopy.confirmation(startsAt, frontendBaseUrl + "/c/" + token));
+        assertThat(token).matches("[0-9A-Za-z]{16}");
         TURBOSMS.verify(0, postRequestedFor(urlEqualTo(TURBOSMS_PATH)));
         assertNoPiiInLogs(E164_PHONE, PHONE_SUBSCRIBER_DIGITS);
     }

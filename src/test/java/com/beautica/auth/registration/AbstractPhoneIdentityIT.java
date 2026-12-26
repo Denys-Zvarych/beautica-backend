@@ -205,9 +205,9 @@ public abstract class AbstractPhoneIdentityIT extends AbstractIntegrationTest {
      */
     protected String mailedCodeTo(String email, int nth) {
         Mockito.verify(emailNotificationService, Mockito.timeout(MAIL_WAIT_MS).times(nth))
-                .sendVerificationEmail(eq(email), Mockito.anyString());
+                .sendNotificationEmailCode(eq(email), Mockito.anyString());
         ArgumentCaptor<String> code = ArgumentCaptor.forClass(String.class);
-        Mockito.verify(emailNotificationService, Mockito.times(nth)).sendVerificationEmail(eq(email), code.capture());
+        Mockito.verify(emailNotificationService, Mockito.times(nth)).sendNotificationEmailCode(eq(email), code.capture());
         List<String> codes = code.getAllValues();
         return codes.get(codes.size() - 1);
     }

@@ -21,7 +21,7 @@ import static java.lang.annotation.RetentionPolicy.RUNTIME;
  * so a password accepted at registration can always be set via the reset path and
  * vice-versa (no policy drift between the flows).
  *
- * <p>Policy (see {@link StrongPasswordValidator}): length 8–128, at least one digit and at
+ * <p>Policy (see {@link StrongPasswordValidator}): length 8 to 72 characters (at most 72 UTF-8 bytes, so fewer with non-Latin letters), at least one digit and at
  * least one uppercase ASCII letter (a strict superset of the mobile registration policy),
  * plus a small denylist of trivially-guessable values (OWASP ASVS 2.1 common-password
  * rejection). The length bound lives here, not as a separate {@code @Size}, so callers
@@ -36,7 +36,7 @@ import static java.lang.annotation.RetentionPolicy.RUNTIME;
 @Retention(RUNTIME)
 public @interface StrongPassword {
 
-    String message() default "Password must be 8-128 characters, include a digit and an "
+    String message() default "Password must be 8 to 72 characters (fewer with non-Latin letters), include a digit and an "
             + "uppercase letter, and not be a commonly used password";
 
     Class<?>[] groups() default {};

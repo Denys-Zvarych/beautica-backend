@@ -100,4 +100,67 @@ class ContactChangedEmailTest {
                 .doesNotContain("Новий номер").doesNotContain("+380*****4567")
                 .doesNotContainPattern("\\b\\d{6}\\b");
     }
+
+    @Test
+    @DisplayName("D9 (AUTH-118): a reset email lists every masked provider and points at «Вхід і безпека», with no unlink link and no code")
+    void should_renderProvidersWithoutActionLink_when_passwordResetWithLinkedIdentities() throws Exception {
+        // exactly what ContactChangeNotifier#linkedProvidersLine passes for a user with Google (email) + Apple (no email)
+        String google = SecurityNoticeExpectedCopy.RESET_EMAIL_PROVIDER_GOOGLE + " o***@gmail.com";
+        String apple = SecurityNoticeExpectedCopy.RESET_EMAIL_PROVIDER_APPLE + " ***";
+        service.sendContactChangedEmail("olena@beautica.test", ContactChangeKind.PASSWORD,
+                google + ", " + apple);
+
+        String html = renderedHtml();
+        assertThat(html).contains(google).contains(apple).contains(SecurityNoticeExpectedCopy.RESET_EMAIL_SETTINGS_SECTION)
+                .doesNotContain("?unlink=").doesNotContain("Це не я — відключити").doesNotContain("unlink=")
+                .doesNotContain("href=")
+                .doesNotContainPattern("\\b\\d{6}\\b");
+    }
+
+    @Test
+    @DisplayName("an identity-linked email carries the linked subject, provider + masked email, the time, and both pointers (D14)")
+    void should_renderProviderMaskAndPointers_when_identityLinked() throws Exception {
+        service.sendContactChangedEmail("olena@beautica.test", ContactChangeKind.IDENTITY_LINKED,
+                "Google o***@gmail.com", "20.12.2026 12:00");
+
+        assertThat(message.getSubject()).isEqualTo(SecurityNoticeExpectedCopy.EMAIL_SUBJECT_IDENTITY_LINKED);
+        assertThat(renderedHtml()).contains("Google o***@gmail.com").contains("20.12.2026 12:00")
+                .contains(SecurityNoticeExpectedCopy.EMAIL_IDENTITY_SETTINGS_POINTER)
+                .contains(SecurityNoticeExpectedCopy.EMAIL_IDENTITY_FORGOT_POINTER);
+    }
+
+    @Test
+    @DisplayName("an identity-unlinked email carries the unlinked subject and the provider mask, with no email-change body")
+    void should_renderUnlinkedSubject_when_identityUnlinked() throws Exception {
+        service.sendContactChangedEmail("olena@beautica.test", ContactChangeKind.IDENTITY_UNLINKED, "Google ***",
+                "20.12.2026 12:00");
+
+        assertThat(message.getSubject()).isEqualTo(SecurityNoticeExpectedCopy.EMAIL_SUBJECT_IDENTITY_UNLINKED);
+        assertThat(renderedHtml()).contains("Google ***")
+                .contains(SecurityNoticeExpectedCopy.EMAIL_IDENTITY_SETTINGS_POINTER);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = ContactChangeKind.class,
+            names = {"IDENTITY_LINKED", "IDENTITY_UNLINKED"})
+    @DisplayName("an identity notice asks to contact support exactly once")
+    void should_mentionSupportOnce_when_identityNotice(ContactChangeKind kind) throws Exception {
+        service.sendContactChangedEmail("olena@beautica.test", kind, "Google o***@gmail.com", "20.12.2026 12:00");
+
+        String html = com.beautica.notification.EmailContentExpectedCopy.visible(renderedHtml());
+
+        assertThat(html.split("зверніться в підтримку", -1)).hasSize(2);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = ContactChangeKind.class,
+            names = {"IDENTITY_LINKED", "IDENTITY_UNLINKED"}, mode = org.junit.jupiter.params.provider.EnumSource.Mode.EXCLUDE)
+    @DisplayName("every other notice keeps the common support line, once")
+    void should_keepCommonSupportLine_when_otherKind(ContactChangeKind kind) throws Exception {
+        service.sendContactChangedEmail("olena@beautica.test", kind, "+380*****4567");
+
+        String html = com.beautica.notification.EmailContentExpectedCopy.visible(renderedHtml());
+
+        assertThat(html.split(java.util.regex.Pattern.quote(SecurityNoticeExpectedCopy.SUPPORT_LINE), -1)).hasSize(2);
+    }
 }

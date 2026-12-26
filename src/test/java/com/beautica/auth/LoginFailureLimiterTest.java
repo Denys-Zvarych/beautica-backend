@@ -36,6 +36,21 @@ class LoginFailureLimiterTest {
     };
 
     @Test
+    @DisplayName("isAccountLocked writes nothing: asking does not restart the window (B689 D16)")
+    void should_notRestartWindow_when_lockOnlyRead() {
+        LoginFailureLimiter limiter = new LoginFailureLimiter(clock);
+        String account = "current-password:33333333-3333-3333-3333-333333333333";
+        for (int i = 0; i < LoginFailureLimiter.MAX_FAILURES; i++) {
+            limiter.tryAcquireAccountAttempt(account);
+        }
+        now.set(now.get().plus(java.time.Duration.ofMinutes(10)));
+        assertThat(limiter.isAccountLocked(account)).isTrue();
+        now.set(now.get().plus(java.time.Duration.ofMinutes(6)));
+
+        assertThat(limiter.isAccountLocked(account)).isFalse();
+    }
+
+    @Test
     @DisplayName("the tenth failure from one IP locks that identifier for that IP")
     void should_lock_when_maxFailuresReached() {
         LoginFailureLimiter limiter = new LoginFailureLimiter(clock);

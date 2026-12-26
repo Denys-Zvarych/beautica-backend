@@ -23,6 +23,11 @@ spring:
       '[mail.smtp.writetimeout]': 1000
 
 app:
+  # Phase 667: the probe never runs mid-test; tests call DbLatencyMonitor#record / DbLatencyProbe directly.
+  db-latency-monitor:
+    enabled: false
+  outbox-backlog-monitor:
+    enabled: false
   client-phone-attach:
     sweep:
       # B527 audit cycle 2 — the 30-min retry sweep never runs mid-test; its tests call ClientPhoneAttachService#sweep directly.
@@ -31,6 +36,12 @@ app:
   auth:
     app-check:
       mode: "OFF"
+    social:
+      # B689 (D8) — adoption on in tests.
+      google-email-adoption: true
+      apple-email-adoption: true
+      # B674 — test profile only: Base64 of 32 0x03 bytes (distinct from every other at-rest key on purpose).
+      token-key: AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=
   # Phase 382: explicit — the test profile never calls Cloudflare; ITs that exercise the verifier opt in.
   turnstile:
     enabled: false

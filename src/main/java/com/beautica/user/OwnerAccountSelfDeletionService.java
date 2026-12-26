@@ -60,6 +60,7 @@ public class OwnerAccountSelfDeletionService {
     private final StaffAccountDisposalService staffAccountDisposalService;
     private final AuthService authService;
     private final AccountBlobPurgeRegistrar accountBlobPurgeRegistrar;
+    private final AccountIdentityCleanup accountIdentityCleanup;
 
     /**
      * Deletes the calling {@code SALON_OWNER}'s own account. Every refusal happens before any write.
@@ -116,6 +117,9 @@ public class OwnerAccountSelfDeletionService {
         // through the one shared disposal seam. salonId = null: an owner was never invited, so there is no
         // staff invite history to clean (the salons' own invites went in step 6). Evicts tokensValidAfter and
         // the user profile after commit; refresh/device tokens, favourites, in-app notifications cascade.
+        // B673 (D6, SUP-79): the identity-cleanup hook, in this transaction and BEFORE the users delete (a throwing hook
+        // rolls the whole deletion back); the owner row lock of step 1 is the D11 lock.
+        accountIdentityCleanup.beforeUserDelete(userId);
         staffAccountDisposalService.dispose(
                 userId, null, List.of(userId), StaffDisposalReason.OWNER_SELF_DELETE, ownMasters);
 

@@ -310,7 +310,8 @@ class ProviderClientCardIT extends AbstractIntegrationTest {
             assertNotFound(resp);
             assertThat(withoutRequestId(resp)).isEqualTo(withoutRequestId(responses.get(0)));
         }
-        assertThat(responses.get(0).getBody()).doesNotContain("4.5").doesNotContain("Чужий");
+        ProviderClientControllerIT.assertNoRatingValue(objectMapper.readTree(responses.get(0).getBody()), "4.5");
+        assertThat(responses.get(0).getBody()).doesNotContain("Чужий");
     }
 
     @Test

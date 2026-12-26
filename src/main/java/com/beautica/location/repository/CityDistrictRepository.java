@@ -25,12 +25,13 @@ public interface CityDistrictRepository extends JpaRepository<CityDistrict, UUID
      * of the cascading locality picker when a city that has urban districts is
      * selected.
      *
-     * <p>Backed by {@code idx_city_districts_city_id}.
+     * <p>{@code idx_city_districts_city_id} serves the filter; the {@code COLLATE "uk-x-icu"} sort is separate.
      *
      * @param cityId surrogate PK of the parent city
-     * @return urban districts in the city ordered by {@code name_uk ASC}
+     * @return urban districts in the city in the Ukrainian alphabet
      */
-    List<CityDistrict> findByCityIdOrderByNameUkAsc(UUID cityId);
+    @Query("SELECT d FROM CityDistrict d WHERE d.city.id = :cityId ORDER BY collate(d.nameUk as `uk-x-icu`)")
+    List<CityDistrict> findByCityIdOrderByNameUkAsc(@Param("cityId") UUID cityId);
 
     /**
      * Checks whether the given city has any urban districts defined.

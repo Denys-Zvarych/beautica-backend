@@ -144,3 +144,13 @@ c886fda4ca7a69f4899ac0fdb1ece57de282ff2e:src/test/java/com/beautica/booking/cryp
 # ClientNoteKeyDevGuard refuses it outside the local profile. Never a
 # staging/prod key (reviewed 2026-12-09).
 76acbc984fb46879c31d50fd0a02561e661fb183:src/test/java/com/beautica/clientnote/crypto/ClientNoteCipherPropertiesTest.java:generic-api-key:22
+# B674 Apple sign-in: test-only EC P-256 PKCS#8 fixtures (not credentials)
+9a4589d0f7c1b90d3695f372e2e746f7e5113c09:src/test/java/com/beautica/config/SocialAuthPropertiesTest.java:private-key:129
+9a4589d0f7c1b90d3695f372e2e746f7e5113c09:src/test/java/com/beautica/config/SocialAuthPropertiesTest.java:private-key:216
+9a4589d0f7c1b90d3695f372e2e746f7e5113c09:src/test/java/com/beautica/auth/social/AbstractAppleIT.java:private-key:74
+9a4589d0f7c1b90d3695f372e2e746f7e5113c09:src/test/java/com/beautica/auth/social/apple/AppleClientSecretFactoryTest.java:private-key:40
+9a4589d0f7c1b90d3695f372e2e746f7e5113c09:src/test/java/com/beautica/auth/social/apple/ApplePrivateKeysTest.java:private-key:130
+# B674: test dummy token-key + SocialTokenKeyDevGuard SHA-256 hashes of the local/test dev keys (hashes, not secrets)
+9a4589d0f7c1b90d3695f372e2e746f7e5113c09:src/test/java/com/beautica/config/SocialAuthPropertiesTest.java:generic-api-key:235
+9a4589d0f7c1b90d3695f372e2e746f7e5113c09:src/main/java/com/beautica/auth/social/crypto/SocialTokenKeyDevGuard.java:generic-api-key:26
+9a4589d0f7c1b90d3695f372e2e746f7e5113c09:src/main/java/com/beautica/auth/social/crypto/SocialTokenKeyDevGuard.java:generic-api-key:29

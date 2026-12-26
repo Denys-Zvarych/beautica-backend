@@ -109,13 +109,13 @@ class RailwayConfigTest {
     }
 
     @Test
-    @DisplayName("builds from the Dockerfile and health-checks /actuator/health")
+    @DisplayName("builds from the Dockerfile and health-checks /actuator/health/deploy")
     void should_useDockerfileBuilderAndActuatorHealth_when_railwayJsonParsed() throws Exception {
         JsonNode json = railway();
 
         assertThat(json.at("/build/builder").asText()).isEqualTo("DOCKERFILE");
         assertThat(json.at("/build/dockerfilePath").asText()).isEqualTo("Dockerfile");
-        assertThat(json.at("/deploy/healthcheckPath").asText()).isEqualTo("/actuator/health");
+        assertThat(json.at("/deploy/healthcheckPath").asText()).isEqualTo("/actuator/health/deploy");
         assertThat(json.at("/deploy/healthcheckTimeout").asInt()).isEqualTo(300);
         assertThat(json.at("/deploy/restartPolicyType").asText()).isEqualTo("ON_FAILURE");
         assertThat(json.at("/deploy/overlapSeconds").asInt()).isEqualTo(30);

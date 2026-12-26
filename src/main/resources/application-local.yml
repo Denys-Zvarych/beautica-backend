@@ -51,6 +51,8 @@ spring:
             enable: false
 
 app:
+  outbox-backlog-monitor:
+    enabled: false
   # No proxy in front locally: X-Forwarded-For is caller-typed, so every per-IP bucket keys on the
   # socket address only (rotating the headers cannot dodge a 429).
   rate-limit:
@@ -84,6 +86,15 @@ app:
   auth:
     app-check:
       mode: ${APP_AUTH_APP_CHECK_MODE:OFF}
+    social:
+      # AUTH-100 — Google on locally so local mirrors staging (public staging Web client ID, not a secret).
+      # APP_AUTH_GOOGLE_ENABLED=false shows the Google-off look; base and test profiles stay off (AUTH-98).
+      google-email-adoption: ${APP_AUTH_GOOGLE_EMAIL_ADOPTION:true}
+      google:
+        enabled: ${APP_AUTH_GOOGLE_ENABLED:true}
+        client-id: ${APP_AUTH_GOOGLE_CLIENT_ID:153081588001-1ioqv0oapthkng24al9v5ufss8c2ihv4.apps.googleusercontent.com}
+      # B674 — local dev only (committed on purpose; the prod profiles never read this file). Base64 of 32 0x04 bytes.
+      token-key: ${APP_AUTH_SOCIAL_TOKEN_KEY:BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=}
   jwt:
     secret: ${JWT_SECRET}
     access-token-expiration: 3600000      # 1 hour in ms

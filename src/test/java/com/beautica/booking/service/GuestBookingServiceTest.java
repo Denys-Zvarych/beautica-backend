@@ -1,5 +1,6 @@
 package com.beautica.booking.service;
 
+import com.beautica.booking.GuestMessageExpectedCopy;
 import com.beautica.booking.domain.GuestCancelToken;
 import com.beautica.notification.channel.GuestMessageRouters;
 import com.beautica.booking.crypto.GuestCancelTokenCipherFixtures;
@@ -685,13 +686,8 @@ class GuestBookingServiceTest {
         ArgumentCaptor<String> textCaptor = ArgumentCaptor.forClass(String.class);
         verify(smsService).send(eq(GUEST_PHONE), textCaptor.capture());
         assertThat(textCaptor.getValue())
-                .as("phase 435 copy: date/time, master and cancel link — no service name, no «та ще» phrase")
-                .isEqualTo("Beautica: Ваш запис підтверджено!\n\n"
-                        + "10.06.2026 о 12:00\n"
-                        + "Майстер Марія Левченко.\n"
-                        + "Скасувати: " + response.cancelUrl())
-                .doesNotContain("Манікюр")
-                .doesNotContain("та ще");
+                .as("phase 693 copy: date/time and cancel link — no master, service or «та ще» phrase")
+                .isEqualTo(GuestMessageExpectedCopy.confirmation(startsAt, response.cancelUrl()));
         // Exactly ONE SMS and ONE outbox row for the whole visit — cardinality is unchanged.
         verify(smsService).send(anyString(), anyString());
         verify(outboxService).enqueueNewBooking(any());
@@ -842,7 +838,7 @@ class GuestBookingServiceTest {
     }
 
     @Test
-    @DisplayName("phase 435: a one-item masterServiceIds visit renders the exact new confirmation copy")
+    @DisplayName("phase 435: a one-item masterServiceIds visit renders the exact confirmation copy")
     void should_renderExactConfirmation_when_guestVisitCarriesASingleService() {
         OffsetDateTime startsAt = OffsetDateTime.parse("2026-06-10T12:00:00+03:00");
         when(guestTokenProvider.validateClaims(anyString())).thenReturn(GUEST_CLAIMS);
@@ -863,18 +859,15 @@ class GuestBookingServiceTest {
 
         ArgumentCaptor<String> textCaptor = ArgumentCaptor.forClass(String.class);
         verify(smsService).send(eq(GUEST_PHONE), textCaptor.capture());
-        // CHAR-EXACT on purpose: this is the dominant production shape (user copy 2026-11-04).
+        // CHAR-EXACT on purpose: this is the dominant production shape.
         assertThat(textCaptor.getValue())
                 .as("a one-item visit must render the confirmation SMS byte for byte")
-                .isEqualTo("Beautica: Ваш запис підтверджено!\n\n"
-                        + "10.06.2026 о 12:00\n"
-                        + "Майстер Марія Левченко.\n"
-                        + "Скасувати: " + response.cancelUrl());
+                .isEqualTo(GuestMessageExpectedCopy.confirmation(startsAt, response.cancelUrl()));
     }
 
     @Test
-    @DisplayName("phase 435: a SALON booking renders the salon variant — salon name and the performing master")
-    void should_renderSalonVariant_when_masterBelongsToASalon() {
+    @DisplayName("phase 693: a SALON booking renders the same three lines — no salon or master name")
+    void should_renderDateTimeAndLinkOnly_when_masterBelongsToASalon() {
         // Arrange
         OffsetDateTime startsAt = OffsetDateTime.parse("2026-06-10T12:00:00+03:00");
         User user = new User("m@beautica.test", "x", com.beautica.auth.Role.SALON_MASTER,
@@ -898,18 +891,15 @@ class GuestBookingServiceTest {
                 "Bearer guest.jwt.token", SLUG,
                 new GuestBookingRequest(null, List.of(serviceId), startsAt, "Олена", "Коваль", true, "2026-10-20"));
 
-        // Assert — the salon name arrives with a line break (provider text) and is flattened to one line
+        // Assert — no provider text at all
         ArgumentCaptor<String> textCaptor = ArgumentCaptor.forClass(String.class);
         verify(smsService).send(eq(GUEST_PHONE), textCaptor.capture());
-        assertThat(textCaptor.getValue()).isEqualTo("Beautica: Ваш запис підтверджено!\n\n"
-                + "10.06.2026 о 12:00\n"
-                + "Салон Beauty Room, майстер Марія Левченко.\n"
-                + "Скасувати: " + response.cancelUrl());
+        assertThat(textCaptor.getValue()).isEqualTo(GuestMessageExpectedCopy.confirmation(startsAt, response.cancelUrl()));
     }
 
     @Test
-    @DisplayName("phase 435 follow-up: the salon address and location note follow the master line, brackets around the note")
-    void should_renderSalonAddressWithNote_when_salonHasThem() {
+    @DisplayName("phase 693: a salon booking with an address and a note renders the same three lines")
+    void should_renderNoAddress_when_salonHasAddressAndNote() {
         // Arrange
         OffsetDateTime startsAt = OffsetDateTime.parse("2026-06-10T12:00:00+03:00");
         User user = new User("m@beautica.test", "x", com.beautica.auth.Role.SALON_MASTER,
@@ -936,47 +926,8 @@ class GuestBookingServiceTest {
         // Assert
         ArgumentCaptor<String> textCaptor = ArgumentCaptor.forClass(String.class);
         verify(smsService).send(eq(GUEST_PHONE), textCaptor.capture());
-        assertThat(textCaptor.getValue()).isEqualTo("Beautica: Ваш запис підтверджено!\n\n"
-                + "10.06.2026 о 12:00\n"
-                + "Салон Beauty Room, майстер Марія Левченко.\n"
-                + "Адреса: Хрещатик 10 (вхід з двору)\n"
-                + "Скасувати: " + response.cancelUrl());
+        assertThat(textCaptor.getValue()).isEqualTo(GuestMessageExpectedCopy.confirmation(startsAt, response.cancelUrl()));
         assertThat(response.cancelUrl()).matches("https://app\\.beautica\\.test/c/[0-9A-Za-z]{16}");
-    }
-
-    @Test
-    @DisplayName("audit-fix cycle 2: a URL-like master name is dropped — independent copy loses «Майстер», salon copy reads «Салон X.»")
-    void should_omitMasterName_when_masterNameIsUrlLike() {
-        // Arrange
-        OffsetDateTime startsAt = OffsetDateTime.parse("2026-06-10T12:00:00+03:00");
-        User user = new User("m@beautica.test", "x", com.beautica.auth.Role.SALON_MASTER,
-                "bit.ly/sale", "Знижки", null);
-        Master salonMaster = Master.builder().id(masterId).user(user).isActive(true)
-                .salon(com.beautica.salon.entity.Salon.builder()
-                        .id(UUID.randomUUID()).name("Beauty Room").isActive(true).build())
-                .build();
-        when(guestTokenProvider.validateClaims(anyString())).thenReturn(GUEST_CLAIMS);
-        when(masterRepository.findByBookingSlugWithUser(SLUG)).thenReturn(Optional.of(salonMaster));
-        when(masterServiceRepository.findByMasterIdAndIdInWithGraph(masterId, Set.of(serviceId)))
-                .thenReturn(List.of(masterService()));
-        when(bookingRepository.acquireAdvisoryLockWithTimeout(masterId)).thenReturn(1);
-        when(bookingRepository.findPostLockBookabilityAndOverlap(eq(masterId), any(), any()))
-                .thenReturn(Optional.of(new TestPostLockSlotCheck(true, false)));
-        when(bookingRepository.saveAll(any())).thenAnswer(GuestBookingServiceTest::persistedWithIds);
-        stubVisitSlotAvailable(startsAt, List.of(serviceId));
-
-        // Act
-        GuestBookingResponse response = service.createGuestBooking(
-                "Bearer guest.jwt.token", SLUG,
-                new GuestBookingRequest(null, List.of(serviceId), startsAt, "Олена", "Коваль", true, "2026-10-20"));
-
-        // Assert
-        ArgumentCaptor<String> textCaptor = ArgumentCaptor.forClass(String.class);
-        verify(smsService).send(eq(GUEST_PHONE), textCaptor.capture());
-        assertThat(textCaptor.getValue()).isEqualTo("Beautica: Ваш запис підтверджено!\n\n"
-                + "10.06.2026 о 12:00\n"
-                + "Салон Beauty Room.\n"
-                + "Скасувати: " + response.cancelUrl());
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────

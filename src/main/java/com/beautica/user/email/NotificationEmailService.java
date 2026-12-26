@@ -1,6 +1,9 @@
 package com.beautica.user.email;
 
+import com.beautica.auth.social.SocialProvider;
+import com.beautica.common.exception.SocialAuthException;
 import com.beautica.auth.TokenGenerator;
+import com.beautica.auth.social.dto.ReauthTokenDto;
 import com.beautica.common.cache.UserProfileCacheEvictor;
 import com.beautica.common.exception.EmailAlreadyRegisteredException;
 import com.beautica.common.exception.NotFoundException;
@@ -11,10 +14,11 @@ import com.beautica.config.VerificationPolicyConfig;
 import com.beautica.notification.service.EmailNotificationService;
 import com.beautica.user.AfterCommitHandOff;
 import com.beautica.user.CurrentPasswordRow;
+import com.beautica.user.PasswordResetTicketRepository;
 import com.beautica.user.User;
 import com.beautica.user.UserRepository;
 import com.beautica.user.security.ContactChangeNotifier;
-import com.beautica.user.security.CurrentPasswordCheck;
+import com.beautica.user.security.ReauthCheck;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,7 +27,6 @@ import org.springframework.core.task.TaskExecutor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -32,14 +35,13 @@ import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Locale;
 import java.util.UUID;
 
 /**
  * B516 (AUTH-50, CLI-50, AUTH-D11, AUTH-D17) — any account adds or changes its optional notifications email
  * («Email для сповіщень») with an emailed code. AUTH-03 code rules (6 digits, 15 min, 5 attempts per code, 60 s
  * cooldown) plus the {@code app.verification} cumulative lockout; the code mail is the existing verification template
- * ({@link EmailNotificationService#sendVerificationEmail}, no new copy).
+ * ({@link EmailNotificationService#sendNotificationEmailCode}, its own body and footer).
  *
  * <p>NTF-56 / NTF-D15: the address is kept in {@link PendingEmail} until verify; only then {@link User#confirmEmail}
  * writes {@code users.email} together with {@code email_verified = true}, so business mail (which goes to
@@ -67,12 +69,13 @@ public class NotificationEmailService {
 
     private final UserRepository userRepository;
     private final PendingEmailRepository pendingEmailRepository;
+    private final PasswordResetTicketRepository passwordResetTicketRepository;
     private final TokenGenerator tokenGenerator;
     private final EmailNotificationService emailNotificationService;
     private final TaskExecutor emailExecutor;
     private final VerificationPolicyConfig verificationPolicy;
     private final UserProfileCacheEvictor userProfileCacheEvictor;
-    private final CurrentPasswordCheck currentPasswordCheck;
+    private final ReauthCheck reauthCheck;
     private final ContactChangeNotifier contactChangeNotifier;
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
@@ -86,13 +89,14 @@ public class NotificationEmailService {
                                     @Qualifier("emailExecutor") TaskExecutor emailExecutor,
                                     VerificationPolicyConfig verificationPolicy,
                                     UserProfileCacheEvictor userProfileCacheEvictor,
-                                    CurrentPasswordCheck currentPasswordCheck,
+                                    ReauthCheck reauthCheck,
                                     ContactChangeNotifier contactChangeNotifier,
                                     PlatformTransactionManager transactionManager,
-                                    Clock clock) {
+                                    Clock clock,
+                                    PasswordResetTicketRepository passwordResetTicketRepository) {
         this(userRepository, pendingEmailRepository, tokenGenerator, emailNotificationService, emailExecutor,
-                verificationPolicy, userProfileCacheEvictor, currentPasswordCheck, contactChangeNotifier,
-                transactionManager, clock, AuthLimitsProperties.defaults());
+                verificationPolicy, userProfileCacheEvictor, reauthCheck, contactChangeNotifier,
+                transactionManager, clock, AuthLimitsProperties.defaults(), passwordResetTicketRepository);
     }
 
     @Autowired
@@ -103,11 +107,13 @@ public class NotificationEmailService {
                                     @Qualifier("emailExecutor") TaskExecutor emailExecutor,
                                     VerificationPolicyConfig verificationPolicy,
                                     UserProfileCacheEvictor userProfileCacheEvictor,
-                                    CurrentPasswordCheck currentPasswordCheck,
+                                    ReauthCheck reauthCheck,
                                     ContactChangeNotifier contactChangeNotifier,
                                     PlatformTransactionManager transactionManager,
                                     Clock clock,
-                                    AuthLimitsProperties limits) {
+                                    AuthLimitsProperties limits,
+                                    PasswordResetTicketRepository passwordResetTicketRepository) {
+        this.passwordResetTicketRepository = passwordResetTicketRepository;
         this.maxAttemptsPerCode = limits.emailCodeMaxVerifyAttempts();
         this.userRepository = userRepository;
         this.pendingEmailRepository = pendingEmailRepository;
@@ -116,7 +122,7 @@ public class NotificationEmailService {
         this.emailExecutor = emailExecutor;
         this.verificationPolicy = verificationPolicy;
         this.userProfileCacheEvictor = userProfileCacheEvictor;
-        this.currentPasswordCheck = currentPasswordCheck;
+        this.reauthCheck = reauthCheck;
         this.contactChangeNotifier = contactChangeNotifier;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.clock = clock;
@@ -130,7 +136,7 @@ public class NotificationEmailService {
     @Transactional
     public void requestCode(UUID userId, String rawEmail) {
         String email = normalise(rawEmail);
-        lockUser(userId);
+        assertEmailNotManaged(lockUser(userId).getEmailSource());
         Instant now = clock.instant();
         PendingEmail pending = pendingEmailRepository.findById(userId).orElseGet(() -> PendingEmail.forUser(userId));
         if (pending.getSentAt() != null) {
@@ -148,7 +154,9 @@ public class NotificationEmailService {
     /**
      * Confirms the code and stores the address on the account.
      *
-     * <p>{@code NOT_SUPPORTED}: the password pre-read and BCrypt run with no transaction (no pooled connection held
+     * <p>B689 (D17): 409 {@code EMAIL_MANAGED_BY_PROVIDER} while a provider manages the email, as on request-code.
+     *
+     * <p>Not transactional: the password pre-read and BCrypt run with no transaction (no pooled connection held
      * for 80–150 ms); the locked part then runs in its own transaction ({@link TransactionTemplate}). A
      * {@link VerificationException} is carried out of that transaction so it COMMITS (the old
      * {@code noRollbackFor}): the attempt / cumulative counters must persist on a wrong code (anti-brute-force, as
@@ -160,13 +168,24 @@ public class NotificationEmailService {
      *                                         no request, locked) / {@code CODE_EXPIRED} (expired or 5 failed tries)
      * @throws EmailAlreadyRegisteredException 409 when another account holds the address
      */
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void verifyCode(UUID userId, String rawEmail, String code, String currentPassword) {
+        verifyCode(userId, rawEmail, code, currentPassword, null);
+    }
+
+    /**
+     * As above, plus B672 (D8, AUTH-108): an account with NO password sends a fresh provider {@code reauthToken}
+     * instead of {@code currentPassword}; it is verified and consumed here, before the row lock.
+     *
+     * @throws VerificationException 400 {@code REAUTH_INVALID} for a missing / stale / foreign / reused token on an
+     *                               account with no password (one failed try on the live code, like a wrong password)
+     */
+    public void verifyCode(UUID userId, String rawEmail, String code, String currentPassword,
+                           ReauthTokenDto reauthToken) {
         String email = normalise(rawEmail);
-        boolean passwordOk = checkPasswordBeforeLock(userId, currentPassword);
+        ReauthCheck.Result proof = checkProofBeforeLock(userId, currentPassword, reauthToken);
         VerificationException failure = transactionTemplate.execute(status -> {
             try {
-                verifyLocked(userId, email, code, passwordOk);
+                verifyLocked(userId, email, code, proof);
                 return null;
             } catch (VerificationException e) {
                 return e; // returned, not thrown: the transaction commits the failed-try counters
@@ -178,8 +197,9 @@ public class NotificationEmailService {
     }
 
     /** The row-locked part, inside the transaction {@link #verifyCode} opens. */
-    private void verifyLocked(UUID userId, String email, String code, boolean passwordOk) {
+    private void verifyLocked(UUID userId, String email, String code, ReauthCheck.Result proof) {
         User user = lockUser(userId);
+        assertEmailNotManaged(user.getEmailSource()); // B689 (D17): a link since request-code wins
         Instant now = clock.instant();
         PendingEmail pending = pendingEmailRepository.findById(userId)
                 .filter(row -> row.getEmail().equals(email))
@@ -190,8 +210,8 @@ public class NotificationEmailService {
         if (!pending.getExpiresAt().isAfter(now) || pending.getAttempts() >= maxAttemptsPerCode) {
             throw new VerificationException(VerificationException.Code.CODE_EXPIRED);
         }
-        if (!passwordOk) {
-            throw failedTry(pending, now, VerificationException.Code.CURRENT_PASSWORD_INVALID);
+        if (!proof.accepted()) {
+            throw failedTry(pending, now, proof.failureCode());
         }
         if (!matches(code, pending.getCodeHash())) {
             throw failedTry(pending, now, VerificationException.Code.INVALID_CODE);
@@ -200,8 +220,12 @@ public class NotificationEmailService {
             throw new EmailAlreadyRegisteredException();
         }
         String previousConfirmedEmail = user.hasConfirmedEmail() ? user.getEmail() : null;
+        boolean addressChanged = !email.equals(user.getEmail());
         user.confirmEmail(email);
         saveClaimingEmail(user);
+        if (addressChanged) {
+            passwordResetTicketRepository.markAllUsedByUserId(userId); // D22: users row locked first
+        }
         pendingEmailRepository.delete(pending);
         userProfileCacheEvictor.evictAfterCommit(userId);
         contactChangeNotifier.emailChanged(userId, previousConfirmedEmail, email);
@@ -215,13 +239,21 @@ public class NotificationEmailService {
     }
 
     /**
-     * BCrypt (80–150 ms) on a non-locking pre-read, outside any transaction and never under the row lock; the result counts against the
-     * account's lockout shared with the phone path ({@link CurrentPasswordCheck}) whatever the code turns out to be.
+     * BCrypt (80–150 ms) or the provider-token check on a non-locking pre-read, outside any transaction and never under
+     * the row lock; the result counts against the account's lockout shared with the phone path
+     * ({@link ReauthCheck}) whatever the code turns out to be.
      */
-    private boolean checkPasswordBeforeLock(UUID userId, String currentPassword) {
+    private ReauthCheck.Result checkProofBeforeLock(UUID userId, String currentPassword, ReauthTokenDto reauthToken) {
         CurrentPasswordRow row = userRepository.findCurrentPasswordRow(userId)
                 .orElseThrow(() -> new NotFoundException("User not found"));
-        return currentPasswordCheck.verify(userId, row.passwordHash(), currentPassword);
+        assertEmailNotManaged(row.emailSource()); // B689 (D17): before the proof, so it never feeds AUTH-D19
+        return reauthCheck.verify(userId, row.passwordHash(), currentPassword, reauthToken);
+    }
+
+    private static void assertEmailNotManaged(SocialProvider emailSource) {
+        if (emailSource != null) {
+            throw new SocialAuthException(SocialAuthException.Code.EMAIL_MANAGED_BY_PROVIDER);
+        }
     }
 
     private User lockUser(UUID userId) {
@@ -254,10 +286,10 @@ public class NotificationEmailService {
     /** Saturated {@code emailExecutor} after commit → logged and dropped, never a 500 (the change is committed). */
     private void mailAfterCommit(String email, String rawCode) {
         AfterCommitHandOff.submit(emailExecutor,
-                () -> emailNotificationService.sendVerificationEmail(email, rawCode), log, "notification-email code");
+                () -> emailNotificationService.sendNotificationEmailCode(email, rawCode), log, "notification-email code");
     }
 
     private static String normalise(String rawEmail) {
-        return rawEmail.strip().toLowerCase(Locale.ROOT);
+        return EmailNormaliser.normalise(rawEmail);
     }
 }

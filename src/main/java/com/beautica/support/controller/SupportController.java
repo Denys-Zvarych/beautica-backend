@@ -1,7 +1,6 @@
 package com.beautica.support.controller;
 
 import com.beautica.common.ApiResponse;
-import com.beautica.common.exception.ForbiddenException;
 import com.beautica.common.security.AuthenticationUtils;
 import com.beautica.support.dto.ContactSupportRequest;
 import com.beautica.support.dto.ContactSupportResponse;
@@ -27,9 +26,8 @@ import java.util.UUID;
 /**
  * Help / Contact-us endpoint. Authenticated users only — the route is NOT in the
  * Spring Security permit-all list, so it falls through to
- * {@code anyRequest().authenticated()}. Sender identity is captured from the JWT
- * principal (email) and details (UUID) set by {@code JwtAuthenticationFilter};
- * the request body carries no identity field, so the sender cannot spoof it.
+ * {@code anyRequest().authenticated()}. The sender is the user id set by
+ * {@code JwtAuthenticationFilter}; the address is that account's confirmed email. The request body carries no identity field, so the sender cannot spoof it.
  */
 @RestController
 @RequestMapping("/api/v1")
@@ -58,27 +56,12 @@ public class SupportController {
             Authentication authentication) {
 
         UUID senderUserId = AuthenticationUtils.userId(authentication);
-        String senderEmail = extractEmail(authentication);
+        // B689 (D13): the account's confirmed email at send time, not the address frozen in the access token.
+        String senderEmail = supportService.senderEmail(senderUserId);
 
         ContactSupportResponse response =
                 supportService.contact(senderUserId, senderEmail, request, attachments);
         return ResponseEntity.accepted().body(ApiResponse.ok(response));
-    }
-
-    /**
-     * The sender's email from the principal, or {@code null} for a phone-only account (B514, AUTH-D11: no email until
-     * one is added). The caller is already authenticated — {@code senderUserId} above was resolved from the same
-     * {@link Authentication}.
-     */
-    private String extractEmail(Authentication authentication) {
-        if (authentication != null && authentication.getPrincipal() instanceof String email
-                && !email.isBlank()) {
-            return email;
-        }
-        if (authentication != null && authentication.getPrincipal() instanceof String) {
-            return null;
-        }
-        throw new ForbiddenException("Not authenticated");
     }
 
     /**

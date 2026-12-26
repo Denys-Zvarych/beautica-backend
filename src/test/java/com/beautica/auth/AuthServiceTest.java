@@ -57,6 +57,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -136,6 +137,8 @@ class AuthServiceTest {
 
         passwordEncoder = new BCryptPasswordEncoder(4);
         lenient().when(clock.instant()).thenReturn(FIXED_NOW);
+        // S6: by default the token row still exists when re-read under the lock.
+        lenient().when(refreshTokenRepository.refreshForUpdate(any(RefreshToken.class))).thenReturn(true);
         // VerificationPolicyConfig with production-equivalent values for all fields.
         // resendCooldown matches RESEND_COOLDOWN constant above so time-delta stubs stay consistent.
         verificationPolicyConfig = new VerificationPolicyConfig(
@@ -365,7 +368,7 @@ class AuthServiceTest {
         when(tokenGenerator.hash(rawToken)).thenReturn(hashedToken);
         when(refreshTokenRepository.findByToken(hashedToken)).thenReturn(Optional.of(storedToken));
         when(refreshTokenRepository.save(any(RefreshToken.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(user));
         when(authResponseBuilder.buildAuthResponse(any(User.class), any(UUID.class))).thenReturn(stubResponse);
 
         log.debug("Act: refresh token rotation with valid non-expired token for userId={}", userId);
@@ -395,7 +398,7 @@ class AuthServiceTest {
         when(tokenGenerator.hash(rawToken)).thenReturn(hashedToken);
         when(refreshTokenRepository.findByToken(hashedToken)).thenReturn(Optional.of(storedToken));
         when(refreshTokenRepository.save(any(RefreshToken.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(user));
         when(authResponseBuilder.buildAuthResponse(any(User.class), any(UUID.class))).thenReturn(stubResponse);
 
         log.debug("Act: refresh rotation for userId={}", userId);
@@ -424,7 +427,7 @@ class AuthServiceTest {
         when(tokenGenerator.hash(rawToken)).thenReturn(hashedToken);
         when(refreshTokenRepository.findByToken(hashedToken)).thenReturn(Optional.of(storedToken));
         when(refreshTokenRepository.save(any(RefreshToken.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(user));
         when(authResponseBuilder.buildAuthResponse(any(User.class), any(UUID.class))).thenReturn(stubResponse);
 
         log.debug("Act: refresh with a still-valid, never-revoked token for userId={}", userId);
@@ -497,6 +500,7 @@ class AuthServiceTest {
 
         when(tokenGenerator.hash(rawToken)).thenReturn(hashedToken);
         when(refreshTokenRepository.findByToken(hashedToken)).thenReturn(Optional.of(storedToken));
+        when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(org.mockito.Mockito.mock(User.class)));
 
         log.debug("Act: refresh with an expired token for userId={}", userId);
         assertThatThrownBy(() -> authService.refresh(new RefreshRequest(rawToken)))
@@ -519,54 +523,83 @@ class AuthServiceTest {
                 .hasMessageContaining("not found");
     }
 
-    @Test
-    @DisplayName("logout deletes all refresh tokens for the user and denylists the access token's jti")
-    void should_deleteAllUserTokensAndDenylistJti_when_logoutCalled() {
-        var userId = UUID.randomUUID();
-        var accessToken = "access.token.value";
-        var claims = org.mockito.Mockito.mock(Claims.class);
-        log.debug("Arrange: userId={}", userId);
+    private RefreshToken storedLogoutToken(UUID userId) {
+        var stored = RefreshToken.startNewFamily("hashed-logout", userId, FIXED_NOW.plusSeconds(3600));
+        when(tokenGenerator.hash("raw-logout")).thenReturn("hashed-logout");
+        when(refreshTokenRepository.findByToken("hashed-logout")).thenReturn(Optional.of(stored));
+        return stored;
+    }
 
-        when(jwtTokenProvider.parseAllClaims(accessToken)).thenReturn(claims);
+    @Test
+    @DisplayName("logout deletes the token's family (not every session) and denylists the access token's jti")
+    void should_deleteFamilyAndDenylistJti_when_logoutCalled() {
+        var userId = UUID.randomUUID();
+        var stored = storedLogoutToken(userId);
+        var claims = org.mockito.Mockito.mock(Claims.class);
+        when(jwtTokenProvider.parseAllClaims("access.token.value")).thenReturn(claims);
         when(jwtTokenProvider.getJti(claims)).thenReturn("jti-123");
 
-        log.debug("Act: logout for userId={} — expects all refresh tokens deleted and jti denylisted", userId);
-        authService.logout(userId, accessToken);
+        authService.logout("raw-logout", userId, "access.token.value");
 
-        verify(refreshTokenRepository).deleteByUserId(userId);
+        verify(refreshTokenRepository).deleteByFamilyId(stored.getFamilyId());
+        verify(refreshTokenRepository, never()).deleteByUserId(any());
         verify(accessTokenDenylist).revoke("jti-123");
     }
 
     @Test
-    @DisplayName("logout tolerates a null access token, still deleting refresh tokens")
-    void should_stillDeleteRefreshTokens_when_logoutCalledWithNullAccessToken() {
+    @DisplayName("S6: logout takes the users row lock BEFORE deleting the refresh tokens")
+    void should_lockUserRowBeforeDeletingTokens_when_logout() {
         var userId = UUID.randomUUID();
-        log.debug("Arrange: userId={}", userId);
+        var stored = storedLogoutToken(userId);
 
-        log.debug("Act: logout for userId={} with no extractable access token", userId);
-        authService.logout(userId, null);
+        authService.logout("raw-logout", null, null);
 
-        verify(refreshTokenRepository).deleteByUserId(userId);
-        verify(accessTokenDenylist, never()).revoke(anyString());
+        var order = org.mockito.Mockito.inOrder(userRepository, refreshTokenRepository);
+        order.verify(userRepository).findByIdForUpdate(userId);
+        order.verify(refreshTokenRepository).deleteByFamilyId(stored.getFamilyId());
     }
 
     @Test
-    @DisplayName("logout swallows an unparseable access token (JwtException), still deleting refresh tokens")
-    void should_stillDeleteRefreshTokensAndNotRevoke_when_logoutAccessTokenUnparseable() {
-        var userId = UUID.randomUUID();
-        var garbageToken = "not-a-real.jwt.value";
-        log.debug("Arrange: userId={}, access token that fails signature/format parsing", userId);
+    @DisplayName("D11: an unknown refresh token deletes nothing and does NOT denylist the bearer")
+    void should_changeNothing_when_logoutTokenUnknown() {
+        when(tokenGenerator.hash("raw-unknown")).thenReturn("hashed-unknown");
+        when(refreshTokenRepository.findByToken("hashed-unknown")).thenReturn(Optional.empty());
 
-        when(jwtTokenProvider.parseAllClaims(garbageToken))
+        authService.logout("raw-unknown", UUID.randomUUID(), "access.token.value");
+
+        verify(refreshTokenRepository, never()).deleteByFamilyId(any());
+        verifyNoInteractions(accessTokenDenylist, jwtTokenProvider);
+    }
+
+    @Test
+    @DisplayName("S6: a refresh token deleted by a session end between the read and the lock is the same 401, no new token")
+    void should_return401_when_refreshTokenDeletedBeforeLock() {
+        var userId = UUID.randomUUID();
+        var storedToken = RefreshToken.startNewFamily("hashed-gone", userId, FIXED_NOW.plusSeconds(3600));
+        when(tokenGenerator.hash("raw-gone")).thenReturn("hashed-gone");
+        when(refreshTokenRepository.findByToken("hashed-gone")).thenReturn(Optional.of(storedToken));
+        when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(org.mockito.Mockito.mock(User.class)));
+        when(refreshTokenRepository.refreshForUpdate(storedToken)).thenReturn(false);
+
+        assertThatThrownBy(() -> authService.refresh(new RefreshRequest("raw-gone")))
+                .isInstanceOf(BusinessException.class)
+                .hasMessage("Refresh token not found");
+
+        verify(refreshTokenRepository, never()).save(any(RefreshToken.class));
+        verify(authResponseBuilder, never()).buildAuthResponse(any(User.class), any(UUID.class));
+    }
+
+    @Test
+    @DisplayName("logout swallows an unparseable access token (JwtException), still deleting the family")
+    void should_stillDeleteFamilyAndNotRevoke_when_logoutAccessTokenUnparseable() {
+        var userId = UUID.randomUUID();
+        var stored = storedLogoutToken(userId);
+        when(jwtTokenProvider.parseAllClaims("not-a-real.jwt.value"))
                 .thenThrow(new io.jsonwebtoken.MalformedJwtException("malformed compact JWT"));
 
-        log.debug("Act: logout for userId={} with an unparseable access token — must not throw", userId);
-        authService.logout(userId, garbageToken);
+        authService.logout("raw-logout", userId, "not-a-real.jwt.value");
 
-        // Defensive catch (JwtException) in denylistAccessToken must swallow the parse
-        // failure: refresh-token revocation (the primary logout guarantee) still happens,
-        // and revoke() is never reached since no jti could be extracted.
-        verify(refreshTokenRepository).deleteByUserId(userId);
+        verify(refreshTokenRepository).deleteByFamilyId(stored.getFamilyId());
         verify(accessTokenDenylist, never()).revoke(anyString());
     }
 
@@ -1189,7 +1222,7 @@ class AuthServiceTest {
         when(tokenGenerator.hash(rawToken)).thenReturn(hashedToken);
         when(refreshTokenRepository.findByToken(hashedToken)).thenReturn(Optional.of(refreshToken));
         when(refreshTokenRepository.save(any(RefreshToken.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(user));
         lenient().when(clock.instant()).thenReturn(FIXED_NOW);
 
         assertThatThrownBy(() -> authService.refresh(new RefreshRequest(rawToken)))

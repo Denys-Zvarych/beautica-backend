@@ -87,7 +87,10 @@ class InviteServiceTest {
     private InviteService service(String frontendBaseUrl) {
         return new InviteService(inviteTokenRepository, userRepository, salonRepository, new BCryptPasswordEncoder(4),
                 tokenGenerator, masterService, authResponseBuilder, invitePersistenceService, frontendBaseUrl, 48L,
-                Clock.fixed(NOW, ZoneOffset.UTC), inAppNotificationService, registrationTicketService, probeBudget);
+                Clock.fixed(NOW, ZoneOffset.UTC), inAppNotificationService, registrationTicketService, probeBudget,
+                org.mockito.Mockito.mock(com.beautica.auth.social.SocialSignupTicketService.class),
+                org.mockito.Mockito.mock(com.beautica.auth.social.SocialProviderGate.class),
+                org.mockito.Mockito.mock(com.beautica.auth.social.SocialIdentityLinker.class));
     }
 
     // ── create ───────────────────────────────────────────────────────────────

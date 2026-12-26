@@ -62,6 +62,7 @@ class NotificationViewAssemblerTest {
     @Mock private PlatformCategoryRepository platformCategoryRepository;
     @Mock private ServiceTypeSuggestionRepository suggestionRepository;
     @Mock private AuthorizationService authorizationService;
+    @Mock private com.beautica.auth.social.UserIdentityRepository identityRepository;
 
     private NotificationViewAssembler assembler;
     private UUID clientId;
@@ -72,7 +73,7 @@ class NotificationViewAssemblerTest {
     void setUp() {
         assembler = new NotificationViewAssembler(bookingRepository, salonRepository, userRepository,
                 reviewRepository, platformCategoryRepository, suggestionRepository, authorizationService,
-                Clock.fixed(Instant.parse("2026-11-14T10:30:00Z"), ZoneOffset.UTC));
+                Clock.fixed(Instant.parse("2026-11-14T10:30:00Z"), ZoneOffset.UTC), identityRepository);
         clientId = UUID.randomUUID();
         bookingId = UUID.randomUUID();
         salonId = UUID.randomUUID();

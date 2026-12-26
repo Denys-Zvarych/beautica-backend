@@ -3,43 +3,33 @@ package com.beautica.booking.domain;
 import com.beautica.common.util.Placeholders;
 
 import java.text.Normalizer;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Phase 435 audit-fix — the ONE place provider-written text is made safe for a Beautica-branded guest SMS (LINK and
- * walk-in confirmations, 24h / 2h reminders). A walk-in phone was typed by the provider and never opted in, so the
- * salon name (up to 255 chars of any text) and the street / legacy address must not turn the SMS into the provider's
- * own advert or phishing carrier.
+ * Phase 435 audit-fix — the ONE place provider-written text is made safe for a Beautica-branded guest SMS (the 24h /
+ * 2h reminders) and the guest's own page (location note). A walk-in phone was typed by the provider and never opted
+ * in, so the salon name (up to 255 chars of any text) and the street / legacy address must not turn the SMS into the
+ * provider's own advert or phishing carrier.
  *
  * <ul>
  *   <li>every value is flattened to one line ({@link Placeholders#singleLine});</li>
  *   <li>the salon name and the address are DROPPED when they look like a URL or a domain (a scheme, {@code www.},
- *       {@code label.tld}, an IPv4) — the caller then drops the «Салон …» part / the «Адреса:» line;</li>
+ *       {@code label.tld}, an IPv4);</li>
  *   <li>the master name is DROPPED on the same rule (audit-fix cycle 2): registration forbids digits and control
- *       characters but not dots, so {@code t.me/promo} or {@code bit.ly/sale} is a legal first/last name. With no
- *       {@code masterName} value, {@link #render} removes the master segment from the template — the confirmation
- *       loses its «Майстер …» line (salon variant: «Салон {salon}.»), the reminder its master segment;</li>
+ *       characters but not dots, so {@code t.me/promo} or {@code bit.ly/sale} is a legal first/last name;</li>
  *   <li>URL detection runs on an NFKC-normalised copy with every {@code \p{Cf}} format character (zero-width,
  *       soft hyphen, bidi overrides) removed («№» mapped to «#» first, so NFKC's «No» never reads as a TLD); it
  *       accepts look-alike dots, a space before a dot, spaces around a dot only for {@code www}, IPv4,
  *       {@code label . tld/} and look-alike TLDs (never Latin «vul. Khreshchatyk»), and checks a Cyrillic→Latin
  *       look-alike skeleton against common TLDs;</li>
- *   <li>salon name ≤ {@value #MAX_SALON_NAME}, address ≤ {@value #MAX_ADDRESS}, master name and service name
- *       ≤ {@value #MAX_PERSON_NAME} UTF-16 units, truncated with «…» never inside a surrogate pair. The service name
- *       is required content (the guest must recognise the booking), so it is capped, not dropped;</li>
- *   <li>{@link #render} caps the whole message at {@value #MAX_SMS_CHARS} chars (5 UCS-2 segments), dropping the
- *       optional parts first: the location note, then the address, then the salon (falling back to the
- *       independent-master template).</li>
- *   <li>phase 435 follow-up — the location note ({@link #locationNote}) follows the address rules (one line,
- *       ≤ {@value #MAX_LOCATION_NOTE}, dropped when URL-like); its brackets go with it.</li>
+ *   <li>salon name ≤ {@value #MAX_SALON_NAME}, address ≤ {@value #MAX_ADDRESS}, master name
+ *       ≤ {@value #MAX_PERSON_NAME} UTF-16 units, truncated with «…» never inside a surrogate pair;</li>
+ *   <li>the URL check runs again on the shortened value: a hit cuts back to the previous word, and the value is
+ *       dropped only when that text is still URL-like or has no earlier word;</li>
+ *   <li>the location note ({@link #locationNote}) follows the address rules (one line,
+ *       ≤ {@value #MAX_LOCATION_NOTE}, dropped when URL-like).</li>
  * </ul>
  */
 public final class GuestSmsProviderText {
@@ -49,10 +39,6 @@ public final class GuestSmsProviderText {
     public static final int MAX_PERSON_NAME = 40;
     /** Phase 435 follow-up — the provider's «how to find us» note shown in brackets after the address. */
     public static final int MAX_LOCATION_NOTE = 60;
-    /** Placeholder of the location note — its « ({locationNote})» segment is removed when the note is absent. */
-    public static final String LOCATION_NOTE = "locationNote";
-    /** 5 concatenated UCS-2 segments of 67 chars. */
-    public static final int MAX_SMS_CHARS = 335;
 
     private static final String ELLIPSIS = "…";
 
@@ -74,7 +60,14 @@ public final class GuestSmsProviderText {
                     + "|\\bwww" + SPACED_DOT                                       // www.
                     + "|[\\p{L}\\p{N}\\-]" + TIGHT_DOT + "[a-z]{2,24}" + NOT_WORD   // label.tld (ASCII TLD)
                     + "|[\\p{L}\\p{N}\\-]" + SPACED_DOT + "[a-z]{2,24}" + SPACE + "/" // label . tld/path
-                    + "|[\\p{L}\\p{N}\\-]" + TIGHT_DOT + "(?:укр|рф|бел|срб|қаз|мон)" + NOT_WORD // Cyrillic TLDs
+                    // Cyrillic TLDs. «ком», «орг» and «бг» are left out on purpose: addresses use them as
+                    // abbreviations (phase 693 D19).
+                    + "|[\\p{L}\\p{N}\\-]" + TIGHT_DOT
+                    + "(?:укр|рф|бел|срб|қаз|мон|мкд|ею|онлайн|сайт|католик"
+                    + "|\\u0434\\u0435\\u0442\\u0438"               // xn--d1acj3b
+                    + "|\\u043C\\u043E\\u0441\\u043A\\u0432\\u0430" // xn--80adxhks
+                    + "|\\u0440\\u0443\\u0441)"                     // xn--p1acf
+                    + NOT_WORD
                     + "|\\b\\d{1,3}" + SPACED_DOT + "\\d{1,3}" + SPACED_DOT + "\\d{1,3}" + SPACED_DOT
                     + "\\d{1,3}\\b");                                                 // IPv4
 
@@ -97,48 +90,32 @@ public final class GuestSmsProviderText {
 
     private static final Pattern FORMAT_CHARS = Pattern.compile("\\p{Cf}");
 
-    /** Template segments carrying the master name, removed when the name is dropped (see {@link #render}). */
-    private static final Pattern MASTER_SEGMENT = Pattern.compile(
-            "(?iu),[ \\t]*майстер[ \\t]*\\{masterName}"      // «Салон {salonName}, майстер {masterName}.»
-                    + "|\\{masterName}[ \\t]*\\|[ \\t]*"        // «{masterName} | {serviceName} …»
-                    + "|[ \\t]*\\|[ \\t]*\\{masterName}");      // «… | {masterName}»
-    private static final String MASTER_NAME = "masterName";
-    /** « ({locationNote})» — the bracketed note after the address (phase 435 follow-up). */
-    private static final Pattern NOTE_SEGMENT = Pattern.compile("[ \\t]*\\(\\{locationNote}\\)");
-
     private GuestSmsProviderText() {
     }
 
-    /** The salon name for an SMS, or empty when absent or URL-like (drop the «Салон …» part). */
+    /** The salon name for an SMS, or empty when absent or URL-like (leave it out). */
     public static Optional<String> salonName(String raw) {
         return droppingUrls(raw, MAX_SALON_NAME);
     }
 
-    /** The address for an SMS, or empty when absent or URL-like (drop the «Адреса:» line). */
+    /** The address for an SMS, or empty when absent or URL-like (drop the address line). */
     public static Optional<String> address(String raw) {
         return droppingUrls(raw, MAX_ADDRESS);
     }
 
     /**
      * Phase 435 follow-up — the location note («landmark / how to find») for an SMS, or empty when absent or URL-like
-     * (drop the bracketed segment). Same rules as the address: one line, ≤ {@value #MAX_LOCATION_NOTE}.
+     * (leave it out). Same rules as the address: one line, ≤ {@value #MAX_LOCATION_NOTE}.
      */
     public static Optional<String> locationNote(String raw) {
         return droppingUrls(raw, MAX_LOCATION_NOTE);
     }
 
-    /** A service name: one line, capped; never dropped (required content). */
-    public static String personName(String raw) {
-        return truncate(Placeholders.singleLine(raw), MAX_PERSON_NAME);
-    }
-
     /**
-     * The master name for an SMS (one line, capped), or empty when it looks like a URL — leave {@code masterName} out
-     * of the values and {@link #render} drops the master segment.
+     * The master name for an SMS (one line, capped), or empty when absent or URL-like — the caller then leaves it out.
      */
     public static Optional<String> masterName(String raw) {
-        String flat = Placeholders.singleLine(raw);
-        return looksLikeUrl(flat) ? Optional.empty() : Optional.of(truncate(flat, MAX_PERSON_NAME));
+        return droppingUrls(raw, MAX_PERSON_NAME);
     }
 
     /**
@@ -179,16 +156,6 @@ public final class GuestSmsProviderText {
         return skeleton.toString();
     }
 
-    /** {@code template} without its « ({locationNote})» segment; {@code null} stays {@code null}. */
-    static String withoutNote(String template) {
-        return template == null ? null : NOTE_SEGMENT.matcher(template).replaceAll("");
-    }
-
-    /** {@code template} without its master segment (see {@link #MASTER_SEGMENT}); {@code null} stays {@code null}. */
-    static String withoutMaster(String template) {
-        return template == null ? null : MASTER_SEGMENT.matcher(template).replaceAll("");
-    }
-
     /**
      * {@code value} cut to at most {@code max} UTF-16 units including the trailing «…»; never splits a surrogate
      * pair, trailing whitespace before the «…» is trimmed. A value that fits is returned unchanged.
@@ -204,72 +171,21 @@ public final class GuestSmsProviderText {
         return value.substring(0, end).stripTrailing() + ELLIPSIS;
     }
 
-    /**
-     * Renders the SMS within {@link #MAX_SMS_CHARS}, trying in order: the salon template with the address and the
-     * location note, without the note, without the address, then {@code masterTemplate} without the address. The
-     * salon template is skipped when it is {@code null} or {@code values} holds no {@code salonName} (then the master
-     * template is tried with the note, without it, then without the address). Lines whose placeholder is in
-     * {@code optional} (or is an address key) are dropped whole when their value is absent
-     * ({@link Placeholders#formatDroppingEmptyLines}). When no variant fits (an oversized configured template), the
-     * shortest attempt is returned.
-     *
-     * <p>Phase 435 follow-up: the « ({locationNote})» segment is removed from a template whenever the attempt has no
-     * {@value #LOCATION_NOTE} value (absent, URL-like, or dropped for length); the note never outlives the address —
-     * with no address the whole «Адреса:» line, note included, is dropped.
-     *
-     * <p>Audit-fix cycle 2: when {@code values} holds no {@code masterName} (dropped as URL-like), the master segment
-     * is removed from both templates first ({@link #withoutMaster}) and any line still holding it is dropped.
-     *
-     * @param values      sanitised placeholder values; {@code salonName} / address keys / {@code locationNote} may be
-     *                    absent
-     * @param addressKeys the placeholders that carry the address (dropped after the note)
-     */
-    public static String render(String salonTemplate, String masterTemplate, Map<String, String> values,
-                                Set<String> optional, Set<String> addressKeys) {
-        Set<String> droppable = new HashSet<>(optional);
-        droppable.addAll(addressKeys);
-        droppable.add(LOCATION_NOTE);
-        if (!values.containsKey(MASTER_NAME)) {
-            salonTemplate = withoutMaster(salonTemplate);
-            masterTemplate = withoutMaster(masterTemplate);
-            droppable.add(MASTER_NAME);
-        }
-        Map<String, String> withoutNote = new HashMap<>(values);
-        withoutNote.remove(LOCATION_NOTE);
-        Map<String, String> withoutAddress = new HashMap<>(withoutNote);
-        addressKeys.forEach(withoutAddress::remove);
-
-        List<String> attempts = new ArrayList<>(4);
-        String salonName = values.get("salonName");
-        String first = salonTemplate != null && salonName != null && !salonName.isBlank() ? salonTemplate : null;
-        if (first != null) {
-            attempts.add(attempt(first, values, droppable));
-            attempts.add(attempt(first, withoutNote, droppable));
-            attempts.add(attempt(first, withoutAddress, droppable));
-        } else {
-            attempts.add(attempt(masterTemplate, values, droppable));
-            attempts.add(attempt(masterTemplate, withoutNote, droppable));
-        }
-        attempts.add(attempt(masterTemplate, withoutAddress, droppable));
-        for (String attempt : attempts) {
-            if (attempt.length() <= MAX_SMS_CHARS) {
-                return attempt;
-            }
-        }
-        return attempts.get(attempts.size() - 1);
-    }
-
-    private static String attempt(String template, Map<String, String> values, Set<String> droppable) {
-        String note = values.get(LOCATION_NOTE);
-        String shaped = note == null || note.isBlank() ? withoutNote(template) : template;
-        return Placeholders.formatDroppingEmptyLines(shaped, values, droppable);
-    }
-
     private static Optional<String> droppingUrls(String raw, int max) {
         String flat = Placeholders.singleLine(raw);
         if (flat.isEmpty() || looksLikeUrl(flat)) {
             return Optional.empty();
         }
-        return Optional.of(truncate(flat, max));
+        String cut = truncate(flat, max);
+        if (!looksLikeUrl(cut)) {
+            return Optional.of(cut);
+        }
+        // Truncation can itself form a URL («вул. Со…» reads as «.co»): cut back to the previous word.
+        int space = cut.lastIndexOf(' ');
+        if (space < 0) {
+            return Optional.empty();
+        }
+        String shorter = cut.substring(0, space).stripTrailing() + ELLIPSIS;
+        return looksLikeUrl(shorter) ? Optional.empty() : Optional.of(shorter);
     }
 }

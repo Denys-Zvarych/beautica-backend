@@ -67,7 +67,7 @@ class RegisteredBookingReminderIT extends AbstractWalkInBookingSmsIT {
 
     private static final Instant NOW = LocalDate.now(TimeZones.KYIV)
             .atTime(12, 0).atZone(TimeZones.KYIV).toInstant();
-    private static final String GUEST_REMINDER_MARKER = "Beautica: Нагадуємо, що ";
+    private static final String GUEST_REMINDER_MARKER = "Beautica: завтра у Вас запис о ";
     private static final DateTimeFormatter HH_MM = DateTimeFormatter.ofPattern("HH:mm");
     /** Well under any lock wait the old blocking claim would sit in, well over a skip-locked sweep. */
     private static final Duration LOCK_WAIT_BUDGET = Duration.ofSeconds(10);

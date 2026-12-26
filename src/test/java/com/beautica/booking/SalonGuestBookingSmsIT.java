@@ -83,7 +83,7 @@ class SalonGuestBookingSmsIT extends AbstractWalkInBookingSmsIT {
                 .peek(p -> assertThat(p.path("recipients").get(0).asText()).isEqualTo(LINK_PHONE))
                 .map(p -> p.path("sms").path("text").asText())
                 .toList();
-        assertThat(texts).allMatch(t -> t.contains("Скасувати:"));
+        assertThat(texts).allMatch(t -> t.startsWith(GuestMessageExpectedCopy.CONFIRMATION_HEADLINE));
         assertThat(texts).anyMatch(t -> t.contains(cancelPath(owner)));
         assertThat(texts).anyMatch(t -> t.contains(cancelPath(master)));
         assertNoPiiInLogs(LINK_PHONE, LINK_SUBSCRIBER_DIGITS);
@@ -118,7 +118,7 @@ class SalonGuestBookingSmsIT extends AbstractWalkInBookingSmsIT {
         assertThat(cancelUrl).matches("^https?://.+/c/[0-9A-Za-z]{16}$");
         assertThat(payload.path("sms").path("text").asText())
                 .startsWith("Beautica: Ваш запис ")
-                .endsWith(" скасовано.\n\nДеталі або записатись знову " + cancelUrl)
+                .endsWith(" скасовано." + GuestMessageExpectedCopy.DETAILS_PARAGRAPH_PREFIX + cancelUrl)
                 .doesNotContain(salonSlug);
     }
 

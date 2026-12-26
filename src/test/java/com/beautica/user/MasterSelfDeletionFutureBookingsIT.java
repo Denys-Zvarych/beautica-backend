@@ -2,6 +2,14 @@ package com.beautica.user;
 
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.booking.BookingTestFixtures;
+import com.beautica.notification.BookingIcsExpectedContent;
+import com.beautica.notification.EmailContentExpectedCopy;
+import com.beautica.notification.service.EmailNotificationService;
+import com.beautica.notification.service.NotificationOutboxDrainWorker;
+import com.beautica.support.MimeMessageBodies;
+import jakarta.mail.Part;
+import jakarta.mail.Session;
+import jakarta.mail.internet.MimeMessage;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -12,13 +20,24 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.thymeleaf.spring6.SpringTemplateEngine;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.time.Clock;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Properties;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * Real-DB coverage for {@code BookingService#disposeFutureConfirmedForMasterSelfDelete}'s Phase
@@ -52,6 +71,12 @@ class MasterSelfDeletionFutureBookingsIT extends AbstractIntegrationTest {
     @Autowired
     private PasswordEncoder passwordEncoder;
 
+    @Autowired
+    private NotificationOutboxDrainWorker drainWorker;
+
+    @Autowired
+    private SpringTemplateEngine templateEngine;
+
     private BookingTestFixtures fixtures;
     private ClientSelfDeleteTestFixtures csd;
 
@@ -81,6 +106,57 @@ class MasterSelfDeletionFutureBookingsIT extends AbstractIntegrationTest {
         assertThat(bookingStatus(bookingId)).isEqualTo("DECLINED");
         assertThat(bookingCancellationReason(bookingId)).isEqualTo("PROVIDER_UNAVAILABLE");
         assertThat(masterRemovedAggregateIds()).containsExactly(bookingId);
+    }
+
+    @Test
+    @DisplayName("delete, drain: the client gets ONE e-mail, without a salon, with a CANCEL .ics on the "
+            + "confirmation's UID")
+    void should_mailOneCancelIcs_when_independentMasterDeletionDrained() throws Exception {
+        List<MimeMessage> sent = captureMasterRemovedMails();
+        String email = "im-ics-" + System.nanoTime() + "@beautica.test";
+        UUID masterId = fixtures.createIndependentMaster(email);
+        UUID masterServiceId = fixtures.createIndependentMasterService(masterId);
+        UUID bookingId = csd.insertBooking(csd.createClient(), masterId, masterServiceId, null, "CONFIRMED", FUTURE);
+        restTemplate.exchange("/api/v1/users/me", HttpMethod.DELETE,
+                new HttpEntity<>(fixtures.bearerHeaders(fixtures.tokenFor(email))), Void.class);
+
+        drainWorker.drain();
+
+        assertThat(sent).hasSize(1);
+        assertThat(sent.get(0).getSubject()).isEqualTo(EmailContentExpectedCopy.INDEPENDENT_REMOVED_SUBJECT);
+        assertThat(EmailContentExpectedCopy.visible(MimeMessageBodies.htmlBodyOf(sent.get(0))))
+                .contains(EmailContentExpectedCopy.INDEPENDENT_REMOVED_BODY,
+                        EmailContentExpectedCopy.INDEPENDENT_REMOVED_LAST_LINE)
+                .doesNotContain("салоні");
+        assertThat(MimeMessageBodies.attachmentsOf(sent.get(0))).singleElement().satisfies(part -> {
+            assertThat(part.getContentType()).containsIgnoringCase("method=CANCEL");
+            assertThat(BookingIcsExpectedContent.lines(MimeMessageBodies.textOf(part))).contains(
+                    BookingIcsExpectedContent.METHOD_CANCEL, BookingIcsExpectedContent.uidLine(bookingId));
+        });
+    }
+
+    @Test
+    @DisplayName("delete, drain: a two-service visit gets ONE e-mail with a CANCEL .ics per booking — the builder "
+            + "reads each item's lazy client and master on the drain path")
+    void should_mailTwoCancelIcs_when_twoServiceVisitDrained() throws Exception {
+        List<MimeMessage> sent = captureMasterRemovedMails();
+        ClientSelfDeleteTestFixtures.Salon salon = csd.createSalon();
+        UUID clientId = csd.createClient();
+        UUID appointmentId = csd.insertAppointmentHeader(clientId, salon.salonId(), "CONFIRMED");
+        UUID first = csd.insertBooking(clientId, salon, "CONFIRMED", FUTURE, appointmentId);
+        UUID second = csd.insertBooking(clientId, salon, "CONFIRMED", FUTURE.plusHours(1), appointmentId);
+        restTemplate.exchange("/api/v1/users/me", HttpMethod.DELETE,
+                new HttpEntity<>(fixtures.bearerHeaders(fixtures.tokenFor(emailOf(salon.masterUserId())))), Void.class);
+
+        drainWorker.drain();
+
+        assertThat(sent).hasSize(1);
+        List<Part> attachments = MimeMessageBodies.attachmentsOf(sent.get(0));
+        assertThat(attachments).hasSize(2);
+        assertThat(BookingIcsExpectedContent.lines(MimeMessageBodies.textOf(attachments.get(0)))).contains(
+                BookingIcsExpectedContent.METHOD_CANCEL, BookingIcsExpectedContent.uidLine(first));
+        assertThat(BookingIcsExpectedContent.lines(MimeMessageBodies.textOf(attachments.get(1)))).contains(
+                BookingIcsExpectedContent.METHOD_CANCEL, BookingIcsExpectedContent.uidLine(second));
     }
 
     @Test
@@ -240,6 +316,18 @@ class MasterSelfDeletionFutureBookingsIT extends AbstractIntegrationTest {
     }
 
     // ── helpers ─────────────────────────────────────────────────────────────
+
+    /** The real e-mail renderer behind the mocked bean, collecting what reaches the transport. */
+    private List<MimeMessage> captureMasterRemovedMails() {
+        List<MimeMessage> sent = new ArrayList<>();
+        JavaMailSender mailSender = mock(JavaMailSender.class);
+        when(mailSender.createMimeMessage()).thenAnswer(inv -> new MimeMessage(Session.getInstance(new Properties())));
+        doAnswer(inv -> sent.add(inv.getArgument(0))).when(mailSender).send(any(MimeMessage.class));
+        EmailNotificationService real = new EmailNotificationService(mailSender, templateEngine,
+                "noreply@beautica.app", null, Clock.systemUTC());
+        doAnswer(delegatesTo(real)).when(emailNotificationService).sendMasterRemovedEmail(anyString(), any());
+        return sent;
+    }
 
     private String emailOf(UUID userId) {
         return jdbcTemplate.queryForObject("SELECT email FROM users WHERE id = ?", String.class, userId);

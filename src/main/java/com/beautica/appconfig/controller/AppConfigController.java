@@ -1,6 +1,7 @@
 package com.beautica.appconfig.controller;
 
 import com.beautica.appconfig.dto.AppConfigResponse;
+import com.beautica.auth.social.SocialProviderGate;
 import com.beautica.common.ApiResponse;
 import com.beautica.config.ClientVersionProperties;
 import io.swagger.v3.oas.annotations.Operation;
@@ -27,6 +28,7 @@ public class AppConfigController {
     static final String CACHE_CONTROL = "public, max-age=300";
 
     private final ClientVersionProperties clientVersionProperties;
+    private final SocialProviderGate socialProviderGate;
 
     @GetMapping("/config")
     @Operation(summary = "Minimum and latest supported app builds",
@@ -34,6 +36,6 @@ public class AppConfigController {
     public ResponseEntity<ApiResponse<AppConfigResponse>> getConfig() {
         return ResponseEntity.ok()
                 .header(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL)
-                .body(ApiResponse.ok(AppConfigResponse.from(clientVersionProperties)));
+                .body(ApiResponse.ok(AppConfigResponse.from(clientVersionProperties, socialProviderGate.enabledProviderNames())));
     }
 }

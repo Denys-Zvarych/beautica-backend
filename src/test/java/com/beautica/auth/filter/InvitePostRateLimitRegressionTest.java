@@ -1,5 +1,6 @@
 package com.beautica.auth.filter;
 
+import com.beautica.config.ClientIpProperties;
 import com.beautica.config.RateLimitConfig;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.benmanes.caffeine.cache.Caffeine;
@@ -66,14 +67,15 @@ class InvitePostRateLimitRegressionTest {
 
     /**
      * Binds a real {@link RateLimitConfig} with the given extra properties and returns its
-     * {@code inviteBuckets} bean. {@code ObjectMapper} is registered only because the config's
-     * {@code bookingRateLimitFilter} bean method needs one.
+     * {@code inviteBuckets} bean. {@code ObjectMapper} and {@code ClientIpResolver} are registered only because the config's
+     * {@code bookingRateLimitFilter} bean method needs them.
      */
     @SuppressWarnings("unchecked")
     private static LoadingCache<String, Bucket> configuredInviteBuckets(String... properties) {
         AtomicReference<LoadingCache<String, Bucket>> ref = new AtomicReference<>();
         new ApplicationContextRunner()
                 .withBean(ObjectMapper.class, ObjectMapper::new)
+                .withBean(ClientIpResolver.class, () -> new ClientIpResolver(ClientIpProperties.trustingForwardedHeaders()))
                 .withUserConfiguration(RateLimitConfig.class)
                 .withPropertyValues(properties)
                 .run(ctx -> {

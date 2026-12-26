@@ -133,7 +133,7 @@ class PhoneOtpServiceHardeningTest {
     void should_compareCode_when_ninthFailureOnRecord() throws Exception {
         failedVerifiesInWindow(9);
         PhoneOtp otp = liveRegistrationCode(5L);
-        when(attemptRecorder.reserveAttempt(5L, PhoneOtp.MAX_VERIFY_ATTEMPTS)).thenReturn(true);
+        when(attemptRecorder.reserveAttempt(5L, PhoneOtp.MAX_VERIFY_ATTEMPTS)).thenReturn(PhoneOtpAttemptRecorder.Reservation.RESERVED);
         when(phoneOtpRepository.markUsedIfUnused(otp.getId())).thenReturn(1);
 
         boolean redeemed = service.consumeCode(PHONE, CODE, PhoneOtpPurpose.REGISTRATION);
@@ -292,7 +292,7 @@ class PhoneOtpServiceHardeningTest {
     @DisplayName("no compare slot can be reserved — verify fails without comparing the code")
     void should_failWithoutComparing_when_noCompareCanBeReserved() throws Exception {
         PhoneOtp otp = liveRegistrationCode(6L);
-        when(attemptRecorder.reserveAttempt(6L, PhoneOtp.MAX_VERIFY_ATTEMPTS)).thenReturn(false);
+        when(attemptRecorder.reserveAttempt(6L, PhoneOtp.MAX_VERIFY_ATTEMPTS)).thenReturn(PhoneOtpAttemptRecorder.Reservation.REFUSED);
 
         boolean redeemed = service.consumeCode(PHONE, CODE, PhoneOtpPurpose.REGISTRATION);
 
@@ -306,7 +306,7 @@ class PhoneOtpServiceHardeningTest {
     @DisplayName("a concurrent verify already claimed the code — this verify fails")
     void should_fail_when_concurrentVerifyAlreadyClaimedTheCode() throws Exception {
         liveRegistrationCode(7L);
-        when(attemptRecorder.reserveAttempt(7L, PhoneOtp.MAX_VERIFY_ATTEMPTS)).thenReturn(true);
+        when(attemptRecorder.reserveAttempt(7L, PhoneOtp.MAX_VERIFY_ATTEMPTS)).thenReturn(PhoneOtpAttemptRecorder.Reservation.RESERVED);
         when(phoneOtpRepository.markUsedIfUnused(7L)).thenReturn(0);
 
         boolean redeemed = service.consumeCode(PHONE, CODE, PhoneOtpPurpose.REGISTRATION);
@@ -318,7 +318,7 @@ class PhoneOtpServiceHardeningTest {
     @DisplayName("wrong code — the mismatch is recorded and counted as invalid")
     void should_recordMismatchAndCountInvalid_when_codeWrong() throws Exception {
         liveRegistrationCode(8L);
-        when(attemptRecorder.reserveAttempt(8L, PhoneOtp.MAX_VERIFY_ATTEMPTS)).thenReturn(true);
+        when(attemptRecorder.reserveAttempt(8L, PhoneOtp.MAX_VERIFY_ATTEMPTS)).thenReturn(PhoneOtpAttemptRecorder.Reservation.RESERVED);
 
         boolean redeemed = service.consumeCode(PHONE, "000000", PhoneOtpPurpose.REGISTRATION);
 

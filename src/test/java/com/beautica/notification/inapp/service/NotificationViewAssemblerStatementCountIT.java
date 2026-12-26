@@ -448,4 +448,78 @@ class NotificationViewAssemblerStatementCountIT extends AbstractIntegrationTest 
                         + "+ admin batch lookups more, never per recipient", batchStatements, singleRecipientStatements)
                 .isLessThanOrEqualTo(singleRecipientStatements + 2);
     }
+
+    // ── B673 (D9, S3 / perf INFO): the password-reset notice's unlink actions are ONE batched identity read ───────────
+
+    private UUID seedResetNotice(User recipient) {
+        UUID id = UUID.randomUUID();
+        jdbcTemplate.update("""
+                INSERT INTO in_app_notification (id, recipient_user_id, type, subject_user_id, dedup_key)
+                VALUES (?, ?, 'SECURITY_PASSWORD_RESET', ?, ?)
+                """, id, recipient.getId(), recipient.getId(), "SECURITY_PASSWORD_RESET:" + UUID.randomUUID());
+        return id;
+    }
+
+    private void seedIdentity(User user, String provider) {
+        jdbcTemplate.update("INSERT INTO user_identity (id, user_id, provider, subject, email, email_verified, "
+                + "created_at, updated_at) VALUES (?, ?, ?, ?, ?, true, now(), now())",
+                UUID.randomUUID(), user.getId(), provider, provider + "-" + UUID.randomUUID(),
+                provider.toLowerCase() + "-" + UUID.randomUUID() + "@example.com");
+    }
+
+    private List<InAppNotification> rows(UUID... ids) {
+        return inAppNotificationRepository.findAllForPushDispatch(List.of(ids));
+    }
+
+    @Test
+    @DisplayName("B673 D9: reset notices of users with 0, 1 and 2 linked identities cost the SAME statements as a single reset notice — the identity read is one batch, not one per notice")
+    void should_costFlatStatementCount_when_resetNoticesForUsersWithZeroOneTwoIdentities() {
+        User none = persistUser(Role.CLIENT);
+        User one = persistUser(Role.CLIENT);
+        User two = persistUser(Role.CLIENT);
+        seedIdentity(one, "GOOGLE");
+        seedIdentity(two, "GOOGLE");
+        seedIdentity(two, "APPLE");
+        UUID noneRow = seedResetNotice(none);
+        UUID oneRow = seedResetNotice(one);
+        UUID twoRow = seedResetNotice(two);
+        Map<UUID, Role> roles = Map.of(none.getId(), Role.CLIENT, one.getId(), Role.CLIENT, two.getId(), Role.CLIENT);
+        Statistics statistics = statistics();
+
+        statistics.clear();
+        Map<UUID, NotificationResponse> batch = assembler.assembleForRecipients(rows(noneRow, oneRow, twoRow), roles);
+        long threeRecipients = statistics.getPrepareStatementCount();
+        statistics.clear();
+        assembler.assemble(rows(noneRow), none.getId(), Role.CLIENT);
+        long oneNotice = statistics.getPrepareStatementCount();
+
+        assertThat(batch.get(noneRow).params().unlinkActions()).as("0 identities: an empty action list").isEmpty();
+        assertThat(batch.get(oneRow).params().unlinkActions()).extracting(a -> a.provider().name())
+                .containsExactly("GOOGLE");
+        assertThat(batch.get(twoRow).params().unlinkActions()).extracting(a -> a.provider().name())
+                .containsExactly("GOOGLE", "APPLE");
+        assertThat(threeRecipients)
+                .as("3 reset notices (0/1/2 identities) = %d statements vs 1 reset notice = %d — a per-notice identity "
+                        + "read would add 2", threeRecipients, oneNotice)
+                .isEqualTo(oneNotice);
+    }
+
+    @Test
+    @DisplayName("B673 D9: a page with NO reset notice runs no identity statement at all")
+    void should_runNoIdentityStatement_when_pageHasNoResetNotice() {
+        seedBookingNotification(0);
+        Statistics statistics = statistics();
+        statistics.clear();
+        notificationFeedService.listFeed(client.getId(), Role.CLIENT, 0, 20);
+        long withoutReset = statistics.getPrepareStatementCount();
+        seedResetNotice(client);
+
+        statistics.clear();
+        notificationFeedService.listFeed(client.getId(), Role.CLIENT, 0, 20);
+        long withReset = statistics.getPrepareStatementCount();
+
+        assertThat(withReset)
+                .as("adding one reset notice adds exactly the one batched identity read (%d -> %d)", withoutReset, withReset)
+                .isEqualTo(withoutReset + 1);
+    }
 }

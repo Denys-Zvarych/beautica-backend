@@ -142,7 +142,10 @@ public final class PiiRedactor {
 
     /** Key names whose values are never sent (extra / contexts / tags / breadcrumb data). */
     private static final Pattern SENSITIVE_KEY =
-            Pattern.compile("(?i)note|comment|passport|allerg|health|password|token|otp|phone|email|secret|key");
+            Pattern.compile("(?i)note|comment|passport|allerg|health|password|token|otp|phone|email|secret|key"
+                    // B672 (D19): social sign-in — authorizationCode, rawNonce / nonce, socialTicket / ticket, and the
+                    // provider subject `sub` (exact key only: «sub» as a substring would also hit «subject»).
+                    + "|authorization|nonce|ticket|^sub$");
 
     private PiiRedactor() {
     }

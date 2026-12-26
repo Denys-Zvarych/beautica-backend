@@ -220,6 +220,12 @@ management:
   endpoint:
     health:
       show-details: never
+      group:
+        # Phase 668 D1: Railway's deploy healthcheck. Root (/actuator/health, UptimeRobot) includes outboxBacklog;
+        # this group does not, so a stuck outbox never blocks the deploy that would fix it.
+        deploy:
+          include: "*"
+          exclude: outboxBacklog
   health:
     # Mail health disabled: SMTP (Brevo) failures are non-fatal.
     # The email service degrades gracefully (silent log on MailException).
@@ -295,6 +301,28 @@ sentry:
     minimum-breadcrumb-level: info
 
 app:
+  # Phase 667 (REL-30): in-app Postgres slow-write probe -> ERROR (service=postgres) -> Sentry issue e-mail.
+  # Every key is env-overridable per environment (APP_DB_LATENCY_MONITOR_*); sentry-cron-slug blank = no check-ins.
+  db-latency-monitor:
+    enabled: true
+    interval-ms: 60000
+    initial-delay-ms: 120000
+    commit-slow-ms: 1000
+    window: 5
+    trips: 3
+    checkpoint-sync-alert-ms: 5000
+    recovery-probes: 10
+    sentry-cron-slug: ""
+    # Phase 670 (REL-33): daily pg_database_size check; volume-size-mb is the Railway volume (0 = off).
+    volume-size-mb: 5120
+    db-size-alert-percent: 70
+  # Phase 668: outbox backlog monitor + health contributor `outboxBacklog`.
+  outbox-backlog-monitor:
+    enabled: true
+    interval-ms: 60000
+    initial-delay-ms: 120000
+    stuck-after-minutes: 15
+    stale-after-minutes: 5
   # Phase 627 (MED-71): retry job for private (client-note) blob deletes the after-commit fast path did not confirm.
   # Both values are the defaults; override per environment only if needed.
   private-blob-purge:
@@ -373,6 +401,33 @@ app:
       # exp): OFF ignore, LOG_ONLY count appcheck.verify{result=replay} + WARN, ENFORCE 403 APP_CHECK_FAILED.
       # LOG_ONLY in every env until build 14 is the Play minimum; the boot guard refuses ENFORCE below it (AUTH-D29).
       replay-mode: ${APP_AUTH_APP_CHECK_REPLAY:LOG_ONLY}
+    # B671 (D6, D7, D8) — social sign-in. Both providers OFF by default. Exactly ONE Google Web client ID per
+    # environment (no comma, no whitespace); boot fails when google.enabled=true with an empty ID. Apple built, OFF (B674).
+    social:
+      # B689 (D8) — whether the provider's email may become the notifications email; restart to flip.
+      google-email-adoption: ${APP_AUTH_GOOGLE_EMAIL_ADOPTION:false}
+      apple-email-adoption: ${APP_AUTH_APPLE_EMAIL_ADOPTION:false}
+      google:
+        enabled: ${APP_AUTH_GOOGLE_ENABLED:false}
+        client-id: ${APP_AUTH_GOOGLE_CLIENT_ID:}
+      # B674 — Apple built, OFF until the iOS launch (U-A1..U-A6). team-id set = "configured": notifications + the
+      # revocation job run even while enabled=false. enabled=true needs team-id, key-id, private-key (.p8 PEM) and
+      # client-ids (iOS bundle IDs); token-key (below) is then mandatory.
+      apple:
+        enabled: ${APP_AUTH_APPLE_ENABLED:false}
+        client-ids: ${APP_AUTH_APPLE_CLIENT_IDS:}
+        team-id: ${APP_AUTH_APPLE_TEAM_ID:}
+        key-id: ${APP_AUTH_APPLE_KEY_ID:}
+        private-key: ${APP_AUTH_APPLE_PRIVATE_KEY:}
+      # B674 D6 — Base64 32-byte AES key sealing Apple refresh tokens. Required when team-id is set or encrypted
+      # tokens exist (SocialTokenKeyGuard). Rotation: set key-version = old + 1, key = new, key-previous = old.
+      token-key: ${APP_AUTH_SOCIAL_TOKEN_KEY:}
+      token-key-previous: ${APP_AUTH_SOCIAL_TOKEN_KEY_PREVIOUS:}
+      token-key-version: ${APP_AUTH_SOCIAL_TOKEN_KEY_VERSION:1}
+      max-token-age: 10m
+      reauth-max-age: 5m
+      ticket-ttl: 15m
+      ticket-max-failed-attempts: 5
   # Phone-first hardening — per-phone SMS-code controls (AuthLimitsProperties; the other app.auth-limits keys keep their
   # code defaults). Outside local they may only tighten (EnvironmentFingerprintGuard rule auth-limits-not-loosened).
   auth-limits:
@@ -388,6 +443,11 @@ app:
       min-version-code: ${APP_ANDROID_MIN_VERSION_CODE:0}
       latest-version-code: ${APP_ANDROID_LATEST_VERSION_CODE:0}
       store-url: ${APP_ANDROID_STORE_URL:https://play.google.com/store/apps/details?id=com.beautica.app}
+    # Phase 638 — iOS block; stays unserved (data.ios = null) until APP_IOS_STORE_URL is set.
+    ios:
+      min-build-number: ${APP_IOS_MIN_BUILD_NUMBER:0}
+      latest-build-number: ${APP_IOS_LATEST_BUILD_NUMBER:0}
+      store-url: ${APP_IOS_STORE_URL:}
   # B546 (REV-41) — providers rate guest / walk-in clients by phone. Default OFF; staging true; prod true only once the
   # privacy bump (website W051) is live (SUP-33). Bound by ClientRatingProperties.
   client-rating:
@@ -475,38 +535,20 @@ app:
       # Ukrainian SMS copy with {placeholder} tokens substituted at send time
       # (GuestBookingService / BookingReminderJob). Multiline via YAML block scalar.
       # Rendered text (a guest's appointment details) is never logged.
-      # Phase 435 (user decision 2026-11-04) — no {serviceName}: it is no longer substituted.
+      # Phase 693 (user decision 2026-12-24) — short texts to cut billed SMS parts. Each value here equals its
+      # BookingSmsProperties.Sms default; change both together.
       confirmation: |-
         Beautica: Ваш запис підтверджено!
-
         {date} о {time}
-        Майстер {masterName}.
-        Адреса: {address} ({locationNote})
-        Скасувати: {cancelUrl}
-      # Phase 435 — salon bookings name the salon and the performing master (picked when the booking has a salon).
-      confirmation-salon: |-
-        Beautica: Ваш запис підтверджено!
-
-        {date} о {time}
-        Салон {salonName}, майстер {masterName}.
-        Адреса: {address} ({locationNote})
-        Скасувати: {cancelUrl}
-      # Phase 435 — the «Адреса:» line is dropped when the booking has no address; the «Скасувати запис:» line
-      # when the guest's own page cannot be rebuilt (row created before V230 — no sealed token).
-      # Phase 435 follow-up (2026-11-04) — no blank lines after the title; « ({locationNote})» is the provider's
-      # «how to find us» note, its brackets dropped when there is none (GuestSmsProviderText). Same for confirmations.
+        {cancelUrl}
+      # One template for salon and independent master: {provider} is «{salonName}, {masterName}» or the master alone
+      # (GuestReminderSmsText). A line with no {provider} / {address} / {cancelUrl} value is dropped. The 2h text has no
+      # key here: it is the Java default BookingSmsProperties.Sms#reminder2h.
       reminder: |-
-        Beautica: Нагадуємо, що завтра у Вас запис!
-
-        {masterName} | {serviceName} о {time}
-        Адреса: {address} ({locationNote})
-        Скасувати запис: {cancelUrl}
-      reminder-salon: |-
-        Beautica: Нагадуємо, що завтра у Вас запис!
-
-        {salonName} | {masterName} | {serviceName} о {time}
-        Адреса: {salonAddress} ({locationNote})
-        Скасувати запис: {cancelUrl}
+        Beautica: завтра у Вас запис о {time}
+        {provider}
+        {address}
+        Скасувати: {cancelUrl}
       # Phase 435 — no `cancellation:` key: the guest who cancels via the cancel link gets no SMS
       # (user decision 2026-11-04). Do not re-add it — nothing reads it.
       # Phase 390 — the guest provider-cancellation SMS (decline, salon closure, master removal) is
@@ -516,26 +558,13 @@ app:
       # key here either, on the walk-in precedent below: its single source is
       # BookingSmsProperties.Sms#reschedule. Override with APP_BOOKING_SMS_RESCHEDULE (relaxed binding);
       # GuestRescheduleSmsText fails boot unless it keeps {date} and {time} and fits 2 UCS-2 segments.
-      # Phase 22.7 / 412 — the walk-in confirmation (POST /api/v1/masters/{masterId}/bookings). Phase 412 D3
-      # restored this key (it had been removed in 22.7 as a duplicate of the Java default): it is now the LIVE
-      # value, and BookingSmsProperties.Sms#walkInConfirmation is the identical fallback — change both together.
-      # Reversed by 412: it now carries {cancelUrl} — the walk-in visit header holds a one-time cancel token
-      # (V226) and StaffBookingService always maps cancelUrl to /c/{token} (phase 435 follow-up; was /book/cancel/{token}). 3 UCS-2 segments typical.
-      # Phase 435: same copy as `confirmation` (no {serviceName}).
+      # Phase 22.7 / 412 — the walk-in confirmation (POST /api/v1/masters/{masterId}/bookings). This key is the LIVE
+      # value and BookingSmsProperties.Sms#walkInConfirmation is the identical fallback — change both together.
+      # {cancelUrl} is the guest's own page (/c/{token}). Same copy as `confirmation`, kept as a separate key.
       walk-in-confirmation: |-
         Beautica: Ваш запис підтверджено!
-
         {date} о {time}
-        Майстер {masterName}.
-        Адреса: {address} ({locationNote})
-        Скасувати: {cancelUrl}
-      walk-in-confirmation-salon: |-
-        Beautica: Ваш запис підтверджено!
-
-        {date} о {time}
-        Салон {salonName}, майстер {masterName}.
-        Адреса: {address} ({locationNote})
-        Скасувати: {cancelUrl}
+        {cancelUrl}
     # Phase 400 — guest review invite SMS (beautica.app/r/{token}) ~2h after a LINK visit is COMPLETED, never
     # 21:00-09:00 Kyiv (moved to 10:00), one per visit. Bound by ReviewInviteProperties (validated at boot). Needs BOTH
     # this flag and app.booking.sms.enabled; in staging (beautica.sms.mode=capture) the SMS lands in Mailpit.
@@ -624,6 +653,14 @@ app:
       token: ${SMSCLUB_TOKEN:}
       sender-name: ${SMSCLUB_SENDER_NAME:Beauty}
       base-url: ${SMSCLUB_BASE_URL:https://im.smsclub.mobi/sms/send}
+      # Phase 669 — daily balance check (SmsClubBalanceMonitor, smsclub mode only): ERROR smsclub/balance_low below the
+      # threshold (UAH), Sentry e-mails the owner. SMSCLUB_BALANCE_URL is a test override only — never set it on Railway.
+      balance-url: ${SMSCLUB_BALANCE_URL:https://im.smsclub.mobi/sms/balance}
+      balance-alert-enabled: ${SMSCLUB_BALANCE_ALERT_ENABLED:true}
+      balance-alert-threshold-uah: ${SMSCLUB_BALANCE_ALERT_THRESHOLD_UAH:300}
+      # Read by the @Scheduled placeholder on SmsClubBalanceMonitor (no properties field). `-` disables the cron; prefer
+      # SMSCLUB_BALANCE_ALERT_ENABLED=false.
+      balance-alert-cron: ${SMSCLUB_BALANCE_ALERT_CRON:0 0 9 * * *}
       connect-timeout: 3s
       read-timeout: 5s
       lifetime-minutes: 60       # booking / reminder / review SMS

@@ -5,6 +5,8 @@ import com.beautica.config.FirebaseConfig;
 import com.beautica.notification.repository.DeviceTokenRepository;
 import com.google.firebase.messaging.AndroidConfig;
 import com.google.firebase.messaging.AndroidNotification;
+import com.google.firebase.messaging.Aps;
+import com.google.firebase.messaging.ApnsConfig;
 import com.google.firebase.messaging.FirebaseMessagingException;
 import com.google.firebase.messaging.Message;
 import com.google.firebase.messaging.MessagingErrorCode;
@@ -14,6 +16,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -29,9 +33,20 @@ import java.util.stream.Collectors;
 public class PushNotificationService {
 
     private static final Duration PUSH_TTL = Duration.ofHours(24);
+    private static final String TAG_KEY = "notificationId";
+    private static final String APNS_PUSH_TYPE_HEADER = "apns-push-type";
+    private static final String APNS_PRIORITY_HEADER = "apns-priority";
+    private static final String APNS_COLLAPSE_ID_HEADER = "apns-collapse-id";
+    private static final String APNS_EXPIRATION_HEADER = "apns-expiration";
+    /** APNs rejects a collapse id longer than 64 bytes (BadCollapseId). */
+    private static final int APNS_COLLAPSE_ID_MAX_BYTES = 64;
+    private static final String APNS_PUSH_TYPE_ALERT = "alert";
+    private static final String APNS_PRIORITY_IMMEDIATE = "10";
+    private static final String APNS_SOUND_DEFAULT = "default";
 
     private final FirebaseConfig.FirebaseSender firebaseSender;
     private final DeviceTokenRepository deviceTokenRepository;
+    private final Clock clock;
 
     /**
      * Fans a push out to {@code tokens}, the recipient's active tokens as the outbox drainer
@@ -97,6 +112,7 @@ public class PushNotificationService {
         if (tokens.isEmpty()) return;
         List<String> staleTokens = new ArrayList<>();
         AndroidConfig androidConfig = androidConfig(data);
+        ApnsConfig apnsConfig = apnsConfig(data);
         for (DeviceTokenRepository.DeviceTokenSummary token : tokens) {
             try {
                 Message message = Message.builder()
@@ -105,6 +121,7 @@ public class PushNotificationService {
                                 .setBody(truncate(body, 500))
                                 .build())
                         .setAndroidConfig(androidConfig)
+                        .setApnsConfig(apnsConfig)
                         .putAllData(data != null ? data : Map.of())
                         .setToken(token.getToken())
                         .build();
@@ -148,11 +165,34 @@ public class PushNotificationService {
         AndroidConfig.Builder builder = AndroidConfig.builder()
                 .setPriority(AndroidConfig.Priority.HIGH)
                 .setTtl(PUSH_TTL.toMillis());
-        String tag = data != null ? data.get("notificationId") : null;
+        String tag = tag(data);
         if (tag != null) {
             builder.setNotification(AndroidNotification.builder().setTag(tag).build());
         }
         return builder.build();
+    }
+
+    /**
+     * Phase 637 (iOS parity): immediate alert push with the default sound and no badge; the same tag
+     * Android uses becomes {@code apns-collapse-id} so a re-delivery replaces instead of stacking. No
+     * tag (or one over 64 UTF-8 bytes, which APNs rejects), no collapse header. {@code apns-expiration} =
+     * now + {@link #PUSH_TTL} (parity with the Android TTL). FCM ignores this for Android tokens (and AndroidConfig for iOS tokens).
+     */
+    private ApnsConfig apnsConfig(Map<String, String> data) {
+        ApnsConfig.Builder builder = ApnsConfig.builder()
+                .putHeader(APNS_PUSH_TYPE_HEADER, APNS_PUSH_TYPE_ALERT)
+                .putHeader(APNS_PRIORITY_HEADER, APNS_PRIORITY_IMMEDIATE)
+                .putHeader(APNS_EXPIRATION_HEADER, String.valueOf(clock.instant().plus(PUSH_TTL).getEpochSecond()))
+                .setAps(Aps.builder().setSound(APNS_SOUND_DEFAULT).build());
+        String tag = tag(data);
+        if (tag != null && tag.getBytes(StandardCharsets.UTF_8).length <= APNS_COLLAPSE_ID_MAX_BYTES) {
+            builder.putHeader(APNS_COLLAPSE_ID_HEADER, tag);
+        }
+        return builder.build();
+    }
+
+    private static String tag(Map<String, String> data) {
+        return data != null ? data.get(TAG_KEY) : null;
     }
 
     /** Truncates by code point so a surrogate pair (emoji) is never split into a lone surrogate. */
