@@ -3,7 +3,7 @@
 # reduced, Q2/Q7), TC-12 (fork-guarded runs-on, Q9) plus the wiring the other levers rely on.
 #   scripts/ci/tests/workflow-meta-test.sh [repo-root]
 # Needs python3 with PyYAML (preinstalled on GitHub's ubuntu images). Falsify: drop the fork guard on one
-# job, re-add `gh run watch`, edit select-tests.sh, or widen the gate_changed path -> red.
+# job, put the variable runner back on a write job, re-add `gh run watch`, edit select-tests.sh, or widen the gate_changed path -> red.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -79,12 +79,20 @@ for f, (text, doc, on) in W.items():
     for jid, job in (doc.get("jobs") or {}).items():
         jobs_seen += 1
         r = job.get("runs-on")
+        # A job without its own `permissions` inherits the workflow-level block.
+        perms = job.get("permissions", doc.get("permissions"))
+        ok(perms is not None, "should_declarePermissions_when_%s:%s" % (f, jid), "no permissions block at job or workflow level")
+        writes = perms == "write-all" or (isinstance(perms, dict) and "write" in perms.values())
         if prt:
             # The fork guard tests event_name == 'pull_request'; under pull_request_target a fork PR would pass
             # it and reach vars.CI_RUNNER_LINUX. Such jobs must name a literal GitHub-hosted label.
             ok(isinstance(r, str) and r == "ubuntu-latest" and "${{" not in r and "vars." not in r,
                "should_pinHostedRunner_when_%s:%s_isPullRequestTarget" % (f, jid),
                "pull_request_target job runs-on must be literal 'ubuntu-latest' (got %r)" % (r,))
+        elif writes:
+            # A write-scoped token never reaches the runner picked by vars.CI_RUNNER_LINUX.
+            ok(r == "ubuntu-latest", "should_pinHostedRunner_when_%s:%s_holdsWriteToken" % (f, jid),
+               "job with a write-scoped token must run on literal 'ubuntu-latest' (got %r)" % (r,))
         elif f == MACOS_WF:
             # Phase 659 R24: the real-macOS proof can only run on a macOS image; the Linux fork guard does not apply. It stays
             # pinned to one literal label and carries its own fork-PR `if:` (never a required check, so no ci-gate wiring).
@@ -95,6 +103,8 @@ for f, (text, doc, on) in W.items():
         else:
             ok(r == GUARD, "should_forkGuardRunsOn_when_%s:%s" % (f, jid),
                "runs-on must be the fork-guarded expression byte-for-byte (got %r)" % (r,))
+ok(W["dependency-submission.yml"][1]["jobs"]["generate"].get("cache-mode") == "none",
+   "should_denyCacheAccess_when_generatingDependencyGraph", "dependency-submission.yml job generate must keep cache-mode: none")
 ok(jobs_seen >= 18, "should_scanJobs_when_workflowsParsed", "only %d jobs found (vacuous scan?)" % jobs_seen)
 for f, (text, _, _) in W.items():
     for i, line in enumerate(text.splitlines(), 1):

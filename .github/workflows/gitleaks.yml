@@ -38,7 +38,8 @@ permissions:
 jobs:
   gitleaks:
     name: Scan for secrets
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER_LINUX || 'ubuntu-latest' }}
+    # Holds a write-scoped token: GitHub-hosted runner only, never vars.CI_RUNNER_LINUX.
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout (full history)
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
