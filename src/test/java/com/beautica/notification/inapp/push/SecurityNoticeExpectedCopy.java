@@ -77,6 +77,34 @@ public final class SecurityNoticeExpectedCopy {
         return UNLINK_ACTION_PATH_PREFIX + providerName;
     }
 
+    /** Email heading of the notice that the notifications email was removed (B689 D7); there is no push for it. */
+    public static final String EMAIL_HEADING_EMAIL_REMOVED = "Email для сповіщень видалено";
+
+    /** Email body line after the notifications email was removed. */
+    public static final String EMAIL_BODY_EMAIL_REMOVED =
+            "Email для сповіщень вашого облікового запису Beautica видалено.";
+
+    /** Email body line after a password reset (the support line follows in its own row). */
+    public static final String EMAIL_BODY_PASSWORD = "Пароль до вашого акаунта змінено.";
+
+    /** Label of the password-reset email row naming the linked sign-in providers; absent without any. */
+    public static final String EMAIL_BODY_PASSWORD_LINKED_METHODS =
+            "До вашого облікового запису підключено способи входу:";
+
+    /** Email body line introducing the masked new phone. */
+    public static final String EMAIL_BODY_PHONE = "Новий номер вашого облікового запису Beautica:";
+
+    /** Email body line introducing the masked new notifications email. */
+    public static final String EMAIL_BODY_EMAIL = "Новий email для сповіщень вашого облікового запису Beautica:";
+
+    /** Email body line introducing a linked sign-in provider. */
+    public static final String EMAIL_BODY_IDENTITY_LINKED =
+            "До вашого облікового запису Beautica додано спосіб входу:";
+
+    /** Email body line introducing an unlinked sign-in provider. */
+    public static final String EMAIL_BODY_IDENTITY_UNLINKED =
+            "З вашого облікового запису Beautica відключено спосіб входу:";
+
     private SecurityNoticeExpectedCopy() {
     }
 

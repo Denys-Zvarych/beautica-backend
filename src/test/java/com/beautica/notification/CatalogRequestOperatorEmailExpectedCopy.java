@@ -38,6 +38,11 @@ public final class CatalogRequestOperatorEmailExpectedCopy {
     public static final List<String> RETIRED_LINK_MARKERS =
             List.of("token", "/review", "/approve", "/reject", "/api/v1/");
 
+    /** The description row of the suggestion e-mail; a missing description shows as {@code «—»}. */
+    public static String descriptionRow(String description) {
+        return "<strong>Опис:</strong> <span>" + description + "</span>";
+    }
+
     private CatalogRequestOperatorEmailExpectedCopy() {
     }
 

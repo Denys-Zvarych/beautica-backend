@@ -27,21 +27,31 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
+import java.net.URL;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.Properties;
+import java.util.TreeMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 /**
- * Guards the dependency patch overrides in {@code build.gradle.kts} (Tomcat, Jackson) against a
- * real embedded Tomcat, using the shipped {@code application.yml} multipart limits. MockMvc never
- * parses a multipart body, so it cannot see any of this.
+ * Guards the dependency patch overrides in {@code build.gradle.kts}. Tomcat and Jackson are probed against a real
+ * embedded Tomcat, using the shipped {@code application.yml} multipart limits (MockMvc never parses a multipart body,
+ * so it cannot see any of this). Netty, Thymeleaf, Logback, Log4j API, commons-lang3, pgjdbc and Tomcat are also
+ * checked by the version actually on the classpath.
  */
 @SpringBootTest(
         classes = DependencyCveRegressionTest.App.class,
@@ -50,6 +60,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 class DependencyCveRegressionTest {
 
     private static final String BOUNDARY = "cve-boundary";
+    private static final Pattern VERSION = Pattern.compile("(\\d+(?:\\.\\d+){2,3})(?:\\.Final|\\.RELEASE)?");
 
     @Configuration(proxyBeanMethods = false)
     @ImportAutoConfiguration({
@@ -154,6 +165,112 @@ class DependencyCveRegressionTest {
 
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(response.body().split("\n")).hasSize(5).containsOnly(name);
+    }
+
+    @Test
+    @DisplayName("every Netty module on the classpath is at least 4.1.142")
+    void should_haveOnlyPatchedNettyModules_when_classpathRead() throws IOException {
+        Map<String, String> modules = nettyModuleVersions();
+
+        assertThat(modules).containsKeys("netty-common", "netty-handler", "netty-codec-http", "netty-codec-http2");
+        modules.forEach((module, version) -> assertAtLeast(module, version, "4.1.142"));
+    }
+
+    /**
+     * Module to version, from the version file every Netty jar carries. grpc-netty-shaded ships the same file,
+     * unrelocated, for its private Netty copy: it is upgraded with firebase-admin (phase 706), so it is skipped.
+     */
+    private static Map<String, String> nettyModuleVersions() throws IOException {
+        Map<String, String> modules = new TreeMap<>();
+        for (URL url : Collections.list(DependencyCveRegressionTest.class.getClassLoader()
+                .getResources("META-INF/io.netty.versions.properties"))) {
+            if (url.getPath().contains("/grpc-netty-shaded")) {
+                continue;
+            }
+            var properties = new Properties();
+            try (InputStream in = url.openStream()) {
+                properties.load(in);
+            }
+            properties.stringPropertyNames().stream()
+                    .filter(key -> key.endsWith(".version") && !key.startsWith("netty-tcnative"))
+                    .forEach(key -> modules.put(key.substring(0, key.length() - ".version".length()),
+                            properties.getProperty(key)));
+        }
+        return modules;
+    }
+
+    @Test
+    @DisplayName("Thymeleaf on the classpath is at least 3.1.8")
+    void should_havePatchedThymeleaf_when_classpathRead() {
+        assertAtLeast("thymeleaf", org.thymeleaf.Thymeleaf.getVersion(), "3.1.8");
+    }
+
+    @Test
+    @DisplayName("thymeleaf-spring6 on the classpath is at least 3.1.8")
+    void should_havePatchedThymeleafSpring_when_classpathRead() {
+        // Its jar carries no pom.properties; the version is in its manifest.
+        String version = org.thymeleaf.spring6.SpringTemplateEngine.class.getPackage().getImplementationVersion();
+
+        assertAtLeast("thymeleaf-spring6", version, "3.1.8");
+    }
+
+    @Test
+    @DisplayName("log4j-api on the classpath is at least 2.25.6")
+    void should_havePatchedLog4jApi_when_classpathRead() throws IOException {
+        assertAtLeast("log4j-api", pomVersion("org.apache.logging.log4j", "log4j-api"), "2.25.6");
+    }
+
+    @Test
+    @DisplayName("commons-lang3 on the classpath is at least 3.18.0")
+    void should_havePatchedCommonsLang_when_classpathRead() throws IOException {
+        assertAtLeast("commons-lang3", pomVersion("org.apache.commons", "commons-lang3"), "3.18.0");
+    }
+
+    @Test
+    @DisplayName("logback-core and logback-classic on the classpath are at least 1.5.38")
+    void should_havePatchedLogback_when_classpathRead() throws IOException {
+        for (String artifact : List.of("logback-core", "logback-classic")) {
+            assertAtLeast(artifact, pomVersion("ch.qos.logback", artifact), "1.5.38");
+        }
+    }
+
+    @Test
+    @DisplayName("CVE-2026-42198: pgjdbc on the classpath is at least 42.7.15")
+    void should_havePatchedPostgresDriver_when_classpathRead() throws ReflectiveOperationException {
+        // Reflection on purpose: the driver is runtimeOnly, and a compile-time constant would be inlined.
+        Object version = Class.forName("org.postgresql.util.DriverInfo").getField("DRIVER_VERSION").get(null);
+
+        assertAtLeast("postgresql", String.valueOf(version), "42.7.15");
+    }
+
+    @Test
+    @DisplayName("embedded Tomcat on the classpath is at least 10.1.62")
+    void should_havePatchedTomcat_when_classpathRead() {
+        assertAtLeast("tomcat", org.apache.catalina.util.ServerInfo.getServerNumber(), "10.1.62");
+    }
+
+    private static String pomVersion(String group, String artifact) throws IOException {
+        String path = "META-INF/maven/" + group + "/" + artifact + "/pom.properties";
+        try (InputStream in = DependencyCveRegressionTest.class.getClassLoader().getResourceAsStream(path)) {
+            assertThat(in).as("%s on the classpath", path).isNotNull();
+            var properties = new Properties();
+            properties.load(in);
+            return properties.getProperty("version");
+        }
+    }
+
+    /** Numeric comparison, part by part; an absent or unreadable version fails. */
+    private static void assertAtLeast(String library, String actual, String minimum) {
+        assertThat(actual).as("readable version of %s", library).isNotNull().matches(VERSION);
+        assertThat(Arrays.compare(numbers(actual), numbers(minimum)))
+                .as("%s %s must be at least %s", library, actual, minimum)
+                .isNotNegative();
+    }
+
+    private static int[] numbers(String version) {
+        Matcher matcher = VERSION.matcher(version);
+        assertThat(matcher.matches()).as("readable version %s", version).isTrue();
+        return Arrays.stream(matcher.group(1).split("\\.")).mapToInt(Integer::parseInt).toArray();
     }
 
     private HttpResponse<String> send(String method, String path, String contentType, String body)

@@ -54,6 +54,21 @@ extra["jackson-bom.version"] = "2.18.11"
 // pgjdbc: CVE-2026-42198.
 extra["postgresql.version"] = "42.7.15"
 
+// Runtime patch overrides for the open Dependabot alerts of these libraries (phase 701, alert numbers in
+// docs/backend-phases/dependabot-roadmap.md). DependencyCveRegressionTest pins Netty, Thymeleaf (core and spring6),
+// Logback, Log4j API and commons-lang3.
+// Delete each one with the Boot upgrade, once its BOM manages a version at least this new.
+// Netty (from the AWS SDK and Firebase; managed 4.1.119). Stays on 4.1, Boot 4 brings 4.2.
+extra["netty.version"] = "4.1.142.Final"
+// Thymeleaf email and web templates (managed 3.1.3).
+extra["thymeleaf.version"] = "3.1.8.RELEASE"
+// Logback (managed 1.5.18).
+extra["logback.version"] = "1.5.38"
+// Log4j API, only used through log4j-to-slf4j (managed 2.24.3).
+extra["log4j2.version"] = "2.25.6"
+// commons-lang3 (managed 3.17.0).
+extra["commons-lang3.version"] = "3.18.0"
+
 // Test-only and unused entries of the Boot 3.4.5 version list (nothing here reaches the bootJar).
 // Delete with the Boot upgrade. Artemis is not used at all; the override only fixes the BOM import.
 extra["assertj.version"] = "3.27.7"
