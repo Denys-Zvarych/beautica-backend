@@ -1,0 +1,4 @@
+HTTP 200
+Content-Type: application/json
+
+{"success":true,"data":{"id":"<uuid-1>","email":"wire-client@beautica.test","role":"CLIENT","firstName":"Марія","lastName":"Коваленко","phoneNumber":null,"cityId":null,"districtId":null,"oblastId":null,"cityName":null,"oblastName":null,"districtName":null,"street":null,"buildingNo":null,"locationNote":null,"bio":null,"instagram":null,"professionalTitle":null,"isActive":true,"emailVerified":true,"salonId":null,"hasMasterProfile":false,"citySettlementType":null,"cityHromadaNameUk":null,"avatarUrl":null,"phoneVerified":false,"phoneRequiredBy":"2035-03-05","hasPassword":true,"emailManagedBy":null},"message":null}

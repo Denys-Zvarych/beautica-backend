@@ -1,0 +1,1 @@
+{"ok":{"success":true,"data":[],"message":null},"error":{"success":false,"data":null,"message":"Resource not found"},"page":{"success":true,"data":[1],"message":null,"page":0,"size":20,"totalElements":1,"totalPages":1}}

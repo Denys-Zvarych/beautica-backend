@@ -1,0 +1,4 @@
+HTTP 200
+Content-Type: application/json
+
+{"success":true,"data":{"accessToken":"<jwt>","refreshToken":"<refresh>","tokenType":"Bearer","userId":"<uuid-1>","email":"wire-client@beautica.test","role":"CLIENT","salonId":null},"message":null}

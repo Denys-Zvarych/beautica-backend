@@ -1,0 +1,1 @@
+{"whole":100,"twoZeros":100.00,"half":100.50,"exponent":1E+3,"zero":0.00}

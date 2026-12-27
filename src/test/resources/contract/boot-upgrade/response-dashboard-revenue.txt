@@ -1,0 +1,4 @@
+HTTP 200
+Content-Type: application/json
+
+{"success":true,"data":{"totalCompletedBookings":1,"estimatedRevenue":500.00,"byMaster":[{"masterId":"<uuid-1>","masterName":"Ірина Бойко","bookingCount":1,"revenue":500.00}],"byService":[{"serviceDefId":"<uuid-2>","serviceName":"Манікюр класичний","bookingCount":1,"revenue":500.00}],"byDate":[{"date":"2035-02-12","bookingCount":1,"revenue":500.00}]},"message":null}

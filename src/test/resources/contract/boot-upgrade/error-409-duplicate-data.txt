@@ -1,0 +1,4 @@
+HTTP 409
+Content-Type: application/json
+
+{"success":false,"data":null,"message":"Request conflicts with existing data","requestId":"<request-id>"}

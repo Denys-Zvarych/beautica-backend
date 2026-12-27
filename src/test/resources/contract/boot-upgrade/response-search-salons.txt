@@ -1,0 +1,4 @@
+HTTP 200
+Content-Type: application/json
+
+{"success":true,"data":{"success":true,"data":[{"salonId":"<uuid-1>","name":"Салон «Веснянка»","cityLabel":"Вінниця","districtLabel":null,"avatarUrl":null,"priceMin":500.00,"priceMax":500.00,"serviceNames":["Манікюр класичний"],"street":null,"buildingNo":null,"locationNote":null,"matchedServiceNames":[],"isFavorite":false}],"message":null,"page":0,"size":20,"totalElements":1,"totalPages":1},"message":null}

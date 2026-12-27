@@ -1,0 +1,4 @@
+HTTP 404
+Content-Type: application/json
+
+{"success":false,"data":null,"message":"Resource not found","requestId":"<request-id>"}

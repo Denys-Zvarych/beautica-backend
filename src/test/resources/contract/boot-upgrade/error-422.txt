@@ -1,0 +1,4 @@
+HTTP 422
+Content-Type: application/json
+
+{"success":false,"data":null,"message":"Забагато активних записів (53) для видалення акаунту. Спочатку скасуйте частину майбутніх записів (максимум 50) і спробуйте ще раз.","requestId":"<request-id>"}

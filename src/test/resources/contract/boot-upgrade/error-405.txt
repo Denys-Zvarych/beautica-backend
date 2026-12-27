@@ -1,0 +1,4 @@
+HTTP 405
+Content-Type: application/json
+
+{"success":false,"data":null,"message":"Request method not supported","requestId":"<request-id>"}

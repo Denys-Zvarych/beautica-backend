@@ -1,0 +1,4 @@
+HTTP 409
+Content-Type: application/json
+
+{"success":false,"data":{"code":"CLIENT_BOOKING_CONFLICT","conflictingBookingId":"<uuid-1>","serviceName":"Манікюр класичний","masterName":"Ірина Бойко","startsAt":"2035-03-12T10:00:00+02:00","endsAt":"2035-03-12T11:00:00+02:00"},"message":"Client already has an overlapping booking","requestId":"<request-id>"}

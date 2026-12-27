@@ -1,0 +1,4 @@
+HTTP 200
+Content-Type: application/json
+
+{"success":true,"data":{"conflicts":[{"bookingId":"<uuid-1>","appointmentId":null,"date":"2035-03-20","startsAt":"2035-03-20T18:30:00Z","endsAt":"2035-03-20T19:30:00Z","clientDisplayName":"Марія Коваленко","serviceName":"Манікюр класичний"}],"totalCount":1,"truncated":false,"scanTruncated":false},"message":null}
