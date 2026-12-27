@@ -74,6 +74,8 @@ app:
     # Default 1000 (not the local 100000): staging is network-reachable. Raise it temporarily via
     # APP_RATE_LIMIT_INVITE_CAPACITY only while running the seed script, then unset it.
     invite-capacity: ${APP_RATE_LIMIT_INVITE_CAPACITY:1000}
+    # Phase B524 temporary client-IP diagnostic (run code, blank = off) - phase 525 removes this.
+    debug-client-ip: ${APP_RATE_LIMIT_DEBUG_CLIENT_IP:}
 
 # Fake data only — expose the OpenAPI spec so BEAUTICA_SPEC_URL can point at staging. The Swagger UI
 # stays off (SecurityConfig permits only /api-docs on staging).
