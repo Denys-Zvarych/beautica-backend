@@ -1,0 +1,4 @@
+HTTP 202
+Content-Type: application/json
+
+{"success":true,"data":{"message":"Your message has been sent to support"},"message":null}

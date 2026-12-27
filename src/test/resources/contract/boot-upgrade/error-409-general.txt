@@ -1,0 +1,4 @@
+HTTP 409
+Content-Type: application/json
+
+{"success":false,"data":null,"message":"Request could not be completed due to a conflict","requestId":"<request-id>"}

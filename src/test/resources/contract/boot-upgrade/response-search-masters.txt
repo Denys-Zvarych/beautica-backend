@@ -1,0 +1,4 @@
+HTTP 200
+Content-Type: application/json
+
+{"success":true,"data":{"success":true,"data":[{"masterId":"<uuid-1>","firstName":"Софія","lastName":"Мельник","cityLabel":null,"districtLabel":null,"avgRating":null,"reviewCount":0,"avatarUrl":null,"minEffectivePrice":100.50,"priceMax":100.50,"serviceNames":["Педикюр"],"street":null,"buildingNo":null,"locationNote":null,"matchedServiceNames":[],"isFavorite":false}],"message":null,"page":0,"size":20,"totalElements":1,"totalPages":1},"message":null}

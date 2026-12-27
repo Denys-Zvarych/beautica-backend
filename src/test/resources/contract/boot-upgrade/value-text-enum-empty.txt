@@ -1,0 +1,1 @@
+{"status":"CONFIRMED","nothing":null,"emptyList":[],"emptyMap":{},"ukrainian":"Їжак, ґанок, об’єм — «Манікюр»","emoji":"Нігті \uD83D\uDC85✨","escapes":"a/b \"c\" \\ \n   <x>"}

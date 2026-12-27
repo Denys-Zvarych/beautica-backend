@@ -1,0 +1,1 @@
+{"instant":"2035-03-12T08:00:00Z","instantMillis":"2035-03-12T08:00:00.250Z","instantNanos":"2035-03-12T08:00:00.000000001Z","offsetUtc":"2035-03-12T08:00:00Z","offsetMicros":"2035-03-12T10:00:00.123456+02:00","zonedKyiv":"2035-07-01T10:00:00+03:00","localDate":"2035-03-12","localTime":"09:00:00","localTimeSeconds":"09:00:05","localDateTime":"2035-03-12T09:30:00"}

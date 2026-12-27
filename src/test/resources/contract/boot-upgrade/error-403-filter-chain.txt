@@ -1,0 +1,4 @@
+HTTP 403
+Content-Type: 
+
+Invalid CORS request

@@ -1,0 +1,4 @@
+HTTP 400
+Content-Type: application/json
+
+{"success":false,"data":null,"message":"Validation failed — check request parameters","errors":{"from":"'from' is required"},"requestId":"<request-id>"}

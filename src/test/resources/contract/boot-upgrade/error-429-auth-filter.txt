@@ -1,0 +1,4 @@
+HTTP 429
+Content-Type: application/json
+
+{"error":"Too many requests"}

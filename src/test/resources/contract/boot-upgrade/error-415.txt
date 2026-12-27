@@ -1,0 +1,4 @@
+HTTP 415
+Content-Type: application/json
+
+{"success":false,"data":null,"message":"Content-Type not supported. Use application/json","requestId":"<request-id>"}

@@ -1,0 +1,4 @@
+HTTP 500
+Content-Type: application/json
+
+{"success":false,"data":null,"message":"An unexpected error occurred","requestId":"<request-id>"}

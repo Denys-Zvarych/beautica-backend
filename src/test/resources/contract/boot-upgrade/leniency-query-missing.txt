@@ -1,0 +1,4 @@
+HTTP 400
+Content-Type: application/json
+
+{"success":false,"data":null,"message":"A required query parameter is missing","requestId":"<request-id>"}
