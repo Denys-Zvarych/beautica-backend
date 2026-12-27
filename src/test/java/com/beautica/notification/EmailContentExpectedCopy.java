@@ -39,6 +39,9 @@ public final class EmailContentExpectedCopy {
     public static final String PROVIDER_CANCEL_LEAD = "На жаль, ваше бронювання скасовано.";
     public static final String DATE_ROW_LABEL = "Дата та час";
 
+    /** The subject row label of the support-contact e-mail; the row is absent without a subject. */
+    public static final String SUPPORT_SUBJECT_ROW_LABEL = "Тема:";
+
     private EmailContentExpectedCopy() {
     }
 
