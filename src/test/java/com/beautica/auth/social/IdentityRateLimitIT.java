@@ -1,5 +1,6 @@
 package com.beautica.auth.social;
 
+import com.beautica.support.ClientIpHeaders;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpEntity;
@@ -24,7 +25,7 @@ class IdentityRateLimitIT extends AbstractIdentityIT {
     private ResponseEntity<String> unlinkFrom(String ip, String token) {
         HttpHeaders headers = token == null ? new HttpHeaders() : bearer(token);
         headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("X-Forwarded-For", ip);
+        ClientIpHeaders.set(headers, ip);
         return restTemplate.postForEntity(IDENTITIES_URL + "/GOOGLE/unlink",
                 new HttpEntity<>("{\"currentPassword\":\"x\"}", headers), String.class);
     }

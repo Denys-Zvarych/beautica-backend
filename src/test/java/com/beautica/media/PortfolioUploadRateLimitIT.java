@@ -2,6 +2,7 @@ package com.beautica.media;
 
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.media.service.R2StorageService;
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.bucket4j.TimeMeter;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,7 +38,7 @@ import static org.mockito.Mockito.when;
  * Phase 618 (MED-52 / MED-53) — portfolio add/delete run on their own per-user bucket (45, greedy one per 20 s) plus
  * a per-IP backstop (120), off the 10/min media bucket. Real stack with the PRODUCTION values (the shared test profile
  * lifts every cap to 100000); the media bucket is pinned to its production 10 to prove it still bites elsewhere.
- * Every case sends its own {@code X-Forwarded-For} IP so no case spends another's 120 IP tokens. The portfolio
+ * Every case sends its own {@code X-Real-IP} IP so no case spends another's 120 IP tokens. The portfolio
  * bucket caches run on a frozen {@link TimeMeter} (test-only bean; production uses the system clock), so continuous
  * refill can never turn an expected 429 into a 2xx on a slow runner.
  */
@@ -205,7 +206,7 @@ class PortfolioUploadRateLimitIT extends AbstractMediaIntegrationTest {
         UUID salonId = insertSalon(insertSalonOwner(email), "P618 Salon");
         String token = loginAndGetToken(email);
         HttpHeaders headers = bearerMultipartHeaders(token);
-        headers.set("X-Forwarded-For", "198.51.100.30");
+        ClientIpHeaders.set(headers, "198.51.100.30");
 
         // Act + Assert
         for (int i = 0; i < PORTFOLIO_CAP; i++) {
@@ -244,21 +245,21 @@ class PortfolioUploadRateLimitIT extends AbstractMediaIntegrationTest {
 
     private ResponseEntity<String> masterUpload(String token, String clientIp) {
         HttpHeaders headers = bearerMultipartHeaders(token);
-        headers.set("X-Forwarded-For", clientIp);
+        ClientIpHeaders.set(headers, clientIp);
         return restTemplate.exchange(MASTER_PORTFOLIO_URL, HttpMethod.POST,
                 new HttpEntity<>(jpegMultipartBody(), headers), String.class);
     }
 
     private ResponseEntity<String> masterDelete(UUID mediaId, String token, String clientIp) {
         HttpHeaders headers = authHeaders(token);
-        headers.set("X-Forwarded-For", clientIp);
+        ClientIpHeaders.set(headers, clientIp);
         return restTemplate.exchange(MASTER_PORTFOLIO_URL + "/" + mediaId, HttpMethod.DELETE,
                 new HttpEntity<>(headers), String.class);
     }
 
     private ResponseEntity<String> avatarUpload(String token, String clientIp) {
         HttpHeaders headers = bearerMultipartHeaders(token);
-        headers.set("X-Forwarded-For", clientIp);
+        ClientIpHeaders.set(headers, clientIp);
         return restTemplate.exchange("/api/v1/media/avatar", HttpMethod.POST,
                 new HttpEntity<>(jpegMultipartBody(), headers), String.class);
     }

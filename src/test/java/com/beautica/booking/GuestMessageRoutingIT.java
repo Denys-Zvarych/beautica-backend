@@ -14,6 +14,7 @@ import com.beautica.notification.telegram.TelegramChatAllowList;
 import com.beautica.notification.telegram.link.TelegramLinkRepository;
 import com.beautica.notification.telegram.link.TelegramLinkTestSupport;
 import com.beautica.notification.telegram.webhook.TelegramWebhookTestSupport;
+import com.beautica.support.ClientIpHeaders;
 import com.beautica.support.MutableTestClock;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.github.tomakehurst.wiremock.WireMockServer;
@@ -679,7 +680,7 @@ class GuestMessageRoutingIT extends AbstractWalkInBookingSmsIT {
         stubTelegram(200, OK_BODY);
 
         HttpHeaders headers = new HttpHeaders();
-        headers.set("X-Forwarded-For", PublicBookingPageFixtures.randomIp());
+        ClientIpHeaders.set(headers, PublicBookingPageFixtures.randomIp());
         ResponseEntity<String> cancelled = restTemplate.exchange(
                 "/api/v1/book/cancel/" + cancelUrl.substring(cancelUrl.lastIndexOf('/') + 1), HttpMethod.POST,
                 new HttpEntity<>(headers), String.class);

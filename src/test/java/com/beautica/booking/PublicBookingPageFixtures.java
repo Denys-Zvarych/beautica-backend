@@ -5,6 +5,7 @@ import com.beautica.auth.dto.LoginRequest;
 import com.beautica.common.ApiResponse;
 import com.beautica.service.ServiceTestFixtures;
 import com.beautica.support.BookableMasterSeeder;
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.boot.test.web.client.TestRestTemplate;
@@ -210,10 +211,10 @@ final class PublicBookingPageFixtures {
                 UUID.randomUUID(), scheduleId, day.getDayOfWeek().getValue(), start, end);
     }
 
-    /** No Authorization header (permitAll route) from source IP {@code ip} via {@code X-Forwarded-For}. */
+    /** No Authorization header (permitAll route) from source IP {@code ip} via {@code X-Real-IP}. */
     ResponseEntity<String> anonymousGet(String url, String ip) {
         HttpHeaders headers = new HttpHeaders();
-        headers.set("X-Forwarded-For", ip);
+        ClientIpHeaders.set(headers, ip);
         return restTemplate.exchange(url, HttpMethod.GET, new HttpEntity<>(headers), String.class);
     }
 

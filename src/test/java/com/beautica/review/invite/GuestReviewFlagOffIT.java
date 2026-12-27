@@ -2,6 +2,7 @@ package com.beautica.review.invite;
 
 import com.beautica.common.security.PhoneHasher;
 import com.beautica.review.invite.service.ReviewInviteTokenHasher;
+import com.beautica.support.ClientIpHeaders;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,7 +43,7 @@ class GuestReviewFlagOffIT extends AbstractReviewInviteIT {
     private ResponseEntity<String> call(HttpMethod method, String path, String body, String ip) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("X-Forwarded-For", ip);
+        ClientIpHeaders.set(headers, ip);
         return restTemplate.exchange("/api/v1/public/review-invites/" + TOKEN + path, method,
                 new HttpEntity<>(body, headers), String.class);
     }

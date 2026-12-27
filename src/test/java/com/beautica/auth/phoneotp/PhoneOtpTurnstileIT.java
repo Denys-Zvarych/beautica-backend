@@ -4,6 +4,7 @@ import com.beautica.AbstractIntegrationTest;
 import com.beautica.common.exception.ServiceUnavailableMessages;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.notification.sms.OtpSmsSender;
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
@@ -89,7 +90,7 @@ class PhoneOtpTurnstileIT extends AbstractIntegrationTest {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
         var random = ThreadLocalRandom.current();
-        headers.set("X-Forwarded-For", "10." + random.nextInt(1, 255) + "." + random.nextInt(1, 255) + "."
+        ClientIpHeaders.set(headers, "10." + random.nextInt(1, 255) + "." + random.nextInt(1, 255) + "."
                 + random.nextInt(1, 255));
         String body = "{\"phone\":\"" + phone + "\",\"privacyAccepted\":true,\"privacyPolicyVersion\":\"2026-10-20\""
                 + tokenField + "}";

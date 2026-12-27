@@ -3,6 +3,7 @@ package com.beautica.review.invite;
 import com.beautica.common.security.PhoneHasher;
 import com.beautica.review.invite.service.ReviewInviteTokenHasher;
 import com.beautica.review.service.RatingRecalculationService;
+import com.beautica.support.ClientIpHeaders;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -70,7 +71,7 @@ class GuestReviewRatingCoalescingIT extends AbstractReviewInviteIT {
     private ResponseEntity<String> submit(String itemsJson) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("X-Forwarded-For", "198.18.250.1");
+        ClientIpHeaders.set(headers, "198.18.250.1");
         return restTemplate.exchange("/api/v1/public/review-invites/" + TOKEN + "/reviews", HttpMethod.POST,
                 new HttpEntity<>("{\"turnstileToken\":\"t\",\"items\":" + itemsJson + "}", headers), String.class);
     }

@@ -12,6 +12,7 @@ import com.beautica.media.service.R2StorageService;
 import com.beautica.review.event.ReviewCreatedEvent;
 import com.beautica.service.ServiceTestFixtures;
 import com.beautica.support.BookableMasterSeeder;
+import com.beautica.support.ClientIpHeaders;
 import com.beautica.support.HibernateStatistics;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -114,7 +115,7 @@ class PublicMasterSlugInfoEnrichedIT extends AbstractIntegrationTest {
 
     private ResponseEntity<String> get(String slug, HttpHeaders extra) {
         HttpHeaders headers = new HttpHeaders();
-        headers.set("X-Forwarded-For", clientIp);
+        ClientIpHeaders.set(headers, clientIp);
         headers.addAll(extra);
         return restTemplate.exchange("/api/v1/book/" + slug + "/info", HttpMethod.GET,
                 new HttpEntity<>(headers), String.class);

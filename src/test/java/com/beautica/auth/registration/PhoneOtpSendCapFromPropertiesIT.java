@@ -1,5 +1,6 @@
 package com.beautica.auth.registration;
 
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.DisplayName;
@@ -20,7 +21,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Rule 3 (user 2026-11-19) — {@code app.auth-limits.phone-otp-max-sends-per-window} really drives the per-phone OTP
  * send cap end to end (HTTP → AuthRateLimitFilter → PhoneOtpService → DB) under the {@code test} profile. The value
  * here is TIGHTER than the default (1 &lt; 3), which the fingerprint guard allows everywhere. Every request carries
- * its own X-Forwarded-For, so only the per-phone cap can answer 429. The default (3 per phone, 4th send 429) is
+ * its own X-Real-IP, so only the per-phone cap can answer 429. The default (3 per phone, 4th send 429) is
  * pinned without an override by {@code PhoneOtpSendHttpIT#should_return429OnFourthSend_when_threeSendsSucceeded}.
  */
 @TestPropertySource(properties = "app.auth-limits.phone-otp-max-sends-per-window=1")
@@ -38,7 +39,7 @@ class PhoneOtpSendCapFromPropertiesIT extends AbstractPhoneIdentityIT {
     private ResponseEntity<String> sendFromFreshIp(String phone) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("X-Forwarded-For", nextRequestIp());
+        ClientIpHeaders.set(headers, nextRequestIp());
         try {
             return restTemplate.postForEntity(SEND_URL,
                     new HttpEntity<>(objectMapper.writeValueAsString(Map.of("phone", phone)), headers), String.class);

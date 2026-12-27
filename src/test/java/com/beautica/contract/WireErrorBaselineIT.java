@@ -1,5 +1,6 @@
 package com.beautica.contract;
 
+import com.beautica.support.ClientIpHeaders;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ByteArrayResource;
@@ -128,7 +129,7 @@ class WireErrorBaselineIT extends AbstractWireContractIT {
     void should_keepRateLimitBodies_when_bothFiltersRefuse() throws Exception {
         // A client IP no other test uses, and a user created here: neither bucket is shared.
         HttpHeaders fromOneIp = json();
-        fromOneIp.set("X-Forwarded-For", "203.0.113.72");
+        ClientIpHeaders.set(fromOneIp, "203.0.113.72");
         for (int i = 0; i < 5; i++) {
             call(HttpMethod.POST, "/api/v1/service-types/suggest", fromOneIp, "{}");
         }

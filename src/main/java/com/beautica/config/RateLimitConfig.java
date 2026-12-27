@@ -22,12 +22,12 @@ import java.time.Duration;
 @Configuration
 public class RateLimitConfig {
 
-    // Caffeine eviction caps — how many distinct per-IP buckets are retained, NOT the
-    // per-IP rate limit. The default covers the high-fan-out auth/write endpoints; the
-    // verify/resend one-time flows see far fewer distinct IPs, so a smaller cap is plenty.
-    private static final long DEFAULT_BUCKET_CACHE_SIZE = 100_000;
-    private static final long VERIFY_EMAIL_BUCKET_CACHE_SIZE = 50_000;
-    private static final long RESEND_VERIFICATION_BUCKET_CACHE_SIZE = 10_000;
+    /**
+     * Entry cap of every bucket cache: how many distinct keys (clients, accounts) are retained, NOT the rate limit.
+     * Phase 525 D9: the caches hold real client addresses and nothing limits their sum, so the cap is small. A
+     * dropped idle counter only starts again; it never blocks anybody.
+     */
+    public static final long DEFAULT_BUCKET_CACHE_SIZE = 3_000;
     // Phase 406 perf audit: only callers that FAIL the webhook secret land here (guessers / scanners), never
     // Telegram itself, so a small dedicated cap bounds the memory an IP-rotating flood can pin.
     private static final long TELEGRAM_WEBHOOK_REJECT_BUCKET_CACHE_SIZE = 10_000;
@@ -1084,7 +1084,7 @@ public class RateLimitConfig {
     @Bean
     public LoadingCache<String, Bucket> verifyEmailBuckets() {
         return bucketCache(
-                VERIFY_EMAIL_BUCKET_CACHE_SIZE,
+                DEFAULT_BUCKET_CACHE_SIZE,
                 VERIFY_EMAIL_WINDOW.plus(EVICTION_GRACE),
                 verifyEmailCapacity,
                 VERIFY_EMAIL_WINDOW);
@@ -1102,7 +1102,7 @@ public class RateLimitConfig {
     @Bean
     public LoadingCache<String, Bucket> resendVerificationBuckets() {
         return bucketCache(
-                RESEND_VERIFICATION_BUCKET_CACHE_SIZE,
+                DEFAULT_BUCKET_CACHE_SIZE,
                 Duration.ofSeconds(90),
                 resendVerificationCapacity,
                 RESEND_VERIFICATION_WINDOW);
@@ -1142,7 +1142,7 @@ public class RateLimitConfig {
     @Bean
     public LoadingCache<String, Bucket> verifyPasswordResetOtpBuckets() {
         return bucketCache(
-                VERIFY_EMAIL_BUCKET_CACHE_SIZE,
+                DEFAULT_BUCKET_CACHE_SIZE,
                 VERIFY_PASSWORD_RESET_OTP_WINDOW.plus(EVICTION_GRACE),
                 verifyPasswordResetOtpCapacity,
                 VERIFY_PASSWORD_RESET_OTP_WINDOW);

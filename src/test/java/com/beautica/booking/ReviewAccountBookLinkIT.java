@@ -3,6 +3,7 @@ package com.beautica.booking;
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.auth.phoneotp.GuestTokenProvider;
 import com.beautica.common.security.ReviewAccountRegistry;
+import com.beautica.support.ClientIpHeaders;
 import com.beautica.support.ReviewAccountFixtures;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
@@ -71,7 +72,7 @@ class ReviewAccountBookLinkIT extends AbstractIntegrationTest {
         headers.setBearerAuth(guestTokenProvider.generate("+380509998877"));
         headers.setContentType(MediaType.APPLICATION_JSON);
         // A fresh client IP per create: the per-IP guest-booking bucket (10 / 15 min) must not couple the tests.
-        headers.set("X-Forwarded-For", PublicBookingPageFixtures.randomIp());
+        ClientIpHeaders.set(headers, PublicBookingPageFixtures.randomIp());
         ZonedDateTime startsAt = ZonedDateTime.now(KYIV).plusDays(daysAhead).withHour(15).withMinute(0).withSecond(0).withNano(0);
         String body = """
                 {"serviceId":"%s","startsAt":"%s","name":"Оксана","surname":"Мельник","privacyAccepted":true,"privacyPolicyVersion":"2026-10-20"}

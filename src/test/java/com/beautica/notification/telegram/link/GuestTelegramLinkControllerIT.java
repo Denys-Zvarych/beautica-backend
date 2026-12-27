@@ -8,6 +8,7 @@ import com.beautica.booking.retention.GuestPiiAnonymisationService;
 import com.beautica.common.security.PhoneHasher;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.support.BookableMasterSeeder;
+import com.beautica.support.ClientIpHeaders;
 import com.beautica.support.MutableTestClock;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -146,7 +147,7 @@ class GuestTelegramLinkControllerIT extends AbstractIntegrationTest {
     private ResponseEntity<String> post(String op, String cancelToken, String ip) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("X-Forwarded-For", ip);
+        ClientIpHeaders.set(headers, ip);
         return restTemplate.exchange(BASE + "/" + op, HttpMethod.POST,
                 new HttpEntity<>(tokenBody(cancelToken), headers), String.class);
     }
@@ -556,7 +557,7 @@ class GuestTelegramLinkControllerIT extends AbstractIntegrationTest {
         void should_return401_when_putOnPermitAllPath() {
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
-            headers.set("X-Forwarded-For", nextIp());
+            ClientIpHeaders.set(headers, nextIp());
 
             ResponseEntity<String> response = restTemplate.exchange(BASE + "/status", HttpMethod.PUT,
                     new HttpEntity<>(tokenBody(UUID.randomUUID().toString()), headers), String.class);
@@ -602,7 +603,7 @@ class GuestTelegramLinkControllerIT extends AbstractIntegrationTest {
             HttpHeaders headers = new HttpHeaders();
             headers.setBearerAuth(guestTokenProvider.generate(GUEST_PHONE));
             headers.setContentType(MediaType.APPLICATION_JSON);
-            headers.set("X-Forwarded-For", nextIp());
+            ClientIpHeaders.set(headers, nextIp());
             java.util.Map<String, Object> body = new java.util.LinkedHashMap<>();
             body.put(idsField, ids);
             body.put("startsAt", startsAt.toOffsetDateTime().toString());
@@ -675,7 +676,7 @@ class GuestTelegramLinkControllerIT extends AbstractIntegrationTest {
             JsonNode created = json(book("serviceId", bookableServiceId.toString(), 6), HttpStatus.CREATED);
             String cancelToken = cancelTokenOf(created);
             HttpHeaders headers = new HttpHeaders();
-            headers.set("X-Forwarded-For", nextIp());
+            ClientIpHeaders.set(headers, nextIp());
             ResponseEntity<String> cancelled = restTemplate.exchange("/api/v1/book/cancel/" + cancelToken,
                     HttpMethod.POST, new HttpEntity<>(headers), String.class);
             assertThat(cancelled.getStatusCode()).isEqualTo(HttpStatus.OK);

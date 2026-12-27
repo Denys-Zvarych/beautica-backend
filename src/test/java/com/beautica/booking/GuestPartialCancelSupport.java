@@ -2,6 +2,7 @@ package com.beautica.booking;
 
 import com.beautica.auth.phoneotp.GuestTokenProvider;
 import com.beautica.booking.dto.GuestBookingResponse;
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.boot.test.web.client.TestRestTemplate;
@@ -129,7 +130,7 @@ final class GuestPartialCancelSupport {
 
     HttpHeaders headers() {
         HttpHeaders headers = new HttpHeaders();
-        headers.set("X-Forwarded-For", clientIp);
+        ClientIpHeaders.set(headers, clientIp);
         return headers;
     }
 

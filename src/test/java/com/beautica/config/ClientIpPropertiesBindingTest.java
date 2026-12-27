@@ -36,7 +36,8 @@ class ClientIpPropertiesBindingTest {
     private static MockHttpServletRequest forwardedRequest() {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setRemoteAddr(REMOTE_ADDR);
-        request.addHeader("X-Forwarded-For", "6.6.6.6, " + FORWARDED_CLIENT);
+        request.addHeader("X-Real-IP", FORWARDED_CLIENT);
+        request.addHeader("X-Forwarded-For", "6.6.6.6");
         return request;
     }
 
@@ -45,10 +46,13 @@ class ClientIpPropertiesBindingTest {
     void should_bindFalse_when_propertySetToFalse() {
         runner.withPropertyValues("app.rate-limit.trust-forwarded-headers=false").run(context -> {
             boolean bound = context.getBean(ClientIpProperties.class).trustForwardedHeaders();
-            String resolved = context.getBean(ClientIpResolver.class).resolve(forwardedRequest());
+            ClientIpResolver resolver = context.getBean(ClientIpResolver.class);
+            MockHttpServletRequest otherSocket = forwardedRequest();
+            otherSocket.setRemoteAddr("10.9.9.9");
 
             assertThat(bound).isFalse();
-            assertThat(resolved).as("autowired resolver keys on the socket address").isEqualTo(REMOTE_ADDR);
+            assertThat(resolver.resolve(forwardedRequest())).as("keys on the socket address").isEqualTo(REMOTE_ADDR);
+            assertThat(resolver.resolve(otherSocket)).as("and follows it").isEqualTo("10.9.9.9");
         });
     }
 
@@ -60,7 +64,7 @@ class ClientIpPropertiesBindingTest {
             String resolved = context.getBean(ClientIpResolver.class).resolve(forwardedRequest());
 
             assertThat(bound).isTrue();
-            assertThat(resolved).as("autowired resolver keys on the rightmost X-Forwarded-For entry")
+            assertThat(resolved).as("autowired resolver keys on X-Real-IP")
                     .isEqualTo(FORWARDED_CLIENT);
         });
     }

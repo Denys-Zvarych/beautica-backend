@@ -6,6 +6,7 @@ import com.beautica.booking.dto.BookingLinkKind;
 import com.beautica.booking.service.RetiredSlugHasher;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.notification.sms.SmsService;
+import com.beautica.support.ClientIpHeaders;
 import com.beautica.support.ParityRequestId;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -45,7 +46,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * any row is written; token / consent / comment rules are the master route's.
  *
  * <p>Same context shape as {@code RetiredBookingLinkPublicIT} ({@link TestSecurityConfig} + mocked
- * {@link SmsService}). Every POST carries a fresh random {@code X-Forwarded-For}, so the 10 / 15 min guest-booking
+ * {@link SmsService}). Every POST carries a fresh random {@code X-Real-IP}, so the 10 / 15 min guest-booking
  * bucket never leaks between tests, and a pinned {@code X-Request-Id} ({@link ParityRequestId}) so refusal bodies
  * can be compared byte for byte. Wire-level SMS behaviour is in {@code SalonGuestBookingSmsIT}.
  */
@@ -310,7 +311,7 @@ class PublicSalonGuestBookingIT extends AbstractIntegrationTest {
 
     private ResponseEntity<String> postTo(String url, Map<String, Object> body, String token) throws Exception {
         HttpHeaders headers = ParityRequestId.on(new HttpHeaders());
-        headers.set("X-Forwarded-For", PublicBookingPageFixtures.randomIp());
+        ClientIpHeaders.set(headers, PublicBookingPageFixtures.randomIp());
         headers.setContentType(MediaType.APPLICATION_JSON);
         if (token != null) {
             headers.setBearerAuth(token);
@@ -346,7 +347,7 @@ class PublicSalonGuestBookingIT extends AbstractIntegrationTest {
 
     private ResponseEntity<String> get(String url) {
         HttpHeaders headers = new HttpHeaders();
-        headers.set("X-Forwarded-For", PublicBookingPageFixtures.randomIp());
+        ClientIpHeaders.set(headers, PublicBookingPageFixtures.randomIp());
         return restTemplate.exchange(url, HttpMethod.GET, new HttpEntity<>(headers), String.class);
     }
 

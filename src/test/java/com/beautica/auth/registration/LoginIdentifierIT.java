@@ -1,5 +1,6 @@
 package com.beautica.auth.registration;
 
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.DisplayName;
@@ -36,11 +37,11 @@ class LoginIdentifierIT extends AbstractPhoneIdentityIT {
         return post(LOGIN_URL, body);
     }
 
-    /** Bypasses {@code post(...)}, which pins X-Forwarded-For to the test's own IP. */
+    /** Bypasses {@code post(...)}, which pins X-Real-IP to the test's own IP. */
     private ResponseEntity<String> loginFrom(String clientIp, String phone, String password) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("X-Forwarded-For", clientIp);
+        ClientIpHeaders.set(headers, clientIp);
         return restTemplate.postForEntity(LOGIN_URL,
                 new HttpEntity<>(Map.of("identifier", phone, "password", password), headers), String.class);
     }

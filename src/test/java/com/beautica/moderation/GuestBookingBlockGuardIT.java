@@ -4,6 +4,7 @@ import com.beautica.common.exception.BookingUnavailableException;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.notification.sms.OtpSmsSender;
 import com.beautica.support.BookableMasterSeeder;
+import com.beautica.support.ClientIpHeaders;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -199,7 +200,7 @@ class GuestBookingBlockGuardIT extends AbstractBookingBlockIT {
     private static HttpEntity<String> otpJson(String body, String ip) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("X-Forwarded-For", ip);
+        ClientIpHeaders.set(headers, ip);
         return new HttpEntity<>(body, headers);
     }
 
