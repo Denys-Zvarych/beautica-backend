@@ -24,6 +24,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+    # Runs third-party build code, so it gets no Actions cache access.
+    cache-mode: none
     steps:
       - name: Checkout code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -53,7 +55,8 @@ jobs:
     name: Submit Gradle dependency graph
     needs: generate
     if: github.ref == 'refs/heads/main'
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER_LINUX || 'ubuntu-latest' }}
+    # Holds a write-scoped token: GitHub-hosted runner only, never vars.CI_RUNNER_LINUX.
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       # The Dependency Submission API requires contents: write.
