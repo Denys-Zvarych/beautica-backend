@@ -44,6 +44,20 @@ class WireErrorBaselineIT extends AbstractWireContractIT {
     }
 
     @Test
+    @DisplayName("error bodies stay JSON when the caller accepts only HTML")
+    void should_keepJsonErrorBody_when_callerAcceptsOnlyHtml() {
+        HttpHeaders htmlOnly = new HttpHeaders();
+        htmlOnly.setAccept(List.of(MediaType.TEXT_HTML));
+        assertWire("error-404-unknown-id",
+                call(HttpMethod.GET, "/api/v1/masters/" + UUID.randomUUID(), htmlOnly, null));
+
+        HttpHeaders htmlOnlyWithJsonBody = json();
+        htmlOnlyWithJsonBody.setAccept(List.of(MediaType.TEXT_HTML));
+        assertWire("error-400-broken-json",
+                call(HttpMethod.POST, "/api/v1/auth/login", htmlOnlyWithJsonBody, "{\"identifier\":"));
+    }
+
+    @Test
     @DisplayName("security error bodies are kept when access is refused")
     void should_keepSecurityErrorBodies_when_accessIsRefused() throws Exception {
         WireSeed seed = seed();

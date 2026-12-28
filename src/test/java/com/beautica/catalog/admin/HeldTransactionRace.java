@@ -21,7 +21,7 @@ import java.util.function.Supplier;
  * {@code second} is done or a backend is waiting on a lock ({@code pg_stat_activity}), then commits {@code first}.
  * Returns {@code second}'s result or throws its failure. No sleeps: latches plus a bounded poll.
  */
-final class HeldTransactionRace {
+public final class HeldTransactionRace {
 
     private static final Duration WAIT = Duration.ofSeconds(10);
     private static final long POLL_MILLIS = 50;
@@ -29,12 +29,12 @@ final class HeldTransactionRace {
     private final PlatformTransactionManager transactionManager;
     private final JdbcTemplate jdbcTemplate;
 
-    HeldTransactionRace(PlatformTransactionManager transactionManager, JdbcTemplate jdbcTemplate) {
+    public HeldTransactionRace(PlatformTransactionManager transactionManager, JdbcTemplate jdbcTemplate) {
         this.transactionManager = transactionManager;
         this.jdbcTemplate = jdbcTemplate;
     }
 
-    <T> T run(Runnable first, Supplier<T> second) throws Exception {
+    public <T> T run(Runnable first, Supplier<T> second) throws Exception {
         // Own 2-thread pool, shut down after use: never the shared common pool, and no thread outlives the test.
         ExecutorService executor = Executors.newFixedThreadPool(2);
         CountDownLatch releaseFirst = new CountDownLatch(1);

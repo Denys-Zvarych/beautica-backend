@@ -1,4 +1,4 @@
-HTTP 401
-Content-Type: 
+HTTP 500
+Content-Type: application/json
 
-
+{"timestamp":"<instant>","status":500,"error":"Internal Server Error","path":"/api/v1/wire-contract/failing-filter"}

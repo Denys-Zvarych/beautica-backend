@@ -48,7 +48,9 @@ import org.springframework.security.authorization.AuthorizationDeniedException;
 import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.firewall.RequestRejectedException;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.util.InvalidMimeTypeException;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -1869,17 +1871,12 @@ class GlobalExceptionHandlerTest {
     }
 
     /**
-     * The body MUST be null. An {@link ApiResponse} envelope cannot be written to a caller whose
-     * {@code Accept} header is what raised the exception, so
-     * {@code AbstractMessageConverterMethodProcessor} re-throws and
-     * {@code ExceptionHandlerExceptionResolver} logs a full stack trace at WARN — moving the
-     * anonymous log-flooding vector from {@code com.beautica} ERROR to {@code org.springframework}
-     * WARN rather than closing it. A null body short-circuits negotiation entirely, which is what
-     * Spring's own {@code ResponseEntityExceptionHandler} does. The wire-level proof lives in
-     * {@code GlobalExceptionHandlerResolverOrderTest}; this asserts the contract at the source.
+     * The body MUST be null: the empty 406 is the wire contract ({@code error-406.txt}). JSON could be written, since
+     * every handler body is negotiated as JSON since Phase 750, but a caller that refused JSON gets no envelope. The
+     * wire-level proof lives in {@code GlobalExceptionHandlerResolverOrderTest}; this asserts the contract at the source.
      */
     @Test
-    @DisplayName("handleMediaTypeNotAcceptable returns 406 with an unwritable-by-design empty body")
+    @DisplayName("handleMediaTypeNotAcceptable returns 406 with an empty body")
     void should_return406_when_acceptHeaderUnsatisfiable() {
         var ex = new HttpMediaTypeNotAcceptableException(List.of(org.springframework.http.MediaType.APPLICATION_JSON));
 
@@ -1891,6 +1888,48 @@ class GlobalExceptionHandlerTest {
                         + "a WARN-level stack trace per request")
                 .isNull();
         assertThat(listAppender.list).allMatch(e -> e.getLevel() == Level.DEBUG);
+    }
+
+    @Test
+    @DisplayName("an InvalidMimeTypeException other than an over-long list stays a 500 logged at ERROR")
+    void should_return500_when_invalidMimeTypeIsNotATooLongList() {
+        var ex = new InvalidMimeTypeException("nonsense", "does not contain '/'");
+
+        ResponseEntity<ApiResponse<Void>> response = handler.handleInvalidMimeType(ex);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().message()).doesNotContain("nonsense");
+        assertThat(listAppender.list)
+                .anyMatch(e -> e.getLevel() == Level.ERROR && e.getThrowableProxy() != null);
+    }
+
+    @Test
+    @DisplayName("an over-long Accept list is a 406 logged at DEBUG with no throwable")
+    void should_logAtDebugWithoutStackTrace_when_mimeTypeListIsTooLong() {
+        var ex = new InvalidMimeTypeException("*/*", "Too many elements");
+
+        ResponseEntity<ApiResponse<Void>> response = handler.handleInvalidMimeType(ex);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_ACCEPTABLE);
+        assertThat(listAppender.list)
+                .isNotEmpty()
+                .allMatch(e -> e.getLevel() == Level.DEBUG && e.getThrowableProxy() == null);
+    }
+
+    @Test
+    @DisplayName("a firewall refusal is an empty 400 logged at DEBUG without the refused bytes")
+    void should_logAtDebugWithoutRefusedValue_when_requestIsRejected() {
+        var ex = new RequestRejectedException("header value \"refused-bytes\" is not allowed");
+
+        ResponseEntity<Void> response = handler.handleRequestRejected(ex);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).isNull();
+        assertThat(listAppender.list)
+                .isNotEmpty()
+                .allMatch(e -> e.getLevel() == Level.DEBUG && e.getThrowableProxy() == null
+                        && !e.getFormattedMessage().contains("refused-bytes"));
     }
 
     /**

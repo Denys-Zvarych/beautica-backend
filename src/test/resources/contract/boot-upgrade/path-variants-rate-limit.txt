@@ -1,0 +1,8 @@
+POST /api/v1/book/otp/send/ -> 404 body
+POST /api/v1/book/%6Ftp/send -> 429 body
+POST /api/v1/book/otp/send;x -> 400 empty
+POST /api/v1/book//otp/send -> 400 empty
+POST /api/v1/book/otp/verify/ -> 404 body
+POST /api/v1/book/%6Ftp/verify -> 429 body
+POST /api/v1/book/otp/verify;x -> 400 empty
+POST /api/v1/book//otp/verify -> 400 empty

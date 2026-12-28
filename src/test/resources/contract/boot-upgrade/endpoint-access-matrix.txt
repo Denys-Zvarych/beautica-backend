@@ -1,0 +1,253 @@
+DELETE /api/v1/blocks/{blockId} | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=403@method INDEPENDENT_MASTER=open
+DELETE /api/v1/booking-links/master | anonymous=401 CLIENT=403@method SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=403@method INDEPENDENT_MASTER=open
+DELETE /api/v1/booking-links/salons/{salonId} | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=403@method INDEPENDENT_MASTER=403@method
+DELETE /api/v1/bookings/{bookingId}/client-note | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=403@method SALON_MASTER=open INDEPENDENT_MASTER=open
+DELETE /api/v1/bookings/{bookingId}/client-note/photos/{photoId} | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=403@method SALON_MASTER=open INDEPENDENT_MASTER=open
+DELETE /api/v1/client-reviews/{reviewId} | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+DELETE /api/v1/devices/token | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+DELETE /api/v1/favorites | anonymous=401 CLIENT=open SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=403@method INDEPENDENT_MASTER=403@method
+DELETE /api/v1/internal/catalog/categories/{name} | anonymous=401 CLIENT=401 SALON_OWNER=401 SALON_ADMIN=401 SALON_MASTER=401 INDEPENDENT_MASTER=401
+DELETE /api/v1/internal/catalog/service-types/{id} | anonymous=401 CLIENT=401 SALON_OWNER=401 SALON_ADMIN=401 SALON_MASTER=401 INDEPENDENT_MASTER=401
+DELETE /api/v1/masters/{masterId} | anonymous=401 CLIENT=403@method,owned=open SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method,owned=open INDEPENDENT_MASTER=403@method,owned=open checks[CLIENT,SALON_OWNER,SALON_ADMIN,SALON_MASTER,INDEPENDENT_MASTER]=canManageMaster(masterId)
+DELETE /api/v1/masters/{masterId}/extra-hours/{date} | anonymous=401 CLIENT=403@method,owned=open SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method,owned=open INDEPENDENT_MASTER=403@method,owned=open checks[CLIENT,SALON_OWNER,SALON_ADMIN,SALON_MASTER,INDEPENDENT_MASTER]=canManageMasterSchedule(masterId)
+DELETE /api/v1/masters/{masterId}/overrides/{date} | anonymous=401 CLIENT=403@method,owned=open SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method,owned=open INDEPENDENT_MASTER=403@method,owned=open checks[CLIENT,SALON_OWNER,SALON_ADMIN,SALON_MASTER,INDEPENDENT_MASTER]=canManageMasterSchedule(masterId)
+DELETE /api/v1/masters/{masterId}/time-blocks/{id} | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=403@method INDEPENDENT_MASTER=open
+DELETE /api/v1/masters/{masterId}/weekly-schedules/{scheduleId} | anonymous=401 CLIENT=403@method,owned=open SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method,owned=open INDEPENDENT_MASTER=403@method,owned=open checks[CLIENT,SALON_OWNER,SALON_ADMIN,SALON_MASTER,INDEPENDENT_MASTER]=canManageMasterSchedule(masterId)
+DELETE /api/v1/media/avatar | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+DELETE /api/v1/media/portfolio/{mediaId} | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=403@method SALON_MASTER=open INDEPENDENT_MASTER=open
+DELETE /api/v1/salons/{salonId} | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method SALON_MASTER=403@method INDEPENDENT_MASTER=403@method checks[SALON_OWNER]=canManageSalon(salonId)
+DELETE /api/v1/salons/{salonId}/admins/{userId} | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method SALON_MASTER=403@method INDEPENDENT_MASTER=403@method checks[SALON_OWNER]=canManageSalon(salonId),adminBelongsToSalon(userId,salonId);real=canManageSalon(salonId)
+DELETE /api/v1/salons/{salonId}/invites/{inviteId} | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method INDEPENDENT_MASTER=403@method checks[SALON_OWNER,SALON_ADMIN]=canManageSalon(salonId)
+DELETE /api/v1/salons/{salonId}/masters/{masterId} | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method SALON_MASTER=403@method INDEPENDENT_MASTER=403@method checks[SALON_OWNER]=canManageSalon(salonId),masterBelongsToSalon(masterId,salonId);real=canManageSalon(salonId)
+DELETE /api/v1/salons/{salonId}/masters/{masterId}/services/{serviceDefId} | anonymous=401 CLIENT=403@method,owned=open SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method,owned=open INDEPENDENT_MASTER=403@method,owned=open checks[CLIENT,SALON_OWNER,SALON_ADMIN,SALON_MASTER,INDEPENDENT_MASTER]=canManageSalon(salonId),masterBelongsToSalon(masterId,salonId);real=canManageSalon(salonId)
+DELETE /api/v1/salons/{salonId}/media/{slot} | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method SALON_MASTER=403@method INDEPENDENT_MASTER=403@method checks[SALON_OWNER]=isOwnerOf(salonId)
+DELETE /api/v1/salons/{salonId}/portfolio/{mediaId} | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method INDEPENDENT_MASTER=403@method checks[SALON_OWNER,SALON_ADMIN]=canManageSalon(salonId)
+DELETE /api/v1/services/{serviceDefId} | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=403@method INDEPENDENT_MASTER=open
+DELETE /api/v1/services/{serviceDefId}/photo | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=403@method INDEPENDENT_MASTER=open
+DELETE /api/v1/users/me | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/app/config | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/appointments/{appointmentId} | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/auth/invite/validate | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/blocks | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=403@method INDEPENDENT_MASTER=open
+GET /api/v1/book/cancel/{token} | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/book/s/{slug}/info | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/book/s/{slug}/masters/{masterId}/availability | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/book/s/{slug}/masters/{masterId}/bookable-days | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/book/s/{slug}/reviews | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/book/{slug}/availability | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/book/{slug}/bookable-days | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/book/{slug}/info | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/book/{slug}/reviews | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/booking-links/mine | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/bookings/me | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/bookings/me/booked-days | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/bookings/me/pending-actions/count | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=403@method SALON_MASTER=403@method INDEPENDENT_MASTER=open
+GET /api/v1/bookings/me/unclosed-count | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/bookings/salon/{salonId} | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method INDEPENDENT_MASTER=403@method checks[SALON_OWNER,SALON_ADMIN]=canManageSalon(salonId)
+GET /api/v1/bookings/salon/{salonId}/booked-days | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method INDEPENDENT_MASTER=403@method checks[SALON_OWNER,SALON_ADMIN]=canManageSalon(salonId)
+GET /api/v1/bookings/salon/{salonId}/pending-actions/count | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method INDEPENDENT_MASTER=403@method checks[SALON_OWNER,SALON_ADMIN]=canManageSalon(salonId)
+GET /api/v1/bookings/{bookingId} | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/bookings/{bookingId}/client-note | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/clients/me/passport | anonymous=401 CLIENT=open SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=403@method INDEPENDENT_MASTER=403@method
+GET /api/v1/clients/me/timeline | anonymous=401 CLIENT=open SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=403@method INDEPENDENT_MASTER=403@method
+GET /api/v1/dashboard/revenue | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=403@method SALON_MASTER=403@method INDEPENDENT_MASTER=open
+GET /api/v1/favorites/masters | anonymous=401 CLIENT=open SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=403@method INDEPENDENT_MASTER=403@method
+GET /api/v1/favorites/salons | anonymous=401 CLIENT=open SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=403@method INDEPENDENT_MASTER=403@method
+GET /api/v1/favorites/services | anonymous=401 CLIENT=open SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=403@method INDEPENDENT_MASTER=403@method
+GET /api/v1/independent-masters/me/services | anonymous=401 CLIENT=403@method SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=403@method INDEPENDENT_MASTER=open
+GET /api/v1/internal/catalog/categories | anonymous=401 CLIENT=401 SALON_OWNER=401 SALON_ADMIN=401 SALON_MASTER=401 INDEPENDENT_MASTER=401
+GET /api/v1/internal/catalog/categories/{name}/service-types | anonymous=401 CLIENT=401 SALON_OWNER=401 SALON_ADMIN=401 SALON_MASTER=401 INDEPENDENT_MASTER=401
+GET /api/v1/internal/catalog/requests | anonymous=401 CLIENT=401 SALON_OWNER=401 SALON_ADMIN=401 SALON_MASTER=401 INDEPENDENT_MASTER=401
+GET /api/v1/internal/moderation/reports | anonymous=401 CLIENT=401 SALON_OWNER=401 SALON_ADMIN=401 SALON_MASTER=401 INDEPENDENT_MASTER=401
+GET /api/v1/internal/service-categories | anonymous=401 CLIENT=401 SALON_OWNER=401 SALON_ADMIN=401 SALON_MASTER=401 INDEPENDENT_MASTER=401
+GET /api/v1/locations/cities/{cityId}/districts | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/locations/oblasts | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/locations/oblasts/{oblastId}/cities | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/masters/by-salon/{salonId} | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/masters/me | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=403@method SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/masters/me/calendar | anonymous=401 CLIENT=403@method SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/masters/me/clients | anonymous=401 CLIENT=403@method SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/masters/me/clients/guests/{bookingId} | anonymous=401 CLIENT=403@method SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/masters/me/clients/guests/{bookingId}/comments | anonymous=401 CLIENT=403@method SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/masters/me/clients/guests/{bookingId}/notes | anonymous=401 CLIENT=403@method SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/masters/me/clients/guests/{bookingId}/ratings | anonymous=401 CLIENT=403@method SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/masters/me/clients/guests/{bookingId}/visits | anonymous=401 CLIENT=403@method SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/masters/me/clients/users/{userId} | anonymous=401 CLIENT=403@method SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/masters/me/clients/users/{userId}/comments | anonymous=401 CLIENT=403@method SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/masters/me/clients/users/{userId}/notes | anonymous=401 CLIENT=403@method SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/masters/me/clients/users/{userId}/ratings | anonymous=401 CLIENT=403@method SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/masters/me/clients/users/{userId}/visits | anonymous=401 CLIENT=403@method SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/masters/{masterId} | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/masters/{masterId}/effective-schedule | anonymous=401 CLIENT=403@method,owned=open SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method,owned=open INDEPENDENT_MASTER=403@method,owned=open checks[CLIENT,SALON_OWNER,SALON_ADMIN,SALON_MASTER,INDEPENDENT_MASTER]=canReadMasterSchedule(masterId)
+GET /api/v1/masters/{masterId}/extra-hours | anonymous=401 CLIENT=403@method,owned=open SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method,owned=open INDEPENDENT_MASTER=403@method,owned=open checks[CLIENT,SALON_OWNER,SALON_ADMIN,SALON_MASTER,INDEPENDENT_MASTER]=canReadMasterSchedule(masterId)
+GET /api/v1/masters/{masterId}/overrides | anonymous=401 CLIENT=403@method,owned=open SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method,owned=open INDEPENDENT_MASTER=403@method,owned=open checks[CLIENT,SALON_OWNER,SALON_ADMIN,SALON_MASTER,INDEPENDENT_MASTER]=canReadMasterSchedule(masterId)
+GET /api/v1/masters/{masterId}/portfolio | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/masters/{masterId}/reviews | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/masters/{masterId}/reviews/summary | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/masters/{masterId}/services | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/masters/{masterId}/slots | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/masters/{masterId}/time-blocks | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/masters/{masterId}/weekly-schedules | anonymous=401 CLIENT=403@method,owned=open SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method,owned=open INDEPENDENT_MASTER=403@method,owned=open checks[CLIENT,SALON_OWNER,SALON_ADMIN,SALON_MASTER,INDEPENDENT_MASTER]=canReadMasterSchedule(masterId)
+GET /api/v1/masters/{masterId}/working-days | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/moderation/actions/{token} | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/notifications | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/notifications/unread-count | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/public/review-invites/{token} | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/reports/mine | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/reviews/me | anonymous=401 CLIENT=open SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=403@method INDEPENDENT_MASTER=403@method
+GET /api/v1/reviews/{reviewId} | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/salons/mine | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=403@method SALON_MASTER=403@method INDEPENDENT_MASTER=403@method
+GET /api/v1/salons/{salonId} | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/salons/{salonId}/clients | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method INDEPENDENT_MASTER=403@method checks[SALON_OWNER,SALON_ADMIN]=canManageSalon(salonId)
+GET /api/v1/salons/{salonId}/clients/guests/{bookingId} | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method INDEPENDENT_MASTER=403@method checks[SALON_OWNER,SALON_ADMIN]=canManageSalon(salonId)
+GET /api/v1/salons/{salonId}/clients/guests/{bookingId}/comments | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method INDEPENDENT_MASTER=403@method checks[SALON_OWNER,SALON_ADMIN]=canManageSalon(salonId)
+GET /api/v1/salons/{salonId}/clients/guests/{bookingId}/notes | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method INDEPENDENT_MASTER=403@method checks[SALON_OWNER,SALON_ADMIN]=canManageSalon(salonId)
+GET /api/v1/salons/{salonId}/clients/guests/{bookingId}/ratings | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method INDEPENDENT_MASTER=403@method checks[SALON_OWNER,SALON_ADMIN]=canManageSalon(salonId)
+GET /api/v1/salons/{salonId}/clients/guests/{bookingId}/visits | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method INDEPENDENT_MASTER=403@method checks[SALON_OWNER,SALON_ADMIN]=canManageSalon(salonId)
+GET /api/v1/salons/{salonId}/clients/users/{userId} | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method INDEPENDENT_MASTER=403@method checks[SALON_OWNER,SALON_ADMIN]=canManageSalon(salonId)
+GET /api/v1/salons/{salonId}/clients/users/{userId}/comments | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method INDEPENDENT_MASTER=403@method checks[SALON_OWNER,SALON_ADMIN]=canManageSalon(salonId)
+GET /api/v1/salons/{salonId}/clients/users/{userId}/notes | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method INDEPENDENT_MASTER=403@method checks[SALON_OWNER,SALON_ADMIN]=canManageSalon(salonId)
+GET /api/v1/salons/{salonId}/clients/users/{userId}/ratings | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method INDEPENDENT_MASTER=403@method checks[SALON_OWNER,SALON_ADMIN]=canManageSalon(salonId)
+GET /api/v1/salons/{salonId}/clients/users/{userId}/visits | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method INDEPENDENT_MASTER=403@method checks[SALON_OWNER,SALON_ADMIN]=canManageSalon(salonId)
+GET /api/v1/salons/{salonId}/invites | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method INDEPENDENT_MASTER=403@method checks[SALON_OWNER,SALON_ADMIN]=canManageSalon(salonId)
+GET /api/v1/salons/{salonId}/masters | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/salons/{salonId}/masters/effective-schedule | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method INDEPENDENT_MASTER=403@method checks[SALON_OWNER,SALON_ADMIN]=canManageSalon(salonId)
+GET /api/v1/salons/{salonId}/masters/{masterId}/services | anonymous=401 CLIENT=403@method,owned=open SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method,owned=open INDEPENDENT_MASTER=403@method,owned=open checks[CLIENT,SALON_OWNER,SALON_ADMIN,SALON_MASTER,INDEPENDENT_MASTER]=canReadSalonMasterServices(salonId,masterId)
+GET /api/v1/salons/{salonId}/portfolio | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/salons/{salonId}/reviews | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/salons/{salonId}/reviews/summary | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/salons/{salonId}/services | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/salons/{salonId}/services/{serviceDefId}/masters | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/salons/{salonId}/sibling-salons | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method INDEPENDENT_MASTER=403@method checks[SALON_OWNER,SALON_ADMIN]=canManageSalon(salonId)
+GET /api/v1/salons/{salonId}/staff | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method INDEPENDENT_MASTER=403@method checks[SALON_OWNER,SALON_ADMIN]=canManageSalon(salonId)
+GET /api/v1/search/masters | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/search/salons | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/search/suggestions | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/service-categories | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/service-categories/approved | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/service-categories/requests/review/ | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/service-categories/requests/review/{token} | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/service-types | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/service-types [categoryName] | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/service-types/suggestions/review | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/settlements | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/users/me | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/users/me/identities | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /api/v1/users/me/rating | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /error | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+GET /error produces [text/html] | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+PATCH /api/v1/appointments/{appointmentId}/services/{bookingId}/cancel | anonymous=401 CLIENT=open SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=403@method INDEPENDENT_MASTER=403@method
+PATCH /api/v1/appointments/{appointmentId}/services/{bookingId}/complete | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=403@method INDEPENDENT_MASTER=open
+PATCH /api/v1/appointments/{appointmentId}/services/{bookingId}/decline | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=403@method INDEPENDENT_MASTER=open
+PATCH /api/v1/appointments/{appointmentId}/services/{bookingId}/reschedule | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=403@method INDEPENDENT_MASTER=open
+PATCH /api/v1/bookings/{bookingId}/cancel | anonymous=401 CLIENT=open SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=403@method INDEPENDENT_MASTER=403@method
+PATCH /api/v1/bookings/{bookingId}/complete | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method INDEPENDENT_MASTER=403@method,owned=open checks[SALON_OWNER,SALON_ADMIN,INDEPENDENT_MASTER]=canCompleteBooking(bookingId)
+PATCH /api/v1/bookings/{bookingId}/decline | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method INDEPENDENT_MASTER=403@method,owned=open checks[SALON_OWNER,SALON_ADMIN,INDEPENDENT_MASTER]=canCancelBooking(bookingId)
+PATCH /api/v1/bookings/{bookingId}/reschedule | anonymous=401 CLIENT=open SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method INDEPENDENT_MASTER=403@method,owned=open checks[SALON_OWNER,SALON_ADMIN,INDEPENDENT_MASTER]=canRescheduleBooking(bookingId)
+PATCH /api/v1/independent-masters/me | anonymous=401 CLIENT=403@method SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=403@method INDEPENDENT_MASTER=open
+PATCH /api/v1/independent-masters/me/profile | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=403@method SALON_MASTER=403@method INDEPENDENT_MASTER=open
+PATCH /api/v1/internal/catalog/categories/{name} | anonymous=401 CLIENT=401 SALON_OWNER=401 SALON_ADMIN=401 SALON_MASTER=401 INDEPENDENT_MASTER=401
+PATCH /api/v1/internal/catalog/requests/{kind}/{id} | anonymous=401 CLIENT=401 SALON_OWNER=401 SALON_ADMIN=401 SALON_MASTER=401 INDEPENDENT_MASTER=401
+PATCH /api/v1/internal/catalog/service-types/{id} | anonymous=401 CLIENT=401 SALON_OWNER=401 SALON_ADMIN=401 SALON_MASTER=401 INDEPENDENT_MASTER=401
+PATCH /api/v1/masters/me/profile | anonymous=401 CLIENT=403@method SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=open INDEPENDENT_MASTER=403@method
+PATCH /api/v1/masters/{masterId}/salon | anonymous=401 CLIENT=403@method,owned=open SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method,owned=open INDEPENDENT_MASTER=403@method,owned=open checks[CLIENT,SALON_OWNER,SALON_ADMIN,SALON_MASTER,INDEPENDENT_MASTER]=canManageMaster(masterId)
+PATCH /api/v1/masters/{masterId}/working-hours | anonymous=401 CLIENT=403@method,owned=open SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method,owned=open INDEPENDENT_MASTER=403@method,owned=open checks[CLIENT,SALON_OWNER,SALON_ADMIN,SALON_MASTER,INDEPENDENT_MASTER]=canManageMasterSchedule(masterId)
+PATCH /api/v1/notifications/read-all | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+PATCH /api/v1/notifications/{id}/read | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+PATCH /api/v1/salons/{salonId} | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method INDEPENDENT_MASTER=403@method checks[SALON_OWNER,SALON_ADMIN]=canManageSalon(salonId)
+PATCH /api/v1/salons/{salonId}/admins/{userId}/salon | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method INDEPENDENT_MASTER=403@method checks[SALON_OWNER,SALON_ADMIN]=canManageSalon(salonId),adminBelongsToSalon(userId,salonId);real=canManageSalon(salonId)
+PATCH /api/v1/salons/{salonId}/masters/{masterId}/services/{serviceDefId} | anonymous=401 CLIENT=403@method,owned=open SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method,owned=open INDEPENDENT_MASTER=403@method,owned=open checks[CLIENT,SALON_OWNER,SALON_ADMIN,SALON_MASTER,INDEPENDENT_MASTER]=canManageSalon(salonId),masterBelongsToSalonForBandEdit(masterId,salonId);real=canManageSalon(salonId)
+PATCH /api/v1/services/{serviceDefId} | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=403@method INDEPENDENT_MASTER=open
+PATCH /api/v1/users/me | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/appointments | anonymous=401 CLIENT=open SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=403@method INDEPENDENT_MASTER=403@method
+POST /api/v1/auth/apple/notifications | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/auth/forgot-password | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/auth/invite | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=403@method SALON_MASTER=403@method INDEPENDENT_MASTER=403@method
+POST /api/v1/auth/invite/accept | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/auth/login | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/auth/logout | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/auth/refresh | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/auth/register | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/auth/register/independent-master | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/auth/register/phone/otp/send | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/auth/register/phone/otp/verify | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/auth/resend-verification | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/auth/reset-password | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/auth/social/apple | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/auth/social/apple/nonce | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/auth/social/google | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/auth/social/link-login | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/auth/social/register | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/auth/verify-email | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/auth/verify-password-reset-otp | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/blocks | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=403@method INDEPENDENT_MASTER=open
+POST /api/v1/book/cancel/{token} | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/book/otp/send | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/book/otp/verify | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/book/s/{slug}/masters/{masterId}/booking | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/book/telegram/link-token | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/book/telegram/status | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/book/telegram/unlink | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/book/{slug}/booking | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/booking-links/master/regenerate | anonymous=401 CLIENT=403@method SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=403@method INDEPENDENT_MASTER=open
+POST /api/v1/booking-links/salons/{salonId}/regenerate | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=403@method INDEPENDENT_MASTER=403@method
+POST /api/v1/bookings | anonymous=401 CLIENT=open SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=403@method INDEPENDENT_MASTER=403@method
+POST /api/v1/bookings/{bookingId}/client-note/photos [[multipart/form-data]] | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=403@method SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/client-reviews | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method,owned=open INDEPENDENT_MASTER=403@method,owned=open checks[SALON_OWNER,SALON_ADMIN,SALON_MASTER,INDEPENDENT_MASTER]=canReviewClient(request.bookingId)
+POST /api/v1/devices/token | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/favorites | anonymous=401 CLIENT=open SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=403@method INDEPENDENT_MASTER=403@method
+POST /api/v1/independent-masters/me/services | anonymous=401 CLIENT=403@method SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=403@method INDEPENDENT_MASTER=open
+POST /api/v1/independent-masters/me/services/bulk | anonymous=401 CLIENT=403@method SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=403@method INDEPENDENT_MASTER=open
+POST /api/v1/internal/catalog/category-icons/backfill | anonymous=401 CLIENT=401 SALON_OWNER=401 SALON_ADMIN=401 SALON_MASTER=401 INDEPENDENT_MASTER=401
+POST /api/v1/internal/catalog/requests/{kind}/{id}/approve | anonymous=401 CLIENT=401 SALON_OWNER=401 SALON_ADMIN=401 SALON_MASTER=401 INDEPENDENT_MASTER=401
+POST /api/v1/internal/catalog/requests/{kind}/{id}/reject | anonymous=401 CLIENT=401 SALON_OWNER=401 SALON_ADMIN=401 SALON_MASTER=401 INDEPENDENT_MASTER=401
+POST /api/v1/internal/guest-pii/erase | anonymous=401 CLIENT=401 SALON_OWNER=401 SALON_ADMIN=401 SALON_MASTER=401 INDEPENDENT_MASTER=401
+POST /api/v1/internal/moderation/reports/{reportId}/resolve | anonymous=401 CLIENT=401 SALON_OWNER=401 SALON_ADMIN=401 SALON_MASTER=401 INDEPENDENT_MASTER=401
+POST /api/v1/internal/service-categories | anonymous=401 CLIENT=401 SALON_OWNER=401 SALON_ADMIN=401 SALON_MASTER=401 INDEPENDENT_MASTER=401
+POST /api/v1/masters/me/clients/removals | anonymous=401 CLIENT=403@method SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/masters/me/clients/removals/restore | anonymous=401 CLIENT=403@method SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/masters/{masterId}/bookings | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method INDEPENDENT_MASTER=403@method,owned=open checks[SALON_OWNER,SALON_ADMIN,INDEPENDENT_MASTER]=canBookForMaster(masterId)
+POST /api/v1/masters/{masterId}/extra-hours/conflicts | anonymous=401 CLIENT=403@method,owned=open SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method,owned=open INDEPENDENT_MASTER=403@method,owned=open checks[CLIENT,SALON_OWNER,SALON_ADMIN,SALON_MASTER,INDEPENDENT_MASTER]=canManageMasterSchedule(masterId)
+POST /api/v1/masters/{masterId}/extra-hours/{date}/add | anonymous=401 CLIENT=403@method,owned=open SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method,owned=open INDEPENDENT_MASTER=403@method,owned=open checks[CLIENT,SALON_OWNER,SALON_ADMIN,SALON_MASTER,INDEPENDENT_MASTER]=canManageMasterSchedule(masterId)
+POST /api/v1/masters/{masterId}/overrides/conflicts | anonymous=401 CLIENT=403@method,owned=open SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method,owned=open INDEPENDENT_MASTER=403@method,owned=open checks[CLIENT,SALON_OWNER,SALON_ADMIN,SALON_MASTER,INDEPENDENT_MASTER]=canManageMasterSchedule(masterId)
+POST /api/v1/masters/{masterId}/time-blocks | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=403@method INDEPENDENT_MASTER=open
+POST /api/v1/masters/{masterId}/weekly-schedules | anonymous=401 CLIENT=403@method,owned=open SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method,owned=open INDEPENDENT_MASTER=403@method,owned=open checks[CLIENT,SALON_OWNER,SALON_ADMIN,SALON_MASTER,INDEPENDENT_MASTER]=canManageMasterSchedule(masterId)
+POST /api/v1/media/avatar [[multipart/form-data]] | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/media/portfolio [[multipart/form-data]] | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=403@method SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/moderation/actions/confirm | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/public/review-invites/{token}/opt-out | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/public/review-invites/{token}/reviews | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/reports | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/reviews | anonymous=401 CLIENT=open SALON_OWNER=403@method SALON_ADMIN=403@method SALON_MASTER=403@method INDEPENDENT_MASTER=403@method
+POST /api/v1/salons | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=403@method SALON_MASTER=403@method INDEPENDENT_MASTER=403@method
+POST /api/v1/salons/{salonId}/clients/removals | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method INDEPENDENT_MASTER=403@method checks[SALON_OWNER,SALON_ADMIN]=canManageSalon(salonId)
+POST /api/v1/salons/{salonId}/clients/removals/restore | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method INDEPENDENT_MASTER=403@method checks[SALON_OWNER,SALON_ADMIN]=canManageSalon(salonId)
+POST /api/v1/salons/{salonId}/invite | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method INDEPENDENT_MASTER=403@method checks[SALON_OWNER,SALON_ADMIN]=canManageSalon(salonId)
+POST /api/v1/salons/{salonId}/masters/{masterId}/services | anonymous=401 CLIENT=403@method,owned=open SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method,owned=open INDEPENDENT_MASTER=403@method,owned=open checks[CLIENT,SALON_OWNER,SALON_ADMIN,SALON_MASTER,INDEPENDENT_MASTER]=canManageSalon(salonId),masterBelongsToSalon(masterId,salonId);real=canManageSalon(salonId)
+POST /api/v1/salons/{salonId}/masters/{masterId}/services/bulk | anonymous=401 CLIENT=403@method,owned=open SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method,owned=open INDEPENDENT_MASTER=403@method,owned=open checks[CLIENT,SALON_OWNER,SALON_ADMIN,SALON_MASTER,INDEPENDENT_MASTER]=canManageSalon(salonId),masterBelongsToSalon(masterId,salonId);real=canManageSalon(salonId)
+POST /api/v1/salons/{salonId}/media/{slot} [[multipart/form-data]] | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method SALON_MASTER=403@method INDEPENDENT_MASTER=403@method checks[SALON_OWNER]=isOwnerOf(salonId)
+POST /api/v1/salons/{salonId}/portfolio [[multipart/form-data]] | anonymous=401 CLIENT=403@method SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method INDEPENDENT_MASTER=403@method checks[SALON_OWNER,SALON_ADMIN]=canManageSalon(salonId)
+POST /api/v1/salons/{salonId}/services | anonymous=401 CLIENT=403@method,owned=open SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method,owned=open INDEPENDENT_MASTER=403@method,owned=open checks[CLIENT,SALON_OWNER,SALON_ADMIN,SALON_MASTER,INDEPENDENT_MASTER]=canManageSalon(salonId)
+POST /api/v1/service-categories/requests | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=403@method INDEPENDENT_MASTER=open
+POST /api/v1/service-categories/requests/approve | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/service-categories/requests/reject | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/service-types/suggest | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=403@method INDEPENDENT_MASTER=open
+POST /api/v1/service-types/suggestions/approve | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/service-types/suggestions/reject | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/services/{serviceDefId}/photo [[multipart/form-data]] | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=403@method INDEPENDENT_MASTER=open
+POST /api/v1/support/contact [[multipart/form-data]] | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/telegram/webhook | anonymous=open CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/users/me/change-password/request-otp | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/users/me/email/request-code | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/users/me/email/verify | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/users/me/identities/apple | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/users/me/identities/google | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/users/me/identities/{provider}/unlink | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/users/me/phone/otp/send | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+POST /api/v1/users/me/phone/otp/verify | anonymous=401 CLIENT=open SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=open INDEPENDENT_MASTER=open
+PUT /api/v1/bookings/{bookingId}/client-note [[application/json]] | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=403@method SALON_MASTER=open INDEPENDENT_MASTER=open
+PUT /api/v1/internal/catalog/categories/{name}/icon | anonymous=401 CLIENT=401 SALON_OWNER=401 SALON_ADMIN=401 SALON_MASTER=401 INDEPENDENT_MASTER=401
+PUT /api/v1/masters/{masterId}/extra-hours/{date} | anonymous=401 CLIENT=403@method,owned=open SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method,owned=open INDEPENDENT_MASTER=403@method,owned=open checks[CLIENT,SALON_OWNER,SALON_ADMIN,SALON_MASTER,INDEPENDENT_MASTER]=canManageMasterSchedule(masterId)
+PUT /api/v1/masters/{masterId}/overrides/{date} | anonymous=401 CLIENT=403@method,owned=open SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method,owned=open INDEPENDENT_MASTER=403@method,owned=open checks[CLIENT,SALON_OWNER,SALON_ADMIN,SALON_MASTER,INDEPENDENT_MASTER]=canManageMasterSchedule(masterId)
+PUT /api/v1/masters/{masterId}/time-blocks/{id} | anonymous=401 CLIENT=403@method SALON_OWNER=open SALON_ADMIN=open SALON_MASTER=403@method INDEPENDENT_MASTER=open
+PUT /api/v1/masters/{masterId}/weekly-schedules/{scheduleId} | anonymous=401 CLIENT=403@method,owned=open SALON_OWNER=403@method,owned=open SALON_ADMIN=403@method,owned=open SALON_MASTER=403@method,owned=open INDEPENDENT_MASTER=403@method,owned=open checks[CLIENT,SALON_OWNER,SALON_ADMIN,SALON_MASTER,INDEPENDENT_MASTER]=canManageMasterSchedule(masterId)

@@ -1,19 +1,14 @@
 package com.beautica.service.service;
 
+import com.beautica.common.repository.ConnectionPoolProbe;
 import com.beautica.service.entity.OwnerType;
 import com.beautica.service.repository.ActiveDuplicateProjection;
 import com.beautica.service.repository.ServiceRepository;
-import com.zaxxer.hikari.HikariConfigMXBean;
-import com.zaxxer.hikari.HikariDataSource;
-import com.zaxxer.hikari.HikariPoolMXBean;
-import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import javax.sql.DataSource;
-import java.sql.SQLException;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -43,7 +38,7 @@ import java.util.UUID;
  * this acquisition, so the worst case is THIS request waiting up to the pool's
  * {@code connection-timeout} and then degrading to the plain 409 — one slow request, never a
  * pool-wide stall, because a loser that finds the pool saturated does not queue for it.
- * A non-Hikari {@link DataSource} (none today) skips the check.
+ * The pool check itself is {@link ConnectionPoolProbe}.
  *
  * <p><b>Internal — no authorization of its own.</b> It reads any owner's active copies by the
  * {@code ownerType}/{@code ownerId} it is handed. Callers MUST already have verified the caller's
@@ -61,11 +56,10 @@ class DuplicateServiceCopyLookup {
 
     private final ServiceRepository serviceRepository;
     private final TransactionTemplate lookupTx;
-    @Nullable
-    private final HikariDataSource hikariDataSource;
+    private final ConnectionPoolProbe poolProbe;
 
     DuplicateServiceCopyLookup(ServiceRepository serviceRepository,
-            PlatformTransactionManager transactionManager, DataSource dataSource) {
+            PlatformTransactionManager transactionManager, ConnectionPoolProbe poolProbe) {
         this.serviceRepository = serviceRepository;
         // Programmatic (not @Transactional) so the idle check runs BEFORE the REQUIRES_NEW
         // transaction acquires its connection — a proxied method would acquire first.
@@ -73,7 +67,7 @@ class DuplicateServiceCopyLookup {
         this.lookupTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.lookupTx.setReadOnly(true);
         this.lookupTx.setTimeout(LOOKUP_TIMEOUT_SECONDS);
-        this.hikariDataSource = hikariOf(dataSource);
+        this.poolProbe = poolProbe;
     }
 
     /**
@@ -83,36 +77,11 @@ class DuplicateServiceCopyLookup {
      */
     public List<ActiveDuplicateProjection> findCommittedCopies(OwnerType ownerType, UUID ownerId,
             UUID[] typeIds, Integer[] durations, String[] names) {
-        if (!canAcquireWithoutWaiting()) {
+        if (!poolProbe.canAcquireWithoutWaiting()) {
             return List.of();
         }
         List<ActiveDuplicateProjection> rows = lookupTx.execute(status ->
                 serviceRepository.findActiveDuplicateCopies(ownerType.name(), ownerId, typeIds, durations, names));
         return Objects.requireNonNullElse(rows, List.of());
-    }
-
-    private boolean canAcquireWithoutWaiting() {
-        if (hikariDataSource == null) {
-            return true;
-        }
-        HikariPoolMXBean pool = hikariDataSource.getHikariPoolMXBean();
-        // null = pool not started yet; impossible here (the caller's own transaction started it).
-        if (pool == null || pool.getIdleConnections() > 0) {
-            return true;
-        }
-        // No idle connection, but below max Hikari opens a new one instead of queueing.
-        HikariConfigMXBean config = hikariDataSource.getHikariConfigMXBean();
-        return pool.getTotalConnections() < config.getMaximumPoolSize();
-    }
-
-    @Nullable
-    private static HikariDataSource hikariOf(DataSource dataSource) {
-        try {
-            return dataSource.isWrapperFor(HikariDataSource.class)
-                    ? dataSource.unwrap(HikariDataSource.class)
-                    : null;
-        } catch (SQLException notUnwrappable) {
-            return null;
-        }
     }
 }

@@ -128,7 +128,14 @@ public record MasterSearchResult(
         @Schema(defaultValue = "false", description = "Whether the signed-in CLIENT has favourited "
                 + "this master. Always false for anonymous and non-CLIENT callers. Decorated "
                 + "per request, after the cache read.")
-        boolean isFavorite
+        boolean isFavorite,
+        /**
+         * Up to 10 newest personal portfolio photos, newest first; never {@code null}. Always empty inside the
+         * search cache — set per request, AFTER the cache read, by {@code ProviderPhotoDecorator}.
+         */
+        List<SearchCardPhoto> photos,
+        /** How many portfolio photos the master has in total; 0 inside the search cache. */
+        int photoCount
 ) {
 
     /** Additive-field constructor: the caller-agnostic shape, {@code isFavorite = false}. */
@@ -140,7 +147,7 @@ public record MasterSearchResult(
             List<String> matchedServiceNames) {
         this(masterId, firstName, lastName, cityLabel, districtLabel, avgRating, reviewCount,
                 avatarUrl, minEffectivePrice, priceMax, serviceNames, street, buildingNo,
-                locationNote, matchedServiceNames, false);
+                locationNote, matchedServiceNames, false, List.of(), 0);
     }
 
     /**
@@ -157,7 +164,7 @@ public record MasterSearchResult(
         return new MasterSearchResult(
                 masterId, firstName, lastName, cityLabel, districtLabel,
                 avgRating, reviewCount, avatarUrl, minEffectivePrice, priceMax,
-                serviceNames, null, null, null, matchedServiceNames, isFavorite
+                serviceNames, null, null, null, matchedServiceNames, isFavorite, photos, photoCount
         );
     }
 
@@ -166,7 +173,18 @@ public record MasterSearchResult(
         return new MasterSearchResult(
                 masterId, firstName, lastName, cityLabel, districtLabel,
                 avgRating, reviewCount, avatarUrl, minEffectivePrice, priceMax,
-                serviceNames, street, buildingNo, locationNote, matchedServiceNames, isFavorite
+                serviceNames, street, buildingNo, locationNote, matchedServiceNames, isFavorite,
+                photos, photoCount
+        );
+    }
+
+    /** Returns a copy carrying the freshly read work photos (post-cache only). */
+    public MasterSearchResult withPhotos(List<SearchCardPhoto> photos, int photoCount) {
+        return new MasterSearchResult(
+                masterId, firstName, lastName, cityLabel, districtLabel,
+                avgRating, reviewCount, avatarUrl, minEffectivePrice, priceMax,
+                serviceNames, street, buildingNo, locationNote, matchedServiceNames, isFavorite,
+                photos, photoCount
         );
     }
 }

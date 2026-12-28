@@ -1,0 +1,8 @@
+HTTP 304
+cache-control: max-age=0, public, s-maxage=30
+etag: W/"<hash>"
+vary: Origin | Access-Control-Request-Method | Access-Control-Request-Headers
+x-content-type-options: nosniff
+x-frame-options: DENY
+x-request-id: <request-id>
+x-xss-protection: 0

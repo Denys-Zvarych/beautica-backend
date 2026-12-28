@@ -1,0 +1,12 @@
+GET /api/v1/internal/catalog/categories/ -> 401 body
+GET /api/v1/%69nternal/catalog/categories -> 401 body
+GET /api/v1/internal/catalog/categorie%73 -> 401 body
+GET /api/v1/internal/catalog/categories;x -> 400 empty
+GET /api/v1/internal;x/catalog/categories -> 400 empty
+GET /api/v1//internal/catalog/categories -> 400 empty
+GET //api/v1/internal/catalog/categories -> 400 empty
+GET /api/v1/auth/%2e%2e/internal/catalog/categories -> 400 empty
+GET /api/v1/auth%2F..%2Finternal/catalog/categories -> 400 body
+GET /api/v1/%2569nternal/catalog/categories -> 400 empty
+GET /api/v1/auth\..\internal/catalog/categories -> 400 body
+GET /api/v1/auth/..%5Cinternal/catalog/categories -> 400 body

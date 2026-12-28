@@ -1,5 +1,6 @@
 package com.beautica.support;
 
+import com.beautica.notification.telegram.link.TelegramLinkRepository;
 import com.beautica.notification.telegram.link.TelegramLinkTokenRepository;
 import com.beautica.salon.repository.SalonRepository;
 
@@ -33,9 +34,11 @@ public final class HeldDbLock implements AutoCloseable {
             try (Connection connection = dataSource.getConnection()) {
                 connection.setAutoCommit(false);
                 try (PreparedStatement statement = connection.prepareStatement(sql)) {
-                    statement.setObject(1, parameter instanceof String[] texts
-                            ? connection.createArrayOf("text", texts)
-                            : parameter);
+                    if (parameter != null) {
+                        statement.setObject(1, parameter instanceof String[] texts
+                                ? connection.createArrayOf("text", texts)
+                                : parameter);
+                    }
                     statement.execute();
                     held.countDown();
                     release.await(LATCH_SECONDS, TimeUnit.SECONDS);
@@ -76,6 +79,34 @@ public final class HeldDbLock implements AutoCloseable {
     /** Holds a {@code FOR NO KEY UPDATE} row lock on the master (blocks its conditional slug {@code UPDATE}). */
     public static HeldDbLock masterRow(DataSource dataSource, UUID masterId) throws Exception {
         return new HeldDbLock(dataSource, "SELECT id FROM masters WHERE id = ? FOR NO KEY UPDATE", masterId);
+    }
+
+    /** Holds an {@code ACCESS EXCLUSIVE} lock on {@code client_notes}: even a plain read of the table waits. */
+    public static HeldDbLock clientNotesTable(DataSource dataSource) throws Exception {
+        return new HeldDbLock(dataSource, "LOCK TABLE client_notes IN ACCESS EXCLUSIVE MODE", null);
+    }
+
+    /** Holds a {@code FOR UPDATE} row lock on one {@code users} row. */
+    public static HeldDbLock userRow(DataSource dataSource, UUID userId) throws Exception {
+        return new HeldDbLock(dataSource, "SELECT id FROM users WHERE id = ? FOR UPDATE", userId);
+    }
+
+    /**
+     * Holds the bulk service-setup advisory lock (salt 2) — the key expression of
+     * {@code MasterServiceRepository#acquireBulkSetupLockWithTimeout}.
+     */
+    public static HeldDbLock bulkSetupLock(DataSource dataSource, UUID ownerKey) throws Exception {
+        return new HeldDbLock(dataSource,
+                "SELECT pg_advisory_xact_lock(hashtextextended(CAST(? AS text), 2))", ownerKey.toString());
+    }
+
+    /**
+     * Holds the per-phone Telegram retention advisory lock
+     * ({@code TelegramLinkRepository#acquirePhoneRetentionLock}) — same key expression and seed.
+     */
+    public static HeldDbLock telegramPhoneRetentionLock(DataSource dataSource, byte[] phoneHash) throws Exception {
+        return new HeldDbLock(dataSource, "SELECT pg_advisory_xact_lock(hashtextextended(encode(?, 'hex'), "
+                + TelegramLinkRepository.PHONE_RETENTION_LOCK_SEED + "))", phoneHash);
     }
 
     /** Holds a {@code FOR UPDATE} row lock on one {@code bookings} row (phase 408/413 SKIP LOCKED claim IT). */

@@ -1,6 +1,7 @@
 package com.beautica.contract;
 
 import com.beautica.AbstractIntegrationTest;
+import com.beautica.auth.TokensValidAfterCache;
 import com.beautica.config.TestSecurityConfig;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.DispatcherType;
@@ -25,6 +26,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
 
@@ -49,9 +51,15 @@ abstract class AbstractWireContractIT extends AbstractIntegrationTest {
 
     static final String FAILING_PATH = "/api/v1/wire-contract/failing-filter";
     static final AtomicInteger FAILING_FILTER_CALLS = new AtomicInteger();
+    static final String REFRESH_PATH = "/api/v1/auth/refresh";
+    static final String FAIL_REFRESH_HEADER = "X-Wire-Fail-Refresh";
     static final String ERROR_DETAIL_HEADER = "X-Wire-Error-Detail";
     static final String BINDING_SENTINEL = "wire-binding-sentinel";
     static final String MESSAGE_SENTINEL = "wire-message-sentinel";
+
+    /** Declared here, not in one subclass, so the baseline classes keep sharing one context. */
+    @MockitoSpyBean
+    protected TokensValidAfterCache tokensValidAfterCache;
 
     @Autowired
     protected TestRestTemplate restTemplate;
@@ -133,18 +141,25 @@ abstract class AbstractWireContractIT extends AbstractIntegrationTest {
         @Bean
         FilterRegistrationBean<Filter> failingWireFilter() {
             Filter failing = (request, response, chain) -> {
+                HttpServletRequest http = (HttpServletRequest) request;
+                // The real refresh endpoint is shared with other tests, so it fails only on request.
+                if (REFRESH_PATH.equals(http.getRequestURI()) && http.getHeader(FAIL_REFRESH_HEADER) == null) {
+                    chain.doFilter(request, response);
+                    return;
+                }
                 FAILING_FILTER_CALLS.incrementAndGet();
                 throw new IllegalStateException("wire-contract-internal-detail");
             };
             FilterRegistrationBean<Filter> registration = new FilterRegistrationBean<>(failing);
-            registration.addUrlPatterns(FAILING_PATH);
+            registration.addUrlPatterns(FAILING_PATH, REFRESH_PATH);
             registration.setOrder(org.springframework.core.Ordered.HIGHEST_PRECEDENCE + 20);
             return registration;
         }
 
         /**
          * Hands Boot's error page a failure WITH detail to disclose. Only on a direct (authenticated, after security)
-         * {@code GET /error} carrying {@link #ERROR_DETAIL_HEADER}: the ERROR dispatch of a real failure never renders.
+         * {@code GET /error} carrying {@link #ERROR_DETAIL_HEADER}: registered for REQUEST only, so the ERROR dispatch of a
+         * real failure never picks up this synthetic detail.
          */
         @Bean
         FilterRegistrationBean<Filter> errorDetailWireFilter() {

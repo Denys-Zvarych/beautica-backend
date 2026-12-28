@@ -100,7 +100,15 @@ public record SalonSearchResult(
         @Schema(defaultValue = "false", description = "Whether the signed-in CLIENT has favourited "
                 + "this salon. Always false for anonymous and non-CLIENT callers. Decorated "
                 + "per request, after the cache read.")
-        boolean isFavorite
+        boolean isFavorite,
+        /**
+         * Up to 10 newest photos of the SALON's own portfolio (never its masters'), newest first; never
+         * {@code null}. Always empty inside the search cache — set per request, AFTER the cache read, by
+         * {@code ProviderPhotoDecorator}.
+         */
+        List<SearchCardPhoto> photos,
+        /** How many portfolio photos the salon has in total; 0 inside the search cache. */
+        int photoCount
 ) {
 
     /** Additive-field constructor: the caller-agnostic shape, {@code isFavorite = false}. */
@@ -109,7 +117,7 @@ public record SalonSearchResult(
             BigDecimal priceMin, BigDecimal priceMax, List<String> serviceNames, String street,
             String buildingNo, String locationNote, List<String> matchedServiceNames) {
         this(salonId, name, cityLabel, districtLabel, avatarUrl, priceMin, priceMax, serviceNames,
-                street, buildingNo, locationNote, matchedServiceNames, false);
+                street, buildingNo, locationNote, matchedServiceNames, false, List.of(), 0);
     }
 
     /**
@@ -126,7 +134,7 @@ public record SalonSearchResult(
         return new SalonSearchResult(
                 salonId, name, cityLabel, districtLabel, avatarUrl,
                 priceMin, priceMax, serviceNames, null, null, null, matchedServiceNames,
-                isFavorite
+                isFavorite, photos, photoCount
         );
     }
 
@@ -134,7 +142,17 @@ public record SalonSearchResult(
     public SalonSearchResult withIsFavorite(boolean isFavorite) {
         return new SalonSearchResult(
                 salonId, name, cityLabel, districtLabel, avatarUrl, priceMin, priceMax,
-                serviceNames, street, buildingNo, locationNote, matchedServiceNames, isFavorite
+                serviceNames, street, buildingNo, locationNote, matchedServiceNames, isFavorite,
+                photos, photoCount
+        );
+    }
+
+    /** Returns a copy carrying the freshly read work photos (post-cache only). */
+    public SalonSearchResult withPhotos(List<SearchCardPhoto> photos, int photoCount) {
+        return new SalonSearchResult(
+                salonId, name, cityLabel, districtLabel, avatarUrl, priceMin, priceMax,
+                serviceNames, street, buildingNo, locationNote, matchedServiceNames, isFavorite,
+                photos, photoCount
         );
     }
 }

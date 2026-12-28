@@ -97,6 +97,23 @@ regexes = [
   # fingerprint-guard tests need a non-test-key lookalike, WireMock tests need a secret to assert is never logged.
   '''0x4AAAAAAA[A-Za-z0-9_-]*(fixture|test-secret|it-secret)[A-Za-z0-9_-]*''',
 
+  # ── Recorded pre-deploy JWTs (phase 704), PreDeploySessionIT ───────────
+  # Test-key values, never issued by any environment: claims name a test user on beautica.test, iat is
+  # year 2090. ACCESS / REFRESH / GUEST are signed with the test's RECORDED_KEY; the WRONG_KEY_* three with
+  # the second test key named in that class's Javadoc.
+  # PreDeploySessionIT.ACCESS: recorded access token (test-key value).
+  '''eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiI3ZjBjMWEyZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDA3MDQiLCJqdGkiOiIyMjlhY2Q4My00Yjg4LTQ4MTItOTdmZC1lNWE3ZDRhOWQxZjAiLCJlbWFpbCI6InJlY29yZGVkLTcwNEBiZWF1dGljYS50ZXN0Iiwicm9sZSI6IkNMSUVOVCIsInR5cGUiOiJhY2Nlc3MiLCJpYXQiOjM3ODcwMzQ0MDAsImV4cCI6Mzc4NzAzODAwMH0\.JapeM14i7yQ5yJD_qfK-odyShGmPnM41rBSo39LBqOc''',
+  # PreDeploySessionIT.REFRESH: recorded refresh token (test-key value).
+  '''eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiI3ZjBjMWEyZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDA3MDQiLCJqdGkiOiI4NGEwZTZlNi04YjdlLTQ4NDMtODI1ZS0yZTgxMjQ4MTcyYzEiLCJ0eXBlIjoicmVmcmVzaCIsImlhdCI6Mzc4NzAzNDQwMCwiZXhwIjozNzg3NjM5MjAwfQ\.UDBu4rO824ntWT6s1o-mQgxKpy8kISGjY3tS_SIBcHU''',
+  # PreDeploySessionIT.GUEST: recorded guest token (test-key value).
+  '''eyJhbGciOiJIUzI1NiJ9\.eyJqdGkiOiI2NWI5MTFmZC0xNDk3LTQxMDctODMyYS0zOGM3NzQ3ZjMyNDYiLCJzdWIiOiIrMzgwNTAwMDAwNzA0IiwidHlwZSI6IkdVRVNUIiwiaWF0IjozNzg3MDM0NDAwLCJleHAiOjM3ODcwMzYyMDB9\.75fw6Iqf-Ps5X2drbRJHmbZREALq7_ZAlIHejSsXFUc''',
+  # PreDeploySessionIT.WRONG_KEY_ACCESS: recorded access token, wrong key (test-key value).
+  '''eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiI3ZjBjMWEyZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDA3MDQiLCJqdGkiOiI1MGZkYjY1NS02YjdkLTQyZjQtYjQwOS1iNmUyMTVhZDYyZmUiLCJlbWFpbCI6InJlY29yZGVkLTcwNEBiZWF1dGljYS50ZXN0Iiwicm9sZSI6IkNMSUVOVCIsInR5cGUiOiJhY2Nlc3MiLCJpYXQiOjM3ODcwMzQ0MDAsImV4cCI6Mzc4NzAzODAwMH0\.I7SpzCLktB-IKoCgxKavNhxP0fTWVROlvI7LitxtcwM''',
+  # PreDeploySessionIT.WRONG_KEY_REFRESH: recorded refresh token, wrong key (test-key value).
+  '''eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiI3ZjBjMWEyZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDA3MDQiLCJqdGkiOiJhNGU4YjkyOC05ZWI1LTQ4ODgtYTg1Ny05YmQ5YmY4YzcwNjciLCJ0eXBlIjoicmVmcmVzaCIsImlhdCI6Mzc4NzAzNDQwMCwiZXhwIjozNzg3NjM5MjAwfQ\.294sBP9G79Z79mRs3qsgVFN020a4aQnpgC6nwn6-4mg''',
+  # PreDeploySessionIT.WRONG_KEY_GUEST: recorded guest token, wrong key (test-key value).
+  '''eyJhbGciOiJIUzI1NiJ9\.eyJqdGkiOiJlYTE2OTBlYi0yN2U5LTQ0NTYtODY2MS1iZDJkYThmNjQwY2UiLCJzdWIiOiIrMzgwNTAwMDAwNzA0IiwidHlwZSI6IkdVRVNUIiwiaWF0IjozNzg3MDM0NDAwLCJleHAiOjM3ODcwMzYyMDB9\.v5731gDUj0UFPxF3XVAjRx_6yaRK74sD5BxJqOVKzkI''',
+
   # ── Retired local-dev values, still present in `dev` history ───────────
   # All three lived in application-local.yml, loaded ONLY under the `local`
   # Spring profile against localhost Docker Postgres. Production (Railway)

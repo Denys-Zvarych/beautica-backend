@@ -2,21 +2,31 @@ package com.beautica.contract;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 
+import java.io.IOException;
+import java.net.Socket;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.Map;
 import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 
 /**
  * Phase 702 — a real server with the error settings of {@code application-prod.yml} discloses nothing.
  *
- * <p>Recorded as is: {@code /error} is not {@code permitAll}, so the ERROR dispatch of an anonymous request is itself
- * refused and both cases answer an empty 401. Only an authenticated {@code GET /error} renders Boot's error body.
+ * <p>Phase 750: the ERROR dispatch is {@code permitAll}, so a failure in a filter answers 500 with Boot's error body.
+ * A direct {@code GET /error} and an unknown path still need a login.
  */
 @DisplayName("Phase 702 — the production error page shows no message, stack trace or binding errors")
 class ProdErrorPageIT extends AbstractWireContractIT {
@@ -43,6 +53,87 @@ class ProdErrorPageIT extends AbstractWireContractIT {
         assertThat(FAILING_FILTER_CALLS.get()).as("the failing filter ran").isGreaterThan(callsBefore);
         assertDisclosesNothing(response);
         assertWire("prod-error-failing-filter", response, BOOT_ERROR_BODY);
+    }
+
+    @Test
+    @DisplayName("should answer 500 when the token validity lookup fails inside the JWT filter")
+    void should_answer500_when_tokenValidityLookupFails() throws Exception {
+        WireSeed seed = seed();
+        seed.client(WireSeed.CLIENT_EMAIL);
+        String token = seed.token(WireSeed.CLIENT_EMAIL);
+        doThrow(new DataAccessResourceFailureException("wire-contract-internal-detail"))
+                .when(tokensValidAfterCache).get(any());
+
+        ResponseEntity<byte[]> response = get("/api/v1/users/me", token);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(500);
+        assertDisclosesNothing(response);
+        assertSecurityHeaders(response);
+    }
+
+    @Test
+    @DisplayName("should keep the security headers when a request without a token is refused")
+    void should_keepSecurityHeaders_when_requestHasNoToken() {
+        ResponseEntity<byte[]> response = get("/api/v1/users/me", null);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(401);
+        assertSecurityHeaders(response);
+    }
+
+    @Test
+    @DisplayName("should answer 500 when a filter fails on the public token refresh")
+    void should_answer500_when_aFilterFailsOnRefresh() {
+        HttpHeaders headers = json();
+        headers.set(FAIL_REFRESH_HEADER, "1");
+
+        ResponseEntity<byte[]> response = call(HttpMethod.POST, REFRESH_PATH, headers, "{}");
+
+        assertThat(response.getStatusCode().value()).isEqualTo(500);
+        assertDisclosesNothing(response);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/v1/users/me;x", "/api/v1//users/me"})
+    @DisplayName("should answer an empty 400 when the firewall refuses the path")
+    void should_answerEmpty400_when_firewallRefusesThePath(String path) {
+        ResponseEntity<byte[]> response = get(path, null);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(400);
+        assertThat(response.getBody()).isNullOrEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "POST /api/v1/auth/login        | X-Wire-Probe | {}",
+            "GET /api/v1/service-categories | Accept       | ''"})
+    @DisplayName("should answer an empty 400 when the firewall refuses a header value inside Spring MVC")
+    void should_answerEmpty400_when_headerValueIsRefusedInsideMvc(String requestLine, String header, String body)
+            throws IOException {
+        String response = rawExchange(requestLine, header + ": \u0080", body);
+
+        assertThat(response).startsWith("HTTP/1.1 400");
+        assertThat(response.substring(response.indexOf("\r\n\r\n") + 4)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("should answer an empty 406 when Accept lists too many types to negotiate")
+    void should_answerEmpty406_when_acceptListsTooManyTypes() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set(HttpHeaders.ACCEPT, String.join(",", Collections.nCopies(26, "*/*")));
+
+        ResponseEntity<byte[]> response = call(HttpMethod.GET, "/api/v1/service-categories", headers, null);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(406);
+        assertThat(response.getBody()).isNullOrEmpty();
+    }
+
+    @Test
+    @DisplayName("should answer an empty 401 when /error is asked for without a login")
+    void should_answerEmpty401_when_errorEndpointIsAskedWithoutLogin() {
+        ResponseEntity<byte[]> response = get("/error", null);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(401);
+        assertThat(response.getBody()).isNullOrEmpty();
     }
 
     @Test
@@ -75,10 +166,33 @@ class ProdErrorPageIT extends AbstractWireContractIT {
         assertWire("prod-error-binding-failure", response, BOOT_ERROR_BODY);
     }
 
+    /**
+     * A raw socket, because HTTP clients refuse or re-encode a non-ASCII header byte. ISO-8859-1 writes
+     * {@code U+0080} as the single byte {@code 0x80}.
+     */
+    private String rawExchange(String requestLine, String header, String body) throws IOException {
+        URI root = URI.create(restTemplate.getRootUri());
+        String request = requestLine + " HTTP/1.1\r\nHost: " + root.getHost() + "\r\nConnection: close\r\n"
+                + "Content-Type: application/json\r\nContent-Length: " + body.length() + "\r\n"
+                + header + "\r\n\r\n" + body;
+        try (Socket socket = new Socket(root.getHost(), root.getPort())) {
+            socket.setSoTimeout(10_000);
+            socket.getOutputStream().write(request.getBytes(StandardCharsets.ISO_8859_1));
+            socket.getOutputStream().flush();
+            return new String(socket.getInputStream().readAllBytes(), StandardCharsets.ISO_8859_1);
+        }
+    }
+
+    private static void assertSecurityHeaders(ResponseEntity<byte[]> response) {
+        assertThat(response.getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
+        assertThat(response.getHeaders().getCacheControl()).contains("no-store");
+    }
+
     private static void assertDisclosesNothing(ResponseEntity<byte[]> response) {
         String body = response.getBody() == null ? "" : new String(response.getBody(), StandardCharsets.UTF_8);
         assertThat(response.getStatusCode().isError()).as("status %s", response.getStatusCode()).isTrue();
         assertThat(body).doesNotContain("\"message\"", "\"trace\"", "\"errors\"", "\"exception\"",
-                "wire-contract-internal-detail", "IllegalStateException", "com.beautica");
+                "wire-contract-internal-detail", "IllegalStateException", "DataAccessResourceFailureException",
+                "com.beautica");
     }
 }
