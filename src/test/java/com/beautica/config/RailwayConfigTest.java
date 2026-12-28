@@ -159,6 +159,15 @@ class RailwayConfigTest {
     }
 
     @Test
+    void should_allow256mMetaspace_when_runtimeEntrypointParsed() throws Exception {
+        List<String> runtime = dockerStages().get("runtime");
+
+        List<String> entrypoint = instructions(runtime, "ENTRYPOINT");
+
+        assertThat(entrypoint).singleElement().asString().contains("-XX:MaxMetaspaceSize=256m");
+    }
+
+    @Test
     @DisplayName("RAILWAY_DEPLOYMENT_DRAINING_SECONDS covers 2x lifecycle phase (executor stop + web) + every executor grace + margin")
     void should_coverShutdownBudget_when_drainingSecondsCompared() throws Exception {
         int draining = RailwayDeploySettings.DRAINING_SECONDS;
