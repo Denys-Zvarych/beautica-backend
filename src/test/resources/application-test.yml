@@ -49,7 +49,7 @@ app:
   mail:
     transport: smtp
   rate-limit:
-    # ITs reach the app from 127.0.0.1 and isolate their per-IP buckets with a random X-Forwarded-For per request.
+    # ITs reach the app from 127.0.0.1 and isolate their per-IP buckets with a random X-Real-IP per request.
     trust-forwarded-headers: true
     register-capacity: 100000
     login-capacity: 100000

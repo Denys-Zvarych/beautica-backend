@@ -818,482 +818,77 @@ class AuthRateLimitFilterTest {
 
     // ==========================================================================
     @Nested
-    @DisplayName("IP resolution — rightmost X-Forwarded-For")
+    @DisplayName("IP resolution — X-Real-IP, the socket address changing on every request")
     class IpResolution {
 
-        private static final String CLIENT_IP    = "5.6.7.8";
-        private static final String DIFFERENT_IP    = "99.99.99.99";
+        private static final String CLIENT_IP = "5.6.7.8";
+        private static final String OTHER_CLIENT_IP = "99.99.99.99";
 
-        @Test
-        @DisplayName("falls back to getRemoteAddr when X-Forwarded-For is absent")
-        void should_useRemoteAddr_when_xForwardedForAbsent() throws Exception {
-            log.debug("Arrange: no XFF header — filter must fall back to getRemoteAddr");
-            when(loginBuckets.get(REMOTE_ADDR)).thenReturn(bucket);
-            when(bucket.tryConsumeAndReturnRemaining(1)).thenReturn(ALLOW);
+        private final AuthRateLimitFilter subject = realFilter(2, 1_000_000, true);
+        private int hop;
 
-            var request  = postRequest("/api/v1/auth/login");
-            var response = new MockHttpServletResponse();
-            var chain    = new MockFilterChain();
-
-            log.debug("Act: doFilterInternal without XFF header");
-            doFilter(request, response, chain);
-
-            verify(loginBuckets).get(REMOTE_ADDR);
-            assertThat(chain.getRequest())
-                    .as("chain must be forwarded when remoteAddr bucket allows the request")
-                    .isNotNull();
-        }
-
-        @Test
-        @DisplayName("keys on rightmost XFF entry — rotating the leftmost (client-supplied) entry cannot bypass the limiter")
-        void should_return429_when_xForwardedForRotatesLeftEntryButRightmostIsTheSame() throws Exception {
-            // Railway appends the real client IP as the rightmost XFF entry.
-            // An attacker trying to bypass rate limiting by cycling spoofed leftmost entries
-            // cannot get a fresh bucket because the filter always keys on the rightmost (proxy-set) IP.
-            log.debug("Arrange: bucket keyed on rightmost XFF entry {}", CLIENT_IP);
-            when(loginBuckets.get(CLIENT_IP)).thenReturn(bucket);
-            when(bucket.tryConsumeAndReturnRemaining(1))
-                    .thenReturn(ALLOW)
-                    .thenReturn(ALLOW)
-                    .thenReturn(ALLOW)
-                    .thenReturn(ALLOW)
-                    .thenReturn(DENY);
-
-            String[] rotatingLeftEntries = {
-                "fake1", "fake2", "fake3", "fake4", "fake5"
-            };
-
-            MockHttpServletResponse lastResponse = null;
-            MockFilterChain lastChain = null;
-
-            log.debug("Act: send 5 requests each with a different leftmost (spoofed) XFF entry but the same rightmost ({})", CLIENT_IP);
-            for (String leftIp : rotatingLeftEntries) {
-                var request  = postRequest("/api/v1/auth/login");
-                request.addHeader("X-Forwarded-For", leftIp + ", " + CLIENT_IP);
-                lastResponse = new MockHttpServletResponse();
-                lastChain    = new MockFilterChain();
-
-                doFilter(request, lastResponse, lastChain);
+        /** A login whose socket address is new every time, so only a header can join two requests. */
+        private MockHttpServletResponse login(String realIp, String forwardedFor, String cfConnectingIp)
+                throws Exception {
+            var request = postRequest("/api/v1/auth/login");
+            request.setRemoteAddr("100.64.0." + (++hop));
+            if (realIp != null) {
+                request.addHeader("X-Real-IP", realIp);
             }
-
-            assertThat(lastResponse.getStatus())
-                    .as("5th request must be 429 — rightmost XFF entry is always used as the bucket key")
-                    .isEqualTo(429);
-            assertThat(lastChain.getRequest())
-                    .as("filter chain must not be forwarded on the throttled request")
-                    .isNull();
-            verify(loginBuckets, times(5)).get(CLIENT_IP);
-        }
-
-        @Test
-        @DisplayName("same rightmost XFF from requests with different spoofed leftmost entries is still rate-limited on the same bucket")
-        void should_return429_when_sameRightmostXffUsedAcrossDifferentSpoofedLeftEntries() throws Exception {
-            log.debug("Arrange: second request uses a different leftmost (spoofed) XFF entry but identical rightmost ({})", CLIENT_IP);
-            when(loginBuckets.get(CLIENT_IP)).thenReturn(bucket);
-            // First request exhausts the bucket; second request is denied.
-            when(bucket.tryConsumeAndReturnRemaining(1)).thenReturn(ALLOW).thenReturn(DENY);
-
-            var firstRequest = postRequest("/api/v1/auth/login");
-            firstRequest.addHeader("X-Forwarded-For", "spoofed1, " + CLIENT_IP);
-            doFilter(firstRequest, new MockHttpServletResponse(), new MockFilterChain());
-
-            var secondRequest  = postRequest("/api/v1/auth/login");
-            secondRequest.addHeader("X-Forwarded-For", "spoofed2, " + CLIENT_IP);
-            var secondResponse = new MockHttpServletResponse();
-            var secondChain    = new MockFilterChain();
-
-            log.debug("Act: second request with different leftmost (spoofed) but same rightmost XFF");
-            doFilter(secondRequest, secondResponse, secondChain);
-
-            assertThat(secondResponse.getStatus())
-                    .as("must be 429 — both requests share the same rightmost XFF, so the same bucket is used")
-                    .isEqualTo(429);
-            assertThat(secondChain.getRequest())
-                    .as("filter chain must not be forwarded on the throttled request")
-                    .isNull();
-            verify(loginBuckets, times(2)).get(CLIENT_IP);
-        }
-
-        @Test
-        @DisplayName("different rightmost XFF entry uses a different bucket and is not rate-limited")
-        void should_passThrough_when_rightmostXffIsDifferent() throws Exception {
-            log.debug("Arrange: a fresh bucket for a different rightmost XFF IP ({})", DIFFERENT_IP);
-            Bucket differentBucket = org.mockito.Mockito.mock(Bucket.class);
-            when(loginBuckets.get(DIFFERENT_IP)).thenReturn(differentBucket);
-            when(differentBucket.tryConsumeAndReturnRemaining(1)).thenReturn(ALLOW);
-
-            var request  = postRequest("/api/v1/auth/login");
-            request.addHeader("X-Forwarded-For", "1.2.3.4, " + DIFFERENT_IP);
-            var response = new MockHttpServletResponse();
-            var chain    = new MockFilterChain();
-
-            log.debug("Act: request with different rightmost XFF entry — should not be rate-limited");
-            doFilter(request, response, chain);
-
-            assertThat(response.getStatus())
-                    .as("must be 200 — different rightmost XFF entry maps to a fresh bucket")
-                    .isEqualTo(200);
-            assertThat(chain.getRequest())
-                    .as("filter chain must be forwarded when the bucket allows the request")
-                    .isNotNull();
-            verify(loginBuckets).get(DIFFERENT_IP);
-        }
-
-        @Test
-        @DisplayName("skips trailing whitespace-only XFF segment and keys on the next non-blank rightmost entry")
-        void should_fallBackToRemoteAddr_when_xffTrailingSegmentIsWhitespaceOnly() throws Exception {
-            // XFF: "5.6.7.8,   " — trailing segment is whitespace only.
-            // Scanning right-to-left, the blank trailing segment is skipped and "5.6.7.8"
-            // is the first non-blank rightmost entry, so the bucket is keyed on that value.
-            // REMOTE_ADDR is used only when ALL segments are blank.
-            log.debug("Arrange: XFF has trailing whitespace-only segment; first non-blank from right is {}", CLIENT_IP);
-            when(loginBuckets.get(CLIENT_IP)).thenReturn(bucket);
-            when(bucket.tryConsumeAndReturnRemaining(1))
-                    .thenReturn(ALLOW)
-                    .thenReturn(ALLOW)
-                    .thenReturn(ALLOW)
-                    .thenReturn(ALLOW)
-                    .thenReturn(ALLOW)
-                    .thenReturn(DENY);
-
-            // Exhaust the bucket using requests with the whitespace-trailing header.
-            for (int i = 0; i < 5; i++) {
-                var req = postRequest("/api/v1/auth/login");
-                req.addHeader("X-Forwarded-For", CLIENT_IP + ",   ");
-                doFilter(req, new MockHttpServletResponse(), new MockFilterChain());
+            if (forwardedFor != null) {
+                request.addHeader("X-Forwarded-For", forwardedFor);
             }
-
-            // A clean request from the same REMOTE_ADDR but without XFF must also be
-            // rate-limited because it falls back to REMOTE_ADDR, which is a different key
-            // from CLIENT_IP — so it gets its own fresh bucket (not yet exhausted).
-            // The important invariant we assert here is: with the trailing-whitespace header
-            // the bucket key is CLIENT_IP, not an empty string and not REMOTE_ADDR.
-            var throttledRequest  = postRequest("/api/v1/auth/login");
-            throttledRequest.addHeader("X-Forwarded-For", CLIENT_IP + ",   ");
-            var throttledResponse = new MockHttpServletResponse();
-            var throttledChain    = new MockFilterChain();
-
-            log.debug("Act: 6th request with whitespace-trailing XFF — bucket keyed on {} must be exhausted", CLIENT_IP);
-            doFilter(throttledRequest, throttledResponse, throttledChain);
-
-            assertThat(throttledResponse.getStatus())
-                    .as("6th request must be 429 — bucket keyed on leftmost non-blank XFF entry (CLIENT_IP) is exhausted")
-                    .isEqualTo(429);
-            assertThat(throttledChain.getRequest())
-                    .as("filter chain must not be forwarded when the bucket is exhausted")
-                    .isNull();
-
-            // A request with a genuinely different remote addr is NOT rate-limited.
-            Bucket freshBucket = org.mockito.Mockito.mock(Bucket.class);
-            when(loginBuckets.get(DIFFERENT_IP)).thenReturn(freshBucket);
-            when(freshBucket.tryConsumeAndReturnRemaining(1)).thenReturn(ALLOW);
-
-            var differentRequest = new MockHttpServletRequest("POST", "/api/v1/auth/login");
-            differentRequest.setRemoteAddr(DIFFERENT_IP);
-            differentRequest.addHeader("X-Forwarded-For", DIFFERENT_IP + ",   ");
-            var differentResponse = new MockHttpServletResponse();
-            var differentChain    = new MockFilterChain();
-
-            doFilter(differentRequest, differentResponse, differentChain);
-
-            assertThat(differentResponse.getStatus())
-                    .as("request from a different IP must not be rate-limited — it has its own fresh bucket")
-                    .isEqualTo(200);
-            verify(loginBuckets, times(6)).get(CLIENT_IP);
-            verify(loginBuckets).get(DIFFERENT_IP);
-        }
-
-        @Test
-        @DisplayName("falls back to getRemoteAddr when X-Forwarded-For header value is empty")
-        void should_fallBackToRemoteAddr_when_xffHeaderIsEmpty() throws Exception {
-            log.debug("Arrange: XFF header present but value is empty string; must fall back to REMOTE_ADDR ({})", REMOTE_ADDR);
-            when(loginBuckets.get(REMOTE_ADDR)).thenReturn(bucket);
-            when(bucket.tryConsumeAndReturnRemaining(1)).thenReturn(ALLOW);
-
-            var request = postRequest("/api/v1/auth/login");
-            request.addHeader("X-Forwarded-For", "");
-            var response = new MockHttpServletResponse();
-            var chain    = new MockFilterChain();
-
-            log.debug("Act: doFilterInternal with empty XFF header value");
-            doFilter(request, response, chain);
-
-            assertThat(response.getStatus())
-                    .as("must be 200 — bucket keyed on REMOTE_ADDR was not exhausted")
-                    .isEqualTo(200);
-            assertThat(chain.getRequest())
-                    .as("filter chain must be forwarded when the bucket allows the request")
-                    .isNotNull();
-            verify(loginBuckets).get(REMOTE_ADDR);
-        }
-
-        @Test
-        @DisplayName("keys on the single XFF entry when the header has no comma")
-        void should_useXffEntry_when_xffContainsSingleEntry() throws Exception {
-            log.debug("Arrange: XFF header with single entry {} — no comma", CLIENT_IP);
-            when(loginBuckets.get(CLIENT_IP)).thenReturn(bucket);
-            when(bucket.tryConsumeAndReturnRemaining(1))
-                    .thenReturn(ALLOW)
-                    .thenReturn(ALLOW)
-                    .thenReturn(DENY);
-
-            // Two requests from the same single-entry XFF share the same bucket.
-            var first = postRequest("/api/v1/auth/login");
-            first.addHeader("X-Forwarded-For", CLIENT_IP);
-            doFilter(first, new MockHttpServletResponse(), new MockFilterChain());
-
-            var second  = postRequest("/api/v1/auth/login");
-            second.addHeader("X-Forwarded-For", CLIENT_IP);
-            var secondResponse = new MockHttpServletResponse();
-            var secondChain    = new MockFilterChain();
-
-            log.debug("Act: third request with single-entry XFF — bucket must be exhausted");
-            var third  = postRequest("/api/v1/auth/login");
-            third.addHeader("X-Forwarded-For", CLIENT_IP);
-            var thirdResponse = new MockHttpServletResponse();
-            var thirdChain    = new MockFilterChain();
-            doFilter(second, secondResponse, secondChain);
-            doFilter(third, thirdResponse, thirdChain);
-
-            assertThat(thirdResponse.getStatus())
-                    .as("third request must be 429 — single-entry XFF bucket is exhausted")
-                    .isEqualTo(429);
-            assertThat(thirdChain.getRequest())
-                    .as("filter chain must not be forwarded on the throttled request")
-                    .isNull();
-
-            // A different single-entry XFF maps to a different (fresh) bucket.
-            Bucket freshBucket = org.mockito.Mockito.mock(Bucket.class);
-            when(loginBuckets.get(DIFFERENT_IP)).thenReturn(freshBucket);
-            when(freshBucket.tryConsumeAndReturnRemaining(1)).thenReturn(ALLOW);
-
-            var differentRequest = postRequest("/api/v1/auth/login");
-            differentRequest.addHeader("X-Forwarded-For", DIFFERENT_IP);
-            var differentResponse = new MockHttpServletResponse();
-            var differentChain    = new MockFilterChain();
-            doFilter(differentRequest, differentResponse, differentChain);
-
-            assertThat(differentResponse.getStatus())
-                    .as("request from a different single-entry XFF must not be rate-limited")
-                    .isEqualTo(200);
-            verify(loginBuckets, times(3)).get(CLIENT_IP);
-            verify(loginBuckets).get(DIFFERENT_IP);
-        }
-
-        @Test
-        @DisplayName("keys on rightmost XFF entry — IPv6 address in leftmost position is not used as bucket key")
-        void should_useRightmostEntry_when_xffContainsIPv6AddressOnLeft() throws Exception {
-            String ipv6 = "::1";
-            String realClientIp = "1.2.3.4";
-            log.debug("Arrange: XFF = '{}, {}' — rightmost entry is the real client IP", ipv6, realClientIp);
-            when(loginBuckets.get(realClientIp)).thenReturn(bucket);
-            when(bucket.tryConsumeAndReturnRemaining(1)).thenReturn(ALLOW);
-
-            var request = postRequest("/api/v1/auth/login");
-            request.addHeader("X-Forwarded-For", ipv6 + ", " + realClientIp);
-            var response = new MockHttpServletResponse();
-            var chain    = new MockFilterChain();
-
-            log.debug("Act: doFilterInternal with rightmost XFF entry as real client IP");
-            doFilter(request, response, chain);
-
-            assertThat(response.getStatus())
-                    .as("must be 200 — bucket keyed on rightmost XFF entry was not exhausted")
-                    .isEqualTo(200);
-            assertThat(chain.getRequest())
-                    .as("filter chain must be forwarded when the bucket allows the request")
-                    .isNotNull();
-            verify(loginBuckets).get(realClientIp);
-        }
-
-        @Test
-        @DisplayName("uses XFF value when rightmost XFF entry is a valid 45-character IP literal (boundary: accepted, not replaced by REMOTE_ADDR)")
-        void should_useXffValue_when_xffEntryIsExactly45Chars() throws Exception {
-            // 45 chars is the guard boundary: length > 45 triggers fallback, so a valid exactly-45 literal
-            // must be accepted and NOT replaced by REMOTE_ADDR. The key is its canonical form.
-            String exactly45Chars = "2001:0db8:0000:0000:0000:0000:192.168.100.228";
-            // AUTH-D27 (e): the login bucket keys an IPv6 client on its /64 — the canonical address's prefix.
-            String canonical = "2001:db8:0:0:0:0:0:0/64";
-            log.debug("Arrange: XFF rightmost entry is exactly {} chars — must be used as bucket key, not REMOTE_ADDR",
-                    exactly45Chars.length());
-            when(loginBuckets.get(canonical)).thenReturn(bucket);
-            when(bucket.tryConsumeAndReturnRemaining(1)).thenReturn(ALLOW);
-
-            var request = postRequest("/api/v1/auth/login");
-            request.addHeader("X-Forwarded-For", exactly45Chars);
-            var response = new MockHttpServletResponse();
-            var chain    = new MockFilterChain();
-
-            log.debug("Act: doFilterInternal with exactly-45-char XFF entry — guard must accept it");
-            doFilter(request, response, chain);
-
-            assertThat(response.getStatus())
-                    .as("must be 200 — bucket keyed on the 45-char XFF value was not exhausted")
-                    .isEqualTo(200);
-            assertThat(chain.getRequest())
-                    .as("filter chain must be forwarded — 45-char XFF entry is within the accepted length")
-                    .isNotNull();
-            // Bucket must be keyed on the XFF value, NOT on REMOTE_ADDR (10.0.0.1)
-            verify(loginBuckets).get(canonical);
-            verify(loginBuckets, never()).get(REMOTE_ADDR);
-        }
-
-        @Test
-        @DisplayName("falls back to getRemoteAddr when rightmost XFF entry exceeds 45 characters (max IPv6 length)")
-        void should_fallBackToRemoteAddr_when_xffEntryExceedsMaxIpLength() throws Exception {
-            String oversizedIp = "a".repeat(46);
-            log.debug("Arrange: XFF rightmost entry is {} chars (> 45 max) — must fall back to REMOTE_ADDR ({})",
-                    oversizedIp.length(), REMOTE_ADDR);
-            when(loginBuckets.get(REMOTE_ADDR)).thenReturn(bucket);
-            when(bucket.tryConsumeAndReturnRemaining(1)).thenReturn(ALLOW);
-
-            var request = postRequest("/api/v1/auth/login");
-            request.addHeader("X-Forwarded-For", oversizedIp);
-            var response = new MockHttpServletResponse();
-            var chain    = new MockFilterChain();
-
-            log.debug("Act: doFilterInternal with oversized XFF entry — guard must reject it and fall back to REMOTE_ADDR");
-            doFilter(request, response, chain);
-
-            assertThat(response.getStatus())
-                    .as("must be 200 — bucket keyed on REMOTE_ADDR was not exhausted")
-                    .isEqualTo(200);
-            assertThat(chain.getRequest())
-                    .as("filter chain must be forwarded when the REMOTE_ADDR bucket allows the request")
-                    .isNotNull();
-            verify(loginBuckets).get(REMOTE_ADDR);
-        }
-
-        @Test
-        @DisplayName("two distinct remote addresses use independent buckets and both succeed")
-        void should_useIndependentBuckets_when_twoDistinctRemoteAddresses() throws Exception {
-            String firstIp  = "11.11.11.11";
-            String secondIp = "22.22.22.22";
-            log.debug("Arrange: two independent buckets for {} and {}", firstIp, secondIp);
-
-            Bucket firstBucket  = org.mockito.Mockito.mock(Bucket.class);
-            Bucket secondBucket = org.mockito.Mockito.mock(Bucket.class);
-            when(loginBuckets.get(firstIp)).thenReturn(firstBucket);
-            when(loginBuckets.get(secondIp)).thenReturn(secondBucket);
-            when(firstBucket.tryConsumeAndReturnRemaining(1)).thenReturn(ALLOW);
-            when(secondBucket.tryConsumeAndReturnRemaining(1)).thenReturn(ALLOW);
-
-            var firstRequest = new MockHttpServletRequest("POST", "/api/v1/auth/login");
-            firstRequest.setRemoteAddr(firstIp);
-            var firstResponse = new MockHttpServletResponse();
-            var firstChain    = new MockFilterChain();
-
-            var secondRequest = new MockHttpServletRequest("POST", "/api/v1/auth/login");
-            secondRequest.setRemoteAddr(secondIp);
-            var secondResponse = new MockHttpServletResponse();
-            var secondChain    = new MockFilterChain();
-
-            log.debug("Act: doFilterInternal for two requests from distinct IPs");
-            doFilter(firstRequest, firstResponse, firstChain);
-            doFilter(secondRequest, secondResponse, secondChain);
-
-            assertThat(firstResponse.getStatus())
-                    .as("first IP must receive 200 — its bucket was not exhausted")
-                    .isEqualTo(200);
-            assertThat(secondResponse.getStatus())
-                    .as("second IP must receive 200 — it has its own independent bucket")
-                    .isEqualTo(200);
-            verify(loginBuckets).get(firstIp);
-            verify(loginBuckets).get(secondIp);
-        }
-
-        @Test
-        @DisplayName("returns 429 when XFF refresh endpoint is throttled based on rightmost XFF entry")
-        void should_return429_when_xffRefreshEndpointThrottled() throws Exception {
-            // rightmost entry is CLIENT_IP (appended by Railway's proxy)
-            log.debug("Arrange: refresh bucket keyed on rightmost XFF entry {} is exhausted", CLIENT_IP);
-            when(refreshBuckets.get(CLIENT_IP)).thenReturn(bucket);
-            when(bucket.tryConsumeAndReturnRemaining(1)).thenReturn(DENY);
-
-            var request = postRequest("/api/v1/auth/refresh");
-            request.addHeader("X-Forwarded-For", "spoofed-ip, " + CLIENT_IP);
-            var response = new MockHttpServletResponse();
-            var chain    = new MockFilterChain();
-
-            log.debug("Act: doFilterInternal for POST /auth/refresh with exhausted XFF-keyed refresh bucket");
-            doFilter(request, response, chain);
-
-            assertThat(response.getStatus())
-                    .as("must be 429 — refresh bucket keyed on rightmost XFF entry is exhausted")
-                    .isEqualTo(429);
-            assertThat(response.getHeader("Retry-After")).isEqualTo("60");
-            assertThat(chain.getRequest())
-                    .as("filter chain must not be forwarded when the refresh bucket is exhausted")
-                    .isNull();
-            verify(refreshBuckets).get(CLIENT_IP);
-            verifyNoInteractions(loginBuckets);
-        }
-
-        @Test
-        @DisplayName("Rate limit is applied to rightmost XFF IP — client-supplied leftmost entry cannot spoof a different bucket")
-        void should_rateLimit_when_attackerSpoofsFakeLeftmostXffEntry() throws Exception {
-            // An attacker sends X-Forwarded-For: fake-ip-{i}, 203.0.113.50.
-            // The rightmost entry (203.0.113.50) is the Railway-appended real IP and is
-            // always the bucket key — cycling the leftmost spoofed entry has no effect.
-            String realClientIp = "203.0.113.50";
-            log.debug("Arrange: bucket keyed on rightmost (real) XFF entry {}", realClientIp);
-            when(loginBuckets.get(realClientIp)).thenReturn(bucket);
-            when(bucket.tryConsumeAndReturnRemaining(1))
-                    .thenReturn(ALLOW)
-                    .thenReturn(ALLOW)
-                    .thenReturn(ALLOW)
-                    .thenReturn(ALLOW)
-                    .thenReturn(ALLOW)
-                    .thenReturn(DENY);
-
-            MockHttpServletResponse lastResponse = null;
-            MockFilterChain lastChain = null;
-
-            log.debug("Act: 6 requests each with a different leftmost spoofed entry but the same rightmost ({})", realClientIp);
-            for (int i = 0; i < 6; i++) {
-                var request = postRequest("/api/v1/auth/login");
-                request.addHeader("X-Forwarded-For", "fake-ip-" + i + ", " + realClientIp);
-                lastResponse = new MockHttpServletResponse();
-                lastChain    = new MockFilterChain();
-                doFilter(request, lastResponse, lastChain);
+            if (cfConnectingIp != null) {
+                request.addHeader("CF-Connecting-IP", cfConnectingIp);
             }
-
-            assertThat(lastResponse.getStatus())
-                    .as("6th request must be 429 — all requests share the same rightmost XFF bucket key")
-                    .isEqualTo(429);
-            assertThat(lastChain.getRequest())
-                    .as("filter chain must not be forwarded on the throttled request")
-                    .isNull();
-            verify(loginBuckets, times(6)).get(realClientIp);
+            var response = new MockHttpServletResponse();
+            subject.doFilterInternal(request, response, new MockFilterChain());
+            return response;
         }
 
         @Test
-        @DisplayName("falls back to getRemoteAddr when all XFF segments are whitespace")
-        void should_keyOnAllWhitespaceXff_when_allXffSegmentsAreWhitespace() throws Exception {
-            // XFF = "  ,   ,  " — outer isBlank() does NOT fire because the full header value
-            // is not blank (it contains commas). The segment loop iterates all three segments;
-            // each is blank after trim, so no segment is accepted. The filter falls through to
-            // getRemoteAddr() as the bucket key.
-            log.debug("Arrange: XFF = '  ,   ,  ' — all segments whitespace; filter must fall back to REMOTE_ADDR ({})", REMOTE_ADDR);
-            when(loginBuckets.get(REMOTE_ADDR)).thenReturn(bucket);
-            when(bucket.tryConsumeAndReturnRemaining(1)).thenReturn(ALLOW);
+        @DisplayName("one client over changing sockets and hops is one bucket")
+        void should_return429_when_oneRealIpOverChangingHops() throws Exception {
+            login(CLIENT_IP, CLIENT_IP + ", 152.0.0.1", null);
+            login(CLIENT_IP, CLIENT_IP + ", 152.0.0.2", null);
 
-            var request = postRequest("/api/v1/auth/login");
-            request.addHeader("X-Forwarded-For", "  ,   ,  ");
-            var response = new MockHttpServletResponse();
-            var chain    = new MockFilterChain();
+            assertThat(login(CLIENT_IP, CLIENT_IP + ", 152.0.0.3", null).getStatus()).isEqualTo(429);
+        }
 
-            log.debug("Act: doFilterInternal with all-whitespace XFF segments — must key on REMOTE_ADDR");
-            doFilter(request, response, chain);
+        @Test
+        @DisplayName("another client behind the same hop keeps its own bucket")
+        void should_passOtherClient_when_behindSameHop() throws Exception {
+            login(CLIENT_IP, CLIENT_IP + ", 152.0.0.1", null);
+            login(CLIENT_IP, CLIENT_IP + ", 152.0.0.1", null);
 
-            assertThat(response.getStatus())
-                    .as("must be 200 — bucket keyed on REMOTE_ADDR was not exhausted")
-                    .isEqualTo(200);
-            assertThat(chain.getRequest())
-                    .as("filter chain must be forwarded when the REMOTE_ADDR bucket allows the request")
-                    .isNotNull();
-            verify(loginBuckets).get(REMOTE_ADDR);
-            verify(loginBuckets, never()).get("");
+            assertThat(login(OTHER_CLIENT_IP, OTHER_CLIENT_IP + ", 152.0.0.1", null).getStatus()).isNotEqualTo(429);
+        }
+
+        @Test
+        @DisplayName("rotating X-Forwarded-For mints no new bucket")
+        void should_return429_when_forwardedForRotates() throws Exception {
+            login(CLIENT_IP, "1.1.1.1", null);
+            login(CLIENT_IP, "2.2.2.2", null);
+
+            assertThat(login(CLIENT_IP, "3.3.3.3", null).getStatus()).isEqualTo(429);
+        }
+
+        @Test
+        @DisplayName("rotating CF-Connecting-IP stays in the shared bucket; a client without it is served")
+        void should_shareOneBucket_when_cfConnectingIpRotates() throws Exception {
+            login("198.51.100.1", null, "198.51.100.1");
+            login("198.51.100.2", null, "198.51.100.2");
+
+            assertThat(login("198.51.100.3", null, "198.51.100.3").getStatus()).isEqualTo(429);
+            assertThat(login(CLIENT_IP, null, null).getStatus()).isNotEqualTo(429);
+        }
+
+        @Test
+        @DisplayName("without a usable X-Real-IP the socket address is the key")
+        void should_keyOnSocket_when_realIpAbsent() throws Exception {
+            for (int i = 0; i < 3; i++) {
+                assertThat(login(null, CLIENT_IP, null).getStatus()).isNotEqualTo(429);
+            }
         }
     }
 
@@ -2290,17 +1885,21 @@ class AuthRateLimitFilterTest {
 
     // app.rate-limit.trust-forwarded-headers — false (local) keys on the socket address only.
     @Nested
-    @DisplayName("app.rate-limit.trust-forwarded-headers")
+    @DisplayName("forwarded-header trust flag")
     class ForwardedHeaderTrust {
 
         private static final int LOGIN_CAPACITY = 3;
 
-        /** LOGIN_CAPACITY + 1 logins from one socket, each with a fresh rightmost X-Forwarded-For entry. */
-        private MockHttpServletResponse lastOfRotatingLogins(AuthRateLimitFilter subject) throws Exception {
+        /** LOGIN_CAPACITY + 1 logins with a new socket address and the same or a rotating X-Real-IP. */
+        private MockHttpServletResponse lastOfLogins(AuthRateLimitFilter subject, boolean oneSocket)
+                throws Exception {
             MockHttpServletResponse response = null;
             for (int i = 1; i <= LOGIN_CAPACITY + 1; i++) {
                 var request = postRequest("/api/v1/auth/login");
-                request.addHeader("X-Forwarded-For", "198.51.100." + i + ", 203.0.113." + i);
+                if (!oneSocket) {
+                    request.setRemoteAddr("100.64.1." + i);
+                }
+                request.addHeader("X-Real-IP", oneSocket ? "198.51.100." + i : "198.51.100.1");
                 response = new MockHttpServletResponse();
                 subject.doFilterInternal(request, response, new MockFilterChain());
             }
@@ -2308,31 +1907,31 @@ class AuthRateLimitFilterTest {
         }
 
         @Test
-        @DisplayName("false: rotating X-Forwarded-For still hits 429 — the socket address is the key")
+        @DisplayName("false: rotating X-Real-IP from one socket still hits 429")
         void should_return429_when_headersRotateAndForwardedHeadersNotTrusted() throws Exception {
             AuthRateLimitFilter untrusting = realFilter(LOGIN_CAPACITY, 1_000_000, false);
 
-            MockHttpServletResponse last = lastOfRotatingLogins(untrusting);
-
-            assertThat(last.getStatus())
-                    .as("4th login from one socket must be 429 whatever the forwarded headers say")
-                    .isEqualTo(429);
+            assertThat(lastOfLogins(untrusting, true).getStatus()).isEqualTo(429);
         }
 
         @Test
-        @DisplayName("true: rotating forwarded headers are distinct clients (current prod behaviour)")
-        void should_passEveryRequest_when_headersRotateAndForwardedHeadersTrusted() throws Exception {
+        @DisplayName("true: one X-Real-IP over changing sockets is one client")
+        void should_return429_when_oneRealIpOverChangingSockets() throws Exception {
             AuthRateLimitFilter trusting = realFilter(LOGIN_CAPACITY, 1_000_000, true);
 
-            MockHttpServletResponse last = lastOfRotatingLogins(trusting);
+            assertThat(lastOfLogins(trusting, false).getStatus()).isEqualTo(429);
+        }
 
-            assertThat(last.getStatus())
-                    .as("each request resolves to its own rightmost X-Forwarded-For entry, so no bucket is exhausted")
-                    .isNotEqualTo(429);
+        @Test
+        @DisplayName("true: distinct X-Real-IP values from one socket are distinct clients")
+        void should_passEveryRequest_when_realIpRotatesAndTrusted() throws Exception {
+            AuthRateLimitFilter trusting = realFilter(LOGIN_CAPACITY, 1_000_000, true);
+
+            assertThat(lastOfLogins(trusting, true).getStatus()).isNotEqualTo(429);
         }
     }
 
-    // OTP send/verify are keyed per IPv6 /64 (perIpv6Prefix), like review-invite and Telegram-link.
+    // OTP send/verify are keyed per IPv6 /64 (ClientIpResolver.prefixKey), like review-invite and Telegram-link.
     @Nested
     @DisplayName("OTP send/verify — IPv6 /64 keying")
     class OtpIpv6PrefixKeying {

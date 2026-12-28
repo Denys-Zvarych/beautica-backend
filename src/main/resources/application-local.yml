@@ -53,7 +53,7 @@ spring:
 app:
   outbox-backlog-monitor:
     enabled: false
-  # No proxy in front locally: X-Forwarded-For is caller-typed, so every per-IP bucket keys on the
+  # No proxy in front locally: every header is caller-typed, so every per-IP bucket keys on the
   # socket address only (rotating the headers cannot dodge a 429).
   rate-limit:
     trust-forwarded-headers: false

@@ -7,6 +7,7 @@ import com.beautica.booking.domain.CancelTokenHasher;
 import com.beautica.common.security.PhoneHasher;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.support.BookableMasterSeeder;
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
@@ -59,7 +60,7 @@ class GuestTelegramLinkDisabledIT extends AbstractIntegrationTest {
     private HttpHeaders jsonHeaders() {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("X-Forwarded-For", nextIp());
+        ClientIpHeaders.set(headers, nextIp());
         return headers;
     }
 

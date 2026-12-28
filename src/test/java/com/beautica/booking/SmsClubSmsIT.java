@@ -10,6 +10,7 @@ import com.beautica.common.observability.SentryEventCapture;
 import com.beautica.notification.sms.OtpSmsSender;
 import com.beautica.notification.sms.SmsClubOtpSmsSender;
 import com.beautica.notification.sms.SmsClubService;
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
@@ -226,7 +227,7 @@ class SmsClubSmsIT extends AbstractWalkInBookingSmsIT {
     private ResponseEntity<String> sendOtp(String phone, String smsFormat) throws Exception {
         org.springframework.http.HttpHeaders headers = new org.springframework.http.HttpHeaders();
         headers.setContentType(org.springframework.http.MediaType.APPLICATION_JSON);
-        headers.set("X-Forwarded-For", PublicBookingPageFixtures.randomIp());
+        ClientIpHeaders.set(headers, PublicBookingPageFixtures.randomIp());
         String body = objectMapper.writeValueAsString(java.util.Map.of("phone", phone, "privacyAccepted", true,
                 "privacyPolicyVersion", "2026-10-20", "smsFormat", smsFormat));
         return restTemplate.exchange("/api/v1/book/otp/send", org.springframework.http.HttpMethod.POST,

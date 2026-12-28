@@ -5,6 +5,7 @@ import com.beautica.auth.phoneotp.GuestTokenProvider;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.notification.sms.SmsService;
 import com.beautica.support.BookableMasterSeeder;
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,7 +52,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>Every id a POST uses is read back from the public responses (coverage refs), never from the fixtures, so the
  * test fails if the page's contract stops being sufficient to book. Same context shape as
  * {@code PublicSalonGuestBookingIT} (cached context reused); every request carries a fresh random
- * {@code X-Forwarded-For} so the per-IP guest buckets never leak between tests.
+ * {@code X-Real-IP} so the per-IP guest buckets never leak between tests.
  */
 @Import(TestSecurityConfig.class)
 @DisplayName("Salon guest booking — full app-like story over HTTP (phases 391–393, Testcontainers)")
@@ -371,7 +372,7 @@ class PublicSalonGuestAppStoryIT extends AbstractIntegrationTest {
 
     private ResponseEntity<String> post(String url, Map<String, Object> body, String token) throws Exception {
         HttpHeaders headers = new HttpHeaders();
-        headers.set("X-Forwarded-For", PublicBookingPageFixtures.randomIp());
+        ClientIpHeaders.set(headers, PublicBookingPageFixtures.randomIp());
         headers.setContentType(MediaType.APPLICATION_JSON);
         if (token != null) {
             headers.setBearerAuth(token);
@@ -382,7 +383,7 @@ class PublicSalonGuestAppStoryIT extends AbstractIntegrationTest {
 
     private ResponseEntity<String> get(String url) {
         HttpHeaders headers = new HttpHeaders();
-        headers.set("X-Forwarded-For", PublicBookingPageFixtures.randomIp());
+        ClientIpHeaders.set(headers, PublicBookingPageFixtures.randomIp());
         return restTemplate.exchange(url, HttpMethod.GET, new HttpEntity<>(headers), String.class);
     }
 

@@ -6,6 +6,7 @@ import com.beautica.search.dto.LocationFilter;
 import com.beautica.search.dto.MasterSearchRequest;
 import com.beautica.search.dto.MasterSearchResult;
 import com.beautica.search.service.SearchService;
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
@@ -4769,9 +4770,9 @@ class SearchIntegrationTest extends AbstractIntegrationTest {
     // fires 60+ search GETs which, from a single loopback IP, would exhaust that
     // bucket mid-suite — and Apache HC5's DefaultHttpRequestRetryStrategy HONORS
     // the 429 `Retry-After: 60` header, sleeping 60 s and timing the test out
-    // (the SlowTestExtension 10 s ceiling). Stamping a fresh X-Forwarded-For per
-    // request gives each call its own per-IP bucket (resolveClientIp reads the
-    // rightmost, trusted-proxy entry), so the real throttle stays active in prod
+    // (the SlowTestExtension 10 s ceiling). Stamping a fresh X-Real-IP per
+    // request gives each call its own per-IP bucket (ClientIpResolver keys on
+    // that header), so the real throttle stays active in prod
     // while these high-volume same-host ITs never trip it. The dedicated
     // SearchGetRateLimitRegressionTest exercises the throttle itself.
     private static final java.util.concurrent.atomic.AtomicInteger IP_SEQ =
@@ -4782,8 +4783,7 @@ class SearchIntegrationTest extends AbstractIntegrationTest {
         headers.setAccept(java.util.List.of(MediaType.APPLICATION_JSON));
         // Unique synthetic client IP per request — 10.x.x.x, distinct each call.
         int n = IP_SEQ.incrementAndGet();
-        headers.set("X-Forwarded-For",
-                "10." + ((n >> 16) & 0xFF) + "." + ((n >> 8) & 0xFF) + "." + (n & 0xFF));
+        ClientIpHeaders.set(headers, "10." + ((n >> 16) & 0xFF) + "." + ((n >> 8) & 0xFF) + "." + (n & 0xFF));
         return headers;
     }
 

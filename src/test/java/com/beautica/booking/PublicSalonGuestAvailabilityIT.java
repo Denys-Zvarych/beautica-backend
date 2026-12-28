@@ -5,6 +5,7 @@ import com.beautica.booking.dto.BookingLinkKind;
 import com.beautica.booking.service.RetiredSlugHasher;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.notification.sms.SmsService;
+import com.beautica.support.ClientIpHeaders;
 import com.beautica.support.ParityRequestId;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -39,7 +40,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>Same context shape as {@code RetiredBookingLinkPublicIT} ({@link TestSecurityConfig} + mocked
  * {@link SmsService}) so the cached Spring context is reused. Every request carries a fresh random
- * {@code X-Forwarded-For} unless the test is about the bucket.
+ * {@code X-Real-IP} unless the test is about the bucket.
  */
 @Import(TestSecurityConfig.class)
 @DisplayName("Salon-scoped guest availability + bookable-days (phase 392, Testcontainers)")
@@ -266,7 +267,7 @@ class PublicSalonGuestAvailabilityIT extends AbstractIntegrationTest {
     /** Anonymous GET from a fresh source IP with a pinned {@code X-Request-Id}, so bodies compare byte for byte. */
     private ResponseEntity<String> get(String url) {
         HttpHeaders headers = ParityRequestId.on(new HttpHeaders());
-        headers.set("X-Forwarded-For", PublicBookingPageFixtures.randomIp());
+        ClientIpHeaders.set(headers, PublicBookingPageFixtures.randomIp());
         return restTemplate.exchange(url, HttpMethod.GET, new HttpEntity<>(headers), String.class);
     }
 }

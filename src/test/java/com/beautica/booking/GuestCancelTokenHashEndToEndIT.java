@@ -5,6 +5,7 @@ import com.beautica.auth.phoneotp.GuestTokenProvider;
 import com.beautica.booking.crypto.GuestCancelTokenCipher;
 import com.beautica.booking.dto.GuestBookingResponse;
 import com.beautica.notification.sms.SmsService;
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -566,7 +567,7 @@ class GuestCancelTokenHashEndToEndIT extends AbstractIntegrationTest {
 
     private HttpHeaders xffHeaders() {
         HttpHeaders headers = new HttpHeaders();
-        headers.set("X-Forwarded-For", clientIp);
+        ClientIpHeaders.set(headers, clientIp);
         return headers;
     }
 

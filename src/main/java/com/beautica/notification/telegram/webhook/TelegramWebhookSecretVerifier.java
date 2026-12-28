@@ -82,7 +82,8 @@ public class TelegramWebhookSecretVerifier {
             flushRejectLogIfDue();
             return Outcome.ACCEPTED;
         }
-        Bucket bucket = rejectBuckets.get(clientIpResolver.resolve(request));
+        Bucket bucket = rejectBuckets.get(
+                ClientIpResolver.prefixKey(clientIpResolver.resolve(request)));
         Outcome outcome = bucket.tryConsume(1) ? Outcome.REJECTED : Outcome.THROTTLED;
         pendingSinceMillis.compareAndSet(NONE, clock.millis());
         (outcome == Outcome.REJECTED ? pendingRejected : pendingThrottled).incrementAndGet();

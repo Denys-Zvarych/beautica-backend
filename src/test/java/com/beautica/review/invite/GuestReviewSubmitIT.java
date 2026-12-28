@@ -4,6 +4,7 @@ import com.beautica.common.security.PhoneHasher;
 import com.beautica.review.invite.dto.ReviewInviteResponse;
 import com.beautica.review.invite.service.GuestReviewService;
 import com.beautica.review.invite.service.ReviewInviteTokenHasher;
+import com.beautica.support.ClientIpHeaders;
 import com.beautica.support.HibernateStatistics;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.stat.Statistics;
@@ -46,7 +47,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Phase 401 — the guest review page's API end to end over HTTP against real Postgres: read, submit (visit- and
  * booking-keyed, D8), the one-submit rule (D4), the identical 404 (D2), the shared create path (D3: GUEST_LINK row,
  * rating recalculated, provider notified), and the token never reaching a log line. Every request carries its own
- * {@code X-Forwarded-For} so the per-IP buckets (pinned by {@code ReviewInviteRateLimitTest}) never interfere.
+ * {@code X-Real-IP} so the per-IP buckets (pinned by {@code ReviewInviteRateLimitTest}) never interfere.
  *
  * <p>Same {@code @TestPropertySource} as {@code ReviewInviteSchedulerIT}, so the Spring context is shared.
  */
@@ -89,7 +90,7 @@ class GuestReviewSubmitIT extends AbstractReviewInviteIT {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
         int n = IP_SEQ.incrementAndGet();
-        headers.set("X-Forwarded-For", "198.18." + (n / 250) + "." + (n % 250 + 1));
+        ClientIpHeaders.set(headers, "198.18." + (n / 250) + "." + (n % 250 + 1));
         return headers;
     }
 

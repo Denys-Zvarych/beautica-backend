@@ -3,6 +3,7 @@ package com.beautica.booking;
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.review.dto.SalonReviewResponse;
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -60,7 +61,7 @@ class PublicSalonSlugReviewsIT extends AbstractIntegrationTest {
 
     private ResponseEntity<String> get(String query, String slug, String ifNoneMatch) {
         HttpHeaders headers = new HttpHeaders();
-        headers.set("X-Forwarded-For", clientIp);
+        ClientIpHeaders.set(headers, clientIp);
         if (ifNoneMatch != null) {
             headers.set(HttpHeaders.IF_NONE_MATCH, ifNoneMatch);
         }

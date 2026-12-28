@@ -83,5 +83,5 @@ app:
   public-base-url: ${PUBLIC_BASE_URL}
   rate-limit:
     # Pinned: behind Railway's edge proxy the socket peer is the proxy, so the per-IP buckets need the proxy
-    # header (rightmost X-Forwarded-For; X-Real-IP is never read). Inherited by `prod,staging`.
+    # header (Railway's X-Real-IP; X-Forwarded-For is never read). Inherited by `prod,staging`.
     trust-forwarded-headers: true

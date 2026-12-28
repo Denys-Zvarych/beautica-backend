@@ -143,6 +143,7 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
         checkRailwayName(env, environment, violations);
         if (environment != DeployEnvironment.LOCAL) {
             checkAuthLimits(env, violations);
+            checkClientIpTrust(env, violations);
             checkPhoneFirstRollout(env, log, violations);
             checkAppleEmailAdoption(env, ClientBuildFloors.PROVIDER_EMAIL_MIN_VERSION_CODE,
                     ClientBuildFloors.PROVIDER_EMAIL_MIN_IOS_BUILD_NUMBER, log, violations);
@@ -336,6 +337,25 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
         if (!loosened.isEmpty()) {
             violations.add("rule auth-limits-not-loosened: " + String.join(", ", loosened)
                     + " must not be looser than the AuthLimitsProperties defaults outside local");
+        }
+    }
+
+    static final String CLIENT_IP_TRUST = "app.rate-limit.trust-forwarded-headers";
+
+    /**
+     * Phase 525 (D5, rule {@code client-ip-trust}): outside local the per-IP key must come from Railway's header —
+     * with {@code false} every user would share the few hop addresses. Bound as {@link ClientIpProperties} binds it
+     * (unset = true); a value that cannot be bound fails closed.
+     */
+    private static void checkClientIpTrust(Environment env, List<String> violations) {
+        boolean trusted;
+        try {
+            trusted = Binder.get(env).bind(CLIENT_IP_TRUST, Boolean.class).orElse(true);
+        } catch (org.springframework.boot.context.properties.bind.BindException e) {
+            trusted = false;
+        }
+        if (!trusted) {
+            violations.add("rule client-ip-trust: " + CLIENT_IP_TRUST + " must be true outside local");
         }
     }
 

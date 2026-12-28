@@ -6,6 +6,7 @@ import com.beautica.auth.dto.LoginRequest;
 import com.beautica.common.ApiResponse;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.support.BookableMasterSeeder;
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -104,7 +105,7 @@ class PublicBookingPagesLiveReviewIT extends AbstractIntegrationTest {
 
     private ResponseEntity<String> publicGet(String path, String ifNoneMatch) {
         HttpHeaders headers = new HttpHeaders();
-        headers.set("X-Forwarded-For", clientIp);
+        ClientIpHeaders.set(headers, clientIp);
         if (ifNoneMatch != null) {
             headers.set(HttpHeaders.IF_NONE_MATCH, ifNoneMatch);
         }

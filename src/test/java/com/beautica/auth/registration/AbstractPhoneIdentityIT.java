@@ -3,6 +3,7 @@ package com.beautica.auth.registration;
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.notification.sms.OtpSmsSender;
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -36,7 +37,7 @@ import static org.mockito.ArgumentMatchers.eq;
 /**
  * B514 — shared wiring for the phone-first identity ITs (one cached context): the SMS sender is a mock whose
  * captured text yields the code, the per-IP OTP send bucket is raised (the per-PHONE cap is what the tests pin) and
- * every request carries a fresh {@code X-Forwarded-For} so the 10 / 15 min per-IP verify bucket never couples tests.
+ * every request carries a fresh {@code X-Real-IP} so the 10 / 15 min per-IP verify bucket never couples tests.
  * App Check stays OFF (application-test.yml); {@code AppCheckGuardIT} / {@code AppCheckLogOnlyIT} turn it on.
  */
 @TestPropertySource(properties = {
@@ -90,13 +91,30 @@ public abstract class AbstractPhoneIdentityIT extends AbstractIntegrationTest {
         return postWithIp(url, body, new HttpHeaders(), ip);
     }
 
+    /** As Railway delivers it: {@code clientAddress} is the client, {@code hopIp} a Railway hop shared by many. */
+    protected ResponseEntity<String> postBehindHop(String clientAddress, String hopIp, String url, Object body) {
+        return postBehindHop(clientAddress, hopIp, url, body, new HttpHeaders());
+    }
+
+    /** As {@link #postBehindHop(String, String, String, Object)} with the caller's own extra headers. */
+    protected ResponseEntity<String> postBehindHop(String clientAddress, String hopIp, String url, Object body,
+                                                   HttpHeaders headers) {
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        ClientIpHeaders.behindHop(headers, clientAddress, hopIp);
+        return exchangePost(url, body, headers);
+    }
+
     protected ResponseEntity<String> post(String url, Object body, HttpHeaders headers) {
         return postWithIp(url, body, headers, clientIp);
     }
 
     private ResponseEntity<String> postWithIp(String url, Object body, HttpHeaders headers, String ip) {
         headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("X-Forwarded-For", ip);
+        ClientIpHeaders.set(headers, ip);
+        return exchangePost(url, body, headers);
+    }
+
+    private ResponseEntity<String> exchangePost(String url, Object body, HttpHeaders headers) {
         try {
             return restTemplate.postForEntity(url, new HttpEntity<>(objectMapper.writeValueAsString(body), headers),
                     String.class);
@@ -152,7 +170,7 @@ public abstract class AbstractPhoneIdentityIT extends AbstractIntegrationTest {
                                                 Object body) {
         HttpHeaders headers = bearer(token);
         headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("X-Forwarded-For", clientIp);
+        ClientIpHeaders.set(headers, clientIp);
         try {
             String payload = body == null ? null : objectMapper.writeValueAsString(body);
             return restTemplate.exchange(url, method, new HttpEntity<>(payload, headers), String.class);

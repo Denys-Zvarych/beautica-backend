@@ -9,6 +9,7 @@ import com.beautica.booking.service.RetiredSlugHasher;
 import com.beautica.config.BookingLinksProperties;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.notification.sms.SmsService;
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
@@ -47,7 +48,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>Same context shape as {@code PublicBookingBookableDaysRegressionIT} ({@link TestSecurityConfig} + mocked
  * {@link SmsService}) so the Spring context is reused. Every request carries a fresh random
- * {@code X-Forwarded-For} unless the test is about the bucket.
+ * {@code X-Real-IP} unless the test is about the bucket.
  */
 @Import(TestSecurityConfig.class)
 @DisplayName("Retired booking link → 410 on public routes (phase 379, Testcontainers)")
@@ -406,7 +407,7 @@ class RetiredBookingLinkPublicIT extends AbstractIntegrationTest {
 
     private static HttpHeaders ipHeaders(String ip) {
         HttpHeaders headers = new HttpHeaders();
-        headers.set("X-Forwarded-For", ip);
+        ClientIpHeaders.set(headers, ip);
         return headers;
     }
 

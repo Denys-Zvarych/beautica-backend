@@ -2,6 +2,7 @@ package com.beautica.auth.filter;
 
 import com.beautica.config.BookingInfoWorkerProperties;
 import com.beautica.config.ClientIpProperties;
+import com.beautica.support.ClientIpHeaders;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -23,7 +24,7 @@ class VisitorIpResolverTest {
     private static MockHttpServletRequest request(String workerKey, String cfIp) {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setRemoteAddr("172.16.0.9");
-        request.addHeader("X-Forwarded-For", "198.51.100.20");
+        ClientIpHeaders.set(request, "198.51.100.20");
         if (workerKey != null) {
             request.addHeader("X-Beautica-Worker-Key", workerKey);
         }
@@ -41,19 +42,26 @@ class VisitorIpResolverTest {
     }
 
     @Test
-    @DisplayName("should_fallBackToClientIp_when_keyWrongMissingOrFeatureOff")
-    void should_fallBackToClientIp_when_keyWrongMissingOrFeatureOff() {
+    @DisplayName("wrong key or feature off with CF-Connecting-IP → the shared 0.0.0.0")
+    void should_useSharedAddress_when_keyWrongMissingOrFeatureOffWithCfHeader() {
         assertThat(resolver(KEY).resolve(request("wrong-key-wrong-key-wrong-key-wrong-key", "203.0.113.7")))
-                .isEqualTo("198.51.100.20");
-        assertThat(resolver(KEY).resolve(request(null, "203.0.113.7"))).isEqualTo("198.51.100.20");
-        assertThat(resolver("").resolve(request(KEY, "203.0.113.7"))).isEqualTo("198.51.100.20");
+                .isEqualTo("0.0.0.0");
+        assertThat(resolver(KEY).resolve(request(null, "203.0.113.7"))).isEqualTo("0.0.0.0");
+        assertThat(resolver("").resolve(request(KEY, "203.0.113.7"))).isEqualTo("0.0.0.0");
     }
 
     @Test
-    @DisplayName("should_fallBackToClientIp_when_forwardedValueIsNotAnIpLiteral")
-    void should_fallBackToClientIp_when_forwardedValueIsNotAnIpLiteral() {
-        assertThat(resolver(KEY).resolve(request(KEY, "not-an-ip"))).isEqualTo("198.51.100.20");
-        assertThat(resolver(KEY).resolve(request(KEY, "evil.example.com"))).isEqualTo("198.51.100.20");
+    @DisplayName("valid key with a junk CF-Connecting-IP → the shared 0.0.0.0")
+    void should_useSharedAddress_when_forwardedValueIsNotAnIpLiteral() {
+        assertThat(resolver(KEY).resolve(request(KEY, "not-an-ip"))).isEqualTo("0.0.0.0");
+        assertThat(resolver(KEY).resolve(request(KEY, "evil.example.com"))).isEqualTo("0.0.0.0");
+    }
+
+    @Test
+    @DisplayName("no CF-Connecting-IP: wrong key or a valid key falls back to X-Real-IP")
+    void should_fallBackToRealIp_when_noVisitorHeader() {
+        assertThat(resolver(KEY).resolve(request("wrong-key-wrong-key-wrong-key-wrong-key", null)))
+                .isEqualTo("198.51.100.20");
         assertThat(resolver(KEY).resolve(request(KEY, null))).isEqualTo("198.51.100.20");
     }
 

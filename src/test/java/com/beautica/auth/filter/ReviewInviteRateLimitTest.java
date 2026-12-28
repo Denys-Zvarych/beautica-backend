@@ -158,16 +158,4 @@ class ReviewInviteRateLimitTest {
         assertThat(samePrefixNewAddress).isEqualTo(429);
         assertThat(otherPrefix).isEqualTo(200);
     }
-
-    @Test
-    @DisplayName("IPv6 /64 keying leaves IPv4 and non-literal keys unchanged")
-    void should_keepIpv4AndNonLiteralKeys_when_perIpv6PrefixApplied() {
-        String ipv4 = AuthRateLimitFilter.perIpv6Prefix("198.51.100.10");
-        String alreadyPrefixed = AuthRateLimitFilter.perIpv6Prefix("2001:db8:0:0:0:0:0:0/64");
-        String ipv6 = AuthRateLimitFilter.perIpv6Prefix("2001:db8::abcd");
-
-        assertThat(ipv4).isEqualTo("198.51.100.10");
-        assertThat(alreadyPrefixed).isEqualTo("2001:db8:0:0:0:0:0:0/64");
-        assertThat(ipv6).isEqualTo("2001:db8:0:0:0:0:0:0/64");
-    }
 }

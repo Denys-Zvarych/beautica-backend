@@ -1,6 +1,7 @@
 package com.beautica.auth.social;
 
 import com.beautica.auth.social.support.AbstractSocialAuthIT;
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.beautica.user.User;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -101,7 +102,7 @@ abstract class AbstractIdentityIT extends AbstractSocialAuthIT {
     protected ResponseEntity<String> linkFrom(String ip, String token, String idToken, String currentPassword) {
         HttpHeaders headers = bearer(token);
         headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("X-Forwarded-For", ip);
+        ClientIpHeaders.set(headers, ip);
         try {
             return restTemplate.postForEntity(LINK_URL, new HttpEntity<>(objectMapper.writeValueAsString(
                     Map.of("idToken", idToken, "currentPassword", currentPassword)), headers), String.class);
@@ -126,7 +127,7 @@ abstract class AbstractIdentityIT extends AbstractSocialAuthIT {
     protected ResponseEntity<String> unlinkFrom(String ip, String token, String provider, String currentPassword) {
         HttpHeaders headers = bearer(token);
         headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("X-Forwarded-For", ip);
+        ClientIpHeaders.set(headers, ip);
         try {
             return restTemplate.postForEntity(IDENTITIES_URL + "/" + provider + "/unlink",
                     new HttpEntity<>(objectMapper.writeValueAsString(Map.of("currentPassword", currentPassword)),

@@ -7,6 +7,7 @@ import com.beautica.config.TestSecurityConfig;
 import com.beautica.review.entity.Review;
 import com.beautica.review.repository.ReviewRepository;
 import com.beautica.support.BookableMasterSeeder;
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -188,7 +189,7 @@ class GuestLinkReviewPublicRenderIT extends AbstractIntegrationTest {
 
     private ResponseEntity<String> get(String path) {
         HttpHeaders headers = new HttpHeaders();
-        headers.set("X-Forwarded-For", clientIp);
+        ClientIpHeaders.set(headers, clientIp);
         return restTemplate.exchange(path, HttpMethod.GET, new HttpEntity<>(headers), String.class);
     }
 

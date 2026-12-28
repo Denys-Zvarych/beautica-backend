@@ -1,5 +1,6 @@
 package com.beautica.notification.telegram.webhook;
 
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.springframework.boot.test.web.client.TestRestTemplate;
@@ -40,7 +41,7 @@ public final class TelegramWebhookTestSupport {
     public ResponseEntity<String> post(String body, String secret, String clientIp) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("X-Forwarded-For", clientIp);
+        ClientIpHeaders.set(headers, clientIp);
         if (secret != null) {
             headers.set(TelegramWebhookSecretVerifier.SECRET_HEADER, secret);
         }

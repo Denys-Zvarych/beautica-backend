@@ -2341,4 +2341,31 @@ class EnvironmentFingerprintGuardTest {
             }
         });
     }
+
+    // ── phase 525: client-ip-trust ──────────────────────────────────────────
+
+    @ParameterizedTest(name = "trust-forwarded-headers=''{0}'' is refused in prod and staging")
+    @CsvSource({"false", "FALSE", "off", "flase"})
+    @DisplayName("phase 525: a deployed environment refuses a start that does not trust Railway's X-Real-IP")
+    void should_fail_when_deployedEnvironmentDoesNotTrustClientIpHeader(String value) {
+        MockEnvironment prod = prodEnv().withProperty("app.rate-limit.trust-forwarded-headers", value);
+        MockEnvironment staging = stagingEnv().withProperty("app.rate-limit.trust-forwarded-headers", value);
+
+        assertThatThrownBy(() -> run(prod, DeployEnvironment.PROD, SmsMode.TURBOSMS))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("rule client-ip-trust");
+        assertThatThrownBy(() -> run(staging, DeployEnvironment.STAGING, SmsMode.CAPTURE))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("rule client-ip-trust");
+    }
+
+    @Test
+    @DisplayName("phase 525: the property absent or true is allowed deployed; false is allowed locally")
+    void should_pass_when_clientIpTrustAbsentTrueOrLocal() {
+        MockEnvironment local = new MockEnvironment()
+                .withProperty("app.rate-limit.trust-forwarded-headers", "false");
+
+        assertThatCode(() -> run(prodEnv(), DeployEnvironment.PROD, SmsMode.TURBOSMS)).doesNotThrowAnyException();
+        assertThatCode(() -> run(prodEnv().withProperty("app.rate-limit.trust-forwarded-headers", "true"),
+                DeployEnvironment.PROD, SmsMode.TURBOSMS)).doesNotThrowAnyException();
+        assertThatCode(() -> run(local, DeployEnvironment.LOCAL, SmsMode.TURBOSMS)).doesNotThrowAnyException();
+    }
 }

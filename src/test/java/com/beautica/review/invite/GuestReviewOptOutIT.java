@@ -3,6 +3,7 @@ package com.beautica.review.invite;
 import com.beautica.booking.retention.GuestPiiAnonymisationService;
 import com.beautica.common.security.PhoneHasher;
 import com.beautica.review.invite.service.ReviewInviteTokenHasher;
+import com.beautica.support.ClientIpHeaders;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -53,7 +54,7 @@ class GuestReviewOptOutIT extends AbstractReviewInviteIT {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
         int n = IP_SEQ.incrementAndGet();
-        headers.set("X-Forwarded-For", "198.19." + (n / 250) + "." + (n % 250 + 1));
+        ClientIpHeaders.set(headers, "198.19." + (n / 250) + "." + (n % 250 + 1));
         return headers;
     }
 
@@ -72,7 +73,7 @@ class GuestReviewOptOutIT extends AbstractReviewInviteIT {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
         int n = IP_SEQ.incrementAndGet();
-        headers.set("X-Forwarded-For", "198.19." + (n / 250) + "." + (n % 250 + 1));
+        ClientIpHeaders.set(headers, "198.19." + (n / 250) + "." + (n % 250 + 1));
         return restTemplate.exchange("/api/v1/public/review-invites/" + token + "/opt-out", HttpMethod.POST,
                 new HttpEntity<>("{}", headers), String.class);
     }

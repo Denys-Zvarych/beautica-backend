@@ -2,6 +2,7 @@ package com.beautica.booking;
 
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.config.TestSecurityConfig;
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -319,7 +320,7 @@ class GuestPhoneProviderVisibilityIT extends AbstractIntegrationTest {
         var headers = new org.springframework.http.HttpHeaders();
         headers.setBearerAuth(guestTokenProvider.generate(GUEST_PHONE));
         headers.setContentType(org.springframework.http.MediaType.APPLICATION_JSON);
-        headers.set("X-Forwarded-For", "10.7.7." + (1 + (int) (System.nanoTime() % 200)));
+        ClientIpHeaders.set(headers, "10.7.7." + (1 + (int) (System.nanoTime() % 200)));
         String startsAt = java.time.ZonedDateTime.now(java.time.ZoneId.of("Europe/Kyiv")).plusDays(3).withHour(12)
                 .withMinute(0).withSecond(0).withNano(0).toOffsetDateTime().toString();
         String body = "{\"serviceId\":\"" + masterServiceId + "\",\"startsAt\":\"" + startsAt

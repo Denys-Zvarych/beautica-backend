@@ -3,6 +3,7 @@ package com.beautica.auth.registration;
 import com.beautica.auth.LoginFailureLimiter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
@@ -73,5 +74,52 @@ class LoginLockoutPerSlash64IT extends AbstractPhoneIdentityIT {
         ResponseEntity<String> rightPassword = loginFrom(prefix + "::beef", email, PASSWORD);
 
         assertThat(rightPassword.getStatusCode()).as("body=%s", rightPassword.getBody()).isEqualTo(HttpStatus.OK);
+    }
+
+    // ── phase 525: the client, not Railway's hop ────────────────────────────
+
+    private static final String HOP = "152.233.23.10";
+
+    private ResponseEntity<String> loginBehindHop(String client, String email, String password) {
+        return postBehindHop(client, HOP, LOGIN_URL, Map.of("identifier", email, "password", password));
+    }
+
+    @Test
+    @DisplayName("10 wrong passwords from A → B behind the same hop signs in (200), A is 401")
+    void should_lockOnlyTheFailingClient_when_twoClientsShareOneHop() {
+        String email = newEmail();
+        seedUser("CLIENT", email, true, null, null);
+        for (int i = 1; i <= LoginFailureLimiter.MAX_FAILURES; i++) {
+            loginBehindHop("203.0.113.61", email, WRONG_PASSWORD);
+        }
+
+        ResponseEntity<String> otherClient = loginBehindHop("203.0.113.62", email, PASSWORD);
+        ResponseEntity<String> locked = loginBehindHop("203.0.113.61", email, PASSWORD);
+
+        assertThat(otherClient.getStatusCode()).as("body=%s", otherClient.getBody()).isEqualTo(HttpStatus.OK);
+        assertThat(locked.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    @DisplayName("a lock made through CF-Connecting-IP requests leaves a normal client behind the same hop free")
+    void should_notLockNormalClient_when_lockMadeThroughCfConnectingIp() {
+        String email = newEmail();
+        seedUser("CLIENT", email, true, null, null);
+        for (int i = 1; i <= LoginFailureLimiter.MAX_FAILURES; i++) {
+            HttpHeaders headers = new HttpHeaders();
+            headers.set("CF-Connecting-IP", "203.0.113.64");
+            postBehindHop("203.0.113.64", HOP, LOGIN_URL,
+                    Map.of("identifier", email, "password", WRONG_PASSWORD), headers);
+        }
+
+        HttpHeaders viaCf = new HttpHeaders();
+        viaCf.set("CF-Connecting-IP", "203.0.113.64");
+        ResponseEntity<String> stillLocked = postBehindHop("203.0.113.64", HOP, LOGIN_URL,
+                Map.of("identifier", email, "password", PASSWORD), viaCf);
+        ResponseEntity<String> normal = loginBehindHop("203.0.113.64", email, PASSWORD);
+
+        assertThat(stillLocked.getStatusCode()).as("the lock was made, body=%s", stillLocked.getBody())
+                .isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(normal.getStatusCode()).as("body=%s", normal.getBody()).isEqualTo(HttpStatus.OK);
     }
 }

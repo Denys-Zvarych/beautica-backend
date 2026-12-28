@@ -2,6 +2,7 @@ package com.beautica.booking;
 
 import com.beautica.common.TimeZones;
 import com.beautica.notification.service.NotificationOutboxDrainWorker;
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -236,7 +237,7 @@ class GuestBookingPageSmsIT extends AbstractWalkInBookingSmsIT {
 
     private static HttpHeaders ipHeaders() {
         HttpHeaders headers = new HttpHeaders();
-        headers.set("X-Forwarded-For", PublicBookingPageFixtures.randomIp());
+        ClientIpHeaders.set(headers, PublicBookingPageFixtures.randomIp());
         return headers;
     }
 }

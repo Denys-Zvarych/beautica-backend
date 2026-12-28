@@ -1,5 +1,6 @@
 package com.beautica.auth.social;
 
+import com.beautica.support.ClientIpHeaders;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -29,7 +30,7 @@ class SupportSenderEmailIT extends AbstractIdentityIT {
         clearInvocations(emailService);
         HttpHeaders headers = bearer(token);
         headers.setContentType(MediaType.MULTIPART_FORM_DATA);
-        headers.set("X-Forwarded-For", clientIp());
+        ClientIpHeaders.set(headers, clientIp());
         HttpHeaders part = new HttpHeaders();
         part.setContentType(MediaType.APPLICATION_JSON);
         MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();

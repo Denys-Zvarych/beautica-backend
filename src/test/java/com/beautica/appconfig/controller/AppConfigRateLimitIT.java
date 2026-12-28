@@ -3,6 +3,7 @@ package com.beautica.appconfig.controller;
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.auth.JwtTokenProvider;
 import com.beautica.auth.Role;
+import com.beautica.support.ClientIpHeaders;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,8 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Phase 437 D4 — {@code GET /api/v1/app/config} is charged per client IP on the existing anonymous
  * {@code catalogueBrowseBuckets} ({@code AuthRateLimitFilter}): capacity + 1 calls from one IP get 429, another
  * IP is still served. The capacity is lowered for this context only; the four property constants below are
- * shared verbatim with {@code AppConfigControllerIT.WithEnvOverrides} so both run in ONE cached context. Each test uses its own IP (via {@code X-Forwarded-For}, the resolver's rightmost
- * entry), so the singleton bucket cache never leaks budget across tests.
+ * shared verbatim with {@code AppConfigControllerIT.WithEnvOverrides} so both run in ONE cached context. Each test uses its own IP (via {@code X-Real-IP}), so the singleton bucket cache never leaks budget across tests.
  *
  * <p>Valid-JWT path: the deferral/principal/authenticated-ceiling logic itself is pinned path-agnostically by
  * {@code CatalogueBrowseBearerDeferralTest} (real filters, real tokens); the one case here proves
@@ -68,14 +68,14 @@ class AppConfigRateLimitIT extends AbstractIntegrationTest {
 
     private ResponseEntity<String> getFrom(String ip) {
         HttpHeaders headers = new HttpHeaders();
-        headers.set("X-Forwarded-For", ip);
+        ClientIpHeaders.set(headers, ip);
         return restTemplate.exchange(PATH, HttpMethod.GET, new HttpEntity<>(headers), String.class);
     }
 
     /** A call carrying a forged bearer — AuthRateLimitFilter defers it, BookingRateLimitFilter charges it per IP. */
     private ResponseEntity<String> getWithForgedBearerFrom(String ip) {
         HttpHeaders headers = new HttpHeaders();
-        headers.set("X-Forwarded-For", ip);
+        ClientIpHeaders.set(headers, ip);
         headers.set(HttpHeaders.AUTHORIZATION, "Bearer junk");
         return restTemplate.exchange(PATH, HttpMethod.GET, new HttpEntity<>(headers), String.class);
     }
@@ -83,7 +83,7 @@ class AppConfigRateLimitIT extends AbstractIntegrationTest {
     /** A call carrying a real access token for a persisted CLIENT (the JWT filter checks the user exists). */
     private ResponseEntity<String> getWithTokenFrom(String ip, String token) {
         HttpHeaders headers = new HttpHeaders();
-        headers.set("X-Forwarded-For", ip);
+        ClientIpHeaders.set(headers, ip);
         headers.setBearerAuth(token);
         return restTemplate.exchange(PATH, HttpMethod.GET, new HttpEntity<>(headers), String.class);
     }

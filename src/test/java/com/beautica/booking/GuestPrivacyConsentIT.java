@@ -11,6 +11,7 @@ import com.beautica.notification.entity.NotificationOutboxEntry;
 import com.beautica.notification.repository.NotificationOutboxRepository;
 import com.beautica.notification.sms.SmsService;
 import com.beautica.support.BookableMasterSeeder;
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
@@ -104,7 +105,7 @@ class GuestPrivacyConsentIT extends AbstractIntegrationTest {
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth(guestTokenProvider.generate(phone));
         headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("X-Forwarded-For", uniqueClientIp());
+        ClientIpHeaders.set(headers, uniqueClientIp());
         return headers;
     }
 
@@ -236,7 +237,7 @@ class GuestPrivacyConsentIT extends AbstractIntegrationTest {
     void should_reject400AndSendNothing_when_otpConsentFalseOrMissing() {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("X-Forwarded-For", uniqueClientIp());
+        ClientIpHeaders.set(headers, uniqueClientIp());
         String phone = "+380671230000";
 
         ResponseEntity<String> declined = restTemplate.exchange("/api/v1/book/otp/send", HttpMethod.POST,
