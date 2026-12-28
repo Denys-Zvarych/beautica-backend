@@ -62,8 +62,8 @@ class PhoneOtpSendApiDocsContractIT extends AbstractIntegrationTest {
         JsonNode smsFormat = schema().path("properties").path("smsFormat");
 
         assertThat(smsFormat.isMissingNode()).as("smsFormat must be in the spec").isFalse();
-        assertThat(smsFormat.path("type").asText()).as("a String on the wire, never a Jackson enum")
-                .isEqualTo("string");
+        assertThat(texts(smsFormat.path("type"))).as("a nullable String on the wire, never a Jackson enum")
+                .containsExactly("string", "null");
         assertThat(texts(smsFormat.path("enum"))).containsExactlyInAnyOrder("DOMAIN_BOUND", "PLAIN");
         assertThat(smsFormat.path("maxLength").asInt()).isEqualTo(32);
     }

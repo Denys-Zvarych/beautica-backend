@@ -1,7 +1,5 @@
 package com.beautica.clientnote.dto;
 
-import io.swagger.v3.oas.annotations.media.Schema;
-
 /**
  * The booking-detail note block (CLI-109).
  *
@@ -11,8 +9,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * @param writable    whether the viewer may add or edit a note on this booking now (CLI-106)
  */
 public record ClientNoteBlockResponse(
-        @Schema(nullable = true) ClientNoteResponse note,
-        @Schema(nullable = true) ClientNoteResponse latestNote,
+        ClientNoteResponse note,
+        ClientNoteResponse latestNote,
         int notesCount,
         boolean writable
 ) {

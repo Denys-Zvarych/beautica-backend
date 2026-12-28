@@ -153,7 +153,7 @@ public class BrevoApiMailSender implements JavaMailSender {
             failure().reason(ExternalCallFailure.transportReason(e)).detail(rootCauseName(e)).log(log, e);
             if (BrevoRestClients.isTransportFailure(e)) {
                 // Network / timeout, however the JDK client surfaces it (ResourceAccessException, or a bare
-                // CancellationException when the read timeout cancels the response future) — provider-side.
+                // CancellationException from the read-timeout cancel) — provider-side.
                 transientFailure.increment();
                 throw new BrevoTransientMailException("Brevo API I/O failure " + rootCauseName(e));
             }

@@ -14,8 +14,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 public record RegistrationResponse(
         String message,
         String email,
-        @Schema(description = "Present only for phone registration (registrationTicket): the new session.",
-                nullable = true)
+        @Schema(description = "Present only for phone registration (registrationTicket): the new session.")
         @JsonInclude(JsonInclude.Include.NON_NULL)
         AuthResponse auth
 ) {

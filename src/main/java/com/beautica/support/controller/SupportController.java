@@ -72,8 +72,7 @@ public class SupportController {
     private record ContactSupportForm(
             @Schema(implementation = ContactSupportRequest.class)
             ContactSupportRequest request,
-            @Schema(type = "array", format = "binary",
-                    description = "Optional file attachments (≤5 files, ≤5 MB each, ≤5 MB total)")
+            @Schema(description = "Optional file attachments (≤5 files, ≤5 MB each, ≤5 MB total)")
             List<MultipartFile> attachments
     ) {
     }

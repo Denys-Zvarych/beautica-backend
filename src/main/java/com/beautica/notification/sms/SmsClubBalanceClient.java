@@ -91,9 +91,9 @@ public class SmsClubBalanceClient {
             return new Failed(ExternalCallFailure.TIMEOUT.equals(ExternalCallFailure.transportReason(e))
                     ? CAUSE_TIMEOUT : CAUSE_IO, null);
         } catch (CancellationException e) {
-            // Spring 6.2.6 JDK client: the read timeout cancels the response future; when the cancel wins the race,
-            // future.get() throws a bare CancellationException that RestClient does not wrap. Only our timeout
-            // cancels that future, so this is a timeout, not an internal error.
+            // The JDK client's read timeout cancels the response future. Spring 6.2.19 JdkClientHttpRequest wraps the
+            // resulting CancellationException in an IOException; this catch stays in case one still arrives bare.
+            // Only our timeout cancels that future, so it is a timeout, not an internal error.
             return new Failed(CAUSE_TIMEOUT, null);
         } catch (RuntimeException e) {
             return new Failed(CAUSE_INTERNAL, null, e);

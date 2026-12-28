@@ -53,7 +53,7 @@ public record ClientCardResponse(
         List<ServedMaster> servedByMasters,
         String firstName,
         String lastName,
-        @Schema(nullable = true, description = "Visit holding the earliest CONFIRMED booking starting after now in "
+        @Schema(description = "Visit holding the earliest CONFIRMED booking starting after now in "
                 + "the caller's scope (masterId honoured); null when none")
         ClientVisitResponse nextVisit
 ) {

@@ -39,8 +39,7 @@ public record BookingSlugInfoResponse(
         String city,
         @Schema(types = {"string", "null"}, nullable = true)
         String region,
-        @Schema(types = {"object", "null"}, nullable = true,
-                description = "null for independent masters.")
+        @Schema(description = "null for independent masters.")
         BookingSlugSalonRef salon,
         @Schema(types = {"number", "null"}, nullable = true,
                 description = "null while the master has no reviews (never a fabricated 0).")
