@@ -1,8 +1,13 @@
 package com.beautica.auth.social.support;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.verification.LoggedRequest;
+
+import java.util.List;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.anyRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
@@ -75,6 +80,11 @@ public final class JwksWireMockSupport {
 
     public int requestCount(String path) {
         return server.findAll(getRequestedFor(urlEqualTo(path))).size();
+    }
+
+    /** Every request the server received, on any path or method. */
+    public List<LoggedRequest> requests() {
+        return server.findAll(anyRequestedFor(anyUrl()));
     }
 
     public void stop() {
