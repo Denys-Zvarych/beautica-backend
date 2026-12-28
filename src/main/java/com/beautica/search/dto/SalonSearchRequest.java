@@ -2,6 +2,7 @@ package com.beautica.search.dto;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Max;
@@ -62,11 +63,12 @@ import java.util.Objects;
  *       3 characters returns an explicit empty page plus a helper
  *       {@code message} rather than silently dropping the filter.</li>
  *   <li>{@code sort} — allow-listed ordering; see {@link SearchSort}. Bound to
- *       an enum so caller text never reaches the {@code ORDER BY}. Salons have
- *       no per-row price/review column to sort by cheaply, so {@code PRICE_*}
- *       and {@code REVIEWS_DESC} fall back to the default name ordering on this
- *       endpoint (documented in {@code SearchService}); {@code null} also
- *       defaults.</li>
+ *       an enum so caller text never reaches the {@code ORDER BY}. Every value
+ *       orders salons as it orders masters (price, rating, review count, each
+ *       tie-broken by name and id); {@code null} defaults.</li>
+ *   <li>{@code minRating} — optional lower bound on the salon's rating, validated
+ *       as {@link MasterSearchRequest#minRating()}: a value that is 0 after rounding
+ *       is read as absent, and a salon without reviews passes no other bound.</li>
  *   <li>{@code minPrice}, {@code maxPrice} — optional price-band filter against
  *       the salon's aggregate price range ({@code priceMin}/{@code priceMax}
  *       across the salon's masters' active services). A salon matches when its
@@ -124,12 +126,19 @@ public record SalonSearchRequest(
         SearchSort sort,
 
         @DecimalMin(value = "0", message = "minPrice must be at least 0")
+        @DecimalMax(value = "99999999.99", message = "minPrice must be at most 99999999.99")
         @Digits(integer = 8, fraction = 2, message = "minPrice must have at most 8 integer digits and 2 decimal places")
         BigDecimal minPrice,
 
         @DecimalMin(value = "0", message = "maxPrice must be at least 0")
+        @DecimalMax(value = "99999999.99", message = "maxPrice must be at most 99999999.99")
         @Digits(integer = 8, fraction = 2, message = "maxPrice must have at most 8 integer digits and 2 decimal places")
         BigDecimal maxPrice,
+
+        @DecimalMin(value = "0.0", message = "minRating must be between 0.0 and 5.0")
+        @DecimalMax(value = "5.0", message = "minRating must be between 0.0 and 5.0")
+        @Digits(integer = 1, fraction = 2, message = "minRating must have 1 integer digit and at most 2 decimal places")
+        BigDecimal minRating,
 
         @PositiveOrZero(message = "page must be zero or positive")
         @Max(value = SearchResultWindow.MAX_PAGE_INDEX, message = "page must be at most 500")
@@ -148,28 +157,27 @@ public record SalonSearchRequest(
 ) implements FreeTextSearchRequest {
 
     /**
-     * Compact constructor — normalizes the scale of both {@code @Digits}-bound
-     * price bounds to scale 2 ({@link RoundingMode#HALF_UP}) <b>before</b> Jakarta
-     * Bean Validation runs. Records bind via the canonical constructor, so this
-     * body executes ahead of the {@code @Digits(fraction = 2)} check. Without it, a
-     * float-precision artifact from the mobile price slider (e.g.
+     * Compact constructor — normalizes the scale of the {@code @Digits}-bound
+     * decimals (both price bounds and {@code minRating}) to scale 2
+     * ({@link RoundingMode#HALF_UP}) <b>before</b> Jakarta Bean Validation runs.
+     * Records bind via the canonical constructor, so this body executes ahead of
+     * the {@code @Digits(fraction = 2)} check. Without it, a float-precision
+     * artifact from the mobile price slider (e.g.
      * {@code maxPrice=1700.0000000000002}, 13 fraction digits) trips
-     * {@code @Digits} and returns a spurious 400. (Salon search has no rating
-     * filter, so only the two price bounds are normalized.)
+     * {@code @Digits} and returns a spurious 400.
      *
      * <p>Rounding only collapses excess <em>fraction</em> digits — it never
-     * relaxes the 8-integer-digit cap ({@code @Digits(integer = 8)}) or the
-     * lower bound ({@code @DecimalMin("0")}): a genuinely too-large value (9+
-     * integer digits) or a negative value still fails validation after rounding.
-     * Idempotent with the service-layer {@code SearchService.normalizePrice}.</p>
+     * relaxes a bound: a too-large or negative value still fails validation, and
+     * an absurd one is not rounded at all (see {@code SearchNumbers}).</p>
      */
     public SalonSearchRequest {
-        minPrice = roundToPriceScale(minPrice);
-        maxPrice = roundToPriceScale(maxPrice);
-    }
-
-    private static BigDecimal roundToPriceScale(BigDecimal value) {
-        return value == null ? null : value.setScale(2, RoundingMode.HALF_UP);
+        minPrice = SearchNumbers.toPriceScale(minPrice);
+        maxPrice = SearchNumbers.toPriceScale(maxPrice);
+        minRating = SearchNumbers.toPriceScale(minRating);
+        // 0 filters nothing (phase 756 D4): absent, so it takes the same query path and cache entry.
+        if (minRating != null && minRating.signum() == 0) {
+            minRating = null;
+        }
     }
 
     /**

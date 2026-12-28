@@ -24,16 +24,22 @@ package com.beautica.search.dto;
  */
 public enum SearchSort {
 
-    /** Highest average rating first (default). Stable tiebreaker on id. */
+    /**
+     * Highest average rating first (default); no reviews last. Ties: more reviews first; salons then by name
+     * (Ukrainian order); then id.
+     */
     RATING_DESC,
 
-    /** Cheapest effective price first. NULL prices sort last. Stable tiebreaker on id. */
+    /**
+     * Cheapest first by the lowest price on the card (masters: of the searched services under a service or
+     * category filter). NULL prices sort last. Salon ties by name; then id.
+     */
     PRICE_ASC,
 
-    /** Most expensive effective price first. NULL prices sort last. Stable tiebreaker on id. */
+    /** The exact reverse of {@link #PRICE_ASC} on the same lowest price; NULL prices still last. */
     PRICE_DESC,
 
-    /** Most-reviewed first. Stable tiebreaker on id. */
+    /** Most-reviewed first. Ties: better rating first; salons then by name; then id. */
     REVIEWS_DESC;
 
     /**

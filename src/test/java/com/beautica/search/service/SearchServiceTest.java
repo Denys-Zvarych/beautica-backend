@@ -302,10 +302,10 @@ class SearchServiceTest {
     @DisplayName("B590: the salon candidate query (which gates every salon result) carries the viewer's side")
     void should_carryViewerSideInSalonCandidateQuery_when_searchingSalons() {
         when(reviewViewerSide.reviewMasterIds()).thenReturn(java.util.Set.of(FLAGGED_MASTER));
-        service.searchSalons(new SalonSearchRequest(null, null, null, null, null, null, 0, 20, null),
+        service.searchSalons(new SalonSearchRequest(null, null, null, null, null, null, null, 0, 20, null),
                 PageRequest.of(0, 20));
         when(reviewViewerSide.reviewViewer()).thenReturn(true);
-        service.searchSalons(new SalonSearchRequest(null, null, null, null, null, null, 0, 20, null),
+        service.searchSalons(new SalonSearchRequest(null, null, null, null, null, null, null, 0, 20, null),
                 PageRequest.of(0, 20));
 
         List<String> candidates = candidateSqlOf(2);
@@ -345,6 +345,23 @@ class SearchServiceTest {
         service.searchSalons(salonRequest(CITY_ID, null), PageRequest.of(0, 20));
 
         assertThat(todayCaptor.getValue()).isEqualTo(KYIV_TODAY_AT_FIXED_CLOCK);
+    }
+
+    @Test
+    @DisplayName("minRating=0 is no filter: salon search stays on the static query and binds no rating (756 D4)")
+    void should_useStaticQuery_when_salonMinRatingIsZero() {
+        List<SalonSearchProjection> stubRows = oneSalonProjectionList();
+        when(salonRepository.findActiveByCityIdNoPriceAsProjection(
+                eq(CITY_ID), any(), any(), any(), any(), any(), anyString(), anyInt(), anyLong(), any(), any()))
+                .thenReturn(stubRows);
+        SalonSearchRequest request = new SalonSearchRequest(new LocationFilter(CITY_ID, null), null, null, null,
+                null, null, BigDecimal.ZERO, 0, 20, null);
+
+        service.searchSalons(request, PageRequest.of(0, 20));
+
+        verify(salonRepository, times(1)).findActiveByCityIdNoPriceAsProjection(
+                eq(CITY_ID), any(), any(), any(), any(), any(), anyString(), anyInt(), anyLong(), any(), any());
+        verify(dataQuery, never()).setParameter(eq("minRating"), any());
     }
 
     // ── FK location filter — district-primary ────────────────────────────────
@@ -680,7 +697,7 @@ class SearchServiceTest {
         LocationFilter filter =
                 (cityId == null && districtId == null) ? null : new LocationFilter(cityId, districtId);
         // SalonSearchRequest: (location, q, category, sort, minPrice, maxPrice, page, size, serviceTypeSlugs)
-        return new SalonSearchRequest(filter, null, null, null, null, null, 0, 20, null);
+        return new SalonSearchRequest(filter, null, null, null, null, null, null, 0, 20, null);
     }
 
     /**
@@ -779,7 +796,7 @@ class SearchServiceTest {
                 .thenReturn(stubRows);
         SalonSearchRequest request = new SalonSearchRequest(
                 new LocationFilter(CITY_ID, null), null, null, null,
-                new BigDecimal("100.00"), null, 0, 20, null);
+                new BigDecimal("100.00"), null, null, 0, 20, null);
 
         service.searchSalons(request, PageRequest.of(0, 20));
 
@@ -1126,7 +1143,7 @@ class SearchServiceTest {
         when(serviceTypeSlugResolver.resolve(List.of("nail-service-manicure")))
                 .thenReturn(List.of(Optional.of(new ServiceTypeMatch(typeId, "Манікюр"))));
         SalonSearchRequest request = new SalonSearchRequest(
-                null, null, null, null, null, null, 0, 20, List.of("nail-service-manicure"));
+                null, null, null, null, null, null, null, 0, 20, List.of("nail-service-manicure"));
 
         service.searchSalons(request, PageRequest.of(0, 20));
 
@@ -1277,7 +1294,7 @@ class SearchServiceTest {
         stubNativeQueries(List.of(), 0L);
         when(platformCategoryLabelResolver.selectableLabels()).thenReturn(List.of(LASH_EXTENSIONS));
         SalonSearchRequest request = new SalonSearchRequest(
-                null, "Нарощення вій", null, null, null, null, 0, 20, null);
+                null, "Нарощення вій", null, null, null, null, null, 0, 20, null);
 
         service.searchSalons(request, PageRequest.of(0, 20));
 
@@ -1300,7 +1317,7 @@ class SearchServiceTest {
     void should_keepSalonStaticProjection_when_qMatchesNoCategory() {
         when(platformCategoryLabelResolver.selectableLabels()).thenReturn(List.of(LASH_EXTENSIONS));
         SalonSearchRequest request = new SalonSearchRequest(
-                null, "кова", null, null, null, null, 0, 20, null);
+                null, "кова", null, null, null, null, null, 0, 20, null);
 
         service.searchSalons(request, PageRequest.of(0, 20));
 
@@ -1317,7 +1334,7 @@ class SearchServiceTest {
         service.searchMasters(emptyRequest(), PageRequest.of(0, 20));
 
         String dataSql = sqlCaptor.getAllValues().get(0);
-        assertThat(dataSql).contains("ORDER BY m.avg_rating DESC NULLS LAST, m.id");
+        assertThat(dataSql).contains("ORDER BY m.avg_rating DESC NULLS LAST, m.review_count DESC NULLS LAST, m.id");
     }
 
     // ── master-side owner gate — owner_type AND owner_id on EVERY service surface ──
@@ -1447,7 +1464,7 @@ class SearchServiceTest {
     @DisplayName("a below-minimum-length q on /search/salons issues NO database statement and never reaches the repository")
     void should_notTouchDatabase_when_salonQBelowMinimumLength() {
         SalonSearchRequest request = new SalonSearchRequest(
-                null, "Ру", null, null, null, null, 0, 20, null);
+                null, "Ру", null, null, null, null, null, 0, 20, null);
 
         Page<SalonSearchResult> result = service.searchSalons(request, PageRequest.of(0, 20));
 
@@ -1470,11 +1487,11 @@ class SearchServiceTest {
         when(serviceTypeSlugResolver.resolve(List.of("nail-service-manicure")))
                 .thenReturn(List.of(Optional.of(new ServiceTypeMatch(typeId, "Манікюр"))));
 
-        // Salon dynamic projection: SALON_TOTAL_COUNT_IDX == 12.
-        Object[] probeRow = new Object[13];
+        // Salon dynamic projection: SALON_TOTAL_COUNT_IDX == 14.
+        Object[] probeRow = new Object[15];
         probeRow[0] = UUID.randomUUID();
         probeRow[1] = "Aura";
-        probeRow[12] = 137L;
+        probeRow[14] = 137L;
 
         when(entityManager.createNativeQuery(sqlCaptor.capture())).thenReturn(dataQuery);
         lenient().when(dataQuery.setParameter(anyString(), any())).thenReturn(dataQuery);
@@ -1484,7 +1501,7 @@ class SearchServiceTest {
                 .thenReturn(List.<Object[]>of(probeRow));
 
         SalonSearchRequest request = new SalonSearchRequest(
-                null, null, null, null, null, null, 9, 20, List.of("nail-service-manicure"));
+                null, null, null, null, null, null, null, 9, 20, List.of("nail-service-manicure"));
 
         Page<SalonSearchResult> result = service.searchSalons(request, PageRequest.of(9, 20));
 
@@ -1657,7 +1674,7 @@ class SearchServiceTest {
     }
 
     @Test
-    @DisplayName("REVIEWS_DESC maps to ORDER BY m.review_count DESC NULLS LAST, m.id")
+    @DisplayName("REVIEWS_DESC maps to ORDER BY m.review_count DESC NULLS LAST, m.avg_rating DESC NULLS LAST, m.id")
     void should_orderByReviewsDesc_when_sortReviewsDesc() {
         stubNativeQueries(List.of(), 0L);
         MasterSearchRequest request = new MasterSearchRequest(
@@ -1666,7 +1683,7 @@ class SearchServiceTest {
         service.searchMasters(request, PageRequest.of(0, 20));
 
         assertThat(sqlCaptor.getAllValues().get(0))
-                .contains("ORDER BY m.review_count DESC NULLS LAST, m.id");
+                .contains("ORDER BY m.review_count DESC NULLS LAST, m.avg_rating DESC NULLS LAST, m.id");
     }
 
     @Test
@@ -1677,7 +1694,7 @@ class SearchServiceTest {
         service.searchMasters(emptyRequest(), PageRequest.of(0, 20));
 
         assertThat(sqlCaptor.getAllValues().get(0))
-                .contains("ORDER BY m.avg_rating DESC NULLS LAST, m.id");
+                .contains("ORDER BY m.avg_rating DESC NULLS LAST, m.review_count DESC NULLS LAST, m.id");
     }
 
     // ── salon price filter + q forwarding ────────────────────────────────────
@@ -1691,7 +1708,7 @@ class SearchServiceTest {
                 .thenReturn(stubRows);
         SalonSearchRequest request = new SalonSearchRequest(
                 new LocationFilter(CITY_ID, null), "glow", null, null,
-                new BigDecimal("100.00"), new BigDecimal("500.00"), 0, 20, null);
+                new BigDecimal("100.00"), new BigDecimal("500.00"), null, 0, 20, null);
 
         service.searchSalons(request, PageRequest.of(0, 20));
 
@@ -1718,7 +1735,7 @@ class SearchServiceTest {
                 .thenReturn(stubRows);
         SalonSearchRequest request = new SalonSearchRequest(
                 new LocationFilter(CITY_ID, null), null, null, SearchSort.PRICE_ASC,
-                null, null, 0, 20, null);
+                null, null, null, 0, 20, null);
 
         service.searchSalons(request, PageRequest.of(0, 20));
 
@@ -1873,7 +1890,7 @@ class SearchServiceTest {
         when(serviceTypeSlugResolver.resolve(List.of("nail-service-manicure")))
                 .thenReturn(List.of(Optional.of(new ServiceTypeMatch(typeId, "Манікюр"))));
         SalonSearchRequest request = new SalonSearchRequest(
-                null, null, null, null, null, null, 0, 20, List.of("nail-service-manicure"));
+                null, null, null, null, null, null, null, 0, 20, List.of("nail-service-manicure"));
 
         service.searchSalons(request, PageRequest.of(0, 20));
 
@@ -1914,7 +1931,7 @@ class SearchServiceTest {
         when(strictBookableResolver.resolveCandidateQuery(candidateSql.capture(), candidateParams.capture(),
                 eq("salons"))).thenReturn(StrictBookableResolver.StrictBookableSet.EMPTY);
         SalonSearchRequest request = new SalonSearchRequest(new LocationFilter(CITY_ID, null), "Aura", "NAILS",
-                SearchSort.PRICE_ASC, new BigDecimal("100"), new BigDecimal("900"), 0, 20, null);
+                SearchSort.PRICE_ASC, new BigDecimal("100"), new BigDecimal("900"), null, 0, 20, null);
 
         service.searchSalons(request, PageRequest.of(0, 20));
 
@@ -1926,7 +1943,7 @@ class SearchServiceTest {
                 .contains("pr.candidate_rows > 0")
                 .contains("pr.pmax >= :minPrice")
                 .contains("pr.pmin <= :maxPrice")
-                .contains("ORDER BY pr.pmin ASC NULLS LAST, s.name, s.id, m.id LIMIT :candidateLimit")
+                .contains("ORDER BY pr.pmin ASC NULLS LAST, s.name COLLATE \"uk-x-icu\", s.id, m.id LIMIT :candidateLimit")
                 .doesNotContain("strictAssignmentIds")
                 .doesNotContain("CAST(:");
         assertThat(candidateParams.getValue())
@@ -1948,7 +1965,7 @@ class SearchServiceTest {
         when(serviceTypeSlugResolver.resolve(List.of("nail-service-manicure")))
                 .thenReturn(List.of(Optional.of(new ServiceTypeMatch(typeId, "Манікюр"))));
         SalonSearchRequest request = new SalonSearchRequest(
-                null, null, null, null, null, null, 0, 20, List.of("nail-service-manicure"));
+                null, null, null, null, null, null, null, 0, 20, List.of("nail-service-manicure"));
 
         service.searchSalons(request, PageRequest.of(0, 20));
 

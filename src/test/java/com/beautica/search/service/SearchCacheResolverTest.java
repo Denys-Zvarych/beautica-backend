@@ -236,7 +236,7 @@ class SearchCacheResolverTest {
     }
 
     private static SalonSearchRequest salonRequest(String q) {
-        return new SalonSearchRequest(null, q, null, null, null, null, 0, 20, null);
+        return new SalonSearchRequest(null, q, null, null, null, null, null, 0, 20, null);
     }
 
     private static List<String> cacheNames(Collection<? extends Cache> caches) {
