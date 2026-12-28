@@ -29,6 +29,8 @@ import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import javax.xml.stream.XMLInputFactory;
+import javax.xml.stream.XMLOutputFactory;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -53,8 +55,8 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 /**
  * Guards the dependency patch overrides in {@code build.gradle.kts}. Tomcat and Jackson are probed against a real
  * embedded Tomcat, using the shipped {@code application.yml} multipart limits (MockMvc never parses a multipart body,
- * so it cannot see any of this). Netty, Thymeleaf, Logback, Log4j API, commons-lang3, pgjdbc, Tomcat and Jackson are also
- * checked by the version actually on the classpath.
+ * so it cannot see any of this). Netty, Thymeleaf, Logback, Log4j API, commons-lang3, pgjdbc, Tomcat, Jackson, Guava,
+ * protobuf, gRPC and the OpenTelemetry API are also checked by the version actually on the classpath.
  */
 @SpringBootTest(
         classes = DependencyCveRegressionTest.App.class,
@@ -63,7 +65,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 class DependencyCveRegressionTest {
 
     private static final String BOUNDARY = "cve-boundary";
-    private static final Pattern VERSION = Pattern.compile("(\\d+(?:\\.\\d+){2,3})(?:\\.Final|\\.RELEASE)?");
+    private static final Pattern VERSION = Pattern.compile("(\\d+(?:\\.\\d+){2,3})(?:\\.Final|\\.RELEASE|-jre)?");
 
     @Configuration(proxyBeanMethods = false)
     @ImportAutoConfiguration({
@@ -192,8 +194,9 @@ class DependencyCveRegressionTest {
     }
 
     /**
-     * Module to version, from the version file every Netty jar carries. grpc-netty-shaded ships the same file,
-     * unrelocated, for its private Netty copy: it is upgraded with firebase-admin (phase 706), so it is skipped.
+     * Module to version, from the version file every Netty jar carries. grpc-netty-shaded ships such a file for its
+     * private, relocated Netty copy, which follows firebase-admin's gRPC and no override here, so it is skipped
+     * (phase 706, D9).
      */
     private static Map<String, String> nettyModuleVersions() throws IOException {
         Map<String, String> modules = new TreeMap<>();
@@ -258,6 +261,27 @@ class DependencyCveRegressionTest {
         assertAtLeast("postgresql", String.valueOf(version), "42.7.15");
     }
 
+    /** A library that brings jackson-dataformat-xml would make Spring MVC accept and answer XML (phase 706). */
+    @Test
+    @DisplayName("an XML request body is a 415: no XML converter is registered")
+    void should_return415_when_requestBodyIsXml() throws Exception {
+        String body = "<r><priceType>FIXED</priceType><price>100</price></r>";
+
+        HttpResponse<String> response = send("PATCH", "/probe/price", "application/xml", body);
+
+        assertThat(response.statusCode()).isEqualTo(415);
+    }
+
+    /** woodstox registers itself as the StAX parser of the whole JVM, S3 answers included (phase 706, D7). */
+    @Test
+    @DisplayName("the XML parser and writer are the JDK's own")
+    void should_useJdkStaxImplementation_when_factoriesAreCreated() {
+        String jdk = "com.sun.xml.internal.stream.";
+
+        assertThat(XMLInputFactory.newFactory().getClass().getName()).startsWith(jdk);
+        assertThat(XMLOutputFactory.newFactory().getClass().getName()).startsWith(jdk);
+    }
+
     @Test
     @DisplayName("embedded Tomcat on the classpath is at least 10.1.62")
     void should_havePatchedTomcat_when_classpathRead() {
@@ -269,6 +293,51 @@ class DependencyCveRegressionTest {
     void should_havePatchedJackson_when_classpathRead() throws IOException {
         for (String artifact : List.of("jackson-core", "jackson-databind")) {
             assertAtLeast(artifact, pomVersion("com.fasterxml.jackson.core", artifact), "2.21.10");
+        }
+    }
+
+    @Test
+    @DisplayName("Dependabot alert 145: Guava on the classpath is at least 33.7.2")
+    void should_havePatchedGuava_when_classpathRead() throws IOException {
+        assertAtLeast("guava", pomVersion("com.google.guava", "guava"), "33.7.2");
+    }
+
+    /** Alert 3 is fixed in 3.25.5, 4.27.5 and 4.28.2; the floor is the one for the 4.x line in use (phase 706, D1). */
+    @Test
+    @DisplayName("Dependabot alert 3: protobuf-java on the classpath is at least 4.28.2")
+    void should_havePatchedProtobuf_when_classpathRead() throws ReflectiveOperationException {
+        // Reflection on purpose: compile-time constants would be inlined.
+        Class<?> runtime = Class.forName("com.google.protobuf.RuntimeVersion");
+        String version = runtime.getField("MAJOR").get(null) + "." + runtime.getField("MINOR").get(null)
+                + "." + runtime.getField("PATCH").get(null);
+
+        assertAtLeast("protobuf-java", version, "4.28.2");
+    }
+
+    @Test
+    @DisplayName("Dependabot alert 19: gRPC, its shaded Netty transport included, is at least 1.75.0")
+    void should_havePatchedGrpc_when_classpathRead() throws ClassNotFoundException {
+        Map<String, String> classes = Map.of(
+                "grpc-api", "io.grpc.ManagedChannel",
+                "grpc-netty-shaded", "io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder");
+
+        for (var artifact : classes.entrySet()) {
+            // Neither jar carries pom.properties; the version is in its manifest.
+            String version = Class.forName(artifact.getValue()).getPackage().getImplementationVersion();
+            assertAtLeast(artifact.getKey(), version, "1.75.0");
+        }
+    }
+
+    /** 1.67.0 is the first release without GHSA-ccrj-gw8r-854m and GHSA-rcgg-9c38-7xpx (phase 706, D3). */
+    @Test
+    @DisplayName("opentelemetry-api on the classpath is at least 1.67.0")
+    void should_havePatchedOpenTelemetry_when_classpathRead() throws IOException {
+        String path = "io/opentelemetry/api/version.properties";
+        try (InputStream in = DependencyCveRegressionTest.class.getClassLoader().getResourceAsStream(path)) {
+            assertThat(in).as("%s on the classpath", path).isNotNull();
+            var properties = new Properties();
+            properties.load(in);
+            assertAtLeast("opentelemetry-api", properties.getProperty("sdk.version"), "1.67.0");
         }
     }
 
