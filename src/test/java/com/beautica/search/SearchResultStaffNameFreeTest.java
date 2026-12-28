@@ -28,6 +28,9 @@ class SearchResultStaffNameFreeTest {
                 "serviceNames", "street", "buildingNo", "locationNote", "matchedServiceNames",
                 // Not staff data and never cached as true: per-caller flag, decorated after the
                 // cache read by ProviderFavoriteDecorator — no rename eviction needed.
-                "isFavorite");
+                "isFavorite",
+                // Portfolio photo ids/urls and their count carry no staff name, and are read fresh after
+                // the cache read by ProviderPhotoDecorator — no rename eviction needed.
+                "photos", "photoCount");
     }
 }

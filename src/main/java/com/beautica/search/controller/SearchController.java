@@ -4,6 +4,7 @@ import com.beautica.common.web.PerViewerResponses;
 import com.beautica.common.ApiResponse;
 import com.beautica.common.PageResponse;
 import com.beautica.favorite.service.ProviderFavoriteDecorator;
+import com.beautica.media.service.ProviderPhotoDecorator;
 import com.beautica.search.dto.MasterSearchRequest;
 import com.beautica.search.dto.MasterSearchResult;
 import com.beautica.search.dto.SalonSearchRequest;
@@ -104,6 +105,7 @@ public class SearchController {
 
     private final SearchService searchService;
     private final ProviderFavoriteDecorator providerFavoriteDecorator;
+    private final ProviderPhotoDecorator providerPhotoDecorator;
 
     /**
      * Search active masters by optional FK location filter
@@ -142,8 +144,10 @@ public class SearchController {
         // Per-caller isFavorite, AFTER the shared search cache read: one batched favourites
         // query for the whole page (ProviderFavoriteDecorator), zero for non-CLIENT callers.
         // Per-viewer body (isFavorite, street) on a shared public route → no-store + Vary.
+        // Work photos are read fresh on every request, never cached with the page (MED-76).
         return PerViewerResponses.ok(ApiResponse.ok(PageResponse.of(
-                providerFavoriteDecorator.decorateMasters(content, currentAuthentication()),
+                providerPhotoDecorator.decorateMasters(
+                        providerFavoriteDecorator.decorateMasters(content, currentAuthentication())),
                 result.getNumber(),
                 result.getSize(),
                 result.getTotalElements(),
@@ -177,7 +181,8 @@ public class SearchController {
         // Per-caller isFavorite, AFTER the cache read (see masters).
         // Per-viewer body (isFavorite, street) on a shared public route → no-store + Vary.
         return PerViewerResponses.ok(ApiResponse.ok(PageResponse.of(
-                providerFavoriteDecorator.decorateSalons(content, currentAuthentication()),
+                providerPhotoDecorator.decorateSalons(
+                        providerFavoriteDecorator.decorateSalons(content, currentAuthentication())),
                 result.getNumber(),
                 result.getSize(),
                 result.getTotalElements(),

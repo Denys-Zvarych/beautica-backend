@@ -8,8 +8,11 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.QueryHints;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+
+import jakarta.persistence.QueryHint;
 
 import java.util.Collection;
 import java.util.List;
@@ -176,4 +179,53 @@ public interface MediaRepository extends JpaRepository<MediaFile, UUID> {
                AND mf.media_type = 'PORTFOLIO'
             """, nativeQuery = true)
     Optional<PortfolioOwnerRef> findPortfolioOwnerRefById(@Param("mediaId") UUID mediaId);
+
+    /** Phase 755 — one of a provider's newest portfolio photos, with that provider's total portfolio count. */
+    interface CardPhotoRow {
+        UUID getEntityId();
+
+        UUID getId();
+
+        String getUrl();
+
+        long getTotal();
+    }
+
+    /**
+     * Phase 755 D2/D4/D5 — the newest {@code perProvider} PORTFOLIO photos of each ACTIVE master in {@code ids},
+     * newest first, in one statement. {@code idx_media_files_entity}; 1 s statement timeout (D6). The caller passes
+     * only ids taken from a search result.
+     */
+    @QueryHints(@QueryHint(name = "jakarta.persistence.query.timeout", value = "1000"))
+    @Query(value = """
+            SELECT entity_id AS entityId, id AS id, r2_url AS url, total AS total
+            FROM (SELECT m.entity_id, m.id, m.r2_url,
+                         COUNT(*)     OVER (PARTITION BY m.entity_id) AS total,
+                         ROW_NUMBER() OVER (PARTITION BY m.entity_id
+                                            ORDER BY m.created_at DESC, m.id DESC) AS rn
+                  FROM media_files m
+                  JOIN masters p ON p.id = m.entity_id AND p.is_active = TRUE
+                  WHERE m.entity_type = 'MASTER' AND m.media_type = 'PORTFOLIO'
+                    AND m.entity_id = ANY(:ids)) t
+            WHERE rn <= :perProvider
+            ORDER BY entity_id, rn
+            """, nativeQuery = true)
+    List<CardPhotoRow> findMasterCardPhotos(@Param("ids") UUID[] ids, @Param("perProvider") int perProvider);
+
+    /** Phase 755 — the salon mirror of {@link #findMasterCardPhotos}: salon photos only, never its masters'. */
+    @QueryHints(@QueryHint(name = "jakarta.persistence.query.timeout", value = "1000"))
+    @Query(value = """
+            SELECT entity_id AS entityId, id AS id, r2_url AS url, total AS total
+            FROM (SELECT m.entity_id, m.id, m.r2_url,
+                         COUNT(*)     OVER (PARTITION BY m.entity_id) AS total,
+                         ROW_NUMBER() OVER (PARTITION BY m.entity_id
+                                            ORDER BY m.created_at DESC, m.id DESC) AS rn
+                  FROM media_files m
+                  JOIN salons p ON p.id = m.entity_id AND p.is_active = TRUE
+                  WHERE m.entity_type = 'SALON' AND m.media_type = 'PORTFOLIO'
+                    AND m.entity_id = ANY(:ids)) t
+            WHERE rn <= :perProvider
+            ORDER BY entity_id, rn
+            """, nativeQuery = true)
+    List<CardPhotoRow> findSalonCardPhotos(@Param("ids") UUID[] ids, @Param("perProvider") int perProvider);
 }
