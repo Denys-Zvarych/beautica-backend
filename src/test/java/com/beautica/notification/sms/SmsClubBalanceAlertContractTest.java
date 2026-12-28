@@ -24,6 +24,7 @@ import java.net.ServerSocket;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Stream;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
@@ -70,6 +71,9 @@ class SmsClubBalanceAlertContractTest {
         rootLogger = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
         previousLevel = rootLogger.getLevel();
         logAppender = new ListAppender<>();
+        // ROOT receives records from every thread in the test JVM while the assertions iterate the list, so the
+        // list itself must be thread-safe: each iteration then walks a consistent snapshot.
+        logAppender.list = new CopyOnWriteArrayList<>();
         logAppender.start();
         rootLogger.addAppender(logAppender);
         rootLogger.setLevel(Level.TRACE);
