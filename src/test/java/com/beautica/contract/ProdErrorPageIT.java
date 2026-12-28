@@ -14,9 +14,11 @@ import java.io.IOException;
 import java.net.Socket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.util.Collections;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -119,7 +121,10 @@ class ProdErrorPageIT extends AbstractWireContractIT {
     @DisplayName("should answer an empty 406 when Accept lists too many types to negotiate")
     void should_answerEmpty406_when_acceptListsTooManyTypes() {
         HttpHeaders headers = new HttpHeaders();
-        headers.set(HttpHeaders.ACCEPT, String.join(",", Collections.nCopies(26, "*/*")));
+        // Phase 705 D6: the 26 entries must differ. Spring 6.2.19 collapses identical copies before the 50-entry limit.
+        headers.set(HttpHeaders.ACCEPT, IntStream.rangeClosed(1, 26)
+                .mapToObj(i -> String.format(Locale.ROOT, "*/*;q=0.%02d", i))
+                .collect(Collectors.joining(",")));
 
         ResponseEntity<byte[]> response = call(HttpMethod.GET, "/api/v1/service-categories", headers, null);
 

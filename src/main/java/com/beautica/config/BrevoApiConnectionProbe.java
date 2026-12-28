@@ -82,7 +82,7 @@ public class BrevoApiConnectionProbe {
                     .exchange((req, res) -> res.getStatusCode(), true);
             return classify(status);
         } catch (RuntimeException e) {
-            // Network/timeout (incl. a bare CancellationException from the JDK client's read timeout) and any
+            // Network/timeout (incl. the JDK client's read timeout, wrapped or bare) and any
             // other client failure are both UNREACHABLE — never REJECTED, which is reserved for an HTTP answer.
             // Phase 441: a failed probe call is an external-call failure → ONE ERROR (Sentry). The URL carries no
             // secret (api-key header). The rule token stays in the detail for the banner/runbook grep.

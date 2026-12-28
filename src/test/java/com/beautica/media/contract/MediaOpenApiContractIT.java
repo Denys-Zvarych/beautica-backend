@@ -15,6 +15,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.TestPropertySource;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -218,5 +219,49 @@ class MediaOpenApiContractIT extends AbstractIntegrationTest {
             assertThat(props.has("coverImageUrl")).as("%s.coverImageUrl", schema).isTrue();
             assertThat(props.has("avatarR2Key") || props.has("coverR2Key")).as("%s exposes no R2 key", schema).isFalse();
         }
+    }
+
+    @Test
+    @DisplayName("support form `attachments` is an array of binary strings (Phase 705 D8)")
+    void should_publishAttachmentsAsBinaryArray_when_supportContactForm() {
+        JsonNode schema = requestContent("/api/v1/support/contact").path(MULTIPART).path("schema");
+        JsonNode form = schema.has("$ref")
+                ? spec.path("components").path("schemas").path(schema.path("$ref").asText().replaceAll(".*/", ""))
+                : schema;
+        JsonNode attachments = form.path("properties").path("attachments");
+
+        assertThat(attachments.path("type").asText()).isEqualTo("array");
+        assertThat(attachments.path("items").path("type").asText()).isEqualTo("string");
+        assertThat(attachments.path("items").path("format").asText()).isEqualTo("binary");
+    }
+
+    @Test
+    @DisplayName("no schema puts `type` beside `$ref`: in OpenAPI 3.1 both must hold (Phase 705 D8)")
+    void should_publishNoTypeBesideRef_when_allSchemasScanned() {
+        List<JsonNode> refHolders = spec.path("components").path("schemas").findParents("$ref");
+
+        assertThat(refHolders).isNotEmpty();
+        assertThat(refHolders).noneMatch(node -> node.has("type"));
+    }
+
+    @Test
+    @DisplayName("no multipart request body declares a per-part `encoding` (Phase 705 D8)")
+    void should_publishNoEncoding_when_multipartRequestBody() {
+        List<String> multipartOperations = new ArrayList<>();
+        List<String> withEncoding = new ArrayList<>();
+
+        spec.path("paths").fields().forEachRemaining(path -> path.getValue().fields().forEachRemaining(operation -> {
+            JsonNode multipart = operation.getValue().path("requestBody").path("content").path(MULTIPART);
+            if (!multipart.isMissingNode()) {
+                String name = operation.getKey() + " " + path.getKey();
+                multipartOperations.add(name);
+                if (multipart.has("encoding")) {
+                    withEncoding.add(name);
+                }
+            }
+        }));
+
+        assertThat(multipartOperations).isNotEmpty();
+        assertThat(withEncoding).isEmpty();
     }
 }

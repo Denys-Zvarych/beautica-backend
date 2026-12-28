@@ -1,12 +1,13 @@
 import org.gradle.testing.jacoco.tasks.JacocoCoverageVerification
 
-// Build-classpath only (never shipped): the Boot 3.4.5 Gradle plugin brings jackson 2.18.3,
-// commons-compress 1.25.0, httpclient5 5.4.3 and httpcore5 5.3.4. Delete with the Boot upgrade.
+// Build-classpath only (never shipped): the Boot 3.5.16 Gradle plugin brings jackson 2.21.4,
+// commons-compress 1.27.1, httpclient5 5.5.2 and httpcore5 5.3.6. Each constraint raises one of them;
+// drop it once the plugin brings a version at least this new.
 buildscript {
     dependencies {
         constraints {
-            classpath("com.fasterxml.jackson.core:jackson-core:2.18.11")
-            classpath("com.fasterxml.jackson.core:jackson-databind:2.18.11")
+            classpath("com.fasterxml.jackson.core:jackson-core:2.21.10")
+            classpath("com.fasterxml.jackson.core:jackson-databind:2.21.10")
             classpath("org.apache.commons:commons-compress:1.28.0")
             classpath("org.apache.httpcomponents.client5:httpclient5:5.6.5")
             classpath("org.apache.httpcomponents.core5:httpcore5:5.4.4")
@@ -17,7 +18,7 @@ buildscript {
 
 plugins {
     java
-    id("org.springframework.boot") version "3.4.5"
+    id("org.springframework.boot") version "3.5.16"
     id("io.spring.dependency-management") version "1.1.7"
     jacoco
 }
@@ -40,51 +41,37 @@ repositories {
     mavenCentral()
 }
 
-// Override Boot 3.4.5's managed Flyway 10.20.1 (supports PostgreSQL <= 17; we pin PG 18 everywhere,
-// so every boot logged "PostgreSQL 18.x is newer than this version of Flyway"). 11.20.3 is the
-// newest 11.x on Maven Central; Boot dependency management is kept.
+// Override Boot 3.5.16's managed Flyway 11.7.2 with 11.20.3, the newest 11.x on Maven Central. The override
+// began because Boot's earlier Flyway 10.x did not support PostgreSQL 18, which we pin everywhere; we do not
+// step back from the newer release. Boot dependency management is kept.
 extra["flyway.version"] = "11.20.3"
 
-// CVE patch overrides on the Boot 3.4.5 line (managed: Tomcat 10.1.40, Jackson 2.18.3, pgjdbc 42.7.5).
-// Delete all three with the Boot upgrade, once its BOM manages versions at least this new.
-// Tomcat: multipart DoS (CVE-2025-48988, CVE-2025-61795) and chunked smuggling (CVE-2026-24880).
+// CVE patch overrides on the Boot 3.5.16 line. Delete each one once the Boot BOM manages a version at least
+// this new.
+// Tomcat (managed 10.1.55).
 extra["tomcat.version"] = "10.1.62"
-// Jackson: quadratic number check on long numeric strings (CVE-2026-89407).
-extra["jackson-bom.version"] = "2.18.11"
-// pgjdbc: CVE-2026-42198.
+// Jackson (managed 2.21.4): 2.21.10 covers the newest alerts.
+extra["jackson-bom.version"] = "2.21.10"
+// pgjdbc (managed 42.7.11).
 extra["postgresql.version"] = "42.7.15"
 
 // Runtime patch overrides for the open Dependabot alerts of these libraries (phase 701, alert numbers in
 // docs/backend-phases/dependabot-roadmap.md). DependencyCveRegressionTest pins Netty, Thymeleaf (core and spring6),
 // Logback, Log4j API and commons-lang3.
-// Delete each one with the Boot upgrade, once its BOM manages a version at least this new.
-// Netty (from the AWS SDK and Firebase; managed 4.1.119). Stays on 4.1, Boot 4 brings 4.2.
+// Netty (from the AWS SDK and Firebase; managed 4.1.135). Stays on 4.1, Boot 4 brings 4.2.
 extra["netty.version"] = "4.1.142.Final"
-// Thymeleaf email and web templates (managed 3.1.3).
+// Thymeleaf email and web templates (managed 3.1.5).
 extra["thymeleaf.version"] = "3.1.8.RELEASE"
-// Logback (managed 1.5.18).
+// Logback (managed 1.5.34).
 extra["logback.version"] = "1.5.38"
 // Log4j API, only used through log4j-to-slf4j (managed 2.24.3).
 extra["log4j2.version"] = "2.25.6"
 // commons-lang3 (managed 3.17.0).
 extra["commons-lang3.version"] = "3.18.0"
-
-// Test-only and unused entries of the Boot 3.4.5 version list (nothing here reaches the bootJar).
-// Delete with the Boot upgrade. Artemis is not used at all; the override only fixes the BOM import.
-extra["assertj.version"] = "3.27.7"
+// HttpClient 5 and HttpCore 5 (managed 5.5.2 and 5.3.6): test-only here. The AWS SDK's apache-client uses
+// HttpClient 4.5.14 in the bootJar.
 extra["httpclient5.version"] = "5.6.5"
 extra["httpcore5.version"] = "5.4.4"
-extra["artemis.version"] = "2.40.0"
-
-// Override Spring Boot 3.4.5's managed Testcontainers 1.20.6 with 1.21.4.
-// The override began because docker-java 3.3.6 (TC 1.19.8) negotiated Docker API version 1.32,
-// which Docker Engine 25+ rejects (minimum supported is 1.40). TC 1.21.4 resolves
-// docker-java-api and docker-java-transport 3.4.2.
-dependencyManagement {
-    imports {
-        mavenBom("org.testcontainers:testcontainers-bom:1.21.4")
-    }
-}
 
 dependencies {
     // Web
@@ -121,7 +108,7 @@ dependencies {
     // 2.x BOM versions are wire-compatible with the R2 S3-compatible API.
     implementation(platform("software.amazon.awssdk:bom:2.44.4"))
     implementation("software.amazon.awssdk:s3")
-    // Explicit at compile-time so S3Config can configure Apache HC5 timeouts
+    // Explicit at compile-time so S3Config can configure Apache HttpClient 4.5 timeouts
     // (default httpClientBuilder leaves socketTimeout=0 / infinite — Phase 7.2 perf LOW).
     implementation("software.amazon.awssdk:apache-client")
 
@@ -129,7 +116,7 @@ dependencies {
     implementation("com.google.firebase:firebase-admin:9.3.0")
 
     // API docs
-    implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.8")
+    implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.17")
 
     // Observability
     implementation("org.springframework.boot:spring-boot-starter-actuator")

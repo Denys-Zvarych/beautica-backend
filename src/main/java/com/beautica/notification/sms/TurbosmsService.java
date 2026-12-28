@@ -163,12 +163,12 @@ public class TurbosmsService implements SmsService {
      * Connection refused, connect timeout, unknown host, no route and a failed TLS handshake all happen before the
      * request is written, so those stay definite (retry-safe) failures.
      *
-     * <p>Phase 441 — a bare {@link java.util.concurrent.CancellationException} (Spring 6.2.6's JDK-client read-timeout
-     * cancel winning the race, not wrapped in {@code ResourceAccessException}) with no pre-send cause is also UNKNOWN.
+     * <p>Phase 441 — a bare {@link java.util.concurrent.CancellationException} (the JDK-client read-timeout cancel
+     * arriving unwrapped; Spring 6.2.19 normally wraps it) with no pre-send cause is also UNKNOWN.
      */
     static boolean isOutcomeUnknown(RuntimeException e) {
         // Phase 439: the classification moved, verbatim, to SmsTransportErrors so SMSClub shares it.
-        // Phase 441: also treat Spring 6.2.6's bare read-timeout CancellationException as UNKNOWN, as SMSClub does.
+        // Phase 441: also treat a bare read-timeout CancellationException as UNKNOWN, as SMSClub does.
         return SmsTransportErrors.isOutcomeUnknownOrCancelled(e);
     }
 

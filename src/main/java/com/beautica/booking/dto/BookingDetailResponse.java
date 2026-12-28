@@ -460,8 +460,7 @@ public record BookingDetailResponse(
         // above it — and here the protection is real rather than incidental: this is the first
         // NON-scalar component on the record, so no reordering against any existing field can
         // survive compilation.
-        @Schema(nullable = true,
-                description = "The review THIS booking's client left about the master — rating "
+        @Schema(description = "The review THIS booking's client left about the master — rating "
                         + "plus the full comment (phase 317 D2: the text is already world-readable "
                         + "through the permitAll GET /masters/{id}/reviews listing, so withholding "
                         + "it here would be theatre). Null when the booking carries no review. "

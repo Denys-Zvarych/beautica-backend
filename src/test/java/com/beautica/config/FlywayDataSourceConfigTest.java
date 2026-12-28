@@ -1,8 +1,14 @@
 package com.beautica.config;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.context.ConfigurationPropertiesAutoConfiguration;
 import org.flywaydb.core.Flyway;
@@ -128,6 +134,29 @@ class FlywayDataSourceConfigTest {
                     .as("maxLifetime caps how long the single connection may live")
                     .isEqualTo(60_000L);
         });
+    }
+
+    @Test
+    @DisplayName("non-test profile — building the pool logs no keepaliveTime warning (Phase 705 D10)")
+    void should_logNoKeepaliveWarning_when_flywayPoolBuilt() {
+        Logger hikariLogger = (Logger) LoggerFactory.getLogger(HikariConfig.class);
+        Level previousLevel = hikariLogger.getLevel();
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        hikariLogger.addAppender(appender);
+        try {
+            nonTestProfile().run(context -> {
+                // Set inside run(): context start-up may re-apply the logging configuration.
+                hikariLogger.setLevel(Level.WARN);
+                context.getBean("flywayDataSource");
+                assertThat(appender.list)
+                        .extracting(ILoggingEvent::getFormattedMessage)
+                        .noneMatch(message -> message.contains("keepaliveTime"));
+            });
+        } finally {
+            hikariLogger.detachAppender(appender);
+            hikariLogger.setLevel(previousLevel);
+        }
     }
 
     @Test
