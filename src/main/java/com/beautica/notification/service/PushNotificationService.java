@@ -3,6 +3,7 @@ package com.beautica.notification.service;
 import com.beautica.common.observability.ExternalCallFailure;
 import com.beautica.config.FirebaseConfig;
 import com.beautica.notification.repository.DeviceTokenRepository;
+import com.google.firebase.ErrorCode;
 import com.google.firebase.messaging.AndroidConfig;
 import com.google.firebase.messaging.AndroidNotification;
 import com.google.firebase.messaging.Aps;
@@ -135,7 +136,7 @@ public class PushNotificationService {
                     // Phase 441: every other FCM failure is ONE ERROR (Sentry). UNREGISTERED / INVALID_ARGUMENT above
                     // stay silent: a stale device token is routine cleanup (deleted below), not a service failure.
                     fcmFailure(token, e.getHttpResponse() == null ? null : e.getHttpResponse().getStatusCode())
-                            .reason(errorCode == null ? String.valueOf(e.getErrorCode()) : errorCode.name())
+                            .reason(fcmReason(e))
                             .log(log, e);
                 }
             } catch (Exception e) {
@@ -147,6 +148,20 @@ public class PushNotificationService {
         if (!staleTokens.isEmpty()) {
             deviceTokenRepository.deleteByUserIdAndTokenIn(userId, staleTokens);
         }
+    }
+
+    /**
+     * The messaging code, else the SDK code. The SDK's HttpClient 5 transport reports its own read timeout as
+     * {@code UNKNOWN} without an HTTP answer; that stays {@code DEADLINE_EXCEEDED} (phase 706, D5).
+     */
+    private static String fcmReason(FirebaseMessagingException e) {
+        if (e.getMessagingErrorCode() != null) {
+            return e.getMessagingErrorCode().name();
+        }
+        boolean timedOut = e.getHttpResponse() == null
+                && e.getErrorCode() == ErrorCode.UNKNOWN
+                && ExternalCallFailure.TIMEOUT.equals(ExternalCallFailure.transportReason(e));
+        return String.valueOf(timedOut ? ErrorCode.DEADLINE_EXCEEDED : e.getErrorCode());
     }
 
     /** The device row id, never the token value. */

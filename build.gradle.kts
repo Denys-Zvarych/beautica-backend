@@ -68,10 +68,13 @@ extra["logback.version"] = "1.5.38"
 extra["log4j2.version"] = "2.25.6"
 // commons-lang3 (managed 3.17.0).
 extra["commons-lang3.version"] = "3.18.0"
-// HttpClient 5 and HttpCore 5 (managed 5.5.2 and 5.3.6): test-only here. The AWS SDK's apache-client uses
-// HttpClient 4.5.14 in the bootJar.
+// HttpClient 5 and HttpCore 5 (managed 5.5.2 and 5.3.6): in the bootJar as firebase-admin's FCM transport,
+// and used by the tests' TestRestTemplate. The AWS SDK's apache-client stays on HttpClient 4.5.14.
 extra["httpclient5.version"] = "5.6.5"
 extra["httpcore5.version"] = "5.4.4"
+// OpenTelemetry (managed 1.49.0): firebase-admin asks for 1.62.0 and Boot lowers it to a version with
+// GHSA-ccrj-gw8r-854m and GHSA-rcgg-9c38-7xpx (phase 706).
+extra["opentelemetry.version"] = "1.68.0"
 
 dependencies {
     // Web
@@ -113,7 +116,17 @@ dependencies {
     implementation("software.amazon.awssdk:apache-client")
 
     // Firebase Admin SDK (push notifications)
-    implementation("com.google.firebase:firebase-admin:9.3.0")
+    implementation("com.google.firebase:firebase-admin:9.12.0") {
+        // Both come with the unused Cloud Storage client. jackson-dataformat-xml makes Spring MVC accept and answer
+        // XML on every endpoint; woodstox replaces the JDK's XML parser for the whole JVM, the AWS SDK's S3
+        // parsing included (DependencyCveRegressionTest, phase 706).
+        exclude(group = "com.fasterxml.jackson.dataformat", module = "jackson-dataformat-xml")
+        exclude(group = "com.fasterxml.woodstox", module = "woodstox-core")
+    }
+    constraints {
+        // firebase-admin brings Guava 33.6.0, which Dependabot alert 145 still covers (phase 706).
+        implementation("com.google.guava:guava:33.8.0-jre")
+    }
 
     // API docs
     implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.17")
