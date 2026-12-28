@@ -3,8 +3,12 @@ package com.beautica.config;
 import com.beautica.support.TestSecrets;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.context.ApplicationEvent;
+import org.springframework.context.ApplicationListener;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Configuration;
 
@@ -144,5 +148,20 @@ class DatabaseUrlNormalizerBootStartupTest {
             assertThat(ctx.getEnvironment().getProperty("spring.datasource.url"))
                     .isEqualTo("jdbc:postgresql://localhost:5432/beautica?logServerErrorDetail=false");
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "jdbc:postgresql://db.railway.internal:5432/railway",
+            "postgresql://postgres:S3cretPw-9xQ@shuttle.proxy.rlwy.net:41234/railway"})
+    @DisplayName("phase 703: a refused DATABASE_URL stops a prod start during environment preparation")
+    void should_stopBeforeAnyContext_when_prodStartRefusesTheDatabaseUrl(String databaseUrl) {
+        List<String> events = new ArrayList<>();
+        ApplicationListener<ApplicationEvent> recorder = e -> events.add(e.getClass().getSimpleName());
+
+        Throwable thrown = catchThrowable(() -> app(databaseUrl, "prod").listeners(recorder).run());
+
+        assertThat(chain(thrown)).anyMatch(t -> t.getClass().getSimpleName().equals("ProdTransportViolationException"));
+        assertThat(events).containsExactly("ApplicationStartingEvent", "ApplicationFailedEvent");
     }
 }

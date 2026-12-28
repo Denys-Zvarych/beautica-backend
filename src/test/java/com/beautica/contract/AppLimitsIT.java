@@ -1,0 +1,96 @@
+package com.beautica.contract;
+
+import com.beautica.AbstractIntegrationTest;
+import com.beautica.booking.BookingTestFixtures;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.crypto.password.PasswordEncoder;
+
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** Phase 703 — in the full app the page size is capped at 100 and the JSON reader limits refuse with 400. */
+@DisplayName("Phase 703 — page and JSON limits hold in the full app")
+class AppLimitsIT extends AbstractIntegrationTest {
+
+    private static final String LOGIN = "/api/v1/auth/login";
+    private static final int MAX_STRING = 65_536;
+    private static final int MAX_DEPTH = 64;
+    private static final int MAX_NUMBER = 100;
+
+    @Autowired
+    private TestRestTemplate restTemplate;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    @Test
+    @DisplayName("should cap the page size at 100 when a larger one is asked")
+    void should_capPageSize_when_largerIsAsked() throws Exception {
+        BookingTestFixtures fixtures = new BookingTestFixtures(restTemplate, jdbcTemplate, objectMapper, passwordEncoder);
+        fixtures.createUser("limits-client@beautica.test", "CLIENT", null);
+        HttpHeaders headers = fixtures.bearerHeaders(fixtures.tokenFor("limits-client@beautica.test"));
+
+        ResponseEntity<String> response = restTemplate.exchange("/api/v1/bookings/me?size=10000", HttpMethod.GET,
+                new HttpEntity<>(headers), String.class);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        assertThat(objectMapper.readTree(response.getBody()).path("data").path("size").asInt())
+                .as("body %s", response.getBody()).isEqualTo(100);
+    }
+
+    /** Past the limit the answer must be the unreadable-body one, so validation cannot stand in for the reader. */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({"string", "nesting", "number"})
+    @DisplayName("should refuse with 400 only when a JSON reader limit is passed")
+    void should_refuseWith400_when_jsonLimitIsPassed(String limit) {
+        ResponseEntity<String> atLimit = login(body(limit, false));
+        ResponseEntity<String> over = login(body(limit, true));
+        ResponseEntity<String> broken = login("{\"identifier\":");
+
+        String unreadable = masked(broken);
+        assertThat(masked(atLimit)).as("%s at the limit is read: validation or wrong credentials", limit)
+                .isNotEqualTo(unreadable);
+        assertThat(over.getStatusCode().value()).as("%s over the limit: %s", limit, over.getBody()).isEqualTo(400);
+        assertThat(masked(over)).as("%s is refused while reading, like broken JSON", limit).isEqualTo(unreadable);
+    }
+
+    private static String masked(ResponseEntity<String> response) {
+        return response.getStatusCode().value() + " " + WireMasker.mask(response.getBody(), Map.of());
+    }
+
+    private static String body(String limit, boolean over) {
+        int extra = over ? 1 : 0;
+        String value = switch (limit) {
+            case "string" -> "\"" + "a".repeat(MAX_STRING + extra) + "\"";
+            // The root object is one level itself.
+            case "nesting" -> "[".repeat(MAX_DEPTH - 1 + extra) + "]".repeat(MAX_DEPTH - 1 + extra);
+            case "number" -> "1".repeat(MAX_NUMBER + extra);
+            default -> throw new IllegalArgumentException(limit);
+        };
+        // A string and a number are read into the bound password; nesting goes into a skipped field.
+        String field = "nesting".equals(limit) ? "probe" : "password";
+        String password = "password".equals(field) ? "" : ",\"password\":\"wrong-password-1\"";
+        return "{\"email\":\"nobody@beautica.test\",\"" + field + "\":" + value + password + "}";
+    }
+
+    private ResponseEntity<String> login(String body) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        return restTemplate.exchange(LOGIN, HttpMethod.POST, new HttpEntity<>(body, headers), String.class);
+    }
+}

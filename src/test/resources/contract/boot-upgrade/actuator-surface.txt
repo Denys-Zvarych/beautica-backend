@@ -1,0 +1,22 @@
+GET /actuator anonymous -> 401 
+GET /actuator signed-in -> 200 links [health, health-path, self]
+GET /actuator/health anonymous -> 200 {"status":"UP","groups":["deploy"]}
+GET /actuator/health signed-in -> 200 {"status":"UP","groups":["deploy"]}
+GET /actuator/health/deploy anonymous -> 200 {"status":"UP"}
+GET /actuator/health/deploy signed-in -> 200 {"status":"UP"}
+GET /actuator/health/liveness anonymous -> 401 
+GET /actuator/health/liveness signed-in -> 404 
+GET /actuator/health/readiness anonymous -> 401 
+GET /actuator/health/readiness signed-in -> 404 
+GET /actuator/health/db anonymous -> 401 
+GET /actuator/health/db signed-in -> 404 
+GET /actuator/env anonymous -> 401 
+GET /actuator/env signed-in -> 404 {"success":false,"data":null,"message":"Resource not found","requestId":"<request-id>"}
+GET /actuator/metrics anonymous -> 401 
+GET /actuator/metrics signed-in -> 404 {"success":false,"data":null,"message":"Resource not found","requestId":"<request-id>"}
+GET /actuator/info anonymous -> 401 
+GET /actuator/info signed-in -> 404 {"success":false,"data":null,"message":"Resource not found","requestId":"<request-id>"}
+GET /actuator/loggers anonymous -> 401 
+GET /actuator/loggers signed-in -> 404 {"success":false,"data":null,"message":"Resource not found","requestId":"<request-id>"}
+GET /actuator/heapdump anonymous -> 401 
+GET /actuator/heapdump signed-in -> 404 {"success":false,"data":null,"message":"Resource not found","requestId":"<request-id>"}

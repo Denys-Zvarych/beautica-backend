@@ -1,0 +1,12 @@
+GET /api/v1/users/me/ -> 401 empty
+GET /api/v1/users/%6De -> 401 empty
+GET /api/v1/users/me;x -> 400 empty
+GET /api/v1//users/me -> 400 empty
+GET /api/v1/bookings/me/ -> 401 empty
+GET /api/v1/bookings/%6De -> 401 empty
+GET /api/v1/bookings/me;x -> 400 empty
+GET /api/v1//bookings/me -> 400 empty
+GET /api/v1/masters/me/ -> 401 empty
+GET /api/v1/masters/%6De -> 401 empty
+GET /api/v1/masters/me;x -> 400 empty
+GET /api/v1//masters/me -> 400 empty

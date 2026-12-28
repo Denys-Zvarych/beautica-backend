@@ -1,0 +1,13 @@
+HTTP 200
+access-control-allow-headers: authorization
+access-control-allow-methods: GET,POST,PUT,PATCH,DELETE,OPTIONS
+access-control-allow-origin: http://localhost:3000
+access-control-max-age: 3600
+cache-control: no-cache, no-store, max-age=0, must-revalidate
+expires: 0
+pragma: no-cache
+vary: Origin | Access-Control-Request-Method | Access-Control-Request-Headers
+x-content-type-options: nosniff
+x-frame-options: DENY
+x-request-id: <request-id>
+x-xss-protection: 0
