@@ -2,10 +2,13 @@ package com.beautica.common.security.jwks;
 
 import com.beautica.auth.social.support.JwksWireMockSupport;
 import com.beautica.auth.social.support.OidcTokenFixture;
+import com.beautica.common.observability.ExternalCallFailure;
 import com.beautica.support.MutableTestClock;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.web.client.RestClient;
 
 import java.security.PublicKey;
@@ -37,13 +40,55 @@ class JwksKeyCacheTest {
     }
 
     private JwksKeyCache cache(String path) {
-        JwksKeyCache.KeySource source = JwksHttpSource.create(RestClient.builder(), jwks.url(path), "test",
+        return new JwksKeyCache("test", source(path), JwksKeyCache.Options.cacheControl(), clock);
+    }
+
+    private JwksKeyCache.KeySource source(String path) {
+        return JwksHttpSource.create(RestClient.builder(), jwks.url(path), "test",
                 Duration.ofSeconds(2), Duration.ofSeconds(5));
-        return new JwksKeyCache("test", source, JwksKeyCache.Options.cacheControl(), clock);
     }
 
     private JwksKeyCache cache() {
         return cache(JwksWireMockSupport.PATH);
+    }
+
+    @Test
+    @DisplayName("Phase 704 (D6) — the download is one GET with Accept: application/json, no Authorization, no body")
+    void should_sendExactRequest_when_fetching() {
+        jwks.serve(OidcTokenFixture.jwksJson());
+
+        cache().keyFor(KID);
+
+        assertThat(jwks.requests()).singleElement().satisfies(request -> {
+            assertThat(request.getMethod().getName()).isEqualTo("GET");
+            assertThat(request.getUrl()).isEqualTo(JwksWireMockSupport.PATH);
+            assertThat(request.getHeader("Accept")).isEqualTo("application/json");
+            assertThat(request.containsHeader("Authorization")).isFalse();
+            assertThat(request.getBody()).isEmpty();
+        });
+    }
+
+    @Test
+    @DisplayName("Phase 704 (D6) — unknown fields in the set and in a key are ignored")
+    void should_findKey_when_setAndKeyCarryUnknownFields() {
+        jwks.serve(OidcTokenFixture.jwksJson().replace("{\"keys\":[{",
+                "{\"added_later\":{\"a\":[1]},\"keys\":[{\"added_later\":\"x\","));
+
+        assertThat(cache().keyFor(KID)).isPresent();
+    }
+
+    @ParameterizedTest(name = "[{index}] {1}")
+    @CsvSource(delimiter = '|', value = {
+            "'{\"keys\":[{\"kty' | unreadable_response",
+            "'<html><body>Maintenance</body></html>' | unreadable_response",
+            "'' | unexpected"})
+    @DisplayName("Phase 704 (D6) — broken JSON, an HTML page or an empty body: unavailable, with this logged reason")
+    void should_beUnavailableWithReason_when_bodyIsBad(String body, String reason) {
+        jwks.serve(body);
+
+        assertThatThrownBy(() -> cache().keyFor(KID)).isInstanceOf(JwksUnavailableException.class);
+        assertThatThrownBy(() -> source(JwksWireMockSupport.PATH).fetch())
+                .satisfies(e -> assertThat(ExternalCallFailure.transportReason(e)).isEqualTo(reason));
     }
 
     @Test
