@@ -37,19 +37,20 @@ EXPOSE 8080
 # on a 512 MB Railway container in both cases — fixed by 32a3799, re-introduced by Phase 12.
 # SerialGC + explicit heap cap proved stable under that old 512 MB assumption and is kept; the
 # Phase 367 memory budget below supersedes the 512 MB premise (Hobby has no 512 MB cap).
-# Memory budget (Phase 367 audit): heap 256m + metaspace <=192m + code cache <=64m = 512m of JVM-managed
+# Memory budget (Phase 367 audit): heap 256m + metaspace <=256m + code cache <=64m = 576m of JVM-managed
 # regions BEFORE thread stacks, direct buffers and GC/native overhead. That would not fit a hard 512 MB
 # container, but Railway Hobby does not impose one: docs.railway.com/pricing/plans lists Hobby at up to
 # 48 GB RAM / 48 vCPU per service (usage-billed ceiling, not a 512 MB cap), so the ceilings below are
-# MAXIMA, not reservations, and real metaspace use (a few tens of MB for this app) leaves ample headroom.
-# MaxMetaspaceSize is therefore deliberately NOT lowered. If a per-service memory limit <= 512 MB is ever
-# set in the Railway dashboard, lower MaxMetaspaceSize to ~160m and re-measure (jcmd <pid> VM.metaspace).
+# MAXIMA, not reservations, and real metaspace use (measured 2026-12-28 on Boot 3.5.16 after load: 145 MiB
+# used, 150 MiB committed; R2, Sentry, SMS and booking paths not included) leaves ample headroom.
+# MaxMetaspaceSize is therefore deliberately NOT lowered. Do not go below 192m without a new measurement;
+# the service needs a memory limit of 1 GB or more (phase 753).
 ENTRYPOINT ["java", \
   "-XX:+UseSerialGC", \
   "-XX:+ExitOnOutOfMemoryError", \
   "-Xms128m", \
   "-Xmx256m", \
-  "-XX:MaxMetaspaceSize=192m", \
+  "-XX:MaxMetaspaceSize=256m", \
   "-XX:ReservedCodeCacheSize=64m", \
   "-Djava.security.egd=file:/dev/./urandom", \
   "-jar", "app.jar"]
