@@ -1,5 +1,6 @@
 package com.beautica.service.service;
 
+import com.beautica.common.repository.ConnectionPoolProbe;
 import com.beautica.service.entity.OwnerType;
 import com.beautica.service.repository.ActiveDuplicateProjection;
 import com.beautica.service.repository.ServiceRepository;
@@ -115,7 +116,7 @@ class DuplicateServiceCopyLookupTest {
     @DisplayName("a non-Hikari DataSource skips the idle check → the lookup runs")
     void should_runLookup_when_dataSourceIsNotHikari() throws Exception {
         when(dataSource.isWrapperFor(HikariDataSource.class)).thenReturn(false);
-        DuplicateServiceCopyLookup lookup = new DuplicateServiceCopyLookup(serviceRepository, transactionManager, dataSource);
+        DuplicateServiceCopyLookup lookup = new DuplicateServiceCopyLookup(serviceRepository, transactionManager, new ConnectionPoolProbe(dataSource));
         when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus(true));
         when(serviceRepository.findActiveDuplicateCopies("INDEPENDENT_MASTER", ownerId, TYPE_IDS, DURATIONS, NAMES))
                 .thenReturn(List.of());
@@ -131,7 +132,7 @@ class DuplicateServiceCopyLookupTest {
     @DisplayName("a DataSource whose unwrap check throws is treated as non-Hikari → the lookup runs, never an exception")
     void should_runLookup_when_unwrapCheckThrows() throws Exception {
         when(dataSource.isWrapperFor(HikariDataSource.class)).thenThrow(new SQLException("closed"));
-        DuplicateServiceCopyLookup lookup = new DuplicateServiceCopyLookup(serviceRepository, transactionManager, dataSource);
+        DuplicateServiceCopyLookup lookup = new DuplicateServiceCopyLookup(serviceRepository, transactionManager, new ConnectionPoolProbe(dataSource));
         when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus(true));
         when(serviceRepository.findActiveDuplicateCopies("SALON", ownerId, TYPE_IDS, DURATIONS, NAMES))
                 .thenReturn(List.of());
@@ -147,7 +148,7 @@ class DuplicateServiceCopyLookupTest {
         when(dataSource.unwrap(HikariDataSource.class)).thenReturn(hikariDataSource);
         when(hikariDataSource.getHikariPoolMXBean()).thenReturn(pool);
         when(pool.getIdleConnections()).thenReturn(idleConnections);
-        return new DuplicateServiceCopyLookup(serviceRepository, transactionManager, dataSource);
+        return new DuplicateServiceCopyLookup(serviceRepository, transactionManager, new ConnectionPoolProbe(dataSource));
     }
 
     private void stubPoolSize(int totalConnections, int maximumPoolSize) {

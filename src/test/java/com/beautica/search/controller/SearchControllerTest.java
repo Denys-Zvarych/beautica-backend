@@ -3,6 +3,7 @@ package com.beautica.search.controller;
 import com.beautica.favorite.entity.FavoriteTargetType;
 import com.beautica.favorite.repository.FavoriteRepository;
 import com.beautica.favorite.service.ProviderFavoriteDecorator;
+import com.beautica.media.service.ProviderPhotoDecorator;
 import com.beautica.auth.JwtAuthenticationFilter;
 import com.beautica.auth.JwtTokenProvider;
 import com.beautica.common.exception.GlobalExceptionHandler;
@@ -13,6 +14,8 @@ import com.beautica.search.dto.SalonSearchRequest;
 import com.beautica.search.dto.SalonSearchResult;
 import com.beautica.search.service.SearchService;
 import jakarta.servlet.http.HttpServletResponse;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
@@ -43,6 +46,8 @@ import java.util.UUID;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.AdditionalAnswers.returnsFirstArg;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -119,6 +124,15 @@ class SearchControllerTest {
 
     @MockBean
     private JwtTokenProvider jwtTokenProvider;
+
+    @MockitoBean
+    private ProviderPhotoDecorator providerPhotoDecorator;
+
+    @BeforeEach
+    void passPhotoDecorationThrough() {
+        when(providerPhotoDecorator.decorateMasters(anyList())).thenAnswer(returnsFirstArg());
+        when(providerPhotoDecorator.decorateSalons(anyList())).thenAnswer(returnsFirstArg());
+    }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
 
