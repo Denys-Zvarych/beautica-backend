@@ -101,7 +101,7 @@ class ProviderPhotoDecoratorTest {
                 "building", "note", List.of("matched"), true, List.of(), 0);
         SalonSearchResult salon = new SalonSearchResult(UUID.randomUUID(), "name", "city", "district",
                 "avatar", BigDecimal.ONE, BigDecimal.TEN, List.of("service"), "street", "building", "note",
-                List.of("matched"), true, List.of(), 0);
+                List.of("matched"), true, List.of(), 0, new BigDecimal("4.50"), 3);
         List<SearchCardPhoto> photos = List.of(new SearchCardPhoto(UUID.randomUUID(), "https://m/a"));
 
         MasterSearchResult masterCopy = master.withPhotos(photos, 14);

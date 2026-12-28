@@ -505,7 +505,7 @@ class SalonDeactivationCascadeIT extends AbstractIntegrationTest {
         Salon salon = createSalon();
         var request = new com.beautica.search.dto.SalonSearchRequest(
                 new com.beautica.search.dto.LocationFilter(testCityId(), null),
-                null, null, null, null, null, 0, 20, null);
+                null, null, null, null, null, null, 0, 20, null);
 
         salonService.deactivateSalon(salon.ownerId(), salon.salonId());
 

@@ -2,10 +2,14 @@ package com.beautica.search.dto;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 /**
  * Pure unit tests for the {@link MasterSearchRequest} compact constructor.
@@ -90,5 +94,12 @@ class MasterSearchRequestTest {
         assertThat(request.minPrice()).isNull();
         assertThat(request.maxPrice()).isNull();
         assertThat(request.minRating()).isNull();
+    }
+
+    @ParameterizedTest(name = "minRating={0} is read as absent")
+    @ValueSource(strings = {"0", "0.0", "0.004", "-0.004", "0e50000000", "0e2147483647"})
+    void should_dropMinRating_when_zero(String minRating) {
+        assertTimeoutPreemptively(Duration.ofSeconds(1), () ->
+                assertThat(withPrices(null, null, new BigDecimal(minRating)).minRating()).isNull());
     }
 }

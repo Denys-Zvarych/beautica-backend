@@ -140,4 +140,10 @@ public interface SalonSearchProjection {
      * which the caller maps to a zero-total empty page.</p>
      */
     Long getTotalCount();
+
+    /** Stored {@code salons.avg_rating} (REV-07); NULL or 0.00 when the salon has no reviews. */
+    BigDecimal getAvgRating();
+
+    /** Stored {@code salons.review_count}. */
+    Integer getReviewCount();
 }
