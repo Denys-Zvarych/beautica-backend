@@ -31,6 +31,8 @@ class SearchResultStaffNameFreeTest {
                 "isFavorite",
                 // Portfolio photo ids/urls and their count carry no staff name, and are read fresh after
                 // the cache read by ProviderPhotoDecorator — no rename eviction needed.
-                "photos", "photoCount");
+                "photos", "photoCount",
+                // The salon's own review aggregate (phase 756): no staff name.
+                "avgRating", "reviewCount");
     }
 }

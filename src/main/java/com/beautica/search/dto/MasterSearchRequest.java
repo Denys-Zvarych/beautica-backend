@@ -84,7 +84,8 @@ import java.util.Objects;
  *       Cross-field check (min ≤ max) is left to the service layer.</li>
  *   <li>{@code minRating} — precision matches
  *       {@code masters.avg_rating NUMERIC(3,2)} (1 integer digit + 2 fraction);
- *       value range 0.00–5.00 reflects the domain rating scale.</li>
+ *       value range 0.00–5.00 reflects the domain rating scale. A value that is
+ *       0 after rounding filters nothing and is read as absent.</li>
  *   <li>{@code page} — boxed {@code Integer}; {@code null} = use server default (0).
  *       Capped at 500 to bound offset-pagination memory usage: at the {@code size=100}
  *       ceiling that means at most ~50 000 results reachable via {@code page}. Deeper
@@ -148,10 +149,12 @@ public record MasterSearchRequest(
         SearchSort sort,
 
         @DecimalMin(value = "0", message = "minPrice must be at least 0")
+        @DecimalMax(value = "99999999.99", message = "minPrice must be at most 99999999.99")
         @Digits(integer = 8, fraction = 2, message = "minPrice must have at most 8 integer digits and 2 decimal places")
         BigDecimal minPrice,
 
         @DecimalMin(value = "0", message = "maxPrice must be at least 0")
+        @DecimalMax(value = "99999999.99", message = "maxPrice must be at most 99999999.99")
         @Digits(integer = 8, fraction = 2, message = "maxPrice must have at most 8 integer digits and 2 decimal places")
         BigDecimal maxPrice,
 
@@ -193,13 +196,13 @@ public record MasterSearchRequest(
      * {@code SearchService.normalizePrice}, which harmlessly re-normalizes.</p>
      */
     public MasterSearchRequest {
-        minPrice = roundToPriceScale(minPrice);
-        maxPrice = roundToPriceScale(maxPrice);
-        minRating = roundToPriceScale(minRating);
-    }
-
-    private static BigDecimal roundToPriceScale(BigDecimal value) {
-        return value == null ? null : value.setScale(2, RoundingMode.HALF_UP);
+        minPrice = SearchNumbers.toPriceScale(minPrice);
+        maxPrice = SearchNumbers.toPriceScale(maxPrice);
+        minRating = SearchNumbers.toPriceScale(minRating);
+        // 0 filters nothing (phase 756 D4): absent, so it takes the same query path and cache entry.
+        if (minRating != null && minRating.signum() == 0) {
+            minRating = null;
+        }
     }
 
     /**

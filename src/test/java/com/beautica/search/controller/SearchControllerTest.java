@@ -18,6 +18,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.ParameterizedTest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -584,6 +586,31 @@ class SearchControllerTest {
                         .param("minRating", "-0.01")
                         .param("page", "0")
                         .param("size", "20")
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success").value(false));
+    }
+
+    // ── salon minRating (phase 756 D4): same edges as the masters ────────────
+
+    @ParameterizedTest(name = "GET /search/salons?minRating={0} → 200")
+    @ValueSource(strings = {"0.0", "4.0", "5.0", "4.7000000000001"})
+    void should_return200_when_salonMinRatingIsAccepted(String minRating) throws Exception {
+        Page<SalonSearchResult> empty = new PageImpl<>(List.of(), PageRequest.of(0, 20), 0L);
+        when(searchService.searchSalons(any(), any(Pageable.class))).thenReturn(empty);
+
+        mockMvc.perform(get(SALONS_URL)
+                        .param("minRating", minRating)
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+    }
+
+    @ParameterizedTest(name = "GET /search/salons?minRating={0} → 400")
+    @ValueSource(strings = {"5.01", "-0.01", "abc"})
+    void should_return400_when_salonMinRatingIsInvalid(String minRating) throws Exception {
+        mockMvc.perform(get(SALONS_URL)
+                        .param("minRating", minRating)
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.success").value(false));

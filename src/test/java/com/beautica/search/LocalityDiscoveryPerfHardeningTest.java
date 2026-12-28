@@ -324,7 +324,7 @@ class LocalityDiscoveryPerfHardeningTest extends AbstractIntegrationTest {
         // hand-written proxy query).
         String productionSql = captureSalonSearchSelect(
                 new SalonSearchRequest(new LocationFilter(kyivCityId, null),
-                        null, null, null, null, null, 0, 20, null));
+                        null, null, null, null, null, null, 0, 20, null));
 
         String plan = salonsProbe()
                 .explainWithOnlyNoPrimaryKey(CITY_INDEX, fillLocalityBinds(productionSql, kyivCityId));
@@ -364,7 +364,7 @@ class LocalityDiscoveryPerfHardeningTest extends AbstractIntegrationTest {
         String productionSql = captureSalonSearchSelect(
                 new SalonSearchRequest(
                         new LocationFilter(majorCityIdByName("Київ"), districtId),
-                        null, null, null, null, null, 0, 20, null));
+                        null, null, null, null, null, null, 0, 20, null));
 
         String plan = salonsProbe()
                 .explainWithOnlyNoPrimaryKey(DISTRICT_INDEX, fillLocalityBinds(productionSql, districtId));
