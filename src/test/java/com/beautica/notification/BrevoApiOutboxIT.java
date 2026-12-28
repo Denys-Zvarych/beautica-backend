@@ -199,6 +199,21 @@ class BrevoApiOutboxIT extends AbstractIntegrationTest {
     }
 
     @Test
+    @DisplayName("Phase 704 (D4) — 201 with broken JSON: the row is SENT after one drain and never sent again")
+    void should_sendRowOnce_when_brevoAcceptedAnswerIsBrokenJson() {
+        stub(201, "{\"messageId\":\"<it@smtp");
+        UUID row = enqueueEmail("broken-zq704@beautica.test", 1);
+
+        drainWorker.drain();
+
+        assertThat(row(row).get("status")).isEqualTo("SENT");
+
+        drainWorker.drain();
+
+        BREVO.verify(1, postRequestedFor(urlEqualTo(PATH)));
+    }
+
+    @Test
     @DisplayName("503 ×3 — the breaker trips once, the 4th (youngest) row stays PENDING with attempts unchanged")
     void should_tripBreaker_when_brevoReturns503() {
         stub(503, "{\"code\":\"x\",\"message\":\"down\"}");

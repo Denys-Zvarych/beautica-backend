@@ -38,8 +38,12 @@ import java.util.Properties;
  * <p><b>Redaction.</b> Exceptions read {@code "Brevo API HTTP <status> code=<whitelisted code>"}. Bodies, recipients
  * and the api-key never reach a log line or an exception. {@code messageId} is logged at DEBUG only.
  *
- * <p><b>Failures are ERROR (phase 441).</b> Every failed {@code POST} — non-2xx, timeout / I/O, unreadable answer —
- * logs ONE {@link ExternalCallFailure} line ({@code service=brevo-api op=send}). A non-2xx carries the whitelisted
+ * <p><b>A 2xx is always "accepted" (phase 704, D4)</b>, whatever the body: Brevo already has the mail, so a retry
+ * would send it twice. An unreadable answer (broken, HTML, empty, cut off — no {@code messageId}) still counts as
+ * {@code success} and logs one ERROR line with {@code reason=unreadable_response}, never the body.
+ *
+ * <p><b>Failures are ERROR (phase 441).</b> Every failed {@code POST} — non-2xx, timeout / I/O before the status
+ * arrives — logs ONE {@link ExternalCallFailure} line ({@code service=brevo-api op=send}). A non-2xx carries the whitelisted
  * {@code code} as {@code reason} and Brevo's {@code message} as {@code detail}, passed through
  * {@link com.beautica.common.observability.PiiRedactor} (it can echo the recipient address) and capped; the message
  * still never enters an exception or {@code last_error}. Callers above log WARN only. A local MIME conversion
@@ -57,7 +61,7 @@ public class BrevoApiMailSender implements JavaMailSender {
     private static final int PAYMENT_REQUIRED = 402;
     /** Not a Brevo code, so {@link BrevoErrorCode#parse} maps it to {@link BrevoErrorCode#OTHER}. */
     private static final String UNREADABLE_CODE = "unreadable";
-    private static final ObjectMapper ERROR_READER = new ObjectMapper();
+    private static final ObjectMapper BODY_READER = new ObjectMapper();
 
     private final RestClient restClient;
     /** Same HTTP client, longer read budget: the JDK read timeout includes uploading the attachments. */
@@ -134,11 +138,11 @@ public class BrevoApiMailSender implements JavaMailSender {
             throw new BrevoPermanentMailException("Brevo API client failure " + e.getClass().getSimpleName());
         }
         try {
-            SendResponse response = post(request);
+            String messageId = post(request);
             success.increment();
-            log.debug("Brevo API accepted messageId={}", response == null ? null : response.messageId());
+            log.debug("Brevo API accepted messageId={}", messageId);
         } catch (BrevoPermanentMailException e) {
-            // Already logged at ERROR by the status handler, with Brevo's redacted message.
+            // Already logged at ERROR by rejection(), with Brevo's redacted message.
             permanentFailure.increment();
             throw e;
         } catch (BrevoTransientMailException e) {
@@ -168,22 +172,43 @@ public class BrevoApiMailSender implements JavaMailSender {
         return request.attachment() == null || request.attachment().isEmpty() ? restClient : attachmentRestClient;
     }
 
-    private SendResponse post(BrevoEmailRequest request) {
+    /** The accepted mail's {@code messageId}, or {@code null} when a 2xx answer carries no readable one. */
+    private String post(BrevoEmailRequest request) {
         return clientFor(request).post()
                 .uri(SEND_PATH)
                 .header(API_KEY_HEADER, properties.apiKey())
                 .contentType(MediaType.APPLICATION_JSON)
                 .accept(MediaType.APPLICATION_JSON)
                 .body(request)
-                .retrieve()
-                .onStatus(status -> !status.is2xxSuccessful(), (req, res) -> {
-                    ErrorBody error = readError(res);
-                    BrevoErrorCode code = BrevoErrorCode.parse(error.code());
-                    failure().http(res.getStatusCode().value()).reason(code.token())
-                            .detail(error.messageText()).log(log);
-                    throw classify(res.getStatusCode(), code);
-                })
-                .body(SendResponse.class);
+                .exchange((req, res) -> {
+                    HttpStatusCode status = res.getStatusCode();
+                    if (!status.is2xxSuccessful()) {
+                        throw rejection(status, res);
+                    }
+                    String messageId = readMessageId(res);
+                    if (messageId == null) {
+                        failure().http(status.value()).reason(ExternalCallFailure.UNREADABLE_RESPONSE).log(log);
+                    }
+                    return messageId;
+                });
+    }
+
+    /** Logs the one ERROR line of a non-2xx answer and returns the exception to throw. */
+    private static RuntimeException rejection(HttpStatusCode status, ClientHttpResponse response) {
+        ErrorBody error = readError(response);
+        BrevoErrorCode code = BrevoErrorCode.parse(error.code());
+        failure().http(status.value()).reason(code.token()).detail(error.messageText()).log(log);
+        return classify(status, code);
+    }
+
+    /** Size-capped like {@link #readError}; never throws — the mail is already accepted. */
+    private static String readMessageId(ClientHttpResponse response) {
+        try (InputStream body = response.getBody()) {
+            SendResponse parsed = BODY_READER.readValue(body.readNBytes(MAX_ERROR_BODY_BYTES), SendResponse.class);
+            return parsed == null ? null : parsed.messageId();
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
     }
 
     /** D5 table. Package-private for the probe and tests. */
@@ -207,7 +232,7 @@ public class BrevoApiMailSender implements JavaMailSender {
             if (bytes.length == 0) {
                 return new ErrorBody(null, null);
             }
-            return ERROR_READER.readValue(bytes, ErrorBody.class);
+            return BODY_READER.readValue(bytes, ErrorBody.class);
         } catch (IOException | RuntimeException e) {
             return new ErrorBody(UNREADABLE_CODE, null);
         }

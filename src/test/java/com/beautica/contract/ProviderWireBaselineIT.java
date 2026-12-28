@@ -1,5 +1,9 @@
 package com.beautica.contract;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.auth.social.apple.AppleAuthClient;
 import com.beautica.auth.social.apple.AppleCallException;
@@ -12,7 +16,6 @@ import com.beautica.config.SmsConfig;
 import com.beautica.config.TurbosmsProperties;
 import com.beautica.media.service.CloudflareCachePurger;
 import com.beautica.notification.mail.BrevoApiMailSender;
-import com.beautica.notification.mail.BrevoPermanentMailException;
 import com.beautica.notification.mail.BrevoTransientMailException;
 import com.beautica.notification.sms.SmsClubBalanceClient;
 import com.beautica.notification.sms.SmsDeliveryAmbiguousException;
@@ -30,6 +33,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -233,6 +237,7 @@ class ProviderWireBaselineIT extends AbstractIntegrationTest {
         PROVIDERS.verify(1, postRequestedFor(urlEqualTo(TURBO_SEND))
                 .withHeader("Authorization", equalTo("Bearer turbosms-704-token"))
                 .withHeader("Content-Type", equalTo(JSON_TYPE))
+                .withoutHeader("Accept")
                 .withRequestBody(equalToJson("{\"recipients\":[\"+380500000704\"],"
                         + "\"sms\":{\"sender\":\"Beautica\",\"text\":\"Ваш код 704704\"}}")));
     }
@@ -285,39 +290,52 @@ class ProviderWireBaselineIT extends AbstractIntegrationTest {
                 """.formatted(content))));
     }
 
-    @Test
-    @DisplayName("Brevo: a 2xx with broken JSON is TRANSIENT today (the parse error is an IOException), so it retries")
-    void should_throwTransient_when_brevoAcceptedAnswerIsBrokenJson() throws Exception {
-        answer(BREVO_SEND, 201, Bad.BROKEN_JSON);
+    @ParameterizedTest
+    @EnumSource(Bad.class)
+    @DisplayName("Brevo: a 2xx is accepted whatever the body; one ERROR line says the answer was unreadable")
+    void should_accept_when_brevoAcceptedAnswerIsUnreadable(Bad bad) throws Exception {
+        answer(BREVO_SEND, 201, bad);
 
         for (boolean attachment : new boolean[] {false, true}) {
-            assertThatThrownBy(() -> mailSender.send(mail(attachment))).as("attachment=%s", attachment)
-                    .isInstanceOf(BrevoTransientMailException.class)
-                    .hasMessageStartingWith("Brevo API I/O failure");
+            PROVIDERS.resetRequests();
+
+            assertAcceptedAsUnreadable(mail(attachment), "attachment=" + attachment);
         }
     }
 
     @Test
-    @DisplayName("Brevo: a 2xx HTML page is PERMANENT today")
-    void should_throwPermanent_when_brevoAcceptedAnswerIsHtml() throws Exception {
-        answer(BREVO_SEND, 201, Bad.HTML_PAGE);
+    @DisplayName("Brevo: status 201 at once, then a body slower than the read timeout, is accepted")
+    void should_accept_when_brevoAcceptedBodyStalls() throws Exception {
+        PROVIDERS.stubFor(post(urlEqualTo(BREVO_SEND)).willReturn(aResponse().withStatus(201)
+                .withHeader("Content-Type", JSON_TYPE).withBody("{\"messageId\":\"<704@beautica>\"}")
+                .withChunkedDribbleDelay(20, 8_000))); // headers leave with the first chunk, after 400 ms
 
-        for (boolean attachment : new boolean[] {false, true}) {
-            assertThatThrownBy(() -> mailSender.send(mail(attachment))).as("attachment=%s", attachment)
-                    .isInstanceOf(BrevoPermanentMailException.class)
-                    .hasMessageStartingWith("Brevo API client failure");
-        }
+        assertAcceptedAsUnreadable(mail(true), "stalled body");
     }
 
-    @Test
-    @DisplayName("Brevo: a 2xx with an empty body is accepted")
-    void should_accept_when_brevoAcceptedAnswerIsEmpty() throws Exception {
-        answer(BREVO_SEND, 201, Bad.EMPTY_BODY);
+    private void assertAcceptedAsUnreadable(MimeMessage message, String description) {
+        Logger logger = (Logger) LoggerFactory.getLogger(BrevoApiMailSender.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        double accepted = brevoSuccessCount();
 
-        for (boolean attachment : new boolean[] {false, true}) {
-            assertThatCode(() -> mailSender.send(mail(attachment))).as("attachment=%s", attachment)
-                    .doesNotThrowAnyException();
+        try {
+            assertThatCode(() -> mailSender.send(message)).as(description).doesNotThrowAnyException();
+        } finally {
+            logger.detachAppender(appender);
         }
+
+        assertThat(brevoSuccessCount() - accepted).as(description).isEqualTo(1.0);
+        assertThat(appender.list).filteredOn(e -> e.getLevel() == Level.ERROR).as(description)
+                .extracting(ILoggingEvent::getFormattedMessage)
+                .containsExactly("External call failed service=brevo-api op=send http=201 "
+                        + "reason=unreadable_response to=- detail=-");
+        PROVIDERS.verify(1, postRequestedFor(urlEqualTo(BREVO_SEND)));
+    }
+
+    private double brevoSuccessCount() {
+        return meterRegistry.counter("notification.mail.brevo_api.requests", "outcome", "success").count();
     }
 
     @Test
@@ -363,6 +381,7 @@ class ProviderWireBaselineIT extends AbstractIntegrationTest {
         PROVIDERS.verify(1, postRequestedFor(urlEqualTo(TELEGRAM_SEND))
                 .withHeader("Content-Type", equalTo(JSON_TYPE))
                 .withoutHeader("Authorization")
+                .withoutHeader("Accept")
                 .withRequestBody(equalToJson("{\"chat_id\":" + chat + ",\"text\":\"Ваш код 704704\","
                         + "\"link_preview_options\":{\"is_disabled\":true}}")));
     }
@@ -392,6 +411,7 @@ class ProviderWireBaselineIT extends AbstractIntegrationTest {
         PROVIDERS.verify(1, postRequestedFor(urlEqualTo(PURGE))
                 .withHeader("Authorization", equalTo("Bearer cloudflare-704-token"))
                 .withHeader("Content-Type", equalTo(JSON_TYPE))
+                .withoutHeader("Accept")
                 .withRequestBody(equalToJson("{\"files\":[\"" + MEDIA_URL + "\"]}")));
     }
 
@@ -423,7 +443,7 @@ class ProviderWireBaselineIT extends AbstractIntegrationTest {
         assertThatCode(() -> turnstile.verify("widget-704", "203.0.113.7")).doesNotThrowAnyException();
 
         PROVIDERS.verify(1, postRequestedFor(urlEqualTo(SITEVERIFY))
-                .withHeader("Content-Type", com.github.tomakehurst.wiremock.client.WireMock.containing(FORM_TYPE))
+                .withHeader("Content-Type", equalTo(FORM_TYPE))
                 .withHeader("Accept", equalTo(JSON_TYPE))
                 .withoutHeader("Authorization"));
         assertThat(sentForm(SITEVERIFY)).containsOnly(Map.entry("secret", "turnstile-test-aaaaaaaaaaaa"),
@@ -496,7 +516,8 @@ class ProviderWireBaselineIT extends AbstractIntegrationTest {
 
     private void verifyAppleForm(String path) {
         PROVIDERS.verify(1, postRequestedFor(urlEqualTo(path))
-                .withHeader("Content-Type", com.github.tomakehurst.wiremock.client.WireMock.containing(FORM_TYPE))
+                .withHeader("Content-Type", equalTo(FORM_TYPE))
+                .withoutHeader("Accept")
                 .withoutHeader("Authorization"));
     }
 
