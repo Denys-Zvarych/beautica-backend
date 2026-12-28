@@ -14,6 +14,8 @@ import org.slf4j.LoggerFactory;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.times;
@@ -143,6 +145,45 @@ class TokensValidAfterCacheTest {
                 .isEqualTo(new TokenValidityState.PresentAt(secondValue));
         verify(userRepository, times(2))
                 .findTokensValidAfterRowById(userId);
+    }
+
+    @Test
+    @DisplayName("invalidate called while a load of the old value is still running — the next get reads the new value")
+    void should_readNewValue_when_invalidateRacesARunningLoad() throws Exception {
+        var userId = UUID.randomUUID();
+        Instant oldValue = Instant.parse("2025-06-01T12:00:00Z");
+        Instant newValue = Instant.parse("2025-06-02T08:30:00Z");
+        var oldRead = new CountDownLatch(1);
+        var finishLoad = new CountDownLatch(1);
+        when(userRepository.findTokensValidAfterRowById(userId))
+                .thenAnswer(invocation -> {
+                    oldRead.countDown();
+                    finishLoad.await(5, TimeUnit.SECONDS);
+                    return Optional.of(new TokensValidAfterRow(userId, oldValue));
+                })
+                .thenReturn(Optional.of(new TokensValidAfterRow(userId, newValue)));
+        var loader = new Thread(() -> cache.get(userId));
+        var invalidator = new Thread(() -> cache.invalidate(userId));
+        loader.start();
+        assertThat(oldRead.await(5, TimeUnit.SECONDS)).isTrue();
+
+        invalidator.start();
+        awaitBlockedOrDone(invalidator);
+        finishLoad.countDown();
+        loader.join(5_000);
+        invalidator.join(5_000);
+        TokenValidityState next = cache.get(userId);
+
+        assertThat(next).isEqualTo(new TokenValidityState.PresentAt(newValue));
+    }
+
+    /** Waits until {@code thread} is waiting on the running load's lock, or has already returned. */
+    private static void awaitBlockedOrDone(Thread thread) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (thread.getState() != Thread.State.BLOCKED && thread.getState() != Thread.State.TERMINATED) {
+            assertThat(System.nanoTime()).as("invalidate neither blocked nor returned").isLessThan(deadline);
+            Thread.onSpinWait();
+        }
     }
 
     @Test

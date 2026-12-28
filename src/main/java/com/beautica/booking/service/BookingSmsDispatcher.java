@@ -27,7 +27,7 @@ import java.util.concurrent.RejectedExecutionException;
  * walk-in create (the two cancels send no guest SMS since phase 435) paid the full Turbosms round trip in its own p99 — up to the 5 s read cap plus 3 s
  * connect on a stalling provider — for a message whose delivery the caller neither sees nor can act
  * on, and against a {@code leak-detection-threshold: 10000} that such a stall walks straight into.
- * Virtual threads remove the pool-exhaustion half of that, not the latency half.
+ * Request threads are an ordinary pool of at most 200 (phase 753), so such a stall holds one of them too.
  *
  * <h2>The shape</h2>
  * One hand-off to {@code smsSendExecutor} and return. Two invariants proven before this change are

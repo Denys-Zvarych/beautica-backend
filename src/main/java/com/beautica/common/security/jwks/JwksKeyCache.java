@@ -234,7 +234,7 @@ public final class JwksKeyCache {
         mine.complete(fresh);
     }
 
-    /** Bounded wait: a stuck fetch can never park every caller (and its virtual-thread carrier) forever. */
+    /** Bounded wait: a stuck fetch can never park every caller (and its request thread) forever. */
     private Snapshot await(CompletableFuture<Snapshot> running, Instant now, Snapshot seen) {
         try {
             Snapshot fresh = running.get(options.lockWait().toMillis(), TimeUnit.MILLISECONDS);

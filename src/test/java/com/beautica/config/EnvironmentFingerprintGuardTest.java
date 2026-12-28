@@ -110,6 +110,64 @@ class EnvironmentFingerprintGuardTest {
         assertThatCode(() -> run(prodEnv(), DeployEnvironment.PROD, SmsMode.TURBOSMS)).doesNotThrowAnyException();
     }
 
+    private static void runOnJava(MockEnvironment env, DeployEnvironment environment, SmsMode mode, int javaFeature) {
+        env.setProperty("beautica.environment", environment.name());
+        env.setProperty("beautica.sms.mode", mode.name());
+        EnvironmentFingerprintGuard.verify(env,
+                org.apache.commons.logging.LogFactory.getLog(EnvironmentFingerprintGuard.class), javaFeature);
+    }
+
+    @Test
+    @DisplayName("phase 753: virtual threads on below Java 24 are refused in prod and staging")
+    void should_fail_when_virtualThreadsOnBelowJava24() {
+        for (int javaFeature : new int[] {21, 23}) {
+            MockEnvironment prod = prodEnv().withProperty("spring.threads.virtual.enabled", "true");
+            MockEnvironment staging = stagingEnv().withProperty("spring.threads.virtual.enabled", "true");
+
+            assertThatThrownBy(() -> runOnJava(prod, DeployEnvironment.PROD, SmsMode.TURBOSMS, javaFeature))
+                    .isInstanceOf(IllegalStateException.class).hasMessageContaining("rule virtual-threads-java");
+            assertThatThrownBy(() -> runOnJava(staging, DeployEnvironment.STAGING, SmsMode.CAPTURE, javaFeature))
+                    .isInstanceOf(IllegalStateException.class).hasMessageContaining("rule virtual-threads-java");
+        }
+    }
+
+    @Test
+    @DisplayName("phase 753: a value that is not a boolean is refused (fails closed)")
+    void should_fail_when_virtualThreadsValueCannotBeBound() {
+        MockEnvironment prod = prodEnv().withProperty("spring.threads.virtual.enabled", "maybe");
+
+        assertThatThrownBy(() -> runOnJava(prod, DeployEnvironment.PROD, SmsMode.TURBOSMS, 21))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("rule virtual-threads-java");
+    }
+
+    @Test
+    @DisplayName("phase 753: the start-up entry point judges by the running Java version")
+    void should_fail_when_virtualThreadsOnAndRunningJavaPins() {
+        org.junit.jupiter.api.Assumptions.assumeTrue(Runtime.version().feature() < 24);
+        MockEnvironment prod = prodEnv().withProperty("spring.threads.virtual.enabled", "true");
+
+        assertThatThrownBy(() -> run(prod, DeployEnvironment.PROD, SmsMode.TURBOSMS))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("rule virtual-threads-java");
+    }
+
+    @Test
+    @DisplayName("phase 753: allowed on Java 24, when false or absent, and locally")
+    void should_pass_when_virtualThreadsOnJava24OrOffOrLocal() {
+        MockEnvironment java24 = prodEnv().withProperty("spring.threads.virtual.enabled", "true");
+        MockEnvironment off = prodEnv().withProperty("spring.threads.virtual.enabled", "false");
+        MockEnvironment absent = stagingEnv();
+        MockEnvironment local = new MockEnvironment().withProperty("spring.threads.virtual.enabled", "true");
+
+        assertThatCode(() -> runOnJava(java24, DeployEnvironment.PROD, SmsMode.TURBOSMS, 24))
+                .doesNotThrowAnyException();
+        assertThatCode(() -> runOnJava(off, DeployEnvironment.PROD, SmsMode.TURBOSMS, 21))
+                .doesNotThrowAnyException();
+        assertThatCode(() -> runOnJava(absent, DeployEnvironment.STAGING, SmsMode.CAPTURE, 21))
+                .doesNotThrowAnyException();
+        assertThatCode(() -> runOnJava(local, DeployEnvironment.LOCAL, SmsMode.CAPTURE, 21))
+                .doesNotThrowAnyException();
+    }
+
     @Test
     @DisplayName("phase 409: app.guest-pii-retention.enabled=false fails in staging and prod, passes in local")
     void should_fail_when_retentionJobDisabledOutsideLocal() {
