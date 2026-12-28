@@ -9,6 +9,7 @@ import com.beautica.search.service.SearchService;
 import com.beautica.search.service.StrictBookableResolver;
 import com.beautica.search.dto.MasterSearchRequest;
 import com.beautica.search.dto.SearchSort;
+import com.beautica.support.ClientIpHeaders;
 import com.beautica.support.HibernateStatistics;
 import com.beautica.support.NotATimedTest;
 import com.beautica.support.IndexCapabilityProbe;
@@ -269,7 +270,7 @@ class LocalityDiscoveryPerfHardeningTest extends AbstractIntegrationTest {
     // Per-request unique source IP — same rationale as SearchIntegrationTest:
     // the GET /api/v1/search/** rate-limiter (40/60 s per IP) plus Apache HC5's
     // Retry-After-honoring retry would otherwise sleep 60 s once the loopback
-    // bucket is exhausted. A fresh X-Forwarded-For per call keeps each request in
+    // bucket is exhausted. A fresh X-Real-IP per call keeps each request in
     // its own bucket (and keeps AC5's warm-latency median honest — no hidden
     // 60 s retry stall).
     private static final java.util.concurrent.atomic.AtomicInteger IP_SEQ =
@@ -279,8 +280,7 @@ class LocalityDiscoveryPerfHardeningTest extends AbstractIntegrationTest {
         HttpHeaders headers = new HttpHeaders();
         headers.setAccept(List.of(MediaType.APPLICATION_JSON));
         int n = IP_SEQ.incrementAndGet();
-        headers.set("X-Forwarded-For",
-                "10." + ((n >> 16) & 0xFF) + "." + ((n >> 8) & 0xFF) + "." + (n & 0xFF));
+        ClientIpHeaders.set(headers, "10." + ((n >> 16) & 0xFF) + "." + ((n >> 8) & 0xFF) + "." + (n & 0xFF));
         return new HttpEntity<>(headers);
     }
 

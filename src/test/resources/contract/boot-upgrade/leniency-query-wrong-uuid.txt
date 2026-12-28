@@ -1,0 +1,4 @@
+HTTP 400
+Content-Type: application/json
+
+{"success":false,"data":null,"message":"Invalid value for parameter 'serviceId'","requestId":"<request-id>"}

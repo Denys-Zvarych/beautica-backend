@@ -127,6 +127,11 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
     }
 
     static void verify(Environment env, Log log) {
+        verify(env, log, Runtime.version().feature());
+    }
+
+    /** As {@link #verify(Environment, Log)} with the Java feature version as a parameter, so tests can set it. */
+    static void verify(Environment env, Log log, int javaFeature) {
         DeployEnvironment environment = environmentOf(env);
         boolean prodProfile = env.acceptsProfiles(PROD);
         boolean stagingProfile = env.acceptsProfiles(STAGING);
@@ -142,7 +147,9 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
         checkLocalProfile(env, prodProfile, stagingProfile, onRailway, violations);
         checkRailwayName(env, environment, violations);
         if (environment != DeployEnvironment.LOCAL) {
+            checkVirtualThreads(env, javaFeature, violations);
             checkAuthLimits(env, violations);
+            checkClientIpTrust(env, violations);
             checkPhoneFirstRollout(env, log, violations);
             checkAppleEmailAdoption(env, ClientBuildFloors.PROVIDER_EMAIL_MIN_VERSION_CODE,
                     ClientBuildFloors.PROVIDER_EMAIL_MIN_IOS_BUILD_NUMBER, log, violations);
@@ -339,6 +346,25 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
         }
     }
 
+    static final String CLIENT_IP_TRUST = "app.rate-limit.trust-forwarded-headers";
+
+    /**
+     * Phase 525 (D5, rule {@code client-ip-trust}): outside local the per-IP key must come from Railway's header —
+     * with {@code false} every user would share the few hop addresses. Bound as {@link ClientIpProperties} binds it
+     * (unset = true); a value that cannot be bound fails closed.
+     */
+    private static void checkClientIpTrust(Environment env, List<String> violations) {
+        boolean trusted;
+        try {
+            trusted = Binder.get(env).bind(CLIENT_IP_TRUST, Boolean.class).orElse(true);
+        } catch (org.springframework.boot.context.properties.bind.BindException e) {
+            trusted = false;
+        }
+        if (!trusted) {
+            violations.add("rule client-ip-trust: " + CLIENT_IP_TRUST + " must be true outside local");
+        }
+    }
+
     static final String AUTH_LIMITS_PREFIX = "app.auth-limits";
     static final String REQUIRE_PHONE_REGISTRATION = "app.auth.require-phone-registration";
     static final String REQUIRE_VERIFIED_PHONE = "app.auth.require-verified-phone";
@@ -421,6 +447,27 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
     private static void addIfAbove(List<String> loosened, String key, long value, long defaultValue) {
         if (value > defaultValue) {
             loosened.add(AUTH_LIMITS_PREFIX + "." + key);
+        }
+    }
+
+    static final String VIRTUAL_THREADS = "spring.threads.virtual.enabled";
+    /** First Java release in which a virtual thread blocked on a monitor no longer pins its carrier (JEP 491). */
+    private static final int FIRST_JAVA_WITHOUT_PINNING = 24;
+
+    /**
+     * Phase 753 (D8, rule {@code virtual-threads-java}): outside local, virtual threads need Java 24 or newer. Also
+     * catches a Railway variable, which no test can see. A value that cannot be bound fails closed.
+     */
+    private static void checkVirtualThreads(Environment env, int javaFeature, List<String> violations) {
+        boolean enabled;
+        try {
+            enabled = Binder.get(env).bind(VIRTUAL_THREADS, Boolean.class).orElse(false);
+        } catch (org.springframework.boot.context.properties.bind.BindException e) {
+            enabled = true;
+        }
+        if (enabled && javaFeature < FIRST_JAVA_WITHOUT_PINNING) {
+            violations.add("rule virtual-threads-java: " + VIRTUAL_THREADS + " must be false below Java "
+                    + FIRST_JAVA_WITHOUT_PINNING);
         }
     }
 

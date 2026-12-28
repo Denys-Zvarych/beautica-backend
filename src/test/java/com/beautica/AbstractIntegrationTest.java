@@ -5,6 +5,7 @@ import com.beautica.config.TestPoolSessionResetConfig;
 import com.beautica.notification.EmailService;
 import com.beautica.notification.service.EmailNotificationService;
 import com.beautica.service.service.PlatformCategoryLabelResolver;
+import com.beautica.support.ClientIpHeaders;
 import com.beautica.support.LocalityTestLookup;
 import com.beautica.support.SlowTestExtension;
 import com.beautica.support.TestHttpClients;
@@ -23,6 +24,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -216,6 +218,18 @@ public abstract class AbstractIntegrationTest {
     void installTimeoutBoundedHttpClient() {
         baseRestTemplate.getRestTemplate()
                 .setRequestFactory(TestHttpClients.timeoutBoundedRequestFactory());
+    }
+
+    /**
+     * Phase 525 (AUTH-D21) — every request of the shared client carries the header Railway's edge always sets;
+     * without it the first one logs the once-per-start {@code client_ip_header_unusable} ERROR, which fails tests
+     * asserting an ERROR-free log. A header the test sets itself replaces this one (the request entity's headers are
+     * {@code put} after the initializer). A test of the missing header uses MockMvc or a unit request.
+     */
+    @BeforeEach
+    void installDefaultClientIpHeader() {
+        baseRestTemplate.getRestTemplate().setClientHttpRequestInitializers(List.of(
+                request -> request.getHeaders().set(ClientIpHeaders.CLIENT_IP, "127.0.0.1")));
     }
 
     /**

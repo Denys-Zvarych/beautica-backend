@@ -1,7 +1,5 @@
 package com.beautica.auth.appcheck;
 
-import com.beautica.config.appcheck.AppCheckMode;
-import com.beautica.config.appcheck.AppCheckProperties;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.BeforeEach;
@@ -15,7 +13,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Date;
-import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -36,12 +33,8 @@ class AppCheckVerifierTest {
 
     @BeforeEach
     void setUp() {
-        AppCheckProperties properties = new AppCheckProperties();
-        properties.setMode(AppCheckMode.ENFORCE);
-        properties.setProjectNumber(AppCheckTestTokens.PROJECT_NUMBER);
-        properties.setAppIds(List.of(AppCheckTestTokens.APP_ID));
         lenient().when(jwks.keyFor(AppCheckTestTokens.KID)).thenReturn(Optional.of(AppCheckTestTokens.publicKey()));
-        verifier = new AppCheckVerifier(jwks, properties, Clock.fixed(NOW, ZoneOffset.UTC));
+        verifier = AppCheckTestTokens.verifier(jwks, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test

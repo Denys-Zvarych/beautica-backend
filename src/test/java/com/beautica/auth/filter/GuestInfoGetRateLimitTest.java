@@ -339,19 +339,21 @@ class GuestInfoGetRateLimitTest {
     }
 
     @Test
-    @DisplayName("No Worker secret → requests from one egress IP share one bucket and 429 past the cap, whatever CF-Connecting-IP says")
+    @DisplayName("No Worker secret → CF-Connecting-IP requests share 0.0.0.0; the socket address is not charged")
     void should_429_when_noSecret_and_sameEgressIpExceedsCap() throws Exception {
         AuthRateLimitFilter filter = workerAwareFilter();
         exhaustViaWorker(filter, null, VISITOR_A);
 
         MockHttpServletResponse otherVisitor = fireOnce(filter, workerGet(SALON_INFO_PATH, null, VISITOR_B));
+        MockHttpServletResponse plainEgress = fireOnce(filter, workerGet(SALON_INFO_PATH, null, null));
 
         assertThat(otherVisitor.getStatus()).isEqualTo(429);
+        assertThat(plainEgress.getStatus()).as("the socket address is untouched").isNotEqualTo(429);
     }
 
     @Test
-    @DisplayName("Wrong Worker secret → treated exactly like no secret (egress-IP keyed)")
-    void should_keyOnEgressIp_when_workerSecretIsWrong() throws Exception {
+    @DisplayName("Wrong Worker secret → treated like no secret: the shared 0.0.0.0, not the socket address")
+    void should_keyOnSharedAddress_when_workerSecretIsWrong() throws Exception {
         AuthRateLimitFilter filter = workerAwareFilter();
         exhaustViaWorker(filter, WORKER_KEY + "x", VISITOR_A);
 
@@ -360,23 +362,24 @@ class GuestInfoGetRateLimitTest {
 
         assertThat(otherVisitor.getStatus()).as("a forged CF-Connecting-IP must not mint a fresh bucket")
                 .isEqualTo(429);
-        assertThat(plainEgress.getStatus()).as("the wrong-key flood was charged to the egress IP bucket")
-                .isEqualTo(429);
+        assertThat(plainEgress.getStatus()).isNotEqualTo(429);
     }
 
     @ParameterizedTest(name = "CF-Connecting-IP=\"{0}\"")
     @ValueSource(strings = {"", "  ", "not-an-ip", "999.1.1.1", "1.2.3", "example.com", "1.2.3.4, 5.6.7.8",
             "::1::2::3", "fe80::1%eth0", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:1",
             ".:", "..::1", ".1:2"})
-    @DisplayName("Valid Worker secret but malformed CF-Connecting-IP → falls back to the egress-IP key")
-    void should_fallBackToEgressIpKey_when_cfConnectingIpMalformed(String malformed) throws Exception {
+    @DisplayName("Valid Worker secret but malformed CF-Connecting-IP → the shared 0.0.0.0 bucket, not the egress IP")
+    void should_chargeSharedBucket_when_cfConnectingIpMalformed(String malformed) throws Exception {
         AuthRateLimitFilter filter = workerAwareFilter();
         exhaustViaWorker(filter, null, null);
 
-        MockHttpServletResponse response = fireOnce(filter, workerGet(SALON_INFO_PATH, WORKER_KEY, malformed));
+        MockHttpServletResponse junk = fireOnce(filter, workerGet(SALON_INFO_PATH, WORKER_KEY, malformed));
+        exhaustViaWorker(filter, WORKER_KEY, malformed);
+        MockHttpServletResponse noKey = fireOnce(filter, workerGet(SALON_INFO_PATH, null, "junk"));
 
-        assertThat(response.getStatus()).as("malformed CF-Connecting-IP must land on the exhausted egress bucket")
-                .isEqualTo(429);
+        assertThat(junk.getStatus()).as("the exhausted egress bucket is not the one charged").isNotEqualTo(429);
+        assertThat(noKey.getStatus()).as("no key shares the 0.0.0.0 bucket").isEqualTo(429);
     }
 
     @Test

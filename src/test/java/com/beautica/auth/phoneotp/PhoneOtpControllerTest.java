@@ -5,6 +5,7 @@ import com.beautica.auth.JwtTokenProvider;
 import com.beautica.common.exception.BusinessException;
 import com.beautica.common.exception.GlobalExceptionHandler;
 import com.beautica.config.WebMvcTestSupport;
+import com.beautica.support.ClientIpHeaders;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -108,7 +109,7 @@ class PhoneOtpControllerTest {
         when(visitorIpResolver.resolve(org.mockito.ArgumentMatchers.any())).thenReturn("203.0.113.7");
         mockMvc.perform(post("/api/v1/book/otp/send")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .header("X-Forwarded-For", "203.0.113.7")
+                        .header(ClientIpHeaders.CLIENT_IP, "203.0.113.7")
                         .content("{\"phone\":\"" + VALID_PHONE + "\",\"privacyAccepted\":true,"
                                 + "\"privacyPolicyVersion\":\"2026-10-20\",\"turnstileToken\":\"tok-1\"}"))
                 .andExpect(status().isOk());

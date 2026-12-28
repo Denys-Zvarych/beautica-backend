@@ -1,5 +1,20 @@
 import org.gradle.testing.jacoco.tasks.JacocoCoverageVerification
 
+// Build-classpath only (never shipped): the Boot 3.4.5 Gradle plugin brings jackson 2.18.3,
+// commons-compress 1.25.0, httpclient5 5.4.3 and httpcore5 5.3.4. Delete with the Boot upgrade.
+buildscript {
+    dependencies {
+        constraints {
+            classpath("com.fasterxml.jackson.core:jackson-core:2.18.11")
+            classpath("com.fasterxml.jackson.core:jackson-databind:2.18.11")
+            classpath("org.apache.commons:commons-compress:1.28.0")
+            classpath("org.apache.httpcomponents.client5:httpclient5:5.6.5")
+            classpath("org.apache.httpcomponents.core5:httpcore5:5.4.4")
+            classpath("org.apache.httpcomponents.core5:httpcore5-h2:5.4.4")
+        }
+    }
+}
+
 plugins {
     java
     id("org.springframework.boot") version "3.4.5"
@@ -39,13 +54,35 @@ extra["jackson-bom.version"] = "2.18.11"
 // pgjdbc: CVE-2026-42198.
 extra["postgresql.version"] = "42.7.15"
 
-// Override Spring Boot BOM's Testcontainers 1.19.8 with 1.20.4.
-// Reason: docker-java 3.3.6 (TC 1.19.8) negotiates Docker API version 1.32,
-// which Docker Engine 25+ rejects (minimum supported is 1.40).
-// TC 1.20.x ships docker-java 3.4.x that defaults to API 1.41+.
+// Runtime patch overrides for the open Dependabot alerts of these libraries (phase 701, alert numbers in
+// docs/backend-phases/dependabot-roadmap.md). DependencyCveRegressionTest pins Netty, Thymeleaf (core and spring6),
+// Logback, Log4j API and commons-lang3.
+// Delete each one with the Boot upgrade, once its BOM manages a version at least this new.
+// Netty (from the AWS SDK and Firebase; managed 4.1.119). Stays on 4.1, Boot 4 brings 4.2.
+extra["netty.version"] = "4.1.142.Final"
+// Thymeleaf email and web templates (managed 3.1.3).
+extra["thymeleaf.version"] = "3.1.8.RELEASE"
+// Logback (managed 1.5.18).
+extra["logback.version"] = "1.5.38"
+// Log4j API, only used through log4j-to-slf4j (managed 2.24.3).
+extra["log4j2.version"] = "2.25.6"
+// commons-lang3 (managed 3.17.0).
+extra["commons-lang3.version"] = "3.18.0"
+
+// Test-only and unused entries of the Boot 3.4.5 version list (nothing here reaches the bootJar).
+// Delete with the Boot upgrade. Artemis is not used at all; the override only fixes the BOM import.
+extra["assertj.version"] = "3.27.7"
+extra["httpclient5.version"] = "5.6.5"
+extra["httpcore5.version"] = "5.4.4"
+extra["artemis.version"] = "2.40.0"
+
+// Override Spring Boot 3.4.5's managed Testcontainers 1.20.6 with 1.21.4.
+// The override began because docker-java 3.3.6 (TC 1.19.8) negotiated Docker API version 1.32,
+// which Docker Engine 25+ rejects (minimum supported is 1.40). TC 1.21.4 resolves
+// docker-java-api and docker-java-transport 3.4.2.
 dependencyManagement {
     imports {
-        mavenBom("org.testcontainers:testcontainers-bom:1.20.4")
+        mavenBom("org.testcontainers:testcontainers-bom:1.21.4")
     }
 }
 
@@ -118,6 +155,10 @@ dependencies {
     testImplementation("org.springframework.security:spring-security-test")
     testImplementation("org.testcontainers:junit-jupiter")
     testImplementation("org.testcontainers:postgresql")
+    constraints {
+        // Testcontainers brings commons-compress 1.24.0.
+        testImplementation("org.apache.commons:commons-compress:1.28.0")
+    }
     testImplementation("org.junit.platform:junit-platform-launcher")
     // Apache HttpClient 5 — required for TestRestTemplate to support PATCH
     // (JDK HttpURLConnection rejects PATCH; HttpComponentsClientHttpRequestFactory does not)
@@ -150,9 +191,10 @@ tasks.withType<Test> {
         if (project.hasProperty("dbBackupIt")) includeTags("db-backup-image") else excludeTags("db-backup-image")
     }
     // Docker Engine 25+ requires minimum API version 1.40.
-    // Testcontainers 1.20.x ships a shaded docker-java that hardcodes VERSION_1_32 in
+    // The flag was added for Testcontainers 1.20.x (kept with 1.21.4, not re-tested without it):
+    // its shaded docker-java hardcodes VERSION_1_32 in
     // DockerClientProviderStrategy.getDockerClient() unless "api.version" is set in the
-    // JVM system properties. The shaded docker-java does NOT read DOCKER_API_VERSION as
+    // JVM system properties. That shaded docker-java does NOT read DOCKER_API_VERSION as
     // an environment variable — it only reads it as a JVM system property keyed "api.version".
     // -Dapi.version=1.41 causes createDefaultConfigBuilder() to return a non-UNKNOWN version,
     // which makes DockerClientProviderStrategy skip the unconditional VERSION_1_32 override.

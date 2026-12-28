@@ -457,10 +457,6 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     private static final int REVIEW_INVITE_RETRY_AFTER_SECONDS = 600;
     private static final long GUEST_INFO_CAPACITY = 60;
     private static final Duration GUEST_INFO_WINDOW = Duration.ofMinutes(1);
-    // Entry cap for guestInfoBuckets (perf audit L1). Lower than the 100_000 the other per-IP caches use:
-    // the bucket is a read-flood guard with a 6-minute idle expiry, so 20_000 concurrently-active sources
-    // is ample, and a Worker-keyed (CF-Connecting-IP) bucket set must not grow the heap unboundedly.
-    private static final long GUEST_INFO_MAX_ENTRIES = 20_000;
     // Website SSR Worker identification on the info reads (see BookingInfoWorkerProperties). The Worker
     // calls from one egress IP; with a matching secret its forwarded visitor IP keys the bucket instead.
     private static final String WORKER_KEY_HEADER = "X-Beautica-Worker-Key";
@@ -488,8 +484,8 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     //    per settled keystroke, and the discovery screen queries masters AND salons, so ~2
     //    requests per settled keystroke. One user typing two queries («ламінування вій» ≈ 13
     //    settle points) consumes the entire minute's budget on their own.
-    //  * The key makes that worse in exactly the market this serves. The rightmost
-    //    X-Forwarded-For entry is the correct spoof-resistant choice (see resolveClientIp), but
+    //  * The key makes that worse in exactly the market this serves. The client address
+    //    (ClientIpResolver) is the only spoof-resistant key, but
     //    Ukrainian mobile users sit behind carrier-grade NAT, so thousands of unrelated
     //    subscribers resolve to ONE bucket and the whole pool 429s permanently.
     //
@@ -1237,92 +1233,92 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         this.bookingInfoWorkerKey = bookingInfoWorker.isEnabled() ? bookingInfoWorker.getWorkerKey() : null;
         this.clientIpResolver = clientIpResolver;
         this.otpVerifyBuckets = Caffeine.newBuilder()
-                .maximumSize(100_000)
+                .maximumSize(RateLimitConfig.DEFAULT_BUCKET_CACHE_SIZE)
                 .expireAfterAccess(OTP_VERIFY_WINDOW.plusMinutes(5))
                 .build(key -> Bucket.builder()
                         .addLimit(otpVerifyBandwidth(authLimits.otpVerifyIpCapacity()))
                         .build());
         this.socialSignInBuckets = socialSignInBuckets(authLimits.socialSigninIpCapacity());
         this.guestBookingBuckets = Caffeine.newBuilder()
-                .maximumSize(100_000)
+                .maximumSize(RateLimitConfig.DEFAULT_BUCKET_CACHE_SIZE)
                 .expireAfterAccess(GUEST_BOOKING_WINDOW.plusMinutes(5))
                 .build(key -> Bucket.builder()
                         .addLimit(guestBookingBandwidth(authLimits.guestBookingIpCapacity()))
                         .build());
         this.cancelPostBuckets = Caffeine.newBuilder()
-                .maximumSize(100_000)
+                .maximumSize(RateLimitConfig.DEFAULT_BUCKET_CACHE_SIZE)
                 .expireAfterAccess(CANCEL_POST_WINDOW.plusMinutes(5))
                 .build(key -> Bucket.builder()
                         .addLimit(cancelPostBandwidth())
                         .build());
         this.cancelInfoBuckets = Caffeine.newBuilder()
-                .maximumSize(100_000)
+                .maximumSize(RateLimitConfig.DEFAULT_BUCKET_CACHE_SIZE)
                 .expireAfterAccess(CANCEL_INFO_WINDOW.plusMinutes(5))
                 .build(key -> Bucket.builder()
                         .addLimit(cancelInfoBandwidth())
                         .build());
         this.guestAvailabilityBuckets = Caffeine.newBuilder()
-                .maximumSize(100_000)
+                .maximumSize(RateLimitConfig.DEFAULT_BUCKET_CACHE_SIZE)
                 .expireAfterAccess(GUEST_AVAILABILITY_WINDOW.plusMinutes(5))
                 .build(key -> Bucket.builder()
                         .addLimit(guestAvailabilityBandwidth())
                         .build());
         this.guestInfoBuckets = Caffeine.newBuilder()
-                .maximumSize(GUEST_INFO_MAX_ENTRIES)
+                .maximumSize(RateLimitConfig.DEFAULT_BUCKET_CACHE_SIZE)
                 .expireAfterAccess(GUEST_INFO_WINDOW.plusMinutes(5))
                 .build(key -> Bucket.builder()
                         .addLimit(guestInfoBandwidth())
                         .build());
         this.reviewInviteGetBuckets = Caffeine.newBuilder()
-                .maximumSize(GUEST_INFO_MAX_ENTRIES)
+                .maximumSize(RateLimitConfig.DEFAULT_BUCKET_CACHE_SIZE)
                 .expireAfterAccess(REVIEW_INVITE_WINDOW.plusMinutes(5))
                 .build(key -> Bucket.builder()
                         .addLimit(reviewInviteBandwidth(REVIEW_INVITE_GET_CAPACITY))
                         .build());
         this.reviewInvitePostBuckets = Caffeine.newBuilder()
-                .maximumSize(GUEST_INFO_MAX_ENTRIES)
+                .maximumSize(RateLimitConfig.DEFAULT_BUCKET_CACHE_SIZE)
                 .expireAfterAccess(REVIEW_INVITE_WINDOW.plusMinutes(5))
                 .build(key -> Bucket.builder()
                         .addLimit(reviewInviteBandwidth(REVIEW_INVITE_POST_CAPACITY))
                         .build());
         this.searchBuckets = Caffeine.newBuilder()
-                .maximumSize(100_000)
+                .maximumSize(RateLimitConfig.DEFAULT_BUCKET_CACHE_SIZE)
                 .expireAfterAccess(SEARCH_WINDOW.plusMinutes(5))
                 .build(key -> Bucket.builder()
                         .addLimit(searchBandwidth())
                         .build());
         this.settlementSearchBuckets = Caffeine.newBuilder()
-                .maximumSize(100_000)
+                .maximumSize(RateLimitConfig.DEFAULT_BUCKET_CACHE_SIZE)
                 .expireAfterAccess(SETTLEMENT_SEARCH_WINDOW.plusMinutes(5))
                 .build(key -> Bucket.builder()
                         .addLimit(settlementSearchBandwidth())
                         .build());
         this.searchSuggestionBuckets = Caffeine.newBuilder()
-                .maximumSize(100_000)
+                .maximumSize(RateLimitConfig.DEFAULT_BUCKET_CACHE_SIZE)
                 .expireAfterAccess(SEARCH_SUGGESTIONS_WINDOW.plusMinutes(5))
                 .build(key -> Bucket.builder()
                         .addLimit(searchSuggestionBandwidth())
                         .build());
         this.salonInviteBuckets = Caffeine.newBuilder()
-                .maximumSize(100_000)
+                .maximumSize(RateLimitConfig.DEFAULT_BUCKET_CACHE_SIZE)
                 .expireAfterAccess(SALON_INVITE_WINDOW.plusMinutes(5))
                 .build(key -> Bucket.builder()
                         .addLimit(salonInviteBandwidth())
                         .build());
         this.logoutBuckets = Caffeine.newBuilder()
-                .maximumSize(100_000)
+                .maximumSize(RateLimitConfig.DEFAULT_BUCKET_CACHE_SIZE)
                 .expireAfterAccess(LOGOUT_WINDOW.plusMinutes(5))
                 .build(key -> Bucket.builder()
                         .addLimit(logoutBandwidth())
                         .build());
         this.removeAdminBuckets = Caffeine.newBuilder()
-                .maximumSize(100_000)
+                .maximumSize(RateLimitConfig.DEFAULT_BUCKET_CACHE_SIZE)
                 .expireAfterAccess(REMOVE_ADMIN_WINDOW.plusMinutes(5))
                 .build(key -> Bucket.builder()
                         .addLimit(removeAdminBandwidth())
                         .build());
         this.rotateStaffBuckets = Caffeine.newBuilder()
-                .maximumSize(100_000)
+                .maximumSize(RateLimitConfig.DEFAULT_BUCKET_CACHE_SIZE)
                 .expireAfterAccess(ROTATE_STAFF_WINDOW.plusMinutes(5))
                 .build(key -> Bucket.builder()
                         .addLimit(rotateStaffBandwidth())
@@ -1332,7 +1328,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     /** Default-capacity moderation-action bucket cache for the public (test) constructor; same shape as RateLimitConfig. */
     private static LoadingCache<String, Bucket> moderationActionBuckets(long capacity) {
         return Caffeine.newBuilder()
-                .maximumSize(100_000)
+                .maximumSize(RateLimitConfig.DEFAULT_BUCKET_CACHE_SIZE)
                 .expireAfterAccess(MODERATION_ACTION_WINDOW.plusMinutes(5))
                 .build(key -> Bucket.builder()
                         .addLimit(BandwidthBuilder.builder()
@@ -1691,12 +1687,12 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         if (path.startsWith(REVIEW_INVITE_PATH_PREFIX)) {
             if (isGetOrHead(method)) {
                 applyRateLimit(request, response, filterChain, reviewInviteGetBuckets,
-                        REVIEW_INVITE_RETRY_AFTER_SECONDS, 1L, perIpv6Prefix(resolveGuestInfoBucketKey(request)));
+                        REVIEW_INVITE_RETRY_AFTER_SECONDS, 1L, resolveGuestInfoBucketKey(request));
                 return;
             }
             if (HttpMethod.POST.matches(method)) {
                 applyRateLimit(request, response, filterChain, reviewInvitePostBuckets,
-                        REVIEW_INVITE_RETRY_AFTER_SECONDS, 1L, perIpv6Prefix(resolveBucketKey(request)));
+                        REVIEW_INVITE_RETRY_AFTER_SECONDS, 1L, resolveBucketKey(request));
                 return;
             }
         }
@@ -1727,7 +1723,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         if (((HttpMethod.POST.matches(method) || HttpMethod.DELETE.matches(method)) && isPortfolioWritePath(path))
                 || isClientNoteWrite(method, path)) {
             applyRateLimit(request, response, filterChain, portfolioUploadIpBuckets,
-                    PORTFOLIO_UPLOAD_RETRY_AFTER_FALLBACK_SECONDS, 1L, perIpv6Prefix(resolveBucketKey(request)));
+                    PORTFOLIO_UPLOAD_RETRY_AFTER_FALLBACK_SECONDS, 1L, resolveBucketKey(request));
             return;
         }
         if ((HttpMethod.POST.matches(method) || HttpMethod.DELETE.matches(method))
@@ -2005,13 +2001,13 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         // IPv6 /64 like the review-invite routes, so one host cannot rotate addresses inside its prefix.
         if (HttpMethod.POST.matches(method) && TELEGRAM_LINK_TOKEN_PATH.equals(path)) {
             applyRateLimit(request, response, filterChain, telegramLinkIssueBuckets,
-                    TELEGRAM_LINK_RETRY_AFTER_SECONDS, 1L, perIpv6Prefix(resolveBucketKey(request)));
+                    TELEGRAM_LINK_RETRY_AFTER_SECONDS, 1L, resolveBucketKey(request));
             return;
         }
         if (HttpMethod.POST.matches(method)
                 && (TELEGRAM_LINK_STATUS_PATH.equals(path) || TELEGRAM_LINK_UNLINK_PATH.equals(path))) {
             applyRateLimit(request, response, filterChain, telegramLinkReadBuckets,
-                    TELEGRAM_LINK_RETRY_AFTER_SECONDS, 1L, perIpv6Prefix(resolveBucketKey(request)));
+                    TELEGRAM_LINK_RETRY_AFTER_SECONDS, 1L, resolveBucketKey(request));
             return;
         }
 
@@ -2109,7 +2105,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             cache = registerBuckets;
         } else if (SOCIAL_APPLE_NONCE_PATH.equals(path)) {
             if (applyRateLimit(request, response, filterChain, appleNonceBuckets,
-                    SOCIAL_SIGNIN_RETRY_AFTER_SECONDS, 1L, perIpv6Prefix(resolveBucketKey(request)))) {
+                    SOCIAL_SIGNIN_RETRY_AFTER_SECONDS, 1L, resolveBucketKey(request))) {
                 rateLimitRefusals.record("apple_nonce");
             }
             return;
@@ -2121,14 +2117,14 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             return;
         } else if (SOCIAL_GOOGLE_PATH.equals(path) || SOCIAL_APPLE_PATH.equals(path)) {
             if (applyRateLimit(request, response, filterChain, socialSignInBuckets,
-                    SOCIAL_SIGNIN_RETRY_AFTER_SECONDS, 1L, perIpv6Prefix(resolveBucketKey(request)))) {
+                    SOCIAL_SIGNIN_RETRY_AFTER_SECONDS, 1L, resolveBucketKey(request))) {
                 rateLimitRefusals.record("social_signin");
             }
             return;
         } else if (LOGIN_PATH.equals(path) || SOCIAL_LINK_LOGIN_PATH.equals(path)) {
-            // AUTH-D27 (e): keyed per IPv6 /64 (IPv4 unchanged), the key the AUTH-08 lockout uses too.
+            // AUTH-D27 (e): the same per-/64 key the AUTH-08 lockout uses.
             applyRateLimit(request, response, filterChain, loginBuckets,
-                    RETRY_AFTER_SECONDS, 1L, perIpv6Prefix(resolveBucketKey(request)));
+                    RETRY_AFTER_SECONDS, 1L, resolveBucketKey(request));
             return;
         } else if (REFRESH_PATH.equals(path)) {
             cache = refreshBuckets;
@@ -2173,12 +2169,12 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             // Keyed per IPv6 /64 like the review-invite and Telegram-link routes: one host rotating the low 64 bits
             // of its address must not mint a fresh 3-SMS budget per address. IPv4 keys are unchanged.
             applyRateLimit(request, response, filterChain, otpSendBuckets,
-                    OTP_SEND_RETRY_AFTER_SECONDS, 1L, perIpv6Prefix(resolveBucketKey(request)));
+                    OTP_SEND_RETRY_AFTER_SECONDS, 1L, resolveBucketKey(request));
             return;
         } else if (OTP_VERIFY_PATH.equals(path) || REGISTER_OTP_VERIFY_PATH.equals(path)
                 || USER_PHONE_OTP_VERIFY_PATH.equals(path)) {
             applyRateLimit(request, response, filterChain, otpVerifyBuckets,
-                    OTP_VERIFY_RETRY_AFTER_SECONDS, 1L, perIpv6Prefix(resolveBucketKey(request)));
+                    OTP_VERIFY_RETRY_AFTER_SECONDS, 1L, resolveBucketKey(request));
             return;
         } else {
             filterChain.doFilter(request, response);
@@ -2465,14 +2461,14 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     }
 
     /**
-     * The per-IP bucket key: the resolved client IP, clamped to the max IPv6 length (45 chars) to
-     * prevent oversized Caffeine cache keys crafted via a long X-Forwarded-For header value. Also
+     * The per-IP bucket key: the resolved client IP (an IPv6 client per /64, {@link ClientIpResolver#prefixKey}),
+     * clamped to the max IPv6 length (45 chars) before that so a socket address can never make an oversized key. Also
      * the key handed to BookingRateLimitFilter via {@link #CATALOGUE_BROWSE_DEFERRED_IP_KEY_ATTRIBUTE},
      * so both filters charge the identical per-IP bucket entry.
      */
     private String resolveBucketKey(HttpServletRequest request) {
         String ip = resolveClientIp(request);
-        return ip.length() > 45 ? request.getRemoteAddr() : ip;
+        return ClientIpResolver.prefixKey(ip.length() > 45 ? request.getRemoteAddr() : ip);
     }
 
     /**
@@ -2500,14 +2496,6 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     /** Delegates to {@link ClientIpResolver#visitorIpBucketKey} (moved there, B10). */
     static String visitorIpBucketKey(String value) {
         return ClientIpResolver.visitorIpBucketKey(value);
-    }
-
-    /**
-     * Phase 401 audit-fix — the review-invite, Telegram-link, OTP send/verify and (AUTH-D27 e) login buckets: {@code key}
-     * re-keyed per IPv6 /64 ({@link ClientIpResolver#prefixKey}).
-     */
-    static String perIpv6Prefix(String key) {
-        return ClientIpResolver.prefixKey(key);
     }
 
     /** Delegates to {@link ClientIpResolver#parseIpLiteral} (moved there, B10). */

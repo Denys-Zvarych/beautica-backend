@@ -9,12 +9,12 @@ spring:
       keepalive-time: 120000
       max-lifetime: 1200000
       idle-timeout: 300000
-      minimum-idle: 2              # Low startup footprint on Railway 512MB; pool grows on demand
-      maximum-pool-size: 10        # App container (512MB, -Xmx256m); Flyway pool 2 + headroom; max_connections default 100, confirm in M7. No pooler: if a transaction-mode pooler is ever added, revisit server-side prepares (prepareThreshold).
-      # Wait for a free connection before failing the request. 10 s (was 20000, before that 30000): with
-      # virtual threads a burst queues many requests on the pool at once, and 20 s was a long hang before
-      # the 500. Still above the 5 s statement_timeout below, so one slow statement finishing frees a
-      # connection well before a queued request gives up.
+      minimum-idle: 2              # Low startup footprint; pool grows on demand
+      maximum-pool-size: 10        # Flyway pool 2 + headroom (app memory plan: see Dockerfile); max_connections default 100, confirm in M7. No pooler: if a transaction-mode pooler is ever added, revisit server-side prepares (prepareThreshold).
+      # Wait for a free connection before failing the request. 10 s (was 20000, before that 30000): a burst
+      # queues many request threads on the pool at once, and 20 s was a long hang before the 500. Still above
+      # the 5 s statement_timeout below, so one slow statement finishing frees a connection well before a
+      # queued request gives up.
       connection-timeout: 10000
       # WARN when a connection is held longer than this. 35 s (was 10000): ABOVE the longest deliberate
       # transaction budget — deactivateSalon, staff self-delete and client self-delete are
@@ -79,7 +79,11 @@ spring:
 
   threads:
     virtual:
-      enabled: true
+      # OFF (phase 753), and only to be switched on again on Java 24 or newer (JEP 491). On Java 21 a virtual
+      # thread waiting for a Caffeine lock (TokensValidAfterCache, @Cacheable(sync = true)) pins its carrier;
+      # a few parallel requests pin them all and the server hangs. EnvironmentFingerprintGuard (rule
+      # virtual-threads-java) refuses a deployed start with it on.
+      enabled: false
 
   servlet:
     multipart:
@@ -115,10 +119,10 @@ spring:
 server:
   port: 8080
   # forward-headers-strategy is intentionally omitted (defaults to 'none').
-  # Setting it to 'framework' (ForwardedHeaderFilter) would strip X-Forwarded-For before
-  # AuthRateLimitFilter runs, and 'native' (Tomcat RemoteIpValve) rewrites remoteAddr from it,
-  # either of which makes IP-based rate limiting ineffective. The raw XFF header is read
-  # directly by AuthRateLimitFilter (when app.rate-limit.trust-forwarded-headers is true). Consequence: behind the TLS proxy the app sees http, so the
+  # Setting it to 'framework' (ForwardedHeaderFilter) or 'native' (Tomcat RemoteIpValve) would
+  # rewrite remoteAddr from forwarding headers the app does not trust. The per-IP key is Railway's
+  # X-Real-IP, read by ClientIpResolver (when app.rate-limit.trust-forwarded-headers is true).
+  # Consequence: behind the TLS proxy the app sees http, so the
   # same-origin admin review POSTs get a scoped CORS entry in SecurityConfig.
   compression:
     # Gzip responses at the Tomcat layer. Deliberately set HERE (shared config), not per
@@ -759,8 +763,8 @@ app:
     # immediately (unlike the old 1-hour email-link TTL).
     ticket-ttl: 10m
   rate-limit:
-    # Per-IP key source (ClientIpProperties / ClientIpResolver). true = the rightmost X-Forwarded-For entry
-    # if it is a valid IP literal, else the socket address (X-Real-IP is never read) — correct only behind exactly one Railway edge-proxy hop.
+    # Per-IP key source (ClientIpProperties / ClientIpResolver). true = Railway's X-Real-IP (CF-Connecting-IP
+    # requests share one bucket; no usable header = socket address). X-Forwarded-For is never read.
     # false = socket address only (local: no proxy, every header is caller-typed). Profile config, no env var.
     trust-forwarded-headers: true
     # Per-IP cap for POST/DELETE /api/v1/devices/token (60 s window).

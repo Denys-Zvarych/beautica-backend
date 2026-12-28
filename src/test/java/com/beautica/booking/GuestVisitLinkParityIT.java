@@ -18,6 +18,7 @@ import com.beautica.booking.entity.Booking;
 import com.beautica.booking.job.BookingReminderJob;
 import com.beautica.booking.repository.BookingRepository;
 import com.beautica.notification.sms.SmsService;
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -69,7 +70,7 @@ class GuestVisitLinkParityIT extends AbstractIntegrationTest {
      */
     private static final int CHAIN_MINUTES = 60;
 
-    // A distinct client IP per test (RFC 5737 TEST-NET-3) sent via X-Forwarded-For, so each test gets
+    // A distinct client IP per test (RFC 5737 TEST-NET-3) sent via X-Real-IP, so each test gets
     // its OWN per-IP guest-booking / cancel rate-limit bucket (the caps — 5 booking, 10 cancel per 15
     // min — are hardcoded and shared across the cached Spring context, so a shared loopback key would
     // couple these tests to sibling guest-booking ITs).
@@ -696,13 +697,13 @@ class GuestVisitLinkParityIT extends AbstractIntegrationTest {
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth(guestTokenProvider.generate(GUEST_PHONE));
         headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("X-Forwarded-For", clientIp);
+        ClientIpHeaders.set(headers, clientIp);
         return headers;
     }
 
     private HttpHeaders xffHeaders() {
         HttpHeaders headers = new HttpHeaders();
-        headers.set("X-Forwarded-For", clientIp);
+        ClientIpHeaders.set(headers, clientIp);
         return headers;
     }
 

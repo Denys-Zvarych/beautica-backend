@@ -1,0 +1,4 @@
+HTTP 429
+Content-Type: application/json
+
+{"success":false,"data":null,"message":"Too many requests — please slow down","requestId":"<request-id>"}

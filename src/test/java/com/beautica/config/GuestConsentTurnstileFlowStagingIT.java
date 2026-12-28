@@ -3,6 +3,7 @@ package com.beautica.config;
 import com.beautica.auth.phoneotp.PhoneOtpVerifyRequest;
 import com.beautica.booking.retention.GuestPiiAnonymisationService;
 import com.beautica.support.BookableMasterSeeder;
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import jakarta.mail.Session;
@@ -82,7 +83,7 @@ class GuestConsentTurnstileFlowStagingIT extends AbstractStagingProfileIT {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
         var random = ThreadLocalRandom.current();
-        headers.set("X-Forwarded-For", "10." + random.nextInt(1, 255) + "." + random.nextInt(1, 255) + "."
+        ClientIpHeaders.set(headers, "10." + random.nextInt(1, 255) + "." + random.nextInt(1, 255) + "."
                 + random.nextInt(1, 255));
         return headers;
     }

@@ -6,6 +6,7 @@ import com.beautica.booking.BookingTestFixtures;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.notification.telegram.link.TelegramLinkTestSupport;
 import com.beautica.support.BookableMasterSeeder;
+import com.beautica.support.ClientIpHeaders;
 import com.beautica.support.MutableTestClock;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -99,7 +100,7 @@ class GuestTelegramLinkEndToEndIT extends AbstractIntegrationTest {
     private HttpHeaders jsonHeaders() {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("X-Forwarded-For", nextIp());
+        ClientIpHeaders.set(headers, nextIp());
         return headers;
     }
 
@@ -213,7 +214,7 @@ class GuestTelegramLinkEndToEndIT extends AbstractIntegrationTest {
         webhook.post(text(GUEST_CHAT, "/start " + start));
         assertBotSaid(webhook.post(contact(GUEST_CHAT, GUEST_CONTACT, GUEST_CHAT)), TelegramBotReplies.LINKED);
         HttpHeaders headers = new HttpHeaders();
-        headers.set("X-Forwarded-For", nextIp());
+        ClientIpHeaders.set(headers, nextIp());
         // Phase 436: the POST answers 200 with the page view after the cancel.
         JsonNode cancelled = json(restTemplate.exchange("/api/v1/book/cancel/" + cancelToken, HttpMethod.POST,
                 new HttpEntity<>(headers), String.class), HttpStatus.OK);

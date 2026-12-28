@@ -1,0 +1,4 @@
+HTTP 400
+Content-Type: application/json
+
+{"timestamp":"<instant>","status":400,"error":"Bad Request"}

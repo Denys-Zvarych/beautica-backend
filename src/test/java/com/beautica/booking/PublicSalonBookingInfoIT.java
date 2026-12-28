@@ -15,6 +15,7 @@ import com.beautica.master.entity.ScheduleExceptionKind;
 import com.beautica.master.dto.MasterProfileUpdateRequest;
 import com.beautica.service.ServiceTestFixtures;
 import com.beautica.service.service.SalonCatalogCacheEvictor;
+import com.beautica.support.ClientIpHeaders;
 import com.beautica.user.UserService;
 import com.beautica.support.BookableMasterSeeder;
 import com.beautica.support.ThreadJdbcFootprint;
@@ -124,7 +125,7 @@ class PublicSalonBookingInfoIT extends AbstractIntegrationTest {
      */
     private ResponseEntity<String> anonymousGet(String path) {
         HttpHeaders headers = new HttpHeaders();
-        headers.set("X-Forwarded-For", clientIp);
+        ClientIpHeaders.set(headers, clientIp);
         return restTemplate.exchange(path, HttpMethod.GET, new HttpEntity<>(headers), String.class);
     }
 
@@ -947,7 +948,7 @@ class PublicSalonBookingInfoIT extends AbstractIntegrationTest {
 
         ResponseEntity<String> first = anonymousGet("/api/v1/book/s/" + salon.slug() + "/info");
         HttpHeaders conditional = new HttpHeaders();
-        conditional.set("X-Forwarded-For", clientIp);
+        ClientIpHeaders.set(conditional, clientIp);
         conditional.setIfNoneMatch(first.getHeaders().getETag());
         ResponseEntity<String> replay = restTemplate.exchange("/api/v1/book/s/" + salon.slug() + "/info",
                 HttpMethod.GET, new HttpEntity<>(conditional), String.class);

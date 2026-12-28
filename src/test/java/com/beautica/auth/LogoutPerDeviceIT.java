@@ -3,6 +3,7 @@ package com.beautica.auth;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.beautica.auth.registration.AbstractPhoneIdentityIT;
+import com.beautica.support.ClientIpHeaders;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import java.nio.charset.StandardCharsets;
@@ -66,7 +67,7 @@ class LogoutPerDeviceIT extends AbstractPhoneIdentityIT {
         if (json) {
             headers.setContentType(MediaType.APPLICATION_JSON);
         }
-        headers.set("X-Forwarded-For", clientIp());
+        ClientIpHeaders.set(headers, clientIp());
         return restTemplate.exchange(LOGOUT, HttpMethod.POST, new HttpEntity<>(body, headers), String.class);
     }
 

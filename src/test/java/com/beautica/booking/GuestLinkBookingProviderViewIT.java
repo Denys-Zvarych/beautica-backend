@@ -5,6 +5,7 @@ import com.beautica.auth.phoneotp.GuestTokenProvider;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.notification.sms.SmsService;
 import com.beautica.support.BookableMasterSeeder;
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -106,7 +107,7 @@ class GuestLinkBookingProviderViewIT extends AbstractIntegrationTest {
         headers.setBearerAuth(guestTokenProvider.generate(GUEST_PHONE));
         headers.setContentType(MediaType.APPLICATION_JSON);
         var random = ThreadLocalRandom.current();
-        headers.set("X-Forwarded-For", "10." + random.nextInt(1, 255) + "." + random.nextInt(1, 255) + "."
+        ClientIpHeaders.set(headers, "10." + random.nextInt(1, 255) + "." + random.nextInt(1, 255) + "."
                 + random.nextInt(1, 255));
         String startsAt = ZonedDateTime.now(KYIV).plusDays(daysAhead).withHour(12).withMinute(0).withSecond(0)
                 .withNano(0).toOffsetDateTime().toString();

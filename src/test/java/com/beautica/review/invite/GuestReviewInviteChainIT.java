@@ -6,6 +6,7 @@ import com.beautica.common.security.PhoneHasher;
 import com.beautica.review.invite.service.ReviewInviteSendJob;
 import com.beautica.review.invite.service.ReviewInviteTokenHasher;
 import com.beautica.review.invite.support.ReviewInviteTestProperties;
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
@@ -43,7 +44,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * after the expiry sweep) while opt-out still works; a deactivated master's review is stored with a blank card.
  *
  * <p>Same {@code @TestPropertySource} as {@code ReviewInviteSchedulerIT}, so the Spring context is shared. Each request
- * carries its own {@code X-Forwarded-For} so the per-IP buckets never interfere.
+ * carries its own {@code X-Real-IP} so the per-IP buckets never interfere.
  */
 @TestPropertySource(properties = {
         "app.frontend.base-url=https://beautica.app",
@@ -339,7 +340,7 @@ class GuestReviewInviteChainIT extends AbstractReviewInviteIT {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
         int n = IP_SEQ.incrementAndGet();
-        headers.set("X-Forwarded-For", "198.20." + (n / 250) + "." + (n % 250 + 1));
+        ClientIpHeaders.set(headers, "198.20." + (n / 250) + "." + (n % 250 + 1));
         return headers;
     }
 

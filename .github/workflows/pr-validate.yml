@@ -823,7 +823,8 @@ jobs:
     name: Nightly report
     needs: [ci-gate]
     if: always() && github.event_name == 'workflow_dispatch' && inputs.reason == 'nightly'
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER_LINUX || 'ubuntu-latest' }}
+    # Holds a write-scoped token: GitHub-hosted runner only, never vars.CI_RUNNER_LINUX.
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       issues: write

@@ -5,6 +5,7 @@ import com.beautica.auth.JwtTokenProvider;
 import com.beautica.auth.Role;
 import com.beautica.service.ServiceTestFixtures;
 import com.beautica.support.BookableMasterSeeder;
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,7 +35,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>Pins the 2026-10-20 decision "owner = salon links only" from the visitor's side: the owner is
  * reachable through the SALON page, listed there as a master once bookable, never through a personal link.
  *
- * <p>Every anonymous page read carries a per-test {@code X-Forwarded-For}: the {@code /book/**}{@code /info}
+ * <p>Every anonymous page read carries a per-test {@code X-Real-IP}: the {@code /book/**}{@code /info}
  * bucket is a hard-coded 60/min per IP, and every IT on the shared context otherwise reads from 127.0.0.1.
  */
 @DisplayName("Booking links end to end — /booking-links/mine → public page (PR #168)")
@@ -87,7 +88,7 @@ class BookingLinkEndToEndIT extends AbstractIntegrationTest {
 
     private ResponseEntity<String> anonymousGet(String path) {
         HttpHeaders headers = new HttpHeaders();
-        headers.set("X-Forwarded-For", visitorIp);
+        ClientIpHeaders.set(headers, visitorIp);
         return restTemplate.exchange(path, HttpMethod.GET, new HttpEntity<>(headers), String.class);
     }
 

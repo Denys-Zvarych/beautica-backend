@@ -3,6 +3,7 @@ package com.beautica.moderation;
 import com.beautica.auth.phoneotp.GuestTokenProvider;
 import com.beautica.common.exception.BookingUnavailableException;
 import com.beautica.support.BookableMasterSeeder;
+import com.beautica.support.ClientIpHeaders;
 import com.beautica.support.ParityRequestId;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -186,7 +187,7 @@ abstract class AbstractBookingBlockIT extends AbstractModerationIT {
     private static HttpHeaders guestHeaders(String guestToken) {
         HttpHeaders headers = json(guestToken);
         var random = ThreadLocalRandom.current();
-        headers.set("X-Forwarded-For", "10." + random.nextInt(1, 255) + "." + random.nextInt(1, 255) + "."
+        ClientIpHeaders.set(headers, "10." + random.nextInt(1, 255) + "." + random.nextInt(1, 255) + "."
                 + random.nextInt(1, 255));
         return headers;
     }

@@ -8,6 +8,7 @@ import com.beautica.client.service.ClientPhoneAttachService;
 import com.beautica.common.security.PhoneHasher;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.notification.sms.SmsService;
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeAll;
@@ -136,7 +137,7 @@ class ClientPhoneAttachCreateIT extends AbstractIntegrationTest {
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth(guestTokenProvider.generate(phone));
         headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("X-Forwarded-For", "10." + random.nextInt(1, 255) + "." + random.nextInt(1, 255) + "."
+        ClientIpHeaders.set(headers, "10." + random.nextInt(1, 255) + "." + random.nextInt(1, 255) + "."
                 + random.nextInt(1, 255));
         String body = "{" + idsField + ",\"startsAt\":\"" + startsAt.toOffsetDateTime()
                 + "\",\"name\":\"Олена\",\"surname\":\"Коваль\",\"privacyAccepted\":true,"

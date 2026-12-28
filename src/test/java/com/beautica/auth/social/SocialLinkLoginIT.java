@@ -406,6 +406,25 @@ class SocialLinkLoginIT extends AbstractSocialAuthIT {
     }
 
     @Test
+    @DisplayName("phase 525: a lock from address A does not lock link-login from B behind the same hop")
+    void should_link_when_otherClientBehindSameHopIsLocked() {
+        Fixture f = fixture();
+        String hop = "152.233.23.20";
+        Map<String, String> wrong = Map.of("identifier", f.email(), "password", WRONG_PASSWORD);
+        for (int i = 0; i < com.beautica.auth.LoginFailureLimiter.MAX_FAILURES; i++) {
+            postBehindHop("203.0.113.71", hop, LOGIN_URL, wrong);
+        }
+        Map<String, String> right = Map.of("socialTicket", f.ticket(), "identifier", f.email(),
+                "password", FIXTURE_PASSWORD);
+
+        ResponseEntity<String> fromA = postBehindHop("203.0.113.71", hop, LINK_LOGIN_URL, right);
+        ResponseEntity<String> fromB = postBehindHop("203.0.113.72", hop, LINK_LOGIN_URL, right);
+
+        assertThat(fromA.getStatusCode().value()).as("A is locked: %s", fromA.getBody()).isEqualTo(401);
+        assertThat200(fromB);
+    }
+
+    @Test
     @DisplayName("the lockout is shared with /auth/login: 5 failures there + 5 on link-login lock the pair, so even the right password is 401")
     void should_lockPair_when_failuresSplitBetweenLoginAndLinkLogin() {
         Fixture f = fixture();

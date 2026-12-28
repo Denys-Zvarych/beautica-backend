@@ -1,0 +1,4 @@
+HTTP 200
+Content-Type: application/json
+
+{"success":true,"data":{"id":"<uuid-1>","name":"Салон «Веснянка»","description":"Манікюр та догляд \uD83D\uDC85 — щодня","city":null,"region":null,"address":null,"cityId":"<uuid-2>","oblastId":"<uuid-3>","districtId":null,"street":"вулиця Соборна","buildingNo":"12а","locationNote":null,"phone":null,"instagramUrl":null,"avatarUrl":null,"coverImageUrl":null,"avgRating":4.00,"reviewCount":1,"citySettlementType":"CITY","cityHromadaNameUk":null,"isFavorite":false},"message":null}

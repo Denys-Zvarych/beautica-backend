@@ -55,12 +55,10 @@ import java.util.concurrent.TimeUnit;
  * {@code Ordered.LOWEST_PRECEDENCE} and the nesting fell out of bean-registration tie-breaking —
  * undefined by configuration rather than verified-correct. This pins it.
  *
- * <p><b>Residual, NOT fixed here:</b> {@code spring.threads.virtual.enabled: true} is set, and on Java
- * 21 a virtual thread blocking inside {@code ConcurrentHashMap.compute}'s {@code synchronized} bin lock
- * PINS its carrier thread. Advisor ordering stops a pinned waiter from also holding a connection, but
- * not the pinning itself; that is a JDK-level fix (JEP 491, JDK 24) and no configuration here can
- * substitute for it. It is why {@code sync = true} should stay reserved for genuinely hot public keys
- * rather than applied by default.
+ * <p><b>Carrier pinning (the former residual):</b> solved by phase 753, which turned virtual threads off — on Java 21
+ * a virtual thread blocking inside {@code ConcurrentHashMap.compute}'s {@code synchronized} bin lock pins its
+ * carrier. {@code sync = true} still makes concurrent callers of one key wait for a single load, so keep it for
+ * genuinely hot public keys rather than applying it by default.
  */
 @Configuration
 @EnableCaching(order = Ordered.HIGHEST_PRECEDENCE)
@@ -659,8 +657,8 @@ public class CacheConfig {
         //
         // Worst case ~4.4 MB (1024 keys x ~140 B + 1024 x <=20 rows x ~200 B). The @Cacheable is
         // deliberately NOT sync = true: this cache misses on every new prefix, and a sync load
-        // holds Caffeine's synchronized bin lock across the whole miss, pinning a virtual-thread
-        // carrier (see the advisor-order note above) — a duplicate concurrent miss costs ~1 ms.
+        // holds Caffeine's synchronized bin lock across the whole miss, making other request
+        // threads wait (see the advisor-order note above) — a duplicate concurrent miss costs ~1 ms.
         registerMetered(manager, meterRegistry, SettlementSearchService.CACHE_SETTLEMENT_SEARCH,
                 Caffeine.newBuilder()
                         .maximumSize(1024)
@@ -686,7 +684,7 @@ public class CacheConfig {
         // maximumSize(1000) bounds worst case at ~15 MB (≤~200 UUIDs + ~21 short strings per
         // entry), ~1 MB typical. Deliberately NOT sync = true — unlike the catalogue's one hot
         // key, this cache misses on every new place, and a sync load would hold Caffeine's bin
-        // lock (pinning a virtual-thread carrier) across the whole miss, the same reasoning as
+        // lock across the whole miss, the same reasoning as
         // settlementSearch above. Metered so the 1000 sizing can be checked against the real hit
         // ratio.
         registerMetered(manager, meterRegistry, SearchSuggestionAvailability.CACHE_NAME,

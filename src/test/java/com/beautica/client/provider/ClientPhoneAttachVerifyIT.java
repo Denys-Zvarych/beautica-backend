@@ -5,6 +5,7 @@ import com.beautica.booking.enums.AttachReason;
 import com.beautica.booking.retention.GuestPiiAnonymisationService;
 import com.beautica.client.service.ClientPhoneAttachService;
 import com.beautica.common.security.PhoneHasher;
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -161,7 +162,7 @@ class ClientPhoneAttachVerifyIT extends AbstractPhoneIdentityIT {
         assertThat(jdbcTemplate.queryForObject("SELECT cancel_token_sealed FROM bookings WHERE id = ?", String.class,
                 booking)).isNull();
         HttpHeaders headers = new HttpHeaders();
-        headers.set("X-Forwarded-For", clientIp());
+        ClientIpHeaders.set(headers, clientIp());
         ResponseEntity<String> cancelled = restTemplate.exchange("/api/v1/book/cancel/" + rawToken, HttpMethod.POST,
                 new HttpEntity<>(headers), String.class);
         assertThat(cancelled.getStatusCode()).as(cancelled.getBody()).isEqualTo(HttpStatus.NOT_FOUND);

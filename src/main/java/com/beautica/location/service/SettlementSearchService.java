@@ -87,8 +87,9 @@ import java.util.regex.Pattern;
  *       admission guard in {@link #search(String)} run before the cache (a refused term is never
  *       a key), and the 20-row {@code LIMIT} bounds every value. Deliberately NOT
  *       {@code sync = true}: Caffeine's sync load holds a {@code synchronized} bin lock for the
- *       whole miss (connection checkout plus query), pinning a virtual thread's carrier, and this cache misses on every new prefix. A duplicate
- *       concurrent miss on the same prefix costs one extra ~1 ms indexed query.</li>
+ *       whole miss (connection checkout plus query), making other request threads wait on it, and this cache
+ *       misses on every new prefix. A duplicate concurrent miss on the same prefix costs one extra ~1 ms
+ *       indexed query.</li>
  * </ul>
  *
  * <p><b>No occupation predicate</b> (phase-325 D3 / phase-326 D4): there is no
@@ -235,7 +236,7 @@ public class SettlementSearchService {
      * reach this method, so only admitted terms ever become keys. The caching advisor wraps the
      * transaction advisor ({@code CacheConfig}'s {@code @EnableCaching(order = HIGHEST_PRECEDENCE)}),
      * so a hit opens no transaction and takes no connection. No {@code sync = true} — see the
-     * class Javadoc: a per-prefix miss must not pin a virtual-thread carrier under a bin lock.
+     * class Javadoc: a per-prefix miss must not hold a bin lock across the query.
      *
      * @param term an already-normalised, lower-cased term that
      *             {@link NormalizedSearchQuery#hasIndexServableRun} accepts

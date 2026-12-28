@@ -23,12 +23,17 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.boot.web.embedded.tomcat.TomcatWebServer;
+import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.zip.GZIPInputStream;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
@@ -47,6 +52,7 @@ import static org.awaitility.Awaitility.await;
  * initialised here never outlives it.
  */
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@TestPropertySource(properties = {"server.tomcat.threads.max=1", "server.tomcat.threads.min-spare=1"})
 @DisplayName("SentryCaptureIT — scrubbed event reaches the DSN (Phase 371)")
 class SentryCaptureIT extends AbstractIntegrationTest {
 
@@ -68,6 +74,9 @@ class SentryCaptureIT extends AbstractIntegrationTest {
 
     @Value("${app.internal-api-key}")
     private String internalApiKey;
+
+    @Autowired
+    private ServletWebServerApplicationContext serverContext;
 
     private static WireMockServer startSentryStub() {
         WireMockServer server = new WireMockServer(WireMockConfiguration.options().dynamicPort());
@@ -208,6 +217,32 @@ class SentryCaptureIT extends AbstractIntegrationTest {
                 .as("no envelope tagged with a 4xx request ID")
                 .noneMatch(e -> e.contains(forbidden.getHeaders().getFirst(RequestIdFilter.HEADER)))
                 .noneMatch(e -> e.contains(notFound.getHeaders().getFirst(RequestIdFilter.HEADER)));
+    }
+
+    @Test
+    @DisplayName("phase 753: an event captured on the one Tomcat thread after a request carries no request_id or app.version")
+    void should_leaveNoRequestTags_when_tomcatThreadIsReused() throws Exception {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("X-Internal-Key", internalApiKey);
+        headers.set(RequestIdFilter.APP_VERSION_HEADER, "1.17.1+23");
+        ResponseEntity<String> response = restTemplate.exchange("/api/v1/internal/test-only/observability/forbidden",
+                HttpMethod.GET, new HttpEntity<>(headers), String.class);
+        String requestId = response.getHeaders().getFirst(RequestIdFilter.HEADER);
+        assertThat(requestId).isNotBlank();
+        var executor = (org.apache.tomcat.util.threads.ThreadPoolExecutor) ((TomcatWebServer) serverContext
+                .getWebServer()).getTomcat().getConnector().getProtocolHandler().getExecutor();
+
+        var probe = new FutureTask<>(() -> Sentry.captureMessage("THREAD-SCOPE-PROBE"), null);
+        executor.execute(probe);
+        probe.get(5, TimeUnit.SECONDS);
+        Sentry.flush(5_000);
+
+        assertThat(executor.getLargestPoolSize()).as("request and probe shared one thread").isEqualTo(1);
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
+                assertThat(eventEnvelopes()).filteredOn(e -> e.contains("THREAD-SCOPE-PROBE")).hasSize(1));
+        String envelope = eventEnvelopes().stream().filter(e -> e.contains("THREAD-SCOPE-PROBE")).findFirst()
+                .orElseThrow();
+        assertThat(envelope).doesNotContain(requestId, "request_id", "app.version");
     }
 
     @Test

@@ -5,6 +5,7 @@ import com.beautica.common.TimeZones;
 import com.beautica.booking.service.SlotCalculationService;
 import com.beautica.notification.sms.SmsService;
 import com.beautica.support.BookableMasterSeeder;
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
@@ -382,7 +383,7 @@ class BookingHorizonTwoYearsIT extends AbstractStaffBookingIT {
         body.put("privacyAccepted", true);
         body.put("privacyPolicyVersion", "2026-10-20");
         HttpHeaders headers = bearerHeaders(guestTokenProvider.generate(GUEST_PHONE));
-        headers.set("X-Forwarded-For", "203.0.113." + (100 + IP_SEQ.getAndIncrement() % 100));
+        ClientIpHeaders.set(headers, "203.0.113." + (100 + IP_SEQ.getAndIncrement() % 100));
         return restTemplate.exchange("/api/v1/book/s/" + salonSlug + "/masters/" + salon.masterId() + "/booking",
                 HttpMethod.POST, new HttpEntity<>(objectMapper.writeValueAsString(body), headers), String.class);
     }
@@ -412,7 +413,7 @@ class BookingHorizonTwoYearsIT extends AbstractStaffBookingIT {
         body.put("privacyPolicyVersion", "2026-10-20");
         HttpHeaders headers = bearerHeaders(guestTokenProvider.generate(GUEST_PHONE));
         // Own per-IP bucket per call (RFC 5737 TEST-NET-3): the guest-booking cap is per IP and shared across the context.
-        headers.set("X-Forwarded-For", "203.0.113." + (100 + IP_SEQ.getAndIncrement() % 100));
+        ClientIpHeaders.set(headers, "203.0.113." + (100 + IP_SEQ.getAndIncrement() % 100));
         return restTemplate.exchange("/api/v1/book/" + salon.bookingSlug() + "/booking", HttpMethod.POST,
                 new HttpEntity<>(objectMapper.writeValueAsString(body), headers), String.class);
     }

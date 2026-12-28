@@ -1,5 +1,7 @@
 package com.beautica.auth.appcheck;
 
+import com.beautica.config.appcheck.AppCheckMode;
+import com.beautica.config.appcheck.AppCheckProperties;
 import io.jsonwebtoken.JwtBuilder;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Jwks;
@@ -9,8 +11,10 @@ import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
 import java.security.interfaces.RSAPublicKey;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Date;
+import java.util.List;
 import java.util.function.UnaryOperator;
 
 /**
@@ -29,6 +33,15 @@ public final class AppCheckTestTokens {
     private static final KeyPair FOREIGN_KEY = newRsaKeyPair();
 
     private AppCheckTestTokens() {
+    }
+
+    /** An enforcing verifier for {@link #PROJECT_NUMBER} and {@link #APP_ID}; the caller stubs {@code jwks}. */
+    public static AppCheckVerifier verifier(AppCheckJwks jwks, Clock clock) {
+        AppCheckProperties properties = new AppCheckProperties();
+        properties.setMode(AppCheckMode.ENFORCE);
+        properties.setProjectNumber(PROJECT_NUMBER);
+        properties.setAppIds(List.of(APP_ID));
+        return new AppCheckVerifier(jwks, properties, clock);
     }
 
     /** {@code {"keys":[<the test public key>]}} — what the JWKS stub serves. */

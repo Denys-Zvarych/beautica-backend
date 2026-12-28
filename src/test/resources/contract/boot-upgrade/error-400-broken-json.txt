@@ -1,0 +1,4 @@
+HTTP 400
+Content-Type: application/json
+
+{"success":false,"data":null,"message":"Request body is malformed or missing required fields","requestId":"<request-id>"}

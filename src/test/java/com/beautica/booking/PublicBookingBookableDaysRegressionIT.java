@@ -6,6 +6,7 @@ import com.beautica.booking.PublicBookingPageFixtures.IndependentMaster;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.notification.sms.SmsService;
 import com.beautica.support.BookableMasterSeeder;
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,7 +52,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * </ul>
  *
  * <p>Same context shape as {@code GuestBookingCommentIT} ({@link TestSecurityConfig} + mocked {@link SmsService})
- * so the Spring context is reused. Every request carries a fresh random {@code X-Forwarded-For} unless the test
+ * so the Spring context is reused. Every request carries a fresh random {@code X-Real-IP} unless the test
  * is about the per-IP bucket, so the shared guest buckets never leak budget across tests.
  */
 @Import(TestSecurityConfig.class)
@@ -242,7 +243,7 @@ class PublicBookingBookableDaysRegressionIT extends AbstractIntegrationTest {
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth(guestTokenProvider.generate(randomPhone()));
         headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("X-Forwarded-For", randomIp());
+        ClientIpHeaders.set(headers, randomIp());
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("serviceId", masterServiceId.toString());
         body.put("startsAt", ZonedDateTime.of(day, time, KYIV).toOffsetDateTime().toString());

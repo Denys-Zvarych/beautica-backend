@@ -9,6 +9,7 @@ import com.beautica.config.TestSecurityConfig;
 import com.beautica.favorite.dto.AddFavoriteRequest;
 import com.beautica.favorite.entity.FavoriteTargetType;
 import com.beautica.support.BookableMasterSeeder;
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -498,7 +499,7 @@ class ServiceCopiesReadPathsIT extends AbstractIntegrationTest {
                 "+38067" + ThreadLocalRandom.current().nextInt(1_000_000, 10_000_000)));
         headers.setContentType(MediaType.APPLICATION_JSON);
         // Own per-IP guest-booking bucket (RFC 5737 TEST-NET-2), never shared with sibling ITs.
-        headers.set("X-Forwarded-For", "198.51.100." + ThreadLocalRandom.current().nextInt(1, 255));
+        ClientIpHeaders.set(headers, "198.51.100." + ThreadLocalRandom.current().nextInt(1, 255));
         return restTemplate.exchange(url, HttpMethod.POST,
                 new HttpEntity<>(objectMapper.writeValueAsString(body), headers), String.class);
     }

@@ -149,6 +149,21 @@ class TelegramWebhookSecretVerifierTest {
     }
 
     @Test
+    @DisplayName("two addresses of one IPv6 /64 share the reject bucket")
+    void should_shareRejectBucket_when_twoAddressesInOneSlash64() {
+        TelegramWebhookSecretVerifier verifier = verifier(SECRET);
+        for (int i = 0; i < CAPACITY; i++) {
+            assertThat(verifier.verify(request("wrong", "2001:db8:1:2::1"))).isEqualTo(Outcome.REJECTED);
+        }
+
+        Outcome sameNetwork = verifier.verify(request("wrong", "2001:db8:1:2:ffff::2"));
+        Outcome otherNetwork = verifier.verify(request("wrong", "2001:db8:1:3::1"));
+
+        assertThat(sameNetwork).isEqualTo(Outcome.THROTTLED);
+        assertThat(otherNetwork).isEqualTo(Outcome.REJECTED);
+    }
+
+    @Test
     @DisplayName("never charge bucket when secret matches")
     void should_neverChargeBucket_when_secretMatches() {
         TelegramWebhookSecretVerifier verifier = verifier(SECRET);

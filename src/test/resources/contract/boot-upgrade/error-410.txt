@@ -1,0 +1,4 @@
+HTTP 410
+Content-Type: application/json
+
+{"success":false,"data":{"code":"BOOKING_LINK_RETIRED"},"message":"Booking link is no longer valid","requestId":"<request-id>"}

@@ -9,6 +9,7 @@ import com.beautica.notification.entity.NotificationOutboxEntry;
 import com.beautica.notification.repository.NotificationOutboxRepository;
 import com.beautica.notification.sms.SmsService;
 import com.beautica.support.BookableMasterSeeder;
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -84,7 +85,7 @@ class GuestBookingCommentIT extends AbstractIntegrationTest {
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth(guestTokenProvider.generate(GUEST_PHONE));
         headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("X-Forwarded-For", "10." + random.nextInt(1, 255) + "." + random.nextInt(1, 255) + "."
+        ClientIpHeaders.set(headers, "10." + random.nextInt(1, 255) + "." + random.nextInt(1, 255) + "."
                 + random.nextInt(1, 255));
         String body = "{" + idsField + ",\"startsAt\":\"" + startsAt.toOffsetDateTime()
                 + "\",\"name\":\"Олена\",\"surname\":\"Коваль\",\"privacyAccepted\":true,"

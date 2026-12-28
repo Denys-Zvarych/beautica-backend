@@ -42,7 +42,7 @@ public final class RetiredSlugHasher {
 
     /**
      * A fresh digest per call (379 audit cycle 2, perf INFO-2): {@link MessageDigest} is not thread-safe, and
-     * a {@code ThreadLocal} cache is useless under virtual threads (one new thread per request).
+     * creating one is cheap, so no {@code ThreadLocal} cache is kept on the pooled request threads.
      */
     private static MessageDigest newSha256() {
         try {

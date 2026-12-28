@@ -46,8 +46,8 @@ public final class CancelTokenHasher {
     }
 
     /**
-     * A fresh digest per call: {@link MessageDigest} is not thread-safe, and a {@code ThreadLocal} cache is
-     * useless under virtual threads (same reasoning as {@code RetiredSlugHasher}).
+     * A fresh digest per call: {@link MessageDigest} is not thread-safe, and creating one is cheap, so no
+     * {@code ThreadLocal} cache is kept (same reasoning as {@code RetiredSlugHasher}).
      */
     private static MessageDigest newSha256() {
         try {

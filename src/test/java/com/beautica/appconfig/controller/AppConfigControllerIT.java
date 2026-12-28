@@ -3,6 +3,7 @@ package com.beautica.appconfig.controller;
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.auth.JwtTokenProvider;
 import com.beautica.auth.Role;
+import com.beautica.support.ClientIpHeaders;
 import com.beautica.support.SpringDocWarmup;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -193,7 +194,7 @@ class AppConfigControllerIT extends AbstractIntegrationTest {
         void should_reflectOverrides_when_propertiesSet() throws Exception {
             HttpHeaders headers = new HttpHeaders();
             // Own IP: this context's catalogue bucket is lowered to 3 for AppConfigRateLimitIT.
-            headers.set("X-Forwarded-For", AppConfigRateLimitIT.nextIp());
+            ClientIpHeaders.set(headers, AppConfigRateLimitIT.nextIp());
 
             ResponseEntity<String> response =
                     overrideRestTemplate.exchange(PATH, HttpMethod.GET, new HttpEntity<>(headers), String.class);

@@ -10,6 +10,7 @@ import com.beautica.media.service.R2StorageService;
 import com.beautica.review.event.ReviewCreatedEvent;
 import com.beautica.service.ServiceTestFixtures;
 import com.beautica.support.BookableMasterSeeder;
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -80,7 +81,7 @@ class PublicBookingInfoHttpContractIT extends AbstractIntegrationTest {
 
     private ResponseEntity<String> get(String path, String ifNoneMatch) {
         HttpHeaders headers = new HttpHeaders();
-        headers.set("X-Forwarded-For", clientIp);
+        ClientIpHeaders.set(headers, clientIp);
         if (ifNoneMatch != null) {
             headers.set(HttpHeaders.IF_NONE_MATCH, ifNoneMatch);
         }

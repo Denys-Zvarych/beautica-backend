@@ -726,7 +726,7 @@ class ScheduleOverrideDeclineNotificationIT extends AbstractWalkInBookingSmsIT {
             return sql;
         }
 
-        /** Tomcat request threads: {@code tomcat-handler-N} (virtual threads) or {@code http-nio-…-exec-N}. */
+        /** Tomcat request threads: {@code http-nio-…-exec-N} ({@code tomcat-handler-N} only with virtual threads). */
         private static boolean isRequestThread(String name) {
             return name.startsWith("tomcat-handler") || name.startsWith("http-nio");
         }

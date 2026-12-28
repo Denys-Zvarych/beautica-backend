@@ -148,4 +148,54 @@ class PhoneOtpCooldownAndDailyCapIT extends AbstractPhoneIdentityIT {
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM phone_otp_failures WHERE phone = ? "
                 + "AND client_net = '2001:db8:aa:1:0:0:0:0/64'", Integer.class, phone)).isEqualTo(10);
     }
+
+    // ── phase 525: the client, not Railway's hop ────────────────────────────
+
+    private static final String HOP = "152.233.23.30";
+
+    private static String wrongCodeFor(String code) {
+        return code.equals("000000") ? "111111" : "000000";
+    }
+
+    private int failuresFrom(String phone, String clientNet) {
+        return jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM phone_otp_failures WHERE phone = ? AND client_net = ?",
+                Integer.class, phone, clientNet);
+    }
+
+    @Test
+    @DisplayName("10 wrong codes from A leave B behind the same hop free; client_net holds the client, not the hop")
+    void should_leaveOtherClientFree_when_tenWrongCodesFromOneClientBehindHop() {
+        String phone = newPhone();
+        String clientA = "203.0.113.81";
+        seedFailures(phone, clientA, 9, "1 hour");
+        sendCode(phone);
+        String code = lastCodeSentTo(phone);
+        postBehindHop(clientA, HOP, VERIFY_URL, java.util.Map.of("phone", phone, "code", wrongCodeFor(code)));
+
+        ResponseEntity<String> fromA = postBehindHop(clientA, HOP, VERIFY_URL,
+                java.util.Map.of("phone", phone, "code", code));
+        ResponseEntity<String> fromB = postBehindHop("203.0.113.82", HOP, VERIFY_URL,
+                java.util.Map.of("phone", phone, "code", code));
+
+        assertThat(json(fromA).at("/data/code").asText()).isEqualTo("INVALID_CODE");
+        assertThat(fromB.getStatusCode()).as("body=%s", fromB.getBody()).isEqualTo(HttpStatus.OK);
+        assertThat(failuresFrom(phone, clientA)).isEqualTo(10);
+        assertThat(failuresFrom(phone, HOP)).isZero();
+    }
+
+    @Test
+    @DisplayName("a wrong code with CF-Connecting-IP gets the normal error and stores 0.0.0.0")
+    void should_storeSharedAddress_when_wrongCodeCarriesCfConnectingIp() {
+        String phone = newPhone();
+        sendCode(phone);
+        org.springframework.http.HttpHeaders headers = new org.springframework.http.HttpHeaders();
+        headers.set("CF-Connecting-IP", "203.0.113.83");
+
+        ResponseEntity<String> wrong = post(VERIFY_URL,
+                java.util.Map.of("phone", phone, "code", wrongCodeFor(lastCodeSentTo(phone))), headers);
+
+        assertThat(wrong.getStatusCode()).as("body=%s", wrong.getBody()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(failuresFrom(phone, "0.0.0.0")).isEqualTo(1);
+    }
 }

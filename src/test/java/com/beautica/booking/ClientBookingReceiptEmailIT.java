@@ -19,6 +19,7 @@ import com.beautica.notification.service.EmailDeliveryException;
 import com.beautica.notification.service.EmailNotificationService;
 import com.beautica.notification.service.NotificationOutboxDrainWorker;
 import com.beautica.notification.service.NotificationOutboxService;
+import com.beautica.support.ClientIpHeaders;
 import com.beautica.support.MimeMessageBodies;
 import com.beautica.support.MutableTestClock;
 import jakarta.mail.Part;
@@ -1003,7 +1004,7 @@ class ClientBookingReceiptEmailIT extends AbstractWalkInBookingSmsIT {
 
     private static HttpHeaders ipHeaders() {
         HttpHeaders headers = new HttpHeaders();
-        headers.set("X-Forwarded-For", PublicBookingPageFixtures.randomIp());
+        ClientIpHeaders.set(headers, PublicBookingPageFixtures.randomIp());
         return headers;
     }
 }

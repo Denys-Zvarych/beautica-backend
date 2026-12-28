@@ -77,6 +77,7 @@ class BookingInfoWorkerKeySecurityChainIT extends AbstractIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        infoBuckets().invalidate(SHARED);
         egressIp = randomIp(10, ThreadLocalRandom.current().nextInt(1, 255));
         String tag = Long.toString(ThreadLocalRandom.current().nextLong(1L << 40), 36);
         salonInfoPath = "/api/v1/book/s/qa-nema-salonu-" + tag + "/info";
@@ -112,6 +113,9 @@ class BookingInfoWorkerKeySecurityChainIT extends AbstractIntegrationTest {
         Bucket bucket = infoBuckets().getIfPresent(key);
         return bucket == null ? null : bucket.getAvailableTokens();
     }
+
+    /** The shared bucket of CF-Connecting-IP requests without a valid key (AUTH-D21). */
+    private static final String SHARED = "0.0.0.0";
 
     private void drain(String key) {
         infoBuckets().get(key).tryConsumeAsMuchAsPossible();
@@ -169,21 +173,22 @@ class BookingInfoWorkerKeySecurityChainIT extends AbstractIntegrationTest {
     // ── without (or with a wrong) key: the egress bucket ─────────────────────────────────────
 
     @Test
-    @DisplayName("no key → egress-IP bucket charged; CF-Connecting-IP is ignored (no visitor bucket created)")
-    void should_chargeEgressBucket_when_noWorkerKey() throws Exception {
+    @DisplayName("no key → the shared 0.0.0.0 bucket is charged, not the egress IP (no visitor bucket created)")
+    void should_chargeSharedBucket_when_noWorkerKey() throws Exception {
         String spoofedVisitor = randomIp(198, 18);
 
         MvcResult result = perform(infoRead(salonInfoPath, null, spoofedVisitor));
 
         assertThat(result.getResponse().getStatus()).isEqualTo(404);
-        assertThat(tokensOf(egressIp)).isEqualTo(INFO_CAPACITY - 1);
+        assertThat(tokensOf(SHARED)).isEqualTo(INFO_CAPACITY - 1);
+        assertThat(tokensOf(egressIp)).isNull();
         assertThat(tokensOf(spoofedVisitor)).as("a forged CF-Connecting-IP never mints a bucket").isNull();
     }
 
     @Test
-    @DisplayName("no key, egress bucket exhausted → 429 whatever CF-Connecting-IP claims (rotation buys nothing)")
-    void should_throttleEveryClaimedVisitor_when_noKeyAndEgressExhausted() throws Exception {
-        drain(egressIp);
+    @DisplayName("no key, shared bucket exhausted → 429 whatever CF-Connecting-IP claims (rotation buys nothing)")
+    void should_throttleEveryClaimedVisitor_when_noKeyAndSharedExhausted() throws Exception {
+        drain(SHARED);
 
         MvcResult first = perform(infoRead(salonInfoPath, null, randomIp(198, 18)));
         MvcResult second = perform(infoRead(masterInfoPath, null, randomIp(198, 19)));
@@ -193,15 +198,34 @@ class BookingInfoWorkerKeySecurityChainIT extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("wrong key (same length, one char off) → treated as no key: egress bucket charged, visitor bucket absent")
-    void should_chargeEgressBucket_when_workerKeyWrong() throws Exception {
+    @DisplayName("wrong key (same length, one char off) → shared bucket charged, visitor bucket absent")
+    void should_chargeSharedBucket_when_workerKeyWrong() throws Exception {
         String visitor = randomIp(198, 18);
         String wrongKey = WORKER_KEY.substring(0, WORKER_KEY.length() - 1) + "X";
 
         perform(infoRead(salonInfoPath, wrongKey, visitor));
 
-        assertThat(tokensOf(egressIp)).isEqualTo(INFO_CAPACITY - 1);
+        assertThat(tokensOf(SHARED)).isEqualTo(INFO_CAPACITY - 1);
+        assertThat(tokensOf(egressIp)).isNull();
         assertThat(tokensOf(visitor)).isNull();
+    }
+
+    @Test
+    @DisplayName("valid key with a junk CF-Connecting-IP and no visitor header → shared bucket, not the egress IP")
+    void should_chargeSharedBucket_when_validKeyAndJunkVisitorIp() throws Exception {
+        perform(infoRead(salonInfoPath, WORKER_KEY, "not-an-ip"));
+
+        assertThat(tokensOf(SHARED)).isEqualTo(INFO_CAPACITY - 1);
+        assertThat(tokensOf(egressIp)).isNull();
+    }
+
+    @Test
+    @DisplayName("valid key without CF-Connecting-IP → the socket address, as before")
+    void should_chargeEgressBucket_when_validKeyAndNoVisitorHeader() throws Exception {
+        perform(infoRead(salonInfoPath, WORKER_KEY, null));
+
+        assertThat(tokensOf(egressIp)).isEqualTo(INFO_CAPACITY - 1);
+        assertThat(tokensOf(SHARED)).isNull();
     }
 
     @Test

@@ -9,6 +9,7 @@ import com.beautica.service.dto.CreateServiceDefinitionRequest;
 import com.beautica.service.dto.SuggestServiceTypeRequest;
 import com.beautica.service.entity.PriceType;
 import com.beautica.service.service.ServiceTypeSuggestionService;
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -195,10 +196,10 @@ class InternalCatalogDeleteContractIT extends AbstractIntegrationTest {
         return restTemplate.exchange(BASE + path, HttpMethod.DELETE, new HttpEntity<>(headers), String.class);
     }
 
-    /** Provider {@code POST /service-types/suggest}; a fresh X-Forwarded-For keeps the per-IP bucket out of play. */
+    /** Provider {@code POST /service-types/suggest}; a fresh X-Real-IP keeps the per-IP bucket out of play. */
     private ResponseEntity<String> suggest(String token, String category, String name) {
         HttpHeaders headers = serviceFixtures.bearerHeaders(token);
-        headers.set("X-Forwarded-For", "10.50." + (int) (Math.random() * 250) + "." + (int) (Math.random() * 250));
+        ClientIpHeaders.set(headers, "10.50." + (int) (Math.random() * 250) + "." + (int) (Math.random() * 250));
         return restTemplate.exchange("/api/v1/service-types/suggest", HttpMethod.POST,
                 new HttpEntity<>(new SuggestServiceTypeRequest(name, category, null), headers), String.class);
     }

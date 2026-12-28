@@ -2,6 +2,7 @@ package com.beautica.booking;
 
 import com.beautica.booking.crypto.GuestCancelTokenCipher;
 import com.beautica.notification.service.NotificationOutboxDrainWorker;
+import com.beautica.support.ClientIpHeaders;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -144,7 +145,7 @@ class GuestShortLinkEndToEndIT extends AbstractWalkInBookingSmsIT {
 
     private ResponseEntity<String> getPage(String token) {
         HttpHeaders headers = new HttpHeaders();
-        headers.set("X-Forwarded-For", PublicBookingPageFixtures.randomIp());
+        ClientIpHeaders.set(headers, PublicBookingPageFixtures.randomIp());
         return restTemplate.exchange("/api/v1/book/cancel/" + token, HttpMethod.GET, new HttpEntity<>(headers),
                 String.class);
     }

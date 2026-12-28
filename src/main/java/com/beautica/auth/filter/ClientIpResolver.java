@@ -2,6 +2,7 @@ package com.beautica.auth.filter;
 
 import com.beautica.config.ClientIpProperties;
 import jakarta.servlet.http.HttpServletRequest;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.net.Inet6Address;
@@ -10,32 +11,40 @@ import java.net.UnknownHostException;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Enumeration;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 
 /**
  * The one client-IP resolution rule behind the per-IP rate-limit buckets, extracted from
  * {@link AuthRateLimitFilter} (phase 382 D5) so the login lockout key, the Turnstile {@code remoteip} fallback and
  * the Telegram webhook reject throttle see the same address the buckets charged — never a second resolver that could
- * drift from it. Holds the bound {@code app.rate-limit.trust-forwarded-headers} flag, so no caller can pick the rule.
+ * drift from it. Holds the bound {@code app.rate-limit.trust-forwarded-headers} flag ("trust Railway's
+ * {@code X-Real-IP}"), so no caller can pick the rule.
  *
- * <p>Trust off (the {@code local} profile): the socket peer only — no proxy in front, so every header is
- * caller-typed.
+ * <p>First match wins (AUTH-D21, phase 525):
+ * <ol>
+ *   <li>Trust off (the {@code local} profile): the socket peer — no proxy in front, so every header is caller-typed.</li>
+ *   <li>A {@code CF-Connecting-IP} header with any value: {@value #SHARED_ADDRESS}, one shared bucket. Our API is not
+ *       behind Cloudflare, so only a Worker (which may choose the value) or a hand-typed request sends it.</li>
+ *   <li>Exactly one {@code X-Real-IP} line that is an IP literal of at most 45 chars ({@link #parseIpLiteral}): that
+ *       address in canonical form. Railway's edge sets it and replaces whatever the caller sent.</li>
+ *   <li>Otherwise the socket peer, with one ERROR per start naming only the kind of problem. Railway changed
+ *       something; staying open (loose limits) beats one shared bucket locking everybody out.</li>
+ * </ol>
  *
- * <p>Trust on: the rightmost non-empty {@code X-Forwarded-For} entry when it is a valid IP literal of at most 45
- * chars ({@link #parseIpLiteral}), else the socket peer. The header is trusted ONLY because
- * exactly one Railway edge-proxy hop sits in front of the app and appends the address it saw as the rightmost
- * entry, so the caller controls only entries to its left. {@code X-Real-IP} is never read: it may be passed through
- * from the caller at Railway's edge. A second proxy or CDN layer in front would make the rightmost entry that layer's
- * address. Exception: a request reaching the app over Railway private networking ({@code *.railway.internal})
- * bypasses the edge proxy, so the header is entirely caller-controlled there.
- *
- * <p>A header-derived address is returned in canonical form ({@link InetAddress#getHostAddress()}), so one address
- * maps to one bucket key whatever its notation.
+ * <p>{@code X-Forwarded-For} is never read. A request reaching the app over Railway private networking
+ * ({@code *.railway.internal}) bypasses the edge, so the header is caller-controlled there (accepted: only our own
+ * services run in the project). Addresses are never logged.
  */
+@Slf4j
 @Component
 public class ClientIpResolver {
 
-    private static final String FORWARDED_FOR_HEADER = "X-Forwarded-For";
+    private static final String REAL_IP_HEADER = "X-Real-IP";
+    private static final String CF_CONNECTING_IP_HEADER = "CF-Connecting-IP";
+    /** The one key of every request that carries {@code CF-Connecting-IP}: a valid address text, never a real client. */
+    private static final String SHARED_ADDRESS = "0.0.0.0";
     private static final int MAX_IP_LITERAL_LENGTH = 45;
     private static final Pattern IPV4_LITERAL = Pattern.compile(
             "^((25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\.){3}(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)$");
@@ -48,6 +57,7 @@ public class ClientIpResolver {
     private static final String IPV6_BUCKET_SUFFIX = "/64";
 
     private final boolean trustForwardedHeaders;
+    private final AtomicBoolean unusableHeaderReported = new AtomicBoolean();
 
     public ClientIpResolver(ClientIpProperties properties) {
         this.trustForwardedHeaders = properties.trustForwardedHeaders();
@@ -58,34 +68,38 @@ public class ClientIpResolver {
         if (!trustForwardedHeaders) {
             return request.getRemoteAddr();
         }
-        InetAddress forwarded = parseIpLiteral(rightmostForwardedFor(request));
-        return forwarded != null ? forwarded.getHostAddress() : request.getRemoteAddr();
+        if (request.getHeader(CF_CONNECTING_IP_HEADER) != null) {
+            return SHARED_ADDRESS;
+        }
+        List<String> lines = realIpLines(request);
+        InetAddress client = lines.size() == 1 ? parseIpLiteral(lines.get(0)) : null;
+        if (client != null) {
+            return client.getHostAddress();
+        }
+        reportUnusableHeader(lines.size());
+        return request.getRemoteAddr();
     }
 
-    /** The rightmost non-empty {@code X-Forwarded-For} entry, or {@code null} when there is none. */
-    private static String rightmostForwardedFor(HttpServletRequest request) {
-        // Every header line, not just the first: an edge that appends a separate line would otherwise leave a
-        // caller-supplied first line in control of the key.
-        Enumeration<String> lines = request.getHeaders(FORWARDED_FOR_HEADER);
-        if (lines == null || !lines.hasMoreElements()) {
-            return null;
+    private static List<String> realIpLines(HttpServletRequest request) {
+        Enumeration<String> lines = request.getHeaders(REAL_IP_HEADER);
+        return lines == null ? List.of() : Collections.list(lines);
+    }
+
+    /** One ERROR per start (Sentry mails it). Names only the kind — never an address or a header value. */
+    private void reportUnusableHeader(int lineCount) {
+        if (!unusableHeaderReported.compareAndSet(false, true)) {
+            return;
         }
-        String xfwd = String.join(",", Collections.list(lines));
-        String[] parts = xfwd.split(",");
-        for (int i = parts.length - 1; i >= 0; i--) {
-            String part = parts[i].trim();
-            if (!part.isEmpty()) {
-                return part;
-            }
-        }
-        return null;
+        String kind = lineCount == 0 ? "missing" : lineCount > 1 ? "several" : "not-an-address";
+        log.error("event=client_ip_header_unusable header={} kind={} using the socket address, per-IP limits are loose",
+                REAL_IP_HEADER, kind);
     }
 
     /**
      * Phone-first hardening B10 (AUTH-D21, AUTH-D27 e) — the per-client key of a resolved IP: an IPv6 address keys on
      * its /64 ({@code 2001:db8:0:0:0:0:0:0/64}), IPv4 (and IPv4-mapped IPv6) on the address. A value that is not a
-     * bare IP literal (already {@code …/64}, a clamped socket address) is returned as is. Used by the per-IP buckets
-     * of the OTP, review-invite, Telegram-link and login routes and by the login lockout, so both see one key.
+     * bare IP literal (already {@code …/64}, a clamped socket address) is returned as is. Used by every per-IP bucket
+     * and by the login lockout, so both see one key.
      */
     public static String prefixKey(String ip) {
         String prefixed = visitorIpBucketKey(ip);

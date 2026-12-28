@@ -1,0 +1,4 @@
+HTTP 201
+Content-Type: application/json
+
+{"success":true,"data":{"id":"<uuid-1>","masterId":"<uuid-2>","serviceDefinition":{"id":"<uuid-3>","name":"Послуга Б","description":null,"category":"LASH_EXTENSIONS","baseDurationMinutes":60,"bufferMinutesAfter":0,"isActive":true,"serviceTypeId":"<uuid-4>","serviceTypeNameUk":"2д обʼєм","serviceTypeSlug":"lash-extensions-2d","photoUrl":null,"priceType":"FIXED","priceMin":100.50,"priceMax":null,"priceDisplay":"100.50 ₴","isFavorite":null,"categoryDisplayName":null},"priceOverride":null,"durationOverrideMinutes":null,"effectivePrice":100.50,"effectiveDurationMinutes":60,"isActive":true,"priceType":"FIXED","priceMin":100.50,"priceMax":null,"priceDisplay":"100.50 ₴","serviceTypeId":"<uuid-4>","serviceTypeNameUk":"2д обʼєм","serviceTypeSlug":"lash-extensions-2d","isFavorite":null},"message":null}
