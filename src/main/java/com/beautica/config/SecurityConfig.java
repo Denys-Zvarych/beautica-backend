@@ -3,6 +3,7 @@ package com.beautica.config;
 import com.beautica.auth.JwtAuthenticationFilter;
 import com.beautica.auth.filter.AuthRateLimitFilter;
 import com.beautica.booking.filter.BookingRateLimitFilter;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,6 +29,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.access.AccessDeniedHandlerImpl;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.firewall.RequestRejectedHandler;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -90,6 +92,10 @@ public class SecurityConfig {
                         .authenticationEntryPoint(unauthorizedEntryPoint())
                         .accessDeniedHandler(accessDeniedHandler()))
                 .authorizeHttpRequests(auth -> {
+                    // Phase 750 D1 — MUST stay FIRST. A server error in a filter is forwarded by the container to
+                    // /error; refusing that forward turned every such 500 into a 401. A client cannot start an ERROR
+                    // dispatch, and a direct GET /error still needs a login.
+                    auth.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll();
                     auth.requestMatchers(
                             "/api/v1/auth/register",
                             "/api/v1/auth/register/independent-master",
@@ -367,10 +373,25 @@ public class SecurityConfig {
         return source;
     }
 
+    /**
+     * The filter-chain 401: status only, empty body. Phase 750 D2 — deliberately {@code setStatus}, not
+     * {@code sendError}: the latter forwards to {@code /error}, which the ERROR-dispatch rule now lets through, and
+     * the 401 would gain Boot's JSON error body.
+     */
     @Bean
     public AuthenticationEntryPoint unauthorizedEntryPoint() {
         return (request, response, authException) ->
-                response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Unauthorized");
+                response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+    }
+
+    /**
+     * Phase 750 D5 — an address refused by the firewall answers an empty 400. {@code setStatus}, not the default
+     * {@code sendError}: no forward to {@code /error}, so no body repeating the refused path.
+     */
+    @Bean
+    public RequestRejectedHandler requestRejectedHandler() {
+        return (request, response, rejection) ->
+                response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
     }
 
     /**

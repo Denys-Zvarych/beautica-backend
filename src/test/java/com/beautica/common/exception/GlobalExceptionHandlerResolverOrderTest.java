@@ -171,12 +171,9 @@ class GlobalExceptionHandlerResolverOrderTest {
     @Test
     @DisplayName("an unsatisfiable Accept header returns 406, not 500")
     void should_return406_when_acceptHeaderIsUnsatisfiable() throws Exception {
-        // No body assertion, deliberately: the caller said it accepts only image/jpeg, so the
-        // ApiResponse error envelope cannot be written EITHER — the handler returns a null body
-        // and the 406 goes out empty. That is correct and unavoidable (you cannot serialise JSON
-        // to a client that refuses JSON), and it is what production does too. The STATUS is the
-        // whole contract here; asserting a JSON body would only be satisfiable by ignoring the
-        // Accept header, which is the bug, not the fix.
+        // Status only: the empty 406 body is the wire contract (error-406.txt, asserted at the source in
+        // GlobalExceptionHandlerTest). In the running app JSON could be written (JsonErrorResponseConfig,
+        // Phase 750), but a caller that refused JSON gets no envelope.
         mockMvc.perform(get("/api/v1/book/some-slug/info").accept(MediaType.IMAGE_JPEG))
                 .andExpect(status().isNotAcceptable());
 
@@ -196,18 +193,15 @@ class GlobalExceptionHandlerResolverOrderTest {
      * The assertion the FIRST version of this class could not make, and the reason the 406 handler
      * shipped with a live defect behind a green test.
      *
-     * <p>Returning a non-null {@code ApiResponse} body from
-     * {@code handleMediaTypeNotAcceptable} cannot succeed: content negotiation already failed once
-     * — that IS the exception — so it fails again on the handler's own return value,
-     * {@code AbstractMessageConverterMethodProcessor} re-throws, and
-     * {@code ExceptionHandlerExceptionResolver} logs {@code "Failure in @ExceptionHandler"} WITH
-     * THE FULL STACK TRACE at WARN. {@code org.springframework} is WARN-enabled in
-     * {@code application.yml} and not overridden in prod, so the anonymous log-flooding vector the
-     * handler was added to CLOSE simply moved from {@code com.beautica} ERROR to Spring WARN.
-     * Status-only assertions cannot see that: the response is a 406 either way.
+     * <p>This standalone setup uses Spring's plain {@code ExceptionHandlerExceptionResolver}, not the
+     * JSON-forcing one from {@code JsonErrorResponseConfig} (Phase 750). Here a non-null
+     * {@code ApiResponse} body from {@code handleMediaTypeNotAcceptable} fails negotiation a second
+     * time, the processor re-throws, and the resolver logs {@code "Failure in @ExceptionHandler"}
+     * WITH THE FULL STACK TRACE at WARN. Status-only assertions cannot see that: the response is a
+     * 406 either way. In the running app the body could be written; it stays empty by contract.
      *
      * <p>Falsification: revert the handler to {@code .body(ApiResponse.error(...))} and this test
-     * must go red on the throwable assertion. It does.
+     * must go red on the throwable assertion.
      */
     @Test
     @DisplayName("an unsatisfiable Accept header logs no stack trace anywhere, at any level")

@@ -40,6 +40,8 @@ import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authorization.AuthorizationDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.firewall.RequestRejectedException;
+import org.springframework.util.InvalidMimeTypeException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -84,7 +86,7 @@ import java.util.stream.Collectors;
  * <p>Consequences, verified empirically on 2026-08-23 by booting the {@code local} profile twice
  * and firing the same two failing requests at it:
  * <ul>
- *   <li>plain {@code bootRun} &rarr; {@code WARN o.s.w.s.m.m.a.ExceptionHandlerExceptionResolver
+ *   <li>plain {@code bootRun} &rarr; {@code WARN c.b.c.JsonErrorResponseConfig$JsonExceptionHandlerResolver
  *       - Resolved [...]} for every handled exception;</li>
  *   <li>{@code bootRun --spring.devtools.add-properties=false} &rarr; identical responses,
  *       <em>no</em> {@code Resolved} line at all.</li>
@@ -106,7 +108,8 @@ import java.util.stream.Collectors;
  *
  * <p>If the local {@code Resolved [...]} chatter bothers you, silence it in your OWN
  * environment — {@code --spring.devtools.add-properties=false}, or
- * {@code logging.level.org.springframework.web.servlet.mvc.method.annotation.ExceptionHandlerExceptionResolver=ERROR}
+ * {@code logging.level.com.beautica.config.JsonErrorResponseConfig$JsonExceptionHandlerResolver=ERROR} (Phase 750:
+ * the logger is named after our subclass of {@code ExceptionHandlerExceptionResolver})
  * in a personal config. Do not add application code for it.
  */
 @RestControllerAdvice
@@ -115,6 +118,8 @@ public class GlobalExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     private static final String MALFORMED_MULTIPART_CODE = "MALFORMED_MULTIPART";
+    /** Message suffix of the {@code MimeTypeUtils} specificity sort when the list exceeds its size limit. */
+    private static final String TOO_MANY_MIME_TYPES = "Too many elements";
     static final String SOCIAL_TICKET_INVALID_CODE = "SOCIAL_TICKET_INVALID";
     static final String SOCIAL_TICKET_INVALID_MESSAGE = "Invalid or expired sign-in ticket";
     static final String SOCIAL_TOKEN_INVALID_CODE = "SOCIAL_TOKEN_INVALID";
@@ -1270,17 +1275,9 @@ public class GlobalExceptionHandler {
      * 406 is the correct status; the response carries no body, so it discloses nothing about what
      * the endpoint does produce.
      *
-     * <p><strong>The empty body is the fix, not an oversight.</strong> Returning an
-     * {@link ApiResponse} envelope here is self-defeating by definition: the exception fired
-     * BECAUSE the caller's {@code Accept} header excludes JSON, so Jackson cannot write the
-     * envelope either. {@code AbstractMessageConverterMethodProcessor} re-runs content negotiation
-     * on the handler's own return value, fails again, and re-throws — at which point
-     * {@code ExceptionHandlerExceptionResolver} logs a FULL STACK TRACE at WARN under
-     * {@code org.springframework}, which {@code application.yml} leaves WARN-enabled in prod. That
-     * simply moves the anonymous log-flooding vector from {@code com.beautica} ERROR to Spring
-     * WARN; the caller loops {@code Accept: image/jpeg} and mints stack traces either way. With a
-     * {@code null} body the processor returns early without negotiating, which is exactly what
-     * Spring's own {@code ResponseEntityExceptionHandler} does for this exception.
+     * <p><strong>The empty body is the contract, not an oversight</strong> (frozen in the {@code error-406.txt} wire
+     * golden). JSON could be written here — every handler body is negotiated as JSON since Phase 750
+     * ({@code JsonErrorResponseConfig}) — but a caller that refused JSON gets no envelope.
      */
     @ExceptionHandler(HttpMediaTypeNotAcceptableException.class)
     public ResponseEntity<ApiResponse<Void>> handleMediaTypeNotAcceptable(
@@ -1309,6 +1306,31 @@ public class GlobalExceptionHandler {
         return ResponseEntity
                 .status(HttpStatus.NOT_FOUND)
                 .body(ApiResponse.error("Resource not found"));
+    }
+
+    /**
+     * Phase 750 — the firewall validates header values lazily, so a refused one surfaces only when Spring MVC reads it.
+     * The same empty 400 as the filter-chain refusal ({@code SecurityConfig#requestRejectedHandler}), and no ERROR
+     * log: the bytes are caller-controlled.
+     */
+    @ExceptionHandler(RequestRejectedException.class)
+    public ResponseEntity<Void> handleRequestRejected(RequestRejectedException ex) {
+        log.debug("Request rejected by the firewall — {}", ex.getClass().getSimpleName());
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
+    }
+
+    /**
+     * Phase 750 — an {@code Accept} list too long to negotiate is a 406. Only that case: Spring throws this type
+     * (message ending {@code "Too many elements"}) from its specificity sort; any other invalid MIME type is our own
+     * defect and stays a 500.
+     */
+    @ExceptionHandler(InvalidMimeTypeException.class)
+    public ResponseEntity<ApiResponse<Void>> handleInvalidMimeType(InvalidMimeTypeException ex) {
+        if (!String.valueOf(ex.getMessage()).endsWith(TOO_MANY_MIME_TYPES)) {
+            return handleGeneric(ex);
+        }
+        log.debug("Not acceptable — {}", ex.getClass().getSimpleName());
+        return ResponseEntity.status(HttpStatus.NOT_ACCEPTABLE).build();
     }
 
     @ExceptionHandler(Exception.class)
