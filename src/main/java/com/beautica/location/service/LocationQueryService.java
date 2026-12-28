@@ -197,13 +197,10 @@ public class LocationQueryService {
      * {@code getMasterDetail(Master)} entity overload) — one request mutating one row, which is
      * not a stampede shape.
      *
-     * <p>So dropping {@code sync} here is a net positive, not a tolerated cost. Per
-     * {@code CacheConfig}'s class Javadoc, {@code spring.threads.virtual.enabled: true} plus a
-     * virtual thread blocking inside {@code ConcurrentHashMap.compute}'s {@code synchronized} bin
-     * lock PINS its carrier on Java 21 — a JDK-level issue fixed only by JEP 491 / JDK 24 — which
-     * is why {@code sync = true} "should stay reserved for genuinely hot public keys". Not taking
-     * it on a per-city key retires that documented hazard rather than merely tolerating its
-     * absence.
+     * <p>So dropping {@code sync} here is a net positive, not a tolerated cost: a {@code sync = true} load holds
+     * {@code ConcurrentHashMap.compute}'s bin lock across the query, and every waiter keeps its request thread (an
+     * ordinary pooled thread, phase 753) until it ends, so {@code sync = true} stays reserved for genuinely hot
+     * public keys.
      *
      * <p>Before reopening this trade-off, check BOTH halves: the {@code unless} guard above is
      * what FORBIDS {@code sync}, and the four outer caches are what make it UNNECESSARY. Adding a

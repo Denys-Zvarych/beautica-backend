@@ -24,8 +24,8 @@ import org.springframework.stereotype.Component;
  *
  * <p><b>No loader (379 audit cycle 2, perf MEDIUM-1 / LOW-1).</b> The probe runs OUTSIDE Caffeine:
  * {@code getIfPresent} → JDBC probe → {@code put} on a positive. A {@code get(key, loader)} would run the
- * blocking query inside Caffeine's synchronized {@code compute}, pinning the virtual-thread carrier on JDK 21
- * for every unknown-slug 404. Trade-off: no single-flight on a cold retired key — a concurrent burst may run
+ * blocking query inside Caffeine's synchronized {@code compute}, holding a bin lock that other request threads
+ * wait on, for every unknown-slug 404. Trade-off: no single-flight on a cold retired key — a concurrent burst may run
  * a few duplicate primary-key lookups before the first {@code put}; after it, none. With no loader there is
  * also no {@code null}-returning load, so the cache's recorded load/load-failure stats stay at zero.
  *

@@ -20,8 +20,8 @@ import java.util.UUID;
  * normalised by {@link SuggestionPlaceKey#of}, so {@code (A, D1)} and {@code (null, D1)} share one
  * entry and {@code (null, null)} is the single national entry. Deliberately NOT {@code sync = true}
  * — unlike {@link SearchSuggestionCatalogue}'s single hot key, this cache has hundreds of distinct
- * keys and misses on every new place; a sync load would pin a virtual-thread carrier under
- * Caffeine's bin lock for the whole miss (same reasoning as {@code SettlementSearchService
+ * keys and misses on every new place; a sync load would hold Caffeine's bin lock for the whole miss, making
+ * other request threads wait (same reasoning as {@code SettlementSearchService
  * #runIndexedSearch}).
  *
  * <p><b>TTL-only invalidation, accepted staleness</b> (D5): no write path evicts this cache. A

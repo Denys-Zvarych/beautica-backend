@@ -42,11 +42,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>Runs against the real, fully auto-configured application context (both advisors only exist
  * there), which also makes it the proof that the {@code order} attribute does not break startup.
  *
- * <p><b>Residual, deliberately not asserted here:</b> {@code spring.threads.virtual.enabled: true},
- * and on Java 21 a virtual thread blocking inside {@code ConcurrentHashMap.compute}'s
- * {@code synchronized} bin lock PINS its carrier. Advisor ordering stops a pinned waiter from also
- * holding a connection; it cannot stop the pinning, which is a JDK-level fix (JEP 491, JDK 24).
- * That is why {@code sync = true} should stay reserved for genuinely hot public keys.
+ * <p><b>Carrier pinning (the former residual):</b> solved by phase 753, which turned virtual threads off (on Java 21
+ * a virtual thread blocking on a Caffeine bin lock pins its carrier). {@code sync = true} still makes concurrent
+ * callers of one key wait for a single load.
  */
 @DisplayName("Advisor ordering — caching advice wraps transaction advice, not the reverse")
 class CacheTransactionAdvisorOrderTest extends AbstractIntegrationTest {

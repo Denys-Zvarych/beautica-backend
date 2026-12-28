@@ -127,6 +127,11 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
     }
 
     static void verify(Environment env, Log log) {
+        verify(env, log, Runtime.version().feature());
+    }
+
+    /** As {@link #verify(Environment, Log)} with the Java feature version as a parameter, so tests can set it. */
+    static void verify(Environment env, Log log, int javaFeature) {
         DeployEnvironment environment = environmentOf(env);
         boolean prodProfile = env.acceptsProfiles(PROD);
         boolean stagingProfile = env.acceptsProfiles(STAGING);
@@ -142,6 +147,7 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
         checkLocalProfile(env, prodProfile, stagingProfile, onRailway, violations);
         checkRailwayName(env, environment, violations);
         if (environment != DeployEnvironment.LOCAL) {
+            checkVirtualThreads(env, javaFeature, violations);
             checkAuthLimits(env, violations);
             checkClientIpTrust(env, violations);
             checkPhoneFirstRollout(env, log, violations);
@@ -441,6 +447,27 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
     private static void addIfAbove(List<String> loosened, String key, long value, long defaultValue) {
         if (value > defaultValue) {
             loosened.add(AUTH_LIMITS_PREFIX + "." + key);
+        }
+    }
+
+    static final String VIRTUAL_THREADS = "spring.threads.virtual.enabled";
+    /** First Java release in which a virtual thread blocked on a monitor no longer pins its carrier (JEP 491). */
+    private static final int FIRST_JAVA_WITHOUT_PINNING = 24;
+
+    /**
+     * Phase 753 (D8, rule {@code virtual-threads-java}): outside local, virtual threads need Java 24 or newer. Also
+     * catches a Railway variable, which no test can see. A value that cannot be bound fails closed.
+     */
+    private static void checkVirtualThreads(Environment env, int javaFeature, List<String> violations) {
+        boolean enabled;
+        try {
+            enabled = Binder.get(env).bind(VIRTUAL_THREADS, Boolean.class).orElse(false);
+        } catch (org.springframework.boot.context.properties.bind.BindException e) {
+            enabled = true;
+        }
+        if (enabled && javaFeature < FIRST_JAVA_WITHOUT_PINNING) {
+            violations.add("rule virtual-threads-java: " + VIRTUAL_THREADS + " must be false below Java "
+                    + FIRST_JAVA_WITHOUT_PINNING);
         }
     }
 
