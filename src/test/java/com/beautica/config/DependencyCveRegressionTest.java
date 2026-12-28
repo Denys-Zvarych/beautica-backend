@@ -14,10 +14,13 @@ import org.springframework.boot.autoconfigure.web.servlet.DispatcherServletAutoC
 import org.springframework.boot.autoconfigure.web.servlet.MultipartAutoConfiguration;
 import org.springframework.boot.autoconfigure.web.servlet.ServletWebServerFactoryAutoConfiguration;
 import org.springframework.boot.autoconfigure.web.servlet.WebMvcAutoConfiguration;
+import org.springframework.boot.autoconfigure.web.ServerProperties;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.util.unit.DataSize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -50,7 +53,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 /**
  * Guards the dependency patch overrides in {@code build.gradle.kts}. Tomcat and Jackson are probed against a real
  * embedded Tomcat, using the shipped {@code application.yml} multipart limits (MockMvc never parses a multipart body,
- * so it cannot see any of this). Netty, Thymeleaf, Logback, Log4j API, commons-lang3, pgjdbc and Tomcat are also
+ * so it cannot see any of this). Netty, Thymeleaf, Logback, Log4j API, commons-lang3, pgjdbc, Tomcat and Jackson are also
  * checked by the version actually on the classpath.
  */
 @SpringBootTest(
@@ -73,7 +76,7 @@ class DependencyCveRegressionTest {
             HttpMessageConvertersAutoConfiguration.class,
             ValidationAutoConfiguration.class
     })
-    @Import({JsonConfig.class, TomcatMultipartConfig.class, GlobalExceptionHandler.class, ProbeController.class})
+    @Import({JsonConfig.class, GlobalExceptionHandler.class, ProbeController.class})
     static class App {
     }
 
@@ -99,6 +102,9 @@ class DependencyCveRegressionTest {
     @LocalServerPort
     private int port;
 
+    @Autowired
+    private ServerProperties serverProperties;
+
     private final HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
 
     @Test
@@ -122,13 +128,16 @@ class DependencyCveRegressionTest {
     }
 
     @Test
-    @DisplayName("51 multipart parts are rejected with a 4xx")
-    void should_rejectWith4xx_when_multipartBodyHasFiftyOneParts() throws Exception {
+    @DisplayName("51 multipart parts are rejected with 413, not as a malformed body (phase 705 D11)")
+    void should_return413_when_multipartBodyHasFiftyOneParts() throws Exception {
         String body = field("p", "x").repeat(51) + closing();
 
         HttpResponse<String> response = send("GET", "/probe/public", multipartType(), body);
 
-        assertThat(response.statusCode()).isBetween(400, 499);
+        assertThat(response.statusCode()).isEqualTo(413);
+        assertThat(response.body())
+                .contains("Upload exceeds the maximum allowed size")
+                .doesNotContain("MALFORMED_MULTIPART");
     }
 
     @Test
@@ -139,6 +148,12 @@ class DependencyCveRegressionTest {
         HttpResponse<String> response = send("POST", "/probe/upload", multipartType(), body);
 
         assertThat(response.statusCode()).isBetween(400, 499);
+    }
+
+    @Test
+    @DisplayName("the shipped per-part header limit is 1024 bytes")
+    void should_bindPartHeaderLimitOf1024Bytes_when_applicationYmlLoaded() {
+        assertThat(serverProperties.getTomcat().getMaxPartHeaderSize()).isEqualTo(DataSize.ofBytes(1024));
     }
 
     @Test
@@ -247,6 +262,14 @@ class DependencyCveRegressionTest {
     @DisplayName("embedded Tomcat on the classpath is at least 10.1.62")
     void should_havePatchedTomcat_when_classpathRead() {
         assertAtLeast("tomcat", org.apache.catalina.util.ServerInfo.getServerNumber(), "10.1.62");
+    }
+
+    @Test
+    @DisplayName("jackson-core and jackson-databind on the classpath are at least 2.21.10")
+    void should_havePatchedJackson_when_classpathRead() throws IOException {
+        for (String artifact : List.of("jackson-core", "jackson-databind")) {
+            assertAtLeast(artifact, pomVersion("com.fasterxml.jackson.core", artifact), "2.21.10");
+        }
     }
 
     private static String pomVersion(String group, String artifact) throws IOException {

@@ -90,6 +90,7 @@ public class FlywayDataSourceConfig {
         cfg.setLeakDetectionThreshold(0);   // OFF — Flyway legitimately holds one connection for the whole run
         cfg.setIdleTimeout(FLYWAY_IDLE_TIMEOUT_MS);
         cfg.setMaxLifetime(FLYWAY_MAX_LIFETIME_MS);
+        cfg.setKeepaliveTime(0);            // HikariCP 6 defaults to 2 min, above max-lifetime: it warns, then disables
         cfg.setPoolName("flyway-pool");
         // Bound every lock WAIT a migration statement can queue behind (e.g. an overlapping old instance
         // holding a row/table lock during a Railway rolling deploy) so boot fails fast instead of hanging

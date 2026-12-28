@@ -1219,14 +1219,15 @@ public class GlobalExceptionHandler {
 
     /**
      * Thrown by the multipart resolver when an uploaded request body exceeds the
-     * configured {@code spring.servlet.multipart.max-*-size} (5 MB per file, 6 MB per request). Without this
+     * configured {@code spring.servlet.multipart.max-*-size} (5 MB per file, 6 MB per request) or a Tomcat part limit:
+     * more than {@code max-part-count} parts (default 50) or part headers over {@code max-part-header-size}. Without this
      * mapping the generic {@code Exception} fallback turns an oversized upload into
      * a 500. The correct status is 413 Payload Too Large. The static message does
      * not echo the configured limit (no internal-config disclosure, §I).
      */
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<ApiResponse<Void>> handleMaxUploadSize(MaxUploadSizeExceededException ex) {
-        log.debug("Upload rejected — request body exceeds the multipart size limit");
+        log.debug("Upload rejected — request body exceeds a multipart size or part limit");
         return ResponseEntity
                 .status(HttpStatus.PAYLOAD_TOO_LARGE)
                 .body(ApiResponse.error("Upload exceeds the maximum allowed size"));

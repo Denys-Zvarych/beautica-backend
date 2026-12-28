@@ -64,7 +64,7 @@ public final class BrevoRestClients {
      * {@code true} when {@code failure} is a network/timeout failure anywhere in its cause chain:
      * {@link ResourceAccessException}, any {@link IOException} (incl. {@code HttpTimeoutException},
      * {@code ConnectException}), or {@link CancellationException} — {@link JdkClientHttpRequestFactory} enforces
-     * its read timeout by cancelling the response future, which can surface unwrapped.
+     * its read timeout by cancelling the response future (Spring 6.2.19 wraps that; a bare one is still accepted).
      */
     public static boolean isTransportFailure(Throwable failure) {
         for (Throwable t = failure; t != null; t = t.getCause() == t ? null : t.getCause()) {

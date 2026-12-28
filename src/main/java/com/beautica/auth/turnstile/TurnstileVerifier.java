@@ -140,8 +140,8 @@ public class TurnstileVerifier {
             throw e;
         } catch (RuntimeException e) {
             // Translating, never swallowing: ANY failure to obtain a usable answer must fail CLOSED as a 503.
-            // That includes the JDK client's read timeout, which surfaces as a bare CancellationException
-            // (not a RestClientException), plus connect errors and body-conversion failures. The secret travels in
+            // That includes the JDK client's read timeout (wrapped or a bare CancellationException),
+            // plus connect errors and body-conversion failures. The secret travels in
             // the form body, which RestClient's exceptions never echo; the URL is the public siteverify endpoint.
             failure().reason(ExternalCallFailure.transportReason(e))
                     .detail(ExternalCallFailure.rootCauseName(e)).log(log, e);

@@ -8,7 +8,6 @@ import com.beautica.salon.dto.SalonResponse;
 import com.beautica.salon.entity.SalonImageSlot;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
-import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import lombok.RequiredArgsConstructor;
@@ -98,7 +97,6 @@ public class SalonMediaController {
     public ResponseEntity<ApiResponse<SalonResponse>> uploadSalonImage(
             @PathVariable UUID salonId,
             @Parameter(schema = @Schema(allowableValues = {"logo", "cover"})) @PathVariable SalonImageSlot slot,
-            @Parameter(content = @Content(mediaType = MediaType.MULTIPART_FORM_DATA_VALUE))
             @RequestParam("file") MultipartFile file,
             Authentication authentication
     ) {
@@ -159,7 +157,6 @@ public class SalonMediaController {
     @PreAuthorize(SALON_MANAGER)
     public ResponseEntity<ApiResponse<MediaFileResponse>> uploadSalonPortfolioPhoto(
             @PathVariable UUID salonId,
-            @Parameter(content = @Content(mediaType = MediaType.MULTIPART_FORM_DATA_VALUE))
             @RequestParam("file") MultipartFile file,
             Authentication authentication
     ) {

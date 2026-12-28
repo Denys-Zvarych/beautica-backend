@@ -22,7 +22,7 @@ import org.springframework.web.util.UrlPathHelper;
  * normalized independently via {@link UrlPathHelper} (which percent-decodes ONCE, strips {@code ;matrix} content, and
  * collapses duplicate slashes) and then any {@code .}/{@code ..} segments that survive decoding (e.g. {@code %2e%2e})
  * are folded with {@link StringUtils#cleanPath}. {@code cleanPath} performs no decoding, so there is no double-decode
- * (which would itself open a bypass). Verified against spring-web 6.2.6: {@code working%2ddays -> working-days},
+ * (which would itself open a bypass). Verified against spring-web 6.2.19: {@code working%2ddays -> working-days},
  * {@code logi%6e -> login}, {@code /auth/./login -> /auth/login}, {@code //auth -> /auth}, {@code %2e%2e -> ..}
  * folded, while unencoded paths pass through byte-for-byte.
  */

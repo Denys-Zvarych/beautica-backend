@@ -165,7 +165,7 @@ class RailwayConfigTest {
         int web = webShutdownSeconds();
         Graces graces = graces();
 
-        // Spring 6.1+ (6.2.6 here): ExecutorConfigurationSupport is a SmartLifecycle (phase MAX_VALUE) whose
+        // Spring 6.1+ (6.2.19 here): ExecutorConfigurationSupport is a SmartLifecycle (phase MAX_VALUE) whose
         // stop() waits for in-flight tasks, capped by timeout-per-shutdown-phase; it stops BEFORE the web
         // server's graceful phase, which has its own cap. The per-pool awaitTermination graces then run
         // sequentially at bean destruction. So the lifecycle cap is spent twice.

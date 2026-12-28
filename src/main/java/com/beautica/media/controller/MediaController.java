@@ -8,9 +8,7 @@ import com.beautica.media.entity.EntityType;
 import com.beautica.media.service.MediaService;
 import lombok.RequiredArgsConstructor;
 import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
-import io.swagger.v3.oas.annotations.media.Content;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -66,7 +64,6 @@ public class MediaController {
     @PostMapping(value = "/media/avatar", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("isAuthenticated()")
     public ApiResponse<AvatarResponse> uploadAvatar(
-            @Parameter(content = @Content(mediaType = MediaType.MULTIPART_FORM_DATA_VALUE))
             @RequestParam("file") MultipartFile file,
             Authentication authentication
     ) {
@@ -109,7 +106,6 @@ public class MediaController {
     @PreAuthorize("hasAnyRole('INDEPENDENT_MASTER','SALON_MASTER','SALON_OWNER')")
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<MediaFileResponse> uploadPortfolioPhoto(
-            @Parameter(content = @Content(mediaType = MediaType.MULTIPART_FORM_DATA_VALUE))
             @RequestParam("file") MultipartFile file,
             Authentication authentication
     ) {

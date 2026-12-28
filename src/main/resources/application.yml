@@ -188,6 +188,9 @@ server:
     # Swallow up to 6 MB of an oversized request body so Tomcat returns a clean 413
     # rather than aborting the TCP connection mid-stream. Matches max-request-size above.
     max-swallow-size: 6MB
+    # Per-part multipart header limit. Tomcat's default (512 B) rejects a 255-character Cyrillic file name
+    # (510 bytes of UTF-8 before the other headers). max-part-count stays at its default of 50.
+    max-part-header-size: 1KB
 
 notification:
   outbox:
