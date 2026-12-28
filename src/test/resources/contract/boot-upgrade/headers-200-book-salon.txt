@@ -1,0 +1,10 @@
+HTTP 200
+cache-control: max-age=0, public, s-maxage=30
+content-encoding: gzip
+content-type: application/json
+etag: W/"<hash>"
+vary: origin,access-control-request-method,access-control-request-headers,accept-encoding
+x-content-type-options: nosniff
+x-frame-options: DENY
+x-request-id: <request-id>
+x-xss-protection: 0

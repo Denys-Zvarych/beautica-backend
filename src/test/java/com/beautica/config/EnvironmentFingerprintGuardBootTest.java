@@ -3,6 +3,8 @@ package com.beautica.config;
 import com.beautica.support.TestSecrets;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.web.context.WebServerInitializedEvent;
@@ -132,6 +134,27 @@ class EnvironmentFingerprintGuardBootTest {
 
         assertThat(thrown).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("internal-api-key-blank");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"staging", "local"})
+    @DisplayName("phase 703 — a prod start stamped with another environment aborts before any context")
+    void should_abortBeforeContext_when_prodStartCarriesAnotherEnvironmentStamp(String stamp) {
+        List<String> events = new ArrayList<>();
+        ApplicationListener<ApplicationEvent> recorder = e -> events.add(e.getClass().getSimpleName());
+
+        Throwable thrown = catchThrowable(() -> new SpringApplicationBuilder(EmptyConfig.class)
+                .web(WebApplicationType.SERVLET)
+                .profiles("prod")
+                .listeners(recorder)
+                .run("--beautica.environment=" + stamp, "--server.port=0", "--spring.main.banner-mode=off",
+                        "--JWT_SECRET=x", "--INTERNAL_API_KEY=" + TestSecrets.INTERNAL_API_KEY,
+                        "--FRONTEND_BASE_URL=https://app.beautica.ua",
+                        "--PUBLIC_BASE_URL=https://api.beautica.ua", "--SUPPORT_EMAIL=help@beautica.ua"));
+
+        assertThat(thrown).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("rule profile-environment:");
+        assertThat(events).containsExactly("ApplicationStartingEvent", "ApplicationFailedEvent");
     }
 
     // ── Phase 432: staging runs its own bot; the prod bot is refused by identity, before any context ──

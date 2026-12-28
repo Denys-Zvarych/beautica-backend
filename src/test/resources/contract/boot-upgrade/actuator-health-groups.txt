@@ -1,0 +1,3 @@
+groups: [deploy]
+all parts: [db, diskSpace, outboxBacklog, ping, ssl]
+deploy: [db, diskSpace, ping, ssl]

@@ -1,0 +1,7 @@
+GET /actuator/health -> 200 body
+GET /actuator/health/ -> 401 empty
+GET /actuator/%68ealth -> 200 body
+GET /actuator/health;x -> 400 empty
+GET /actuator//health -> 400 empty
+GET //actuator/health -> 400 empty
+GET /actuator/health/%6Civeness -> 401 empty
