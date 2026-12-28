@@ -79,6 +79,22 @@ class AppleAuthClientTest {
     }
 
     @Test
+    @DisplayName("revoke: an answer slower than the 5 s read timeout is «timeout» with no status")
+    void should_failWithTimeout_when_revokeExceedsReadTimeout() {
+        server.stubFor(post(urlEqualTo("/revoke")).willReturn(aResponse().withStatus(200).withFixedDelay(8_000)));
+        Instant start = Instant.now();
+
+        assertThatThrownBy(() -> client.revoke("client", "refresh"))
+                .isInstanceOfSatisfying(AppleCallException.class, e -> {
+                    assertThat(e.reason()).isEqualTo(ExternalCallFailure.TIMEOUT);
+                    assertThat(e.http()).isNull();
+                });
+
+        assertThat(Duration.between(start, Instant.now())).as("the read timeout, not the 8 s answer")
+                .isBetween(Duration.ofMillis(4_500), Duration.ofMillis(7_500));
+    }
+
+    @Test
     void should_fail_when_bodyDripsSlowly() {
         server.stubFor(post(urlEqualTo(PATH)).willReturn(aResponse().withStatus(200)
                 .withHeader("Content-Type", "application/json").withBody(body(100))
