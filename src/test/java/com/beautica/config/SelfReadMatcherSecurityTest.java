@@ -21,7 +21,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * leaves the wire status identical and stays invisible. The discriminator is the BODY:
  * <ul>
  *   <li>filter-chain rejection — {@code SecurityConfig#unauthorizedEntryPoint} calls
- *       {@code sendError(401, "Unauthorized")}, producing the container/Boot error shape;</li>
+ *       {@code setStatus(401)}, so the body is empty;</li>
  *   <li>method-security rejection — {@code GlobalExceptionHandler} writes
  *       {@code ApiResponse.error("Authentication required")}.</li>
  * </ul>

@@ -252,6 +252,30 @@ class ModerationActionLinkControllerIT extends AbstractModerationIT {
                 .doesNotContain("Грубий текст").doesNotContain("REPORTER-NOTE");
     }
 
+    @Test
+    @DisplayName("an unexpected failure in the service → 500 HTML page under the same CSP, never a JSON error body")
+    void should_renderHtmlErrorPage_when_serviceThrows() throws Exception {
+        reportedReview(1);
+        String token = tokenOf(linkFor(ModerationAction.DISMISS));
+        ResponseEntity<String> page;
+        try {
+            jdbcTemplate.execute("CREATE OR REPLACE FUNCTION moderation_page_fail() RETURNS trigger LANGUAGE plpgsql AS "
+                    + "$$ BEGIN RAISE EXCEPTION 'moderation-page-failure'; END $$");
+            jdbcTemplate.execute("CREATE TRIGGER moderation_page_fail BEFORE UPDATE ON moderation_action_tokens "
+                    + "FOR EACH ROW EXECUTE FUNCTION moderation_page_fail()");
+            page = get(token);
+        } finally {
+            jdbcTemplate.execute("DROP TRIGGER IF EXISTS moderation_page_fail ON moderation_action_tokens");
+            jdbcTemplate.execute("DROP FUNCTION IF EXISTS moderation_page_fail()");
+        }
+
+        assertThat(page.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+        assertThat(page.getHeaders().getContentType()).isNotNull()
+                .satisfies(type -> assertThat(type.isCompatibleWith(MediaType.TEXT_HTML)).isTrue());
+        assertThat(page.getHeaders().getFirst("Content-Security-Policy")).startsWith("default-src 'none'");
+        assertThat(page.getBody()).contains("Не вдалося виконати дію").doesNotContain("moderation-page-failure");
+    }
+
     // ── profile flow (follow-up) ─────────────────────────────────────────────────────────────
 
     @Test

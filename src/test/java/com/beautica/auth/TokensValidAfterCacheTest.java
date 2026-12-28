@@ -10,6 +10,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessResourceFailureException;
 
 import java.time.Instant;
 import java.util.Optional;
@@ -18,6 +19,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -120,6 +122,21 @@ class TokensValidAfterCacheTest {
 
         verify(userRepository, times(1))
                 .findTokensValidAfterRowById(userId);
+    }
+
+    @Test
+    @DisplayName("get propagates a repository failure and caches nothing, so the next call reads again")
+    void should_propagateAndNotCache_when_repositoryFails() {
+        var userId = UUID.randomUUID();
+        when(userRepository.findTokensValidAfterRowById(userId))
+                .thenThrow(new DataAccessResourceFailureException("database is down"))
+                .thenReturn(Optional.of(new TokensValidAfterRow(userId, null)));
+
+        assertThatThrownBy(() -> cache.get(userId)).isInstanceOf(DataAccessResourceFailureException.class);
+        TokenValidityState next = cache.get(userId);
+
+        assertThat(next).isEqualTo(TokenValidityState.PRESENT_NO_RESET);
+        verify(userRepository, times(2)).findTokensValidAfterRowById(userId);
     }
 
     @Test
