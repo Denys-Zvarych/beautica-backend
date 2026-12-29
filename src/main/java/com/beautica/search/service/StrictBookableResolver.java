@@ -85,8 +85,9 @@ public class StrictBookableResolver {
      *       an owner still running past it is on a slow DB;</li>
      *   <li>the search / roster callers are {@code @Transactional(readOnly)}, so a waiting joiner keeps
      *       its caller's pool connection for the whole wait. At 1 s, ten concurrent joiners pin the
-     *       10-connection pool for at most 1 s (vs 5 s), far inside the 10 s Hikari
-     *       {@code connection-timeout} of any request queued behind them.</li>
+     *       10-connection pool for at most 1 s per page load (vs 5 s; an incomplete page is reloaded after
+     *       1 s, phase 765 D6), far inside the 10 s Hikari {@code connection-timeout} of any request queued
+     *       behind them.</li>
      * </ul>
      * Past the bound the master is not bookable for that one response (SRCH-E08).
      */
@@ -136,7 +137,8 @@ public class StrictBookableResolver {
         if (candidates.isEmpty()) {
             return StrictBookableSet.EMPTY;
         }
-        Map<UUID, Set<UUID>> byMaster = assignmentsByMaster(candidates);
+        Map<UUID, Set<UUID>> byMaster = new LinkedHashMap<>();
+        boolean incomplete = collectAssignments(candidates, byMaster);
         Set<UUID> masterIds = new HashSet<>();
         Set<UUID> assignmentIds = new HashSet<>();
         byMaster.forEach((masterId, ids) -> {
@@ -145,7 +147,7 @@ public class StrictBookableResolver {
                 assignmentIds.addAll(ids);
             }
         });
-        return new StrictBookableSet(masterIds, assignmentIds);
+        return new StrictBookableSet(masterIds, assignmentIds, incomplete);
     }
 
     /**
@@ -181,9 +183,9 @@ public class StrictBookableResolver {
         return candidates.subList(0, CANDIDATE_CAP);
     }
 
-    private Map<UUID, Set<UUID>> assignmentsByMaster(List<UUID> masterIds) {
+    /** Fills {@code result} with each master's verdict; true when a join gave up on at least one of them. */
+    private boolean collectAssignments(List<UUID> masterIds, Map<UUID, Set<UUID>> result) {
         Cache cache = cacheManager.getCache(BookingMasterService.BOOKABLE_ASSIGNMENTS_CACHE);
-        Map<UUID, Set<UUID>> result = new LinkedHashMap<>();
         Map<UUID, CompletableFuture<Set<UUID>>> owned = new LinkedHashMap<>();
         Map<UUID, CompletableFuture<Set<UUID>>> joined = new LinkedHashMap<>();
         for (UUID masterId : masterIds) {
@@ -201,8 +203,7 @@ public class StrictBookableResolver {
             }
         }
         computeOwned(owned, cache, result);
-        awaitJoined(joined, result);
-        return result;
+        return awaitJoined(joined, result);
     }
 
     /**
@@ -257,8 +258,10 @@ public class StrictBookableResolver {
      * single-flight exists to prevent. Strict-on-doubt is the same trade as {@link #CANDIDATE_CAP}:
      * never show a master that was not verified; the next search recomputes (a failed owner caches
      * nothing) or hits the owner's late verdict.
+     *
+     * @return true when at least one owner failed or timed out, i.e. the answer is partial
      */
-    private void awaitJoined(Map<UUID, CompletableFuture<Set<UUID>>> joined, Map<UUID, Set<UUID>> result) {
+    private boolean awaitJoined(Map<UUID, CompletableFuture<Set<UUID>>> joined, Map<UUID, Set<UUID>> result) {
         int failed = 0;
         int timedOut = 0;
         long deadline = System.nanoTime() + joinTimeout.toNanos();
@@ -275,6 +278,7 @@ public class StrictBookableResolver {
             log.warn("Strict bookability join unresolved (bound {} ms): {} owner(s) failed, {} timed out; "
                     + "treated as not bookable for this response", joinTimeout.toMillis(), failed, timedOut);
         }
+        return failed + timedOut > 0;
     }
 
     private static JoinOutcome join(CompletableFuture<Set<UUID>> running, long deadlineNanos) {
@@ -328,10 +332,14 @@ public class StrictBookableResolver {
     /**
      * Strict-bookable masters and the union of their bookable assignment ids. Search binds both as
      * SQL arrays ({@link #masterIdArray()}, {@link #assignmentIdArray()}).
+     *
+     * <p>{@code incomplete} marks a set missing masters because a join failed or timed out (SRCH-E08);
+     * whatever is built from it must not be kept like a full answer. A candidate-cap hit is stable and
+     * therefore NOT incomplete.
      */
-    public record StrictBookableSet(Set<UUID> masterIds, Set<UUID> assignmentIds) {
+    public record StrictBookableSet(Set<UUID> masterIds, Set<UUID> assignmentIds, boolean incomplete) {
 
-        public static final StrictBookableSet EMPTY = new StrictBookableSet(Set.of(), Set.of());
+        public static final StrictBookableSet EMPTY = new StrictBookableSet(Set.of(), Set.of(), false);
 
         public StrictBookableSet {
             masterIds = Set.copyOf(masterIds);
