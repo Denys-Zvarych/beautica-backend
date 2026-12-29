@@ -275,7 +275,7 @@ class ClientAccountDeletionFutureBookingsIT extends AbstractIntegrationTest {
                 "/api/v1/users/me", HttpMethod.DELETE,
                 new HttpEntity<>(fixtures.bearerHeaders(clientToken)), String.class);
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+        assertThat(response.getStatusCode().value()).isEqualTo(422);
         assertThat(csd.userExists(clientId))
                 .as("the cap fails before any write — the user row must still exist")
                 .isTrue();

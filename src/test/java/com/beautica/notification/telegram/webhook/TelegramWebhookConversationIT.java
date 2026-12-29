@@ -351,7 +351,7 @@ class TelegramWebhookConversationIT extends AbstractIntegrationTest {
             assertThat(atCap.getBytes(StandardCharsets.UTF_8)).hasSize(TelegramWebhookController.MAX_BODY_BYTES);
 
             reply(webhook.post(atCap), GUEST_CHAT, TelegramBotReplies.HELP);
-            assertThat(webhook.post(overCap).getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+            assertThat(webhook.post(overCap).getStatusCode().value()).isEqualTo(413);
         }
 
         @ParameterizedTest(name = "body {0}")

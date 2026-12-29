@@ -500,6 +500,6 @@ class MediaUploadHardeningIT extends AbstractMediaIntegrationTest {
     void should_return413_when_partExceedsFiveMegabytes() {
         ResponseEntity<String> resp = post("avatar", ImageFixtures.jpegOfSize(FIVE_MB + 1), "big.jpg", "image/jpeg");
 
-        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+        assertThat(resp.getStatusCode().value()).isEqualTo(413);
     }
 }

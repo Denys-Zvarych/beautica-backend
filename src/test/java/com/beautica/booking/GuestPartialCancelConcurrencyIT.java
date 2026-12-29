@@ -79,7 +79,7 @@ class GuestPartialCancelConcurrencyIT extends AbstractIntegrationTest {
     void should_cancelEachLineOnce_when_overlappingPartialCancelsRace() throws Exception {
         List<HttpStatus> outcomes = race(List.of(visit.line(0), visit.line(1)), List.of(visit.line(1), visit.line(2)));
 
-        assertThat(outcomes).containsExactlyInAnyOrder(HttpStatus.OK, HttpStatus.UNPROCESSABLE_ENTITY);
+        assertThat(outcomes).containsExactlyInAnyOrder(HttpStatus.OK, HttpStatus.valueOf(422));
         List<String> statuses = guest.statuses(visit);
         assertThat(statuses.get(1)).as("the shared line is cancelled").isEqualTo("CANCELLED");
         assertThat(statuses).as("only the winner's two lines").containsOnlyOnce("CONFIRMED");
@@ -124,7 +124,7 @@ class GuestPartialCancelConcurrencyIT extends AbstractIntegrationTest {
 
         verify(bookingRepository).cancelGuestVisitItemsByIds(any(), any(), any());
         assertThat(armed).as("the interleaving fired").isFalse();
-        assertThat(outcome).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+        assertThat(outcome.value()).isEqualTo(422);
         assertThat(guest.statuses(visit)).containsExactly("CONFIRMED", "COMPLETED", "CONFIRMED");
         assertThat(cancelOutboxRows()).as("rolled back → no e-mail row").isZero();
         assertThat(guest.headerHoldsToken(visit.appointmentId())).isTrue();

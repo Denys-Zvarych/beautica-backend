@@ -213,7 +213,7 @@ class SalonImageContractIT extends AbstractMediaIntegrationTest {
 
         ResponseEntity<String> resp = post(o.salonId(), "cover", o.token(), part("file", big, "big.jpg", "image/jpeg"));
 
-        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+        assertThat(resp.getStatusCode().value()).isEqualTo(413);
         assertImageRejectedUntouched(o);
     }
 

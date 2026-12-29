@@ -240,7 +240,7 @@ class ClientNoteCrudIT extends AbstractClientNoteIT {
         ResponseEntity<String> response = addPhoto(s.actor(), s.bookingId(), null,
                 ImageFixtures.jpegOfSize(5 * 1024 * 1024 + 1));
 
-        assertThat(response.getStatusCode()).as("body=%s", response.getBody()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+        assertThat(response.getStatusCode().value()).as("body=%s", response.getBody()).isEqualTo(413);
         assertThat(rows("client_notes")).isZero();
         assertThat(fake().liveKeys()).isEmpty();
     }

@@ -160,7 +160,7 @@ class TelegramWebhookControllerIT extends AbstractIntegrationTest {
 
             ResponseEntity<String> response = webhook.post(oversized);
 
-            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+            assertThat(response.getStatusCode().value()).isEqualTo(413);
         }
 
         @Test

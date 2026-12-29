@@ -734,7 +734,7 @@ class GuestPiiRetentionIT extends AbstractIntegrationTest {
                     HttpMethod.POST, HttpEntity.EMPTY, String.class);
 
             assertThat(ok.getStatusCode()).isEqualTo(HttpStatus.OK);
-            assertThat(tooLate.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+            assertThat(tooLate.getStatusCode().value()).isEqualTo(422);
             assertThat(fx.booking(far).get("status")).isEqualTo("CANCELLED");
             assertThat(fx.count("SELECT COUNT(*) FROM notification_outbox WHERE event_type = 'CLIENT_CANCELLED' "
                     + "AND aggregate_id = ?", far)).isEqualTo(1);
