@@ -74,7 +74,8 @@ spring:
 
   jackson:
     # Phase 710: installed apps cannot follow a change of the JSON rules, so both settings stay.
-    # Null for an int -> 0, text after the JSON ignored, fields in declared order.
+    # Null for an int -> 0, text after the JSON ignored, declared order also for fields that are not
+    # constructor parameters (records keep their order anyway).
     use-jackson2-defaults: true
     json:
       write:
