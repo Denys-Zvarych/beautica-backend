@@ -2,6 +2,8 @@ package com.beautica.search.controller;
 
 import com.beautica.common.web.PerViewerResponses;
 import com.beautica.common.ApiResponse;
+import com.beautica.common.exception.BusinessException;
+import com.beautica.common.security.AuthenticationUtils;
 import com.beautica.common.PageResponse;
 import com.beautica.favorite.service.ProviderFavoriteDecorator;
 import com.beautica.media.service.ProviderPhotoDecorator;
@@ -9,25 +11,35 @@ import com.beautica.search.dto.MasterSearchRequest;
 import com.beautica.search.dto.MasterSearchResult;
 import com.beautica.search.dto.SalonSearchRequest;
 import com.beautica.search.dto.SalonSearchResult;
+import com.beautica.search.dto.SearchPeriod;
 import com.beautica.search.dto.SearchResultWindow;
+import com.beautica.search.service.DatedSearchLimiter;
+import com.beautica.search.service.DatedSearchService;
 import com.beautica.search.service.NormalizedSearchQuery;
+import com.beautica.search.service.SearchPeriodResolver;
 import com.beautica.search.service.SearchService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.InitBinder;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.support.ExtendedServletRequestDataBinder;
 
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Public discovery endpoints for masters and salons.
@@ -35,7 +47,8 @@ import java.util.List;
  * <p>Both endpoints are intentionally unauthenticated — discovery is open to
  * the marketplace. {@code SecurityConfig} permits {@code GET
  * /api/v1/search/**} to anonymous callers; do not reintroduce
- * {@code @PreAuthorize} on these methods.</p>
+ * {@code @PreAuthorize} on these methods. The one exception to "anonymous" is search by day or period
+ * ({@code dateFrom} / {@code dateTo}, phase 757): the controller itself answers 401 without a session.</p>
  *
  * <p><b>Why {@link Validated} on the class:</b> the request DTOs are bound via
  * {@link ModelAttribute}, not {@code @RequestBody}. Bean Validation on
@@ -104,8 +117,25 @@ public class SearchController {
     private static final String QUERY_TOO_SHORT_MESSAGE = "Введіть щонайменше 3 символи";
 
     private final SearchService searchService;
+    private final SearchPeriodResolver searchPeriodResolver;
+    private final DatedSearchService datedSearchService;
+    private final DatedSearchLimiter datedSearchLimiter;
     private final ProviderFavoriteDecorator providerFavoriteDecorator;
     private final ProviderPhotoDecorator providerPhotoDecorator;
+
+    /**
+     * Phase 757 D8: no Spring field marker ({@code _}) or default ({@code !}) prefixes — {@code !page=5} would
+     * avoid the price of a deep page and {@code !dateFrom} a check made on the parameter name. Nor may request
+     * headers fill fields: a header {@code page: 5} did the same.
+     */
+    @InitBinder
+    void bindParametersByTheirExactNames(WebDataBinder binder) {
+        binder.setFieldMarkerPrefix(null);
+        binder.setFieldDefaultPrefix(null);
+        if (binder instanceof ExtendedServletRequestDataBinder servletBinder) {
+            servletBinder.setHeaderPredicate(name -> false);
+        }
+    }
 
     /**
      * Search active masters by optional FK location filter
@@ -125,12 +155,17 @@ public class SearchController {
     public ResponseEntity<ApiResponse<PageResponse<MasterSearchResult>>> searchMasters(
             @Valid @ModelAttribute MasterSearchRequest request
     ) {
+        // Phase 757 order: period, session, limit per account — then short q, cache and gate.
+        Optional<SearchPeriod> period = searchPeriodResolver.resolve(request.dateFrom(), request.dateTo());
+        UUID accountId = period.isPresent() ? chargeDatedSearch() : null;
         Pageable pageable = resolvePageable(request.page(), request.size());
         if (isQueryTooShort(request.q())) {
             return PerViewerResponses.ok(
                     tooShortQueryResponse(pageable.getPageNumber(), pageable.getPageSize()));
         }
-        Page<MasterSearchResult> result = searchService.searchMasters(request, pageable);
+        Page<MasterSearchResult> result = period.isPresent()
+                ? datedSearchService.searchMasters(request, period.get(), pageable, accountId)
+                : searchService.searchMasters(request, pageable);
         // AUTH-GATE street address per-request, AFTER the cache read. Anonymous callers get
         // street / buildingNo / locationNote nulled out — privacy for masters' home
         // addresses (§I). This is the CALLER-dependent half only; the caller-INDEPENDENT
@@ -168,12 +203,17 @@ public class SearchController {
     public ResponseEntity<ApiResponse<PageResponse<SalonSearchResult>>> searchSalons(
             @Valid @ModelAttribute SalonSearchRequest request
     ) {
+        // Phase 757 order: period, session, limit per account — then short q, cache and gate.
+        Optional<SearchPeriod> period = searchPeriodResolver.resolve(request.dateFrom(), request.dateTo());
+        UUID accountId = period.isPresent() ? chargeDatedSearch() : null;
         Pageable pageable = resolvePageable(request.page(), request.size());
         if (isQueryTooShort(request.q())) {
             return PerViewerResponses.ok(
                     tooShortQueryResponse(pageable.getPageNumber(), pageable.getPageSize()));
         }
-        Page<SalonSearchResult> result = searchService.searchSalons(request, pageable);
+        Page<SalonSearchResult> result = period.isPresent()
+                ? datedSearchService.searchSalons(request, period.get(), pageable, accountId)
+                : searchService.searchSalons(request, pageable);
         // AUTH-GATE street address per-request, AFTER the cache read (see masters).
         List<SalonSearchResult> content = isAuthenticated()
                 ? result.getContent()
@@ -188,6 +228,19 @@ public class SearchController {
                 result.getTotalElements(),
                 result.getTotalPages()
         )));
+    }
+
+    /**
+     * Phase 757 D2/D5: which days providers are free is for signed-in callers only, limited per account.
+     * {@code userIdOrNull}, not {@code userId}: no session is a 401, not a 403.
+     */
+    private UUID chargeDatedSearch() {
+        UUID accountId = AuthenticationUtils.userIdOrNull(currentAuthentication());
+        if (accountId == null) {
+            throw new BusinessException(HttpStatus.UNAUTHORIZED, "Search by date needs a signed-in user");
+        }
+        datedSearchLimiter.consume(accountId);
+        return accountId;
     }
 
     /**

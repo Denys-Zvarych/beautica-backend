@@ -79,6 +79,7 @@ import static org.mockito.Mockito.when;
         // assertion in the user-profile section below vacuous, which is exactly the coverage
         // theater the audit called out.
         classes = {MasterService.class, CacheConfig.class, com.beautica.common.cache.MasterCachePrefixEvictor.class,
+                com.beautica.common.cache.BookabilitySearchCacheEvictor.class,
                 com.beautica.common.cache.UserProfileCacheEvictor.class,
                 com.beautica.config.ClockConfig.class},
         webEnvironment = SpringBootTest.WebEnvironment.NONE

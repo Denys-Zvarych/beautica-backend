@@ -14,11 +14,13 @@ import com.beautica.salon.repository.SalonRepository;
 import com.beautica.salon.repository.SalonSearchProjection;
 import com.beautica.master.repository.MasterBookabilitySql;
 import com.beautica.salon.repository.SalonSearchSql;
+import com.beautica.search.dto.FreeTextSearchRequest;
 import com.beautica.search.dto.LocationFilter;
 import com.beautica.search.dto.MasterSearchRequest;
 import com.beautica.search.dto.MasterSearchResult;
 import com.beautica.search.dto.SalonSearchRequest;
 import com.beautica.search.dto.SalonSearchResult;
+import com.beautica.search.dto.SearchPeriod;
 import com.beautica.search.dto.SearchSort;
 import com.beautica.service.service.PlatformCategoryLabelResolver;
 import com.beautica.service.service.ServiceTypeMatch;
@@ -45,6 +47,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -148,6 +151,9 @@ import static com.beautica.salon.repository.SalonSearchSql.IN_STRICT_ASSIGNMENTS
 @Service
 @RequiredArgsConstructor
 public class SearchService {
+
+    /** Phase 757 D6: a dated read that runs longer is given up with 503. */
+    private static final int DATED_READ_TIMEOUT_SECONDS = 5;
 
     /** Scale of {@code masters.avg_rating} (NUMERIC(3,2)) — matches column precision. */
     private static final int RATING_SCALE = 2;
@@ -356,6 +362,23 @@ public class SearchService {
     )
     @Transactional(readOnly = true)
     public Page<MasterSearchResult> searchMasters(MasterSearchRequest request, Pageable pageable) {
+        rejectDates(request);
+        return mastersPage(request, pageable, null);
+    }
+
+    /**
+     * {@link #searchMasters} limited to masters free in {@code period} for the searched service (SRCH-39). Not
+     * cached and called only by {@code DatedSearchService}, which owns the dated page cache and the gate.
+     */
+    @Transactional(readOnly = true, timeout = DATED_READ_TIMEOUT_SECONDS)
+    public Page<MasterSearchResult> loadMastersInPeriod(
+            MasterSearchRequest request, SearchPeriod period, Pageable pageable) {
+        return mastersPage(request, pageable, Objects.requireNonNull(period, "period"));
+    }
+
+    /** {@code period == null} is search without dates. */
+    private Page<MasterSearchResult> mastersPage(
+            MasterSearchRequest request, Pageable pageable, SearchPeriod period) {
         validatePriceRange(request.minPrice(), request.maxPrice());
 
         // Defect B: a supplied-but-too-short query returns an EXPLICIT empty page —
@@ -382,7 +405,8 @@ public class SearchService {
 
         boolean reviewSide = reviewViewerSide.reviewViewer();
         MasterSearchFilters filters =
-                normalize(request, query, resolved.get(), resolveQueryCategories(query), reviewSide);
+                normalize(request, query, resolved.get(), resolveQueryCategories(query), reviewSide, period);
+        String totalCache = period == null ? SearchCacheNames.MASTERS_TOTAL : SearchCacheNames.MASTERS_DATED_TOTAL;
 
         // Filter-scoped total memo (perf follow-up, architect decision — keyset/cursor
         // pagination is REJECTED for this surface; see the backlog entry). A memoized
@@ -393,9 +417,9 @@ public class SearchService {
         // contained by using it ONLY to prove offset >= total (an empty page), never to serve
         // or shape data — the worst case is a transiently-empty tail page that self-heals
         // within the TTL. See SearchCacheNames.MASTERS_TOTAL.
-        Object totalKey = masterTotalKey(request, reviewSide);
+        Object totalKey = masterTotalKey(request, reviewSide, period);
         if (pageable.getOffset() > 0) {
-            Long memoizedTotal = readMemoizedTotal(SearchCacheNames.MASTERS_TOTAL, totalKey);
+            Long memoizedTotal = readMemoizedTotal(totalCache, totalKey);
             if (memoizedTotal != null && pageable.getOffset() >= memoizedTotal) {
                 return new PageImpl<>(List.of(), pageable, memoizedTotal);
             }
@@ -407,7 +431,7 @@ public class SearchService {
         // set is an empty page with no main query.
         StrictBookableResolver.StrictBookableSet strict = resolveStrictMasters(filters);
         if (strict.isEmpty()) {
-            return strictPage(strict, SearchCacheNames.MASTERS_TOTAL, totalKey, List.of(), pageable, 0L);
+            return strictPage(strict, totalCache, totalKey, List.of(), pageable, 0L);
         }
 
         // PERF-M1: single query — COUNT(*) OVER() is column index 10.
@@ -434,7 +458,7 @@ public class SearchService {
             long recovered = pageable.getOffset() == 0 ? 0L
                     : probeTotalForEmptyPage(
                             buildMasterSearchSql(filters, strict, TOTAL_PROBE_PAGE), TOTAL_COUNT_IDX);
-            return strictPage(strict, SearchCacheNames.MASTERS_TOTAL, totalKey, List.of(), pageable, recovered);
+            return strictPage(strict, totalCache, totalKey, List.of(), pageable, recovered);
         }
 
         long total = ((Number) rawRows.get(0)[TOTAL_COUNT_IDX]).longValue();
@@ -445,7 +469,7 @@ public class SearchService {
             results.add(mapMasterRow(row, labels));
         }
 
-        return strictPage(strict, SearchCacheNames.MASTERS_TOTAL, totalKey, results, pageable, total);
+        return strictPage(strict, totalCache, totalKey, results, pageable, total);
     }
 
     /**
@@ -476,6 +500,20 @@ public class SearchService {
     )
     @Transactional(readOnly = true)
     public Page<SalonSearchResult> searchSalons(SalonSearchRequest request, Pageable pageable) {
+        rejectDates(request);
+        return salonsPage(request, pageable, null);
+    }
+
+    /** {@link #searchSalons} limited to salons free in {@code period}; see {@link #loadMastersInPeriod}. */
+    @Transactional(readOnly = true, timeout = DATED_READ_TIMEOUT_SECONDS)
+    public Page<SalonSearchResult> loadSalonsInPeriod(
+            SalonSearchRequest request, SearchPeriod period, Pageable pageable) {
+        return salonsPage(request, pageable, Objects.requireNonNull(period, "period"));
+    }
+
+    /** {@code period == null} is search without dates. */
+    private Page<SalonSearchResult> salonsPage(
+            SalonSearchRequest request, Pageable pageable, SearchPeriod period) {
         // Defect B — see searchMasters: too short is an explicit empty page, never
         // the unfiltered set.
         NormalizedSearchQuery query = NormalizedSearchQuery.of(request.q());
@@ -516,7 +554,8 @@ public class SearchService {
         // searchSalonsWithServiceFilter, which is threaded the key as a parameter since it only
         // sees the already-decomposed filter fields, not the request).
         boolean reviewSide = reviewViewerSide.reviewViewer();
-        Object totalKey = salonTotalKey(request, reviewSide);
+        Object totalKey = salonTotalKey(request, reviewSide, period);
+        String totalCache = salonTotalCache(period);
 
         // Phase 20.2: when a per-service filter is active the static repository projection
         // queries cannot express the dynamic, slug-count-dependent correlated EXISTS this path
@@ -557,11 +596,11 @@ public class SearchService {
         if (!serviceTypes.isEmpty() || !qCategories.isEmpty() || minRating != null) {
             return searchSalonsWithServiceFilter(
                     cityId, districtId, category, query.tokens(), qCategories,
-                    minPrice, maxPrice, minRating, sort, serviceTypes, pageable, totalKey, reviewSide);
+                    minPrice, maxPrice, minRating, sort, serviceTypes, pageable, totalKey, reviewSide, period);
         }
 
         if (pageable.getOffset() > 0) {
-            Long memoizedTotal = readMemoizedTotal(SearchCacheNames.SALONS_TOTAL, totalKey);
+            Long memoizedTotal = readMemoizedTotal(totalCache, totalKey);
             if (memoizedTotal != null && pageable.getOffset() >= memoizedTotal) {
                 return new PageImpl<>(List.of(), pageable, memoizedTotal);
             }
@@ -570,9 +609,9 @@ public class SearchService {
         // SRCH-31: only salons with a strictly bookable master service are listed.
         StrictBookableResolver.StrictBookableSet strict = resolveStrictSalonMasters(new SalonCandidateFilters(
                 cityId, districtId, category, query.tokens(), List.of(), minPrice, maxPrice, null, sort,
-                List.of(), reviewSide));
+                List.of(), reviewSide, period));
         if (strict.isEmpty()) {
-            return strictPage(strict, SearchCacheNames.SALONS_TOTAL, totalKey, List.of(), pageable, 0L);
+            return strictPage(strict, totalCache, totalKey, List.of(), pageable, 0L);
         }
         UUID[] strictAssignmentIds = strict.assignmentIdArray();
 
@@ -592,7 +631,7 @@ public class SearchService {
                         minPrice, maxPrice, sort, TOTAL_PROBE_PAGE, strictAssignmentIds);
                 recovered = probe.isEmpty() ? 0L : probe.get(0).getTotalCount();
             }
-            return strictPage(strict, SearchCacheNames.SALONS_TOTAL, totalKey, List.of(), pageable, recovered);
+            return strictPage(strict, totalCache, totalKey, List.of(), pageable, recovered);
         }
 
         // Single-query pagination: COUNT(*) OVER() rides along on every paged row, so
@@ -609,14 +648,14 @@ public class SearchService {
         for (SalonSearchProjection projection : projections) {
             results.add(toSalonSearchResult(projection, labels));
         }
-        return strictPage(strict, SearchCacheNames.SALONS_TOTAL, totalKey, results, pageable, total);
+        return strictPage(strict, totalCache, totalKey, results, pageable, total);
     }
 
     /**
      * Dynamic per-service-filtered salon search (Phase 20.2). Assembles a single
      * native query — locality dispatch, optional {@code q} / price / category
-     * predicates, and <b>one correlated {@code EXISTS} per selected slug</b>
-     * (AND semantics) reaching into the salon's active masters' active services
+     * predicates, and <b>one correlated {@code EXISTS} for all selected slugs</b>
+     * (OR semantics) reaching into the salon's active masters' active services
      * via the {@code service_type_id = :id} FK match —
      * plus a {@code COUNT(*) OVER()} window for single-query pagination
      * (PERF-M1) and the {@code matchedServiceNames} lateral (Phase 20.3). Bound
@@ -632,9 +671,10 @@ public class SearchService {
             UUID cityId, UUID districtId, String category, List<String> qTokens,
             List<String> qCategories, BigDecimal minPrice, BigDecimal maxPrice, BigDecimal minRating,
             SearchSort sort, List<ResolvedServiceType> serviceTypes, Pageable pageable, Object totalKey,
-            boolean reviewSide) {
+            boolean reviewSide, SearchPeriod period) {
+        String totalCache = salonTotalCache(period);
         if (pageable.getOffset() > 0) {
-            Long memoizedTotal = readMemoizedTotal(SearchCacheNames.SALONS_TOTAL, totalKey);
+            Long memoizedTotal = readMemoizedTotal(totalCache, totalKey);
             if (memoizedTotal != null && pageable.getOffset() >= memoizedTotal) {
                 return new PageImpl<>(List.of(), pageable, memoizedTotal);
             }
@@ -643,9 +683,9 @@ public class SearchService {
         // SRCH-31 — see searchSalons.
         StrictBookableResolver.StrictBookableSet strict = resolveStrictSalonMasters(new SalonCandidateFilters(
                 cityId, districtId, category, qTokens, qCategories, minPrice, maxPrice, minRating, sort,
-                serviceTypes, reviewSide));
+                serviceTypes, reviewSide, period));
         if (strict.isEmpty()) {
-            return strictPage(strict, SearchCacheNames.SALONS_TOTAL, totalKey, List.of(), pageable, 0L);
+            return strictPage(strict, totalCache, totalKey, List.of(), pageable, 0L);
         }
 
         SqlAndParams dataSql = buildSalonSearchSql(
@@ -665,7 +705,7 @@ public class SearchService {
                             buildSalonSearchSql(cityId, districtId, category, qTokens, qCategories,
                                     minPrice, maxPrice, minRating, sort, serviceTypes, strict, TOTAL_PROBE_PAGE),
                             SALON_TOTAL_COUNT_IDX);
-            return strictPage(strict, SearchCacheNames.SALONS_TOTAL, totalKey, List.of(), pageable, recovered);
+            return strictPage(strict, totalCache, totalKey, List.of(), pageable, recovered);
         }
 
         long total = ((Number) rawRows.get(0)[SALON_TOTAL_COUNT_IDX]).longValue();
@@ -674,7 +714,7 @@ public class SearchService {
         for (Object[] row : rawRows) {
             results.add(mapSalonRow(row, labels));
         }
-        return strictPage(strict, SearchCacheNames.SALONS_TOTAL, totalKey, results, pageable, total);
+        return strictPage(strict, totalCache, totalKey, results, pageable, total);
     }
 
     /**
@@ -766,7 +806,7 @@ public class SearchService {
      */
     private StrictBookableResolver.StrictBookableSet resolveStrictSalonMasters(SalonCandidateFilters f) {
         SqlAndParams candidateSql = buildSalonCandidateSql(f, reviewViewerSide.reviewMasterIds());
-        return resolveCandidates(candidateSql.sql(), candidateSql.params(), "salons");
+        return resolveCandidates(candidateSql.sql(), candidateSql.params(), "salons", f.period());
     }
 
     /**
@@ -776,7 +816,7 @@ public class SearchService {
     private record SalonCandidateFilters(
             UUID cityId, UUID districtId, String category, List<String> qTokens,
             List<String> qCategories, BigDecimal minPrice, BigDecimal maxPrice, BigDecimal minRating,
-            SearchSort sort, List<ResolvedServiceType> serviceTypes, boolean reviewSide) {
+            SearchSort sort, List<ResolvedServiceType> serviceTypes, boolean reviewSide, SearchPeriod period) {
 
         /** The static {@code SalonRepository} path: category is a membership gate there. */
         boolean staticPath() {
@@ -835,7 +875,7 @@ public class SearchService {
         appendSalonMinRating(sb, f.minRating(), params);
         appendSalonOrderBy(sb, f.sort());
         sb.append(", m.id LIMIT :").append(CANDIDATE_LIMIT_PARAM);
-        params.put(CANDIDATE_LIMIT_PARAM, StrictBookableResolver.CANDIDATE_CAP + 1);
+        params.put(CANDIDATE_LIMIT_PARAM, candidateLimit(f.period()));
         return new SqlAndParams(sb.toString(), params);
     }
 
@@ -920,7 +960,8 @@ public class SearchService {
             BigDecimal minPrice,
             BigDecimal maxPrice,
             List<ResolvedServiceType> serviceTypes,
-            boolean reviewSide
+            boolean reviewSide,
+            SearchPeriod period
     ) {
         boolean hasDistrictFilter() {
             return districtId != null;
@@ -972,7 +1013,8 @@ public class SearchService {
             BigDecimal maxPrice,
             BigDecimal minRating,
             List<String> serviceTypeSlugs,
-            boolean reviewSide) {
+            boolean reviewSide,
+            SearchPeriod period) {
     }
 
     /**
@@ -993,7 +1035,8 @@ public class SearchService {
             BigDecimal maxPrice,
             BigDecimal minRating,
             List<String> serviceTypeSlugs,
-            boolean reviewSide) {
+            boolean reviewSide,
+            SearchPeriod period) {
     }
 
     /**
@@ -1012,7 +1055,8 @@ public class SearchService {
      * intent — the pattern-match shape simply keeps the guard's literal-text scan from
      * false-positiving on it.
      */
-    private static MasterTotalKey masterTotalKey(MasterSearchRequest request, boolean reviewSide) {
+    private static MasterTotalKey masterTotalKey(
+            MasterSearchRequest request, boolean reviewSide, SearchPeriod period) {
         RawLocationIds ids = RawLocationIds.of(request.location());
         return new MasterTotalKey(
                 ids.cityId(),
@@ -1024,7 +1068,8 @@ public class SearchService {
                 request.maxPrice(),
                 request.minRating(),
                 request.normalizedServiceTypeSlugs(),
-                reviewSide);
+                reviewSide,
+                period);
     }
 
     /**
@@ -1034,7 +1079,8 @@ public class SearchService {
      * unfiltered query or {@link #searchSalonsWithServiceFilter}) so both SQL-building sites
      * share one key for the same filter tuple.
      */
-    private static SalonTotalKey salonTotalKey(SalonSearchRequest request, boolean reviewSide) {
+    private static SalonTotalKey salonTotalKey(
+            SalonSearchRequest request, boolean reviewSide, SearchPeriod period) {
         RawLocationIds ids = RawLocationIds.of(request.location());
         return new SalonTotalKey(
                 ids.cityId(),
@@ -1046,7 +1092,8 @@ public class SearchService {
                 request.maxPrice(),
                 request.minRating(),
                 request.normalizedServiceTypeSlugs(),
-                reviewSide);
+                reviewSide,
+                period);
     }
 
     /**
@@ -1205,7 +1252,8 @@ public class SearchService {
             NormalizedSearchQuery query,
             List<ResolvedServiceType> serviceTypes,
             List<String> qCategories,
-            boolean reviewSide) {
+            boolean reviewSide,
+            SearchPeriod period) {
         DiscoveryLocationKey key = resolveLocation(request.location());
         return new MasterSearchFilters(
                 key == null ? null : key.cityId(),
@@ -1218,7 +1266,8 @@ public class SearchService {
                 normalizePrice(request.minPrice()),
                 normalizePrice(request.maxPrice()),
                 serviceTypes,
-                reviewSide
+                reviewSide,
+                period
         );
     }
 
@@ -1303,8 +1352,8 @@ public class SearchService {
         appendReviewSide(sb, params, filters.reviewSide(), reviewViewerSide.reviewMasterIds());
         appendOrderBy(sb, filters.sort(), sortPriceExpr(filters));
         sb.append(" LIMIT :").append(CANDIDATE_LIMIT_PARAM);
-        params.put(CANDIDATE_LIMIT_PARAM, StrictBookableResolver.CANDIDATE_CAP + 1);
-        return resolveCandidates(sb.toString(), params, "masters");
+        params.put(CANDIDATE_LIMIT_PARAM, candidateLimit(filters.period()));
+        return resolveCandidates(sb.toString(), params, "masters", filters.period());
     }
 
     /**
@@ -1312,11 +1361,30 @@ public class SearchService {
      * SQL splices a {@code MasterBookabilitySql} fragment (same rule as {@link #bind}).
      */
     private StrictBookableResolver.StrictBookableSet resolveCandidates(
-            String sql, Map<String, Object> params, String surface) {
+            String sql, Map<String, Object> params, String surface, SearchPeriod period) {
         if (MasterBookabilitySql.referencesToday(sql)) {
             params.put(MasterBookabilitySql.TODAY_PARAM, scheduleDateMath.today());
         }
-        return strictBookableResolver.resolveCandidateQuery(sql, params, surface);
+        return period == null
+                ? strictBookableResolver.resolveCandidateQuery(sql, params, surface)
+                : strictBookableResolver.resolveCandidateQuery(sql, params, surface, period.toDateRange());
+    }
+
+    /** One more than the cap that applies, so the resolver can see the overflow. */
+    private static int candidateLimit(SearchPeriod period) {
+        return (period == null ? StrictBookableResolver.CANDIDATE_CAP : StrictBookableResolver.DATED_CANDIDATE_CAP)
+                + 1;
+    }
+
+    private static String salonTotalCache(SearchPeriod period) {
+        return period == null ? SearchCacheNames.SALONS_TOTAL : SearchCacheNames.SALONS_DATED_TOTAL;
+    }
+
+    /** The undated cache keys know no days, so a dated request must never be answered here (phase 757 D7). */
+    private static void rejectDates(FreeTextSearchRequest request) {
+        if (request.carriesDates()) {
+            throw new IllegalStateException("A dated search must go through DatedSearchService");
+        }
     }
 
     /**
@@ -2498,7 +2566,7 @@ public class SearchService {
 
         inner.append("WHERE s.is_active = true ");
         // Bookability (locked 2026-10-05): ALWAYS require ≥1 bookable master. With a slug filter
-        // the per-slug EXISTS below (appendSalonServiceTypeExists) already demands an active
+        // the slug EXISTS below (appendSalonServiceTypeExists) already demands an active
         // master of THIS salon performing an active salon service AND passing the schedule
         // fragment — strictly stronger than MasterBookabilitySql#bookableSalon — so emitting the
         // salon gate too would only re-run the schedule check for the same masters (perf audit

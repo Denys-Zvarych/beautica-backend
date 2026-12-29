@@ -67,7 +67,7 @@ import java.util.concurrent.TimeUnit;
 @EnableCaching(order = Ordered.HIGHEST_PRECEDENCE)
 public class CacheConfig {
 
-    /** Ticker of the four search page caches only, so a test can move their time without sleeping. */
+    /** Ticker of the search page caches only, so a test can move their time without sleeping. */
     private final Ticker searchPageTicker;
 
     public CacheConfig() {
@@ -100,6 +100,12 @@ public class CacheConfig {
      */
     private static final int SEARCH_TOTAL_MAX_ENTRIES = 1000;
     private static final long SEARCH_TOTAL_TTL_SECONDS = 60;
+
+    // Phase 757 D7/D15 — pages and totals of search by day or period. A page of 100 is up to ~79 KB, so 150 pages
+    // bound each surface at ~12 MB; a total is one number.
+    private static final int SEARCH_DATED_PAGE_MAX_ENTRIES = 150;
+    private static final int SEARCH_DATED_TOTAL_MAX_ENTRIES = 500;
+    private static final long SEARCH_DATED_TTL_SECONDS = 30;
 
     /**
      * BEAUTY PASSPORT sizing. Named constants (not inline literals) so
@@ -560,6 +566,17 @@ public class CacheConfig {
                 Caffeine.newBuilder()
                         .maximumSize(SEARCH_TOTAL_MAX_ENTRIES)
                         .expireAfterWrite(SEARCH_TOTAL_TTL_SECONDS, TimeUnit.SECONDS));
+        // Phase 757 D7: search by day or period, apart from the undated caches.
+        for (String dated : List.of(SearchCacheNames.MASTERS_DATED, SearchCacheNames.SALONS_DATED)) {
+            registerMetered(manager, meterRegistry, dated,
+                    searchPages(SEARCH_DATED_PAGE_MAX_ENTRIES, SEARCH_DATED_TTL_SECONDS));
+        }
+        for (String total : List.of(SearchCacheNames.MASTERS_DATED_TOTAL, SearchCacheNames.SALONS_DATED_TOTAL)) {
+            registerMetered(manager, meterRegistry, total,
+                    Caffeine.newBuilder()
+                            .maximumSize(SEARCH_DATED_TOTAL_MAX_ENTRIES)
+                            .expireAfterWrite(SEARCH_DATED_TTL_SECONDS, TimeUnit.SECONDS));
+        }
         // Phase 7.7 — public portfolio listing is read-mostly; the 5-min TTL bounds stale
         // exposure if an eviction is missed, and 2000 entries cover the most active
         // salons + masters for current scale.

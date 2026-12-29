@@ -88,6 +88,10 @@ public class SearchCacheResolver implements CacheResolver {
     private static boolean carriesFreeText(Object[] args) {
         for (Object arg : args) {
             if (arg instanceof FreeTextSearchRequest request) {
+                // Runs before the lookup, so a warm undated page can never answer a dated request.
+                if (request.carriesDates()) {
+                    throw new IllegalStateException("A dated search must not use the undated search caches");
+                }
                 return NormalizedSearchQuery.cacheKey(request.q()) != null;
             }
         }

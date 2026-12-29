@@ -1,5 +1,6 @@
 package com.beautica.search.dto;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.DecimalMax;
@@ -153,7 +154,14 @@ public record SalonSearchRequest(
                 @Size(max = 255, message = "each serviceTypeSlug must be at most 255 characters")
                 @Pattern(regexp = "^[a-z0-9]+(?:-[a-z0-9]+)*$",
                          message = "each serviceTypeSlug must be a lowercase hyphenated slug")
-                String> serviceTypeSlugs
+                String> serviceTypeSlugs,
+
+        // Phase 757: no annotations on purpose — SearchPeriodResolver holds every date rule.
+        @Schema(type = "string", format = "date", description = "First Kyiv day, yyyy-MM-dd; needs dateTo")
+        String dateFrom,
+
+        @Schema(type = "string", format = "date", description = "Last Kyiv day (inclusive), yyyy-MM-dd")
+        String dateTo
 ) implements FreeTextSearchRequest {
 
     /**

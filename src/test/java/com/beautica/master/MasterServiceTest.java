@@ -100,6 +100,7 @@ class MasterServiceTest {
     @Mock private ScheduleDateMath scheduleDateMath;
     // SAL-09: the public roster keeps only masters who pass the strict free-slot verdict.
     @Mock private com.beautica.search.service.StrictBookableResolver strictBookableResolver;
+    @Mock private com.beautica.common.cache.BookabilitySearchCacheEvictor bookabilitySearchCacheEvictor;
     @Mock private com.beautica.service.service.SalonCatalogCacheEvictor salonCatalogCacheEvictor;
     // Prefix-eviction fix: the master-calendar / available-slots afterCommit callbacks now delegate to
     // the shared evictor, so @InjectMocks must have one to wire or every deactivate/reactivate path

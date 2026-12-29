@@ -95,6 +95,9 @@ class MasterServiceRotateTest {
     // salon-catalogue evictor — declared so the replayed synchronization does not NPE on a null one.
     @Mock private com.beautica.service.service.SalonCatalogCacheEvictor salonCatalogCacheEvictor;
 
+    // Phase 757 D17: deactivation clears the search caches after commit.
+    @Mock private com.beautica.common.cache.BookabilitySearchCacheEvictor bookabilitySearchCacheEvictor;
+
     @InjectMocks
     private MasterService masterService;
 

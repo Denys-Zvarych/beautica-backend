@@ -7,11 +7,15 @@ import com.beautica.media.service.ProviderPhotoDecorator;
 import com.beautica.auth.JwtAuthenticationFilter;
 import com.beautica.auth.JwtTokenProvider;
 import com.beautica.common.exception.GlobalExceptionHandler;
+import com.beautica.config.BookingSmsProperties;
 import com.beautica.config.WebMvcTestSupport;
 import com.beautica.search.dto.MasterSearchRequest;
 import com.beautica.search.dto.MasterSearchResult;
 import com.beautica.search.dto.SalonSearchRequest;
 import com.beautica.search.dto.SalonSearchResult;
+import com.beautica.search.service.DatedSearchLimiter;
+import com.beautica.search.service.DatedSearchService;
+import com.beautica.search.service.SearchPeriodResolver;
 import com.beautica.search.service.SearchService;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.BeforeEach;
@@ -43,6 +47,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
@@ -97,6 +104,14 @@ class SearchControllerTest {
     @TestConfiguration
     static class SecurityConfig {
 
+        /** Phase 757: the real date rules on a pinned clock. */
+        @Bean
+        SearchPeriodResolver searchPeriodResolver() {
+            return new SearchPeriodResolver(
+                    Clock.fixed(Instant.parse("2027-03-01T08:00:00Z"), ZoneOffset.UTC),
+                    new BookingSmsProperties());
+        }
+
         @Bean
         SecurityFilterChain testSecurityFilterChain(HttpSecurity http,
                                                     JwtAuthenticationFilter jwtFilter) throws Exception {
@@ -119,6 +134,12 @@ class SearchControllerTest {
 
     @MockitoBean
     private SearchService searchService;
+
+    @MockitoBean
+    private DatedSearchService datedSearchService;
+
+    @MockitoBean
+    private DatedSearchLimiter datedSearchLimiter;
 
     /** Backs the real {@link ProviderFavoriteDecorator} the controller composes post-cache. */
     @MockitoBean

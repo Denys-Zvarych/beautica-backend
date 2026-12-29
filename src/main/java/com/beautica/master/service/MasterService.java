@@ -112,6 +112,7 @@ public class MasterService {
     private final Clock clock;
     // SAL-09 (2026-11-18): the public roster lists only masters who pass the strict free-slot verdict.
     private final com.beautica.search.service.StrictBookableResolver strictBookableResolver;
+    private final com.beautica.common.cache.BookabilitySearchCacheEvictor bookabilitySearchCacheEvictor;
 
     @Transactional
     public Master createMasterForIndependentUser(UUID userId) {
@@ -730,6 +731,8 @@ public class MasterService {
         // Phase 346 deactivateMaster(UUID, UUID) refuses SALON_OWNER rows with 409 — which is
         // precisely the row hasMasterProfile is derived from.
         userProfileCacheEvictor.evictAfterCommit(masterUserId);
+        // Which search surface listed this master; read while the transaction is open (phase 757 D17).
+        final boolean salonMaster = master.getSalon() != null;
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
@@ -756,6 +759,12 @@ public class MasterService {
                     Cache detailByUser = cacheManager.getCache("master-detail-by-user");
                     if (detailByUser != null) {
                         detailByUser.evict(masterUserId);
+                    }
+                    // Phase 757 D17: otherwise the card stays in search and leads to a booking 404.
+                    if (salonMaster) {
+                        bookabilitySearchCacheEvictor.clearSalonSearch();
+                    } else {
+                        bookabilitySearchCacheEvictor.clearMasterSearch();
                     }
                 }
             });

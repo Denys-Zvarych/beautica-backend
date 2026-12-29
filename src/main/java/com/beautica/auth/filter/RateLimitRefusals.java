@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * swallowed since the previous one. The bucket name only, never the IP.
  */
 @Component
-class RateLimitRefusals {
+public class RateLimitRefusals {
 
     static final String METRIC = "auth.rate_limited";
     static final Duration LOG_INTERVAL = Duration.ofSeconds(60);
@@ -37,7 +37,7 @@ class RateLimitRefusals {
     }
 
     /** @param bucket a fixed bucket name (never request data: it is a metric tag) */
-    void record(String bucket) {
+    public void record(String bucket) {
         meterRegistry.counter(METRIC, "bucket", bucket).increment();
         LogState state = states.computeIfAbsent(bucket, b -> new LogState(new AtomicLong(NEVER), new AtomicLong()));
         long now = clock.millis();
