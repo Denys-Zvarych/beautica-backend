@@ -230,6 +230,10 @@ notification:
 
 management:
   endpoints:
+    jackson:
+      # Phase 710: Boot's own actuator mapper has Jackson 3 defaults (fields sorted by name). Switched off;
+      # JsonConfig#endpointJsonMapper replaces it, so actuator JSON stays apart from the API mapper.
+      isolated-json-mapper: false
     web:
       exposure:
         include: health

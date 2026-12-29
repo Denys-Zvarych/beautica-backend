@@ -1,6 +1,10 @@
 package com.beautica.config;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import tools.jackson.core.StreamReadConstraints;
+import tools.jackson.databind.cfg.DateTimeFeature;
+import tools.jackson.databind.json.JsonMapper;
+import org.springframework.boot.actuate.endpoint.jackson.EndpointJsonMapper;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.http.converter.autoconfigure.ServerHttpMessageConvertersCustomizer;
 import org.springframework.boot.jackson.autoconfigure.JsonFactoryBuilderCustomizer;
@@ -43,6 +47,21 @@ public class JsonConfig {
                 .build();
 
         return builder -> builder.streamReadConstraints(constraints);
+    }
+
+    /**
+     * The actuator's mapper, with the Jackson 2 behaviour it had before: fields in declared order, nulls left out,
+     * dates as text. Boot's own one is switched off by {@code management.endpoints.jackson.isolated-json-mapper}.
+     */
+    @Bean
+    public EndpointJsonMapper endpointJsonMapper() {
+        JsonMapper mapper = JsonMapper.builderWithJackson2Defaults()
+                .changeDefaultPropertyInclusion(inclusion -> inclusion
+                        .withValueInclusion(JsonInclude.Include.NON_NULL)
+                        .withContentInclusion(JsonInclude.Include.NON_NULL))
+                .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS, DateTimeFeature.WRITE_DURATIONS_AS_TIMESTAMPS)
+                .build();
+        return () -> mapper;
     }
 
     /** The API is JSON only; a YAML body would be parsed without the limits above (phase 709). */
