@@ -1661,7 +1661,7 @@ class GlobalExceptionHandlerTest {
         var ex = new org.springframework.web.servlet.resource.NoResourceFoundException(
                 org.springframework.http.HttpMethod.GET,
                 "/swagger-ui/index.html",
-                "swagger-ui/index.html");
+                "/swagger-ui/index.html");
 
         listAppender.list.clear();
 
