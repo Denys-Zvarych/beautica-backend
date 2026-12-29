@@ -1,8 +1,11 @@
 package com.beautica.support;
 
+import org.apache.hc.client5.http.config.ConnectionConfig;
 import org.apache.hc.client5.http.impl.DefaultHttpRequestRetryStrategy;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
 import org.apache.hc.core5.util.TimeValue;
+import org.apache.hc.core5.util.Timeout;
 import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
 
 /**
@@ -42,11 +45,15 @@ public final class TestHttpClients {
      */
     public static HttpComponentsClientHttpRequestFactory timeoutBoundedRequestFactory() {
         var httpClient = HttpClients.custom()
+                .setConnectionManager(PoolingHttpClientConnectionManagerBuilder.create()
+                        .setDefaultConnectionConfig(ConnectionConfig.custom()
+                                .setConnectTimeout(Timeout.ofMilliseconds(TIMEOUT_MILLIS))
+                                .build())
+                        .build())
                 .setRetryStrategy(new DefaultHttpRequestRetryStrategy(0, TimeValue.ZERO_MILLISECONDS))
                 .build();
         var factory = new HttpComponentsClientHttpRequestFactory(httpClient);
         factory.setConnectionRequestTimeout(TIMEOUT_MILLIS);
-        factory.setConnectTimeout(TIMEOUT_MILLIS);
         factory.setReadTimeout(TIMEOUT_MILLIS);
         return factory;
     }

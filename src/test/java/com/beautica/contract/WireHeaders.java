@@ -19,7 +19,7 @@ final class WireHeaders {
     }
 
     static String of(ResponseEntity<?> response) {
-        String headers = response.getHeaders().entrySet().stream()
+        String headers = response.getHeaders().headerSet().stream()
                 .map(e -> e.getKey().toLowerCase(Locale.ROOT) + ": " + String.join(" | ", e.getValue()))
                 .filter(line -> !TRANSPORT.contains(line.substring(0, line.indexOf(':'))))
                 .map(WireHeaders::mask)

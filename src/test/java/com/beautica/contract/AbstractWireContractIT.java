@@ -74,8 +74,8 @@ abstract class AbstractWireContractIT extends AbstractIntegrationTest {
     static void wireContractProperties(DynamicPropertyRegistry registry) throws IOException {
         List<PropertySource<?>> prod = new YamlPropertySourceLoader()
                 .load("prod", new ClassPathResource("application-prod.yml"));
-        for (String key : List.of("server.error.include-stacktrace", "server.error.include-message",
-                "server.error.include-binding-errors")) {
+        for (String key : List.of("spring.web.error.include-stacktrace", "spring.web.error.include-message",
+                "spring.web.error.include-binding-errors")) {
             Object value = prod.stream().map(source -> source.getProperty(key))
                     .filter(java.util.Objects::nonNull).findFirst()
                     .orElseThrow(() -> new IllegalStateException(key + " is gone from application-prod.yml"));

@@ -13,7 +13,7 @@ import org.springframework.boot.tomcat.autoconfigure.servlet.TomcatServletWebSer
 import org.springframework.boot.webmvc.autoconfigure.DispatcherServletAutoConfiguration;
 import org.springframework.boot.servlet.autoconfigure.MultipartAutoConfiguration;
 import org.springframework.boot.webmvc.autoconfigure.WebMvcAutoConfiguration;
-import org.springframework.boot.web.server.autoconfigure.ServerProperties;
+import org.springframework.boot.tomcat.autoconfigure.TomcatServerProperties;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -103,7 +103,7 @@ class DependencyCveRegressionTest {
     private int port;
 
     @Autowired
-    private ServerProperties serverProperties;
+    private TomcatServerProperties tomcatProperties;
 
     private final HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
 
@@ -153,7 +153,7 @@ class DependencyCveRegressionTest {
     @Test
     @DisplayName("the shipped per-part header limit is 1024 bytes")
     void should_bindPartHeaderLimitOf1024Bytes_when_applicationYmlLoaded() {
-        assertThat(serverProperties.getTomcat().getMaxPartHeaderSize()).isEqualTo(DataSize.ofBytes(1024));
+        assertThat(tomcatProperties.getMaxPartHeaderSize()).isEqualTo(DataSize.ofBytes(1024));
     }
 
     @Test

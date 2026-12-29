@@ -23,4 +23,17 @@ class ProdLoggingConfigTest {
 
         assertThat(String.valueOf(level)).isEqualTo("OFF");
     }
+
+    @Test
+    @DisplayName("application-prod.yml silences the Hibernate 7 SQL error and warning loggers")
+    void should_silenceHibernateJdbcLoggers_when_prodProfile() throws IOException {
+        List<PropertySource<?>> prod = new YamlPropertySourceLoader()
+                .load("prod", new ClassPathResource("application-prod.yml"));
+
+        Object error = prod.get(0).getProperty("logging.level.org.hibernate.orm.jdbc.error");
+        Object warn = prod.get(0).getProperty("logging.level.org.hibernate.orm.jdbc.warn");
+
+        assertThat(String.valueOf(error)).isEqualTo("OFF");
+        assertThat(String.valueOf(warn)).isEqualTo("OFF");
+    }
 }

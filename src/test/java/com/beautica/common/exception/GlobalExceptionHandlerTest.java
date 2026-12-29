@@ -41,6 +41,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.mock.http.MockHttpInputMessage;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -120,7 +121,7 @@ class GlobalExceptionHandlerTest {
 
         @SuppressWarnings("deprecation")
         HttpMessageNotReadableException ex = new HttpMessageNotReadableException(
-                "JSON parse error", ife
+                "JSON parse error", ife, new MockHttpInputMessage(new byte[0])
         );
 
         // Act
@@ -1659,7 +1660,8 @@ class GlobalExceptionHandlerTest {
         // The exception should NOT be logged at ERROR; DEBUG is sufficient.
         var ex = new org.springframework.web.servlet.resource.NoResourceFoundException(
                 org.springframework.http.HttpMethod.GET,
-                "/swagger-ui/index.html");
+                "/swagger-ui/index.html",
+                "swagger-ui/index.html");
 
         listAppender.list.clear();
 

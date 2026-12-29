@@ -15,6 +15,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -124,7 +125,7 @@ class GuestCancelConcurrencyIT {
                 try {
                     go.await();
                     ResponseEntity<String> resp = restTemplate.exchange(
-                            url, HttpMethod.POST, new HttpEntity<>(null), String.class);
+                            url, HttpMethod.POST, new HttpEntity<>((HttpHeaders) null), String.class);
                     if (resp.getStatusCode() == HttpStatus.OK) { // phase 436: 200 + after-view (was 204)
                         noContent.incrementAndGet();
                     } else if (resp.getStatusCode() == HttpStatus.NOT_FOUND) {

@@ -72,7 +72,7 @@ class ActuatorSurfaceIT extends AbstractBaselineSurfaceIT {
     @DisplayName("should keep the parts of the health groups when the context starts")
     void should_keepHealthGroupMembers_when_contextStarts() {
         List<String> parts = StreamSupport.stream(contributors.spliterator(), false)
-                .map(named -> named.getName()).sorted().toList();
+                .map(named -> named.name()).sorted().toList();
         HealthEndpointGroup deploy = groups.get("deploy");
 
         WireGolden.assertMatches("actuator-health-groups",
