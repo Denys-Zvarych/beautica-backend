@@ -16,6 +16,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -67,6 +68,31 @@ class AppLimitsIT extends AbstractIntegrationTest {
                 .isNotEqualTo(unreadable);
         assertThat(over.getStatusCode().value()).as("%s over the limit: %s", limit, over.getBody()).isEqualTo(400);
         assertThat(masked(over)).as("%s is refused while reading, like broken JSON", limit).isEqualTo(unreadable);
+    }
+
+    /** Spring 7 would register a YAML converter on its own, and it has none of the reader limits above. */
+    @Test
+    @DisplayName("should refuse with 415 when the request body is YAML")
+    void should_refuseWith415_when_bodyIsYaml() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_YAML);
+
+        ResponseEntity<String> response = restTemplate.exchange(LOGIN, HttpMethod.POST,
+                new HttpEntity<>("email: nobody@beautica.test\npassword: wrong-password-1\n", headers), String.class);
+
+        assertThat(response.getStatusCode().value()).as("body %s", response.getBody()).isEqualTo(415);
+    }
+
+    @Test
+    @DisplayName("should refuse with 406 when a YAML answer is asked for")
+    void should_refuseWith406_when_yamlIsAccepted() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setAccept(List.of(MediaType.APPLICATION_YAML));
+
+        ResponseEntity<String> response = restTemplate.exchange("/api/v1/service-categories", HttpMethod.GET,
+                new HttpEntity<>(headers), String.class);
+
+        assertThat(response.getStatusCode().value()).as("body %s", response.getBody()).isEqualTo(406);
     }
 
     private static String masked(ResponseEntity<String> response) {
