@@ -4,6 +4,8 @@ import com.beautica.auth.filter.ClientIpResolver;
 import com.beautica.booking.filter.BookingRateLimitFilter;
 import com.beautica.booking.service.ScheduleOverrideConflictService;
 import tools.jackson.databind.ObjectMapper;
+import com.beautica.search.service.DatedSearchGate;
+import com.beautica.search.service.DatedSearchRefusals;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.LoadingCache;
 import io.github.bucket4j.Bandwidth;
@@ -292,6 +294,13 @@ public class RateLimitConfig {
 
     /** Window of {@link #clientBlockWriteCapacity}; {@code ClientBlockService} answers 429 with this Retry-After. */
     public static final Duration CLIENT_BLOCK_WRITE_WINDOW = Duration.ofHours(1);
+
+    /**
+     * Phase 757 D5 — per-AUTHENTICATED-USER cap (1-minute window) on search with days chosen, one token per
+     * request whatever the period. Consumed by {@code DatedSearchLimiter}.
+     */
+    @Value("${app.rate-limit.dated-search-capacity:60}")
+    private long datedSearchCapacity;
 
     @Value("${app.rate-limit.device-token-capacity:30}")
     private long deviceTokenCapacity;
@@ -1018,6 +1027,20 @@ public class RateLimitConfig {
                 CLIENT_BLOCK_WRITE_WINDOW.plus(EVICTION_GRACE),
                 clientBlockWriteCapacity,
                 CLIENT_BLOCK_WRITE_WINDOW);
+    }
+
+    /** Per-user bucket (see {@link #datedSearchCapacity}) consumed by {@code DatedSearchLimiter}. */
+    @Bean
+    public LoadingCache<String, Bucket> datedSearchBuckets() {
+        return bucketCache(DEFAULT_BUCKET_CACHE_SIZE, STANDARD_EVICTION, datedSearchCapacity, ONE_MINUTE);
+    }
+
+    /** Phase 757 D6 — one gate per instance: who may compute a dated search. */
+    @Bean
+    public DatedSearchGate datedSearchGate(ObjectProvider<DatedSearchRefusals> refusals) {
+        // Absent only where this config is loaded alone (rate-limit tests); resolved once, here.
+        DatedSearchRefusals reporter = refusals.getIfAvailable();
+        return new DatedSearchGate(reporter == null ? refusal -> { } : reporter::gateRefused);
     }
 
     @Bean

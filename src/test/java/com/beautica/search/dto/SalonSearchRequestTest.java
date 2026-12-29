@@ -37,7 +37,7 @@ class SalonSearchRequestTest {
                 null,        // minRating
                 null,        // page
                 null,        // size
-                null);       // serviceTypeSlugs
+                null, null, null);       // serviceTypeSlugs
     }
 
     @Test
@@ -85,7 +85,7 @@ class SalonSearchRequestTest {
 
     private static SalonSearchRequest withRating(String minRating) {
         return new SalonSearchRequest(null, null, null, null, null, null,
-                minRating == null ? null : new BigDecimal(minRating), null, null, null);
+                minRating == null ? null : new BigDecimal(minRating), null, null, null, null, null);
     }
 
     private static List<String> violations(SalonSearchRequest request) {

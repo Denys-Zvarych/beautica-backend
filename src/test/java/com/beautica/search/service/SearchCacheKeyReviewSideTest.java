@@ -51,12 +51,12 @@ class SearchCacheKeyReviewSideTest {
 
     private static MasterSearchRequest masterRequest(String q) {
         return new MasterSearchRequest(new LocationFilter(UUID.fromString("11111111-1111-1111-1111-111111111111"), null),
-                q, null, null, null, null, null, 0, 20, null);
+                q, null, null, null, null, null, 0, 20, null, null, null);
     }
 
     private static SalonSearchRequest salonRequest(String q) {
         return new SalonSearchRequest(new LocationFilter(UUID.fromString("11111111-1111-1111-1111-111111111111"), null),
-                q, null, null, null, null, null, 0, 20, null);
+                q, null, null, null, null, null, 0, 20, null, null, null);
     }
 
     @Test

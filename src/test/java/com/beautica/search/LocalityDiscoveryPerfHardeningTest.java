@@ -350,7 +350,7 @@ class LocalityDiscoveryPerfHardeningTest extends AbstractIntegrationTest {
         // hand-written proxy query).
         String productionSql = captureSalonSearchSelect(
                 new SalonSearchRequest(new LocationFilter(kyivCityId, null),
-                        null, null, null, null, null, null, 0, 20, null));
+                        null, null, null, null, null, null, 0, 20, null, null, null));
 
         String plan = salonsProbe()
                 .explainWithOnlyNoPrimaryKey(CITY_INDEX, fillLocalityBinds(productionSql, kyivCityId));
@@ -390,7 +390,7 @@ class LocalityDiscoveryPerfHardeningTest extends AbstractIntegrationTest {
         String productionSql = captureSalonSearchSelect(
                 new SalonSearchRequest(
                         new LocationFilter(majorCityIdByName("Київ"), districtId),
-                        null, null, null, null, null, null, 0, 20, null));
+                        null, null, null, null, null, null, 0, 20, null, null, null));
 
         String plan = salonsProbe()
                 .explainWithOnlyNoPrimaryKey(DISTRICT_INDEX, fillLocalityBinds(productionSql, districtId));
@@ -551,7 +551,7 @@ class LocalityDiscoveryPerfHardeningTest extends AbstractIntegrationTest {
         statistics.clear();
         CAPTURED_SQL.clear();
         searchService.searchMasters(new MasterSearchRequest(
-                null, null, null, SearchSort.RATING_DESC, null, null, null, 0, 20, null), PageRequest.of(0, 20));
+                null, null, null, SearchSort.RATING_DESC, null, null, null, 0, 20, null, null, null), PageRequest.of(0, 20));
         List<String> search = List.copyOf(CAPTURED_SQL);
 
         int batch = (int) STRICT_RESOLVE_BATCH_STATEMENTS_WITH_OVERRIDE_TIMES;
@@ -730,10 +730,10 @@ class LocalityDiscoveryPerfHardeningTest extends AbstractIntegrationTest {
             clearAllCaches();
             long start = System.nanoTime();
             var masterPage = searchService.searchMasters(new MasterSearchRequest(
-                    null, null, null, SearchSort.RATING_DESC, null, null, null, 0, 20, null), PageRequest.of(0, 20));
+                    null, null, null, SearchSort.RATING_DESC, null, null, null, 0, 20, null, null, null), PageRequest.of(0, 20));
             long between = System.nanoTime();
             var salonPage = searchService.searchSalons(new SalonSearchRequest(
-                    null, null, null, null, null, null, null, null, null, null), PageRequest.of(0, 20));
+                    null, null, null, null, null, null, null, null, null, null, null, null), PageRequest.of(0, 20));
             long end = System.nanoTime();
             assertThat(masterPage.getTotalElements()).as("masters found").isEqualTo(masterTotal);
             assertThat(salonPage.getTotalElements()).as("salons found").isEqualTo(salonTotal);
@@ -1328,16 +1328,16 @@ class LocalityDiscoveryPerfHardeningTest extends AbstractIntegrationTest {
         // "Seeded" is the seeded service name: no provider name contains it and it is no category label.
         List<?> content = switch (searchCase) {
             case SALONS_STATIC_PAGE -> searchService.searchSalons(new SalonSearchRequest(
-                    city, null, null, null, null, null, null, null, null, null), page).getContent();
+                    city, null, null, null, null, null, null, null, null, null, null, null), page).getContent();
             case SALONS_TEXT_QUERY -> searchService.searchSalons(new SalonSearchRequest(
-                    city, "Seeded", null, null, null, null, null, null, null, null), page).getContent();
+                    city, "Seeded", null, null, null, null, null, null, null, null, null, null), page).getContent();
             case SALONS_SERVICE_FILTER -> searchService.searchSalons(new SalonSearchRequest(
                     city, null, null, null, null, null, null, null, null,
-                    List.of(seededSalonServiceTypeSlug())), page).getContent();
+                    List.of(seededSalonServiceTypeSlug()), null, null), page).getContent();
             case MASTERS_BY_CATEGORY -> searchService.searchMasters(new MasterSearchRequest(
-                    city, null, "MANICURE", null, null, null, null, null, null, null), page).getContent();
+                    city, null, "MANICURE", null, null, null, null, null, null, null, null, null), page).getContent();
             case MASTERS_TEXT_QUERY -> searchService.searchMasters(new MasterSearchRequest(
-                    city, "Seeded", null, null, null, null, null, null, null, null), page).getContent();
+                    city, "Seeded", null, null, null, null, null, null, null, null, null, null), page).getContent();
         };
         assertThat(content).as("rows of %s", searchCase).hasSize(3);
     }

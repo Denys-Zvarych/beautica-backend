@@ -56,6 +56,7 @@ import static org.mockito.Mockito.when;
         // Clock bean to resolve BookingResponse.awaitingClosure's "now" — none of this class's
         // tests assert on that flag, so the real systemUTC() clock ClockConfig provides is fine.
         classes = {MasterService.class, CacheConfig.class, com.beautica.common.cache.MasterCachePrefixEvictor.class,
+                com.beautica.common.cache.BookabilitySearchCacheEvictor.class,
                 com.beautica.config.ClockConfig.class},
         webEnvironment = SpringBootTest.WebEnvironment.NONE
 )

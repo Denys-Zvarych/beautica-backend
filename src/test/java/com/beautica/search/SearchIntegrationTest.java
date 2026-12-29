@@ -148,7 +148,7 @@ class SearchIntegrationTest extends AbstractIntegrationTest {
 
         Page<MasterSearchResult> results = searchService.searchMasters(
                 new MasterSearchRequest(new LocationFilter(majorCityIdByName("Київ"), null),
-                        null, null, null, null, null, null, null, null, null),
+                        null, null, null, null, null, null, null, null, null, null, null),
                 PageRequest.of(0, 20));
 
         assertThat(results.getContent())

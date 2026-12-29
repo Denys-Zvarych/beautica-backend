@@ -389,12 +389,12 @@ class SearchIncompletePageIT extends AbstractIntegrationTest {
 
     private MasterSearchRequest masterRequest(String q) {
         return new MasterSearchRequest(new LocationFilter(cityId(), null), q, null,
-                null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null);
     }
 
     private SalonSearchRequest salonRequest(String q, List<String> serviceTypeSlugs) {
         return new SalonSearchRequest(new LocationFilter(cityId(), null), q, null,
-                null, null, null, null, null, null, serviceTypeSlugs);
+                null, null, null, null, null, null, serviceTypeSlugs, null, null);
     }
 
     /** Slug of the salon's seeded service type; both salons are seeded with the same one. */
