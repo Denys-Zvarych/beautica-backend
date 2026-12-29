@@ -41,8 +41,8 @@ EXPOSE 8080
 # regions BEFORE thread stacks, direct buffers and GC/native overhead. That would not fit a hard 512 MB
 # container, but Railway Hobby does not impose one: docs.railway.com/pricing/plans lists Hobby at up to
 # 48 GB RAM / 48 vCPU per service (usage-billed ceiling, not a 512 MB cap), so the ceilings below are
-# MAXIMA, not reservations, and real metaspace use (measured 2026-12-28 on Boot 3.5.16 after load: 145 MiB
-# used, 150 MiB committed; R2, Sentry, SMS and booking paths not included) leaves ample headroom.
+# MAXIMA, not reservations, and real metaspace use (measured 2026-12-29 on Boot 4.2.1 after load: 155 MiB
+# used, 159 MiB committed; R2, Sentry and FCM not included) leaves ample headroom.
 # MaxMetaspaceSize is therefore deliberately NOT lowered. Do not go below 192m without a new measurement;
 # the service needs a memory limit of 1 GB or more (phase 753).
 ENTRYPOINT ["java", \
