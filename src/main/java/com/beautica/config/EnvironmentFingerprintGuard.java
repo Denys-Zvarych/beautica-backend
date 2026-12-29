@@ -193,9 +193,9 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
      *   <li>{@code sentry-local}: LOCAL (incl. test) may enable Sentry only with a loopback DSN (WireMock ITs).</li>
      *   <li>{@code sentry-region}: a staging/prod DSN must point at the EU ingest ({@value #SENTRY_EU_HOST_SUFFIX}).</li>
      *   <li>{@code sentry-debug} / {@code sentry-send-default-pii}: outside LOCAL both must be unset or false
- *       ({@code SENTRY_DEBUG=true} prints the DSN; default PII would attach IPs and user data).</li>
+     *       ({@code SENTRY_DEBUG=true} prints the DSN; default PII would attach IPs and user data).</li>
      *   <li>{@code sentry-data-collection}: outside LOCAL no {@code sentry.data-collection.*} property may be set.</li>
- *   <li>{@code sentry-environment}: when enabled, {@code sentry.environment} must equal the lower-case
+     *   <li>{@code sentry-environment}: when enabled, {@code sentry.environment} must equal the lower-case
      *       {@code beautica.environment} token (blocks a stray {@code SENTRY_ENVIRONMENT}).</li>
      *   <li>{@code sentry-dsn-required} (Phase 367 D5): a blank DSN is a violation in PROD only.</li>
      * </ul>

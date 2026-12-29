@@ -219,7 +219,7 @@ class DbTimeoutBaselineIT extends AbstractIntegrationTest {
             result = anonymisationService.anonymiseDue(Instant.now());
         }
 
-        assertRunStoppedCleanly(bookingId, result, output, "PessimisticLockingFailureException");
+        assertRunStoppedCleanly(bookingId, result, output, "CannotAcquireLockException");
     }
 
     @Test
