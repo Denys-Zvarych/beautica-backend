@@ -1,7 +1,7 @@
 package com.beautica.common;
 
 import com.beautica.common.web.RequestIdFilter;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -16,7 +16,7 @@ class ApiResponseRequestIdTest {
 
     private static final String ID = "req-12345678";
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build();
 
     @AfterEach
     void clearMdc() {

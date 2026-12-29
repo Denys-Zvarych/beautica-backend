@@ -107,7 +107,7 @@ class ServiceCatalogServiceBulkCreateTest {
     //
     // Some of the mocks below are never stubbed and never verified by this file. That is NOT dead
     // weight and they must NOT be deleted: ServiceCatalogService is @RequiredArgsConstructor, so a
-    // missing @Mock makes Mockito inject NULL for that parameter (and a missing @MockBean makes the
+    // missing @Mock makes Mockito inject NULL for that parameter (and a missing @MockitoBean makes the
     // Spring context fail to start). An inert mock returns a default; a null NPEs the moment any
     // future test reaches the collaborator. The audit's own S1 fix proved this the hard way — adding
     // the AuthorizationService guard to the bulk path NPE'd every salon-branch test in
@@ -143,6 +143,8 @@ class ServiceCatalogServiceBulkCreateTest {
     // Flush-time V233 race: looks the committed winner up (REQUIRES_NEW). Unstubbed it answers an
     // empty list, i.e. the pre-lookup payload — mocked so the race tests never NPE.
     @Mock private DuplicateServiceCopyLookup duplicateServiceCopyLookup;
+    // Phase 766: assignment writes also drop the period verdicts (evictMasterPeriodVerdicts).
+    @Mock private com.beautica.booking.service.SlotCalculationService slotCalculationService;
 
     @InjectMocks private ServiceCatalogService serviceCatalogService;
 
@@ -228,6 +230,18 @@ class ServiceCatalogServiceBulkCreateTest {
     }
 
     // ── Happy path (self endpoint) ─────────────────────────────────────────────
+
+    @Test
+    @DisplayName("Phase 766: a write touching several masters drops their period verdicts in ONE sweep call")
+    void should_sweepPeriodVerdictsOnce_when_definitionWriteTouchesSeveralMasters() {
+        UUID serviceDefId = UUID.randomUUID();
+        List<UUID> masterIds = List.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+        when(masterServiceRepository.findMasterIdsByServiceDefinitionId(serviceDefId)).thenReturn(masterIds);
+
+        serviceCatalogService.evictServicePhotoCaches(serviceDefId, OwnerType.SALON, UUID.randomUUID());
+
+        verify(slotCalculationService).evictMasterPeriodVerdicts(masterIds);
+    }
 
     @Test
     @DisplayName("independent master — mixed FIXED + RANGE batch creates 2 services, derives name + category, base_price=priceMin for RANGE")

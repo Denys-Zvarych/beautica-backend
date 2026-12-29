@@ -3,13 +3,13 @@ package com.beautica.user;
 import com.beautica.support.BookableMasterSeeder;
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.booking.BookingTestFixtures;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.cache.CacheManager;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
@@ -150,7 +150,7 @@ class IndependentMasterPublicSurfaceAfterSelfDeleteIT extends AbstractIntegratio
         assertThat(objectMapper.readTree(restTemplate.exchange(
                         "/api/v1/favorites/masters", HttpMethod.GET,
                         new HttpEntity<>(fixtures.bearerHeaders(clientToken)), String.class).getBody())
-                .path("data").path("data").findValuesAsText("masterId"))
+                .path("data").path("data").findValuesAsString("masterId"))
                 .as("precondition: the favourite is listed while the master is active and bookable")
                 .contains(masterId.toString());
 

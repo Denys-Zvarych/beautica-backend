@@ -5,8 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.common.TimeZones;
 import com.beautica.config.TestSecurityConfig;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManagerFactory;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -18,7 +18,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -831,6 +831,202 @@ class AppointmentReadIT extends AbstractIntegrationTest {
                     "INSERT INTO working_intervals (id, schedule_id, day_of_week, start_time, end_time) "
                             + "VALUES (?, ?, ?, '08:00', '20:00')",
                     UUID.randomUUID(), scheduleId, day);
+        }
+    }
+
+    // ════════════════════════════════════════════════════════════════════════
+    // Phase 770 — the client's booking note is on every booking of the visit
+    // ════════════════════════════════════════════════════════════════════════
+
+    private static final String NOTE = "ZQ-NOTE-770 алергія на гель-лак";
+
+    private ResponseEntity<String> postVisitWithNote(
+            String clientToken, UUID masterId, ZonedDateTime startsAt, String note, UUID... serviceIds)
+            throws Exception {
+        java.util.Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("masterId", masterId.toString());
+        body.put("masterServiceIds", java.util.Arrays.stream(serviceIds).map(UUID::toString).toList());
+        body.put("startsAt", startsAt.toOffsetDateTime().toString());
+        if (note != null) {
+            body.put("clientComment", note);
+        }
+        HttpHeaders headers = fixtures.bearerHeaders(clientToken);
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        ResponseEntity<String> resp = restTemplate.exchange(APPOINTMENTS_URL, HttpMethod.POST,
+                new HttpEntity<>(objectMapper.writeValueAsString(body), headers), String.class);
+        assertThat(resp.getStatusCode()).as("visit creation must succeed — body: %s", resp.getBody())
+                .isEqualTo(HttpStatus.CREATED);
+        return resp;
+    }
+
+    private record NotedVisit(UUID appointmentId, java.util.List<UUID> bookingIds,
+                              String clientToken, String masterToken) {
+    }
+
+    private NotedVisit bookIndependentWithNote(int serviceCount, String note) throws Exception {
+        String masterEmail = "n770-master-" + System.nanoTime() + "@beautica.test";
+        UUID masterId = fixtures.createIndependentMaster(masterEmail);
+        String clientEmail = "n770-client-" + System.nanoTime() + "@beautica.test";
+        fixtures.createUser(clientEmail, "CLIENT", null);
+        UUID[] services = new UUID[serviceCount];
+        for (int i = 0; i < serviceCount; i++) {
+            services[i] = fixtures.createIndependentMasterService(masterId);
+        }
+        addWorkingHoursForEveryDay(masterId);
+        String clientToken = fixtures.tokenFor(clientEmail);
+        ZonedDateTime startsAt = ZonedDateTime.now(TimeZones.KYIV)
+                .plusDays(2).withHour(10).withMinute(0).withSecond(0).withNano(0);
+        JsonNode visit = objectMapper.readTree(
+                postVisitWithNote(clientToken, masterId, startsAt, note, services).getBody()).path("data");
+        UUID appointmentId = UUID.fromString(visit.path("id").asText());
+        java.util.List<UUID> bookingIds = jdbcTemplate.queryForList(
+                "SELECT id FROM bookings WHERE appointment_id = ? ORDER BY starts_at", UUID.class, appointmentId);
+        assertThat(bookingIds).hasSize(serviceCount);
+        return new NotedVisit(appointmentId, bookingIds, clientToken, fixtures.tokenFor(masterEmail));
+    }
+
+    private String noteOnDetail(UUID bookingId, String token) throws Exception {
+        JsonNode note = getJson(BOOKINGS_URL + "/" + bookingId, token).path("data").path("clientComment");
+        return note.isNull() ? null : note.asText();
+    }
+
+    private String noteOnList(String url, UUID bookingId, String token) throws Exception {
+        JsonNode row = findRow(getJson(url, token).path("data").path("data"), bookingId);
+        assertThat(row).as("booking %s on %s", bookingId, url).isNotNull();
+        JsonNode note = row.path("clientComment");
+        return note.isNull() ? null : note.asText();
+    }
+
+    @Test
+    @DisplayName("BOOK-40: an app booking of ONE service shows the client's note to the master")
+    void should_showClientNoteToMaster_when_oneServiceBooked() throws Exception {
+        NotedVisit visit = bookIndependentWithNote(1, NOTE);
+
+        assertThat(noteOnDetail(visit.bookingIds().get(0), visit.masterToken())).isEqualTo(NOTE);
+    }
+
+    @Test
+    @DisplayName("BOOK-40: several services: every booking shows the note to the master and the client")
+    void should_showClientNoteOnEveryBooking_when_severalServicesBooked() throws Exception {
+        NotedVisit visit = bookIndependentWithNote(2, NOTE);
+
+        for (UUID bookingId : visit.bookingIds()) {
+            for (String token : java.util.List.of(visit.masterToken(), visit.clientToken())) {
+                assertThat(noteOnDetail(bookingId, token)).isEqualTo(NOTE);
+                assertThat(noteOnList(BOOKINGS_URL + "/me?size=50", bookingId, token)).isEqualTo(NOTE);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("an app booking at a salon: owner, admin and performing master see the note; another master of "
+            + "the salon and a foreign admin get 403 without it")
+    void should_showNoteToSalonRoles_when_appBookingAtSalon() throws Exception {
+        long n = System.nanoTime();
+        var salon = fixtures.createSalon("n770-owner-" + n + "@beautica.test");
+        UUID service = fixtures.createSalonService(salon.salonId(), salon.masterId());
+        addWorkingHoursForEveryDay(salon.masterId());
+        String adminEmail = "n770-admin-" + n + "@beautica.test";
+        fixtures.createUser(adminEmail, "SALON_ADMIN", salon.salonId());
+        var other = fixtures.createSalon("n770-other-" + n + "@beautica.test");
+        String foreignAdminEmail = "n770-foreign-" + n + "@beautica.test";
+        fixtures.createUser(foreignAdminEmail, "SALON_ADMIN", other.salonId());
+        UUID extraMaster = fixtures.createExtraSalonMaster(salon.salonId(), "n770-extra");
+        String extraEmail = jdbcTemplate.queryForObject(
+                "SELECT u.email FROM users u JOIN masters m ON m.user_id = u.id WHERE m.id = ?",
+                String.class, extraMaster);
+        String clientEmail = "n770-sclient-" + n + "@beautica.test";
+        fixtures.createUser(clientEmail, "CLIENT", null);
+        ZonedDateTime startsAt = ZonedDateTime.now(TimeZones.KYIV)
+                .plusDays(2).withHour(10).withMinute(0).withSecond(0).withNano(0);
+        postVisitWithNote(fixtures.tokenFor(clientEmail), salon.masterId(), startsAt, NOTE, service);
+        UUID bookingId = jdbcTemplate.queryForObject(
+                "SELECT id FROM bookings WHERE master_id = ?", UUID.class, salon.masterId());
+
+        String ownerToken = fixtures.tokenFor(salon.ownerEmail());
+        String adminToken = fixtures.tokenFor(adminEmail);
+        for (String token : java.util.List.of(ownerToken, adminToken, fixtures.tokenFor(salon.masterEmail()))) {
+            assertThat(noteOnDetail(bookingId, token)).isEqualTo(NOTE);
+        }
+        for (String token : java.util.List.of(ownerToken, adminToken)) {
+            assertThat(noteOnList(BOOKINGS_URL + "/salon/" + salon.salonId() + "?size=50", bookingId, token))
+                    .isEqualTo(NOTE);
+        }
+        for (String email : java.util.List.of(extraEmail, foreignAdminEmail)) {
+            ResponseEntity<String> refused = getRaw(BOOKINGS_URL + "/" + bookingId, fixtures.tokenFor(email));
+            assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+            assertThat(String.valueOf(refused.getBody())).doesNotContain("ZQ-NOTE-770");
+        }
+    }
+
+    @Test
+    @DisplayName("moving one booking of a visit and cancelling another leaves every note as it was")
+    void should_keepNoteOnOtherBookings_when_oneIsMovedOrCancelled() throws Exception {
+        NotedVisit visit = bookIndependentWithNote(3, NOTE);
+        String itemUrl = APPOINTMENTS_URL + "/" + visit.appointmentId() + "/services/";
+        HttpHeaders headers = fixtures.bearerHeaders(visit.clientToken());
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        OffsetDateTime moved = ZonedDateTime.now(TimeZones.KYIV)
+                .plusDays(4).withHour(15).withMinute(0).withSecond(0).withNano(0).toOffsetDateTime();
+
+        ResponseEntity<String> move = restTemplate.exchange(itemUrl + visit.bookingIds().get(0) + "/reschedule",
+                HttpMethod.PATCH, new HttpEntity<>("{\"newStartsAt\":\"" + moved + "\"}", headers), String.class);
+        ResponseEntity<String> cancel = restTemplate.exchange(itemUrl + visit.bookingIds().get(1) + "/cancel",
+                HttpMethod.PATCH,
+                new HttpEntity<>("{\"cancellationReason\":\"CLIENT_CANCELLED\"}", headers), String.class);
+
+        assertThat(move.getStatusCode().is2xxSuccessful()).as("move body=%s", move.getBody()).isTrue();
+        assertThat(cancel.getStatusCode()).as("cancel body=%s", cancel.getBody()).isEqualTo(HttpStatus.NO_CONTENT);
+        for (UUID bookingId : visit.bookingIds()) {
+            assertThat(noteOnDetail(bookingId, visit.masterToken())).isEqualTo(NOTE);
+        }
+    }
+
+    @Test
+    @DisplayName("BOOK-43: a padded note with a zero-width character is stored identically on header and bookings")
+    void should_storeSameNormalisedNote_when_notePaddedOrZeroWidth() throws Exception {
+        NotedVisit visit = bookIndependentWithNote(2, "  \u200BZQ-NOTE-770 без запаху\u200B  ");
+
+        String header = jdbcTemplate.queryForObject(
+                "SELECT client_comment FROM appointments WHERE id = ?", String.class, visit.appointmentId());
+        assertThat(header).isEqualTo("ZQ-NOTE-770 без запаху");
+        assertThat(jdbcTemplate.queryForList("SELECT client_comment FROM bookings WHERE appointment_id = ?",
+                String.class, visit.appointmentId())).containsExactly(header, header);
+    }
+
+    @Test
+    @DisplayName("a foreign master and a foreign client get 403 and no note in the body")
+    void should_refuse403WithoutNote_when_foreignMasterOrClientReads() throws Exception {
+        NotedVisit visit = bookIndependentWithNote(1, NOTE);
+        UUID bookingId = visit.bookingIds().get(0);
+        String foreignClient = "n770-fc-" + System.nanoTime() + "@beautica.test";
+        fixtures.createUser(foreignClient, "CLIENT", null);
+        String foreignMaster = "n770-fm-" + System.nanoTime() + "@beautica.test";
+        fixtures.createIndependentMaster(foreignMaster);
+        // Positive control: the owning master reads it.
+        assertThat(noteOnDetail(bookingId, visit.masterToken())).isEqualTo(NOTE);
+
+        for (String email : java.util.List.of(foreignClient, foreignMaster)) {
+            ResponseEntity<String> refused = getRaw(BOOKINGS_URL + "/" + bookingId, fixtures.tokenFor(email));
+            assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+            assertThat(String.valueOf(refused.getBody())).doesNotContain("ZQ-NOTE-770");
+        }
+    }
+
+    @Test
+    @DisplayName("an omitted or blank note is null on the booking")
+    void should_returnNull_when_noteOmittedOrBlank() throws Exception {
+        // Positive control: the same path does show a real note.
+        NotedVisit noted = bookIndependentWithNote(1, NOTE);
+        assertThat(noteOnDetail(noted.bookingIds().get(0), noted.masterToken())).isEqualTo(NOTE);
+
+        NotedVisit omitted = bookIndependentWithNote(2, null);
+        NotedVisit blank = bookIndependentWithNote(2, "   ");
+
+        for (NotedVisit visit : java.util.List.of(omitted, blank)) {
+            for (UUID bookingId : visit.bookingIds()) {
+                assertThat(noteOnDetail(bookingId, visit.masterToken())).isNull();
+            }
         }
     }
 }

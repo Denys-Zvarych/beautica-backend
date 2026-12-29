@@ -7,7 +7,7 @@ import com.beautica.auth.PasswordResetService;
 import com.beautica.auth.TokensValidAfterCache;
 import com.beautica.auth.filter.AuthRateLimitFilter;
 import com.beautica.auth.filter.ClientIpResolver;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.github.benmanes.caffeine.cache.LoadingCache;
 import io.github.bucket4j.Bucket;
 import jakarta.servlet.FilterChain;
@@ -75,7 +75,7 @@ public class WebMvcTestSupport {
      * is excluded from {@code @WebMvcTest} component scanning like every other plain
      * {@code @Component}. Provided here (once) so the {@link JwtAuthenticationFilter}
      * constructor above resolves without every importing test class needing its own
-     * {@code @MockBean}.
+     * {@code @MockitoBean}.
      */
     @Bean
     @Primary
@@ -87,7 +87,7 @@ public class WebMvcTestSupport {
      * Mock {@link TokensValidAfterCache}: same rationale as {@link #accessTokenDenylist()}
      * above — a plain {@code @Component}, excluded from {@code @WebMvcTest} scanning,
      * provided here once so the {@link JwtAuthenticationFilter} constructor resolves
-     * without every importing test class needing its own {@code @MockBean}.
+     * without every importing test class needing its own {@code @MockitoBean}.
      */
     @Bean
     @Primary

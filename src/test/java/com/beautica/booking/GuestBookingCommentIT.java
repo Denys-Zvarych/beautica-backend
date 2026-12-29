@@ -10,17 +10,16 @@ import com.beautica.notification.repository.NotificationOutboxRepository;
 import com.beautica.notification.sms.SmsService;
 import com.beautica.support.BookableMasterSeeder;
 import com.beautica.support.ClientIpHeaders;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -36,6 +35,7 @@ import java.time.ZonedDateTime;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -61,7 +61,7 @@ class GuestBookingCommentIT extends AbstractIntegrationTest {
     @Autowired private GuestTokenProvider guestTokenProvider;
     @Autowired private GuestPiiAnonymisationService anonymisationService;
     @Autowired private NotificationOutboxRepository outboxRepository;
-    @MockBean private SmsService smsService;
+    @MockitoBean private SmsService smsService;
 
     private PublicBookingPageFixtures pages;
 
@@ -95,7 +95,7 @@ class GuestBookingCommentIT extends AbstractIntegrationTest {
     }
 
     private static String comment(String value) throws Exception {
-        return ",\"clientComment\":" + new ObjectMapper().writeValueAsString(value);
+        return ",\"clientComment\":" + tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build().writeValueAsString(value);
     }
 
     private static String single(UUID masterServiceId) {
@@ -167,8 +167,8 @@ class GuestBookingCommentIT extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("multi-service visit: the note is on the appointment header, the child bookings carry none")
-    void should_storeNoteOnVisitHeaderOnly_when_multiServiceBooked() throws Exception {
+    @DisplayName("multi-service visit: the note is on the appointment header and on every booking (BOOK-40)")
+    void should_storeNoteOnEveryBooking_when_multiServiceBooked() throws Exception {
         IndependentMaster master = pages.independentMaster(true);
         UUID second = masterServiceOf(BookableMasterSeeder.assignNewIndependentService(jdbcTemplate, master.masterId()));
         String ids = "\"masterServiceIds\":[\"" + masterServiceOf(master.serviceDefId()) + "\",\"" + second + "\"]";
@@ -181,7 +181,7 @@ class GuestBookingCommentIT extends AbstractIntegrationTest {
                 appointmentId)).isEqualTo(NOTE);
         assertThat(jdbcTemplate.queryForList(
                 "SELECT client_comment FROM bookings WHERE appointment_id = ?", String.class, appointmentId))
-                .hasSize(2).containsOnlyNulls();
+                .hasSize(2).containsOnly(NOTE);
     }
 
     @Test
@@ -197,6 +197,44 @@ class GuestBookingCommentIT extends AbstractIntegrationTest {
     }
 
     @Test
+    @DisplayName("several services, then a cancel by link: no log line, outbox payload, create response or cancel "
+            + "page holds the note")
+    void should_leakNoteNowhere_when_visitBookedAndCancelled(CapturedOutput output) throws Exception {
+        IndependentMaster master = pages.independentMaster(true);
+        UUID second = masterServiceOf(BookableMasterSeeder.assignNewIndependentService(jdbcTemplate, master.masterId()));
+        ResponseEntity<String> response = book(master, "\"masterServiceIds\":[\""
+                + masterServiceOf(master.serviceDefId()) + "\",\"" + second + "\"]", slot(3), comment(NOTE));
+        UUID first = bookingId(response);
+        // Positive control: the owning master reads it on the booking.
+        HttpHeaders provider = new HttpHeaders();
+        provider.setBearerAuth(pages.tokenOf(master));
+        ResponseEntity<String> detail = restTemplate.exchange("/api/v1/bookings/" + first, HttpMethod.GET,
+                new HttpEntity<>(provider), String.class);
+        assertThat(objectMapper.readTree(detail.getBody()).path("data").path("clientComment").asText())
+                .isEqualTo(NOTE);
+        String cancelUrl = objectMapper.readTree(response.getBody()).path("cancelUrl").asText();
+        String cancelPath = "/api/v1/book/cancel/" + cancelUrl.substring(cancelUrl.lastIndexOf('/') + 1);
+        var random = ThreadLocalRandom.current();
+        HttpHeaders headers = new HttpHeaders();
+        ClientIpHeaders.set(headers, "10." + random.nextInt(1, 255) + "." + random.nextInt(1, 255) + "."
+                + random.nextInt(1, 255));
+
+        ResponseEntity<String> page = restTemplate.exchange(cancelPath, HttpMethod.GET,
+                new HttpEntity<>(headers), String.class);
+        ResponseEntity<String> cancelled = restTemplate.exchange(cancelPath, HttpMethod.POST,
+                new HttpEntity<>(headers), String.class);
+
+        assertThat(page.getStatusCode()).as(page.getBody()).isEqualTo(HttpStatus.OK);
+        assertThat(cancelled.getStatusCode().is2xxSuccessful()).as(cancelled.getBody()).isTrue();
+        assertThat(response.getBody()).doesNotContain("ZQ-NOTE-385");
+        assertThat(page.getBody()).doesNotContain("ZQ-NOTE-385");
+        assertThat(String.valueOf(cancelled.getBody())).doesNotContain("ZQ-NOTE-385");
+        assertThat(output.getAll()).doesNotContain("ZQ-NOTE-385");
+        assertThat(outboxRepository.findAll()).isNotEmpty().extracting(NotificationOutboxEntry::getPayload)
+                .allSatisfy(payload -> assertThat(payload == null || !payload.contains("ZQ-NOTE-385")).isTrue());
+    }
+
+    @Test
     @DisplayName("scrub (373 D6): an aged guest booking and visit lose client_comment, the consent stays")
     void should_nullComment_when_agedGuestRowsAnonymised() throws Exception {
         IndependentMaster master = pages.independentMaster(true);
@@ -206,6 +244,8 @@ class GuestBookingCommentIT extends AbstractIntegrationTest {
                 + "\",\"" + second + "\"]", slot(5), comment(NOTE)));
         UUID appointmentId = jdbcTemplate.queryForObject("SELECT appointment_id FROM bookings WHERE id = ?",
                 UUID.class, visitChild);
+        assertThat(jdbcTemplate.queryForList("SELECT client_comment FROM bookings", String.class))
+                .as("the note is on every booking before the scrub").hasSize(3).containsOnly(NOTE);
         jdbcTemplate.update("UPDATE bookings SET status = 'COMPLETED', cancel_token = NULL, "
                 + "starts_at = NOW() - interval '14 months', ends_at = NOW() - interval '14 months' + interval '1 hour' "
                 + "WHERE id = ?", bookingId);
@@ -226,6 +266,26 @@ class GuestBookingCommentIT extends AbstractIntegrationTest {
         Map<String, Object> visit = jdbcTemplate.queryForMap("SELECT * FROM appointments WHERE id = ?", appointmentId);
         assertThat(visit.get("client_comment")).isNull();
         assertThat(visit.get("guest_pii_anonymised_at")).isNotNull();
+        assertThat(jdbcTemplate.queryForList("SELECT client_comment FROM bookings", String.class))
+                .hasSize(3).containsOnlyNulls();
+    }
+
+    @Test
+    @DisplayName("erase-by-phone clears the note from the header and every booking")
+    void should_clearEveryCopy_when_erasedByPhone() throws Exception {
+        IndependentMaster master = pages.independentMaster(true);
+        UUID second = masterServiceOf(BookableMasterSeeder.assignNewIndependentService(jdbcTemplate, master.masterId()));
+        bookingId(book(master, single(masterServiceOf(master.serviceDefId())), slot(3), comment(NOTE)));
+        bookingId(book(master, "\"masterServiceIds\":[\"" + masterServiceOf(master.serviceDefId())
+                + "\",\"" + second + "\"]", slot(5), comment(NOTE)));
+        assertThat(jdbcTemplate.queryForList("SELECT client_comment FROM bookings", String.class))
+                .hasSize(3).containsOnly(NOTE);
+
+        anonymisationService.eraseByPhone(GUEST_PHONE, null);
+
+        assertThat(jdbcTemplate.queryForList("SELECT client_comment FROM bookings "
+                + "UNION ALL SELECT client_comment FROM appointments", String.class))
+                .hasSize(4).containsOnlyNulls();
     }
 
     @Test
@@ -237,7 +297,7 @@ class GuestBookingCommentIT extends AbstractIntegrationTest {
         JsonNode with = objectMapper.readTree(book(master, svc, slot(3), comment(NOTE)).getBody());
         JsonNode without = objectMapper.readTree(book(master, svc, slot(4), "").getBody());
 
-        assertThat(with.fieldNames()).toIterable().containsExactlyInAnyOrderElementsOf(
-                () -> without.fieldNames());
+        assertThat(with.propertyNames().iterator()).toIterable().containsExactlyInAnyOrderElementsOf(
+                () -> without.propertyNames().iterator());
     }
 }

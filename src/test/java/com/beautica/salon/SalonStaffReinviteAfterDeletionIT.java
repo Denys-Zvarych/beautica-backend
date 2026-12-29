@@ -10,19 +10,19 @@ import com.beautica.auth.dto.LoginRequest;
 import com.beautica.review.repository.ReviewRepository;
 import com.beautica.salon.service.SalonService;
 import com.beautica.user.UserRepository;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.SpyBean;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -179,7 +179,7 @@ class SalonStaffReinviteAfterDeletionIT extends AbstractIntegrationTest {
      * mocking it) leaves every write and the outbox enqueue fully intact, so the loop stays real;
      * the spy only reads an argument in flight.
      */
-    @SpyBean
+    @MockitoSpyBean
     private InvitePersistenceService invitePersistenceService;
 
     private SalonItFixtures fx;

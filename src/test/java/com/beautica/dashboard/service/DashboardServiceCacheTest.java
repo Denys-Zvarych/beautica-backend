@@ -13,7 +13,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 
@@ -24,6 +23,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -37,7 +37,7 @@ import static org.mockito.Mockito.when;
  * {@link DashboardService#getRevenueSummary}.
  *
  * <p>Pattern mirrors {@code ReviewServiceCacheTest}: load only the service under test and
- * {@link CacheConfig} (no web server, no DB), mock all collaborators with {@code @MockBean}.
+ * {@link CacheConfig} (no web server, no DB), mock all collaborators with {@code @MockitoBean}.
  * Two assertions are made:
  * <ol>
  *   <li>Two calls with the same arguments → repository (EntityManager) hit exactly once.</li>
@@ -51,11 +51,11 @@ import static org.mockito.Mockito.when;
 @DisplayName("DashboardService — @Cacheable(\"revenue-dashboard\") cache-hit behaviour")
 class DashboardServiceCacheTest {
 
-    @MockBean EntityManager            em;
-    @MockBean SalonRepository          salonRepository;
-    @MockBean MasterRepository         masterRepository;
-    @MockBean MasterServiceRepository  masterServiceRepository;
-    @MockBean Clock                    clock;
+    @MockitoBean EntityManager            em;
+    @MockitoBean SalonRepository          salonRepository;
+    @MockitoBean MasterRepository         masterRepository;
+    @MockitoBean MasterServiceRepository  masterServiceRepository;
+    @MockitoBean Clock                    clock;
 
     @Autowired DashboardService dashboardService;
     @Autowired CacheManager     cacheManager;

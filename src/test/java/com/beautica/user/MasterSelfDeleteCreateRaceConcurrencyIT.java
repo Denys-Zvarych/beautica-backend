@@ -6,7 +6,7 @@ import com.beautica.booking.BookingTestFixtures;
 import com.beautica.booking.dto.CreateBookingRequest;
 import com.beautica.common.TimeZones;
 import com.beautica.config.TestSecurityConfig;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -14,7 +14,7 @@ import org.awaitility.core.ConditionTimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -48,7 +48,7 @@ import static org.awaitility.Awaitility.await;
  * master's own {@code DELETE /api/v1/users/me} self-delete, WITHOUT going through Mockito: {@code
  * BookingService#acquireMasterLockForSelfDelete} and {@code doCreateBooking}'s own lock statement
  * are both {@code @Transactional(propagation = MANDATORY-or-default)} and, empirically, a {@code
- * @SpyBean} on {@code BookingService} cannot stub either without the FIRST {@code .when(spy).method()}
+ * @MockitoSpyBean} on {@code BookingService} cannot stub either without the FIRST {@code .when(spy).method()}
  * setup call itself running the real, CGLIB-transactional-advised method body (observed: it throws
  * {@code IllegalTransactionStateException} for the MANDATORY-propagation lock seam, outside of any
  * transaction, before a single test assertion runs) — this codebase's proven one-sided-gate spy
@@ -561,7 +561,7 @@ class MasterSelfDeleteCreateRaceConcurrencyIT extends AbstractIntegrationTest {
      * committed JDBC connection so self-delete queues first and {@code createAction} queues second —
      * Postgres grants a contended lock in wait-queue order — then releases it only once BOTH racers
      * are OBSERVABLY waiting on it (falsifiable: the test fails outright, not silently, if they are
-     * not). Not forked per create path — see the class Javadoc for why a {@code @SpyBean} approach
+     * not). Not forked per create path — see the class Javadoc for why a {@code @MockitoSpyBean} approach
      * does not reach this deep into a {@code @Transactional} call chain, which is why this harness
      * exists at all.
      *

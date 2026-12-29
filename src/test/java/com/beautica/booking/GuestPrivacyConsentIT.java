@@ -12,16 +12,15 @@ import com.beautica.notification.repository.NotificationOutboxRepository;
 import com.beautica.notification.sms.SmsService;
 import com.beautica.support.BookableMasterSeeder;
 import com.beautica.support.ClientIpHeaders;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -37,6 +36,7 @@ import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -68,7 +68,7 @@ class GuestPrivacyConsentIT extends AbstractIntegrationTest {
     @Autowired private GuestPiiAnonymisationService anonymisationService;
     @Autowired private NotificationOutboxRepository outboxRepository;
 
-    @MockBean private SmsService smsService;
+    @MockitoBean private SmsService smsService;
 
     private record Master(UUID userId, UUID masterId, UUID masterServiceId, String slug, String email) {
     }

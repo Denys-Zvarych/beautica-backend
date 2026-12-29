@@ -4,8 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.config.TestSecurityConfig;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -18,7 +18,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -504,7 +504,7 @@ class AppointmentItemRescheduleIT extends AbstractIntegrationTest {
                 "SELECT payload FROM notification_outbox WHERE aggregate_id = ? AND event_type = 'BOOKING_RESCHEDULED'",
                 String.class, movedLegId);
         JsonNode payloadNode = objectMapper.readTree(payload);
-        assertThat(payloadNode.fieldNames())
+        assertThat(payloadNode.propertyNames().iterator())
                 .as("the payload must carry ONLY initiatedBy — no note/comment/PII ever enters it")
                 .toIterable().containsExactly("initiatedBy");
         assertThat(payloadNode.path("initiatedBy").asText()).isEqualTo("CLIENT");
@@ -517,9 +517,9 @@ class AppointmentItemRescheduleIT extends AbstractIntegrationTest {
     // Exercises the NEW three-lock ordering rescheduleAppointmentItem introduced (header → client →
     // master, phase 30.1/30.4) — genuinely new code, not a re-run of an existing regression. Pattern
     // reused from this repo's established concurrency-IT convention: a raw CountDownLatch "go" +
-    // virtual threads racing for the SAME resource (mirrors GuestBookingConcurrencyIT) — no @SpyBean
+    // virtual threads racing for the SAME resource (mirrors GuestBookingConcurrencyIT) — no @MockitoSpyBean
     // rendezvous is needed here since both racers call the IDENTICAL method. The second F8 scenario
-    // (a per-item reschedule racing a WHOLE-VISIT decline) needs a @SpyBean CyclicBarrier rendezvous
+    // (a per-item reschedule racing a WHOLE-VISIT decline) needs a @MockitoSpyBean CyclicBarrier rendezvous
     // on two DIFFERENT package-private lock methods and therefore lives in
     // AppointmentCrossPathTransitionConcurrencyIT (com.beautica.booking.service) instead — see the
     // note further down where that test would otherwise have gone.

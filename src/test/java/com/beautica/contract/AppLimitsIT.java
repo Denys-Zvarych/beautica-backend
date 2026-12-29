@@ -2,20 +2,24 @@ package com.beautica.contract;
 
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.booking.BookingTestFixtures;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter;
 
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -37,6 +41,19 @@ class AppLimitsIT extends AbstractIntegrationTest {
 
     @Autowired
     private PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private RequestMappingHandlerAdapter requestMappingHandlerAdapter;
+
+    /** The reader limits below sit on the Jackson 3 factory only; a Jackson 2 converter would not have them. */
+    @Test
+    @DisplayName("should read and write the API JSON with Jackson 3")
+    void should_useJackson3Converter_when_apiHandlesJson() {
+        assertThat(requestMappingHandlerAdapter.getMessageConverters())
+                // By exact class: Spring Data's projection converter extends it and reads @ProjectedPayload only.
+                .anyMatch(converter -> converter.getClass() == JacksonJsonHttpMessageConverter.class)
+                .noneMatch(MappingJackson2HttpMessageConverter.class::isInstance);
+    }
 
     @Test
     @DisplayName("should cap the page size at 100 when a larger one is asked")
@@ -67,6 +84,31 @@ class AppLimitsIT extends AbstractIntegrationTest {
                 .isNotEqualTo(unreadable);
         assertThat(over.getStatusCode().value()).as("%s over the limit: %s", limit, over.getBody()).isEqualTo(400);
         assertThat(masked(over)).as("%s is refused while reading, like broken JSON", limit).isEqualTo(unreadable);
+    }
+
+    /** Spring 7 would register a YAML converter on its own, and it has none of the reader limits above. */
+    @Test
+    @DisplayName("should refuse with 415 when the request body is YAML")
+    void should_refuseWith415_when_bodyIsYaml() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_YAML);
+
+        ResponseEntity<String> response = restTemplate.exchange(LOGIN, HttpMethod.POST,
+                new HttpEntity<>("email: nobody@beautica.test\npassword: wrong-password-1\n", headers), String.class);
+
+        assertThat(response.getStatusCode().value()).as("body %s", response.getBody()).isEqualTo(415);
+    }
+
+    @Test
+    @DisplayName("should refuse with 406 when a YAML answer is asked for")
+    void should_refuseWith406_when_yamlIsAccepted() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setAccept(List.of(MediaType.APPLICATION_YAML));
+
+        ResponseEntity<String> response = restTemplate.exchange("/api/v1/service-categories", HttpMethod.GET,
+                new HttpEntity<>(headers), String.class);
+
+        assertThat(response.getStatusCode().value()).as("body %s", response.getBody()).isEqualTo(406);
     }
 
     private static String masked(ResponseEntity<String> response) {

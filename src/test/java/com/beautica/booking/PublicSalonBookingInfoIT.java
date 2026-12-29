@@ -20,13 +20,13 @@ import com.beautica.user.UserService;
 import com.beautica.support.BookableMasterSeeder;
 import com.beautica.support.ThreadJdbcFootprint;
 import com.beautica.support.ThreadJdbcFootprint.Footprint;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.caffeine.CaffeineCache;
@@ -90,7 +90,7 @@ class PublicSalonBookingInfoIT extends AbstractIntegrationTest {
     @Autowired private UserService userService;
     @Autowired private TransactionTemplate transactionTemplate;
     @Autowired private org.springframework.context.ApplicationEventPublisher eventPublisher;
-    @org.springframework.boot.test.mock.mockito.MockBean private com.beautica.media.service.R2StorageService r2;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean private com.beautica.media.service.R2StorageService r2;
 
     private ServiceTestFixtures fixtures;
     private PublicBookingPageFixtures pages;
@@ -143,7 +143,7 @@ class PublicSalonBookingInfoIT extends AbstractIntegrationTest {
 
     private static List<String> fieldNames(JsonNode node) {
         List<String> names = new ArrayList<>();
-        Iterator<String> it = node.fieldNames();
+        Iterator<String> it = node.propertyNames().iterator();
         it.forEachRemaining(names::add);
         return names;
     }

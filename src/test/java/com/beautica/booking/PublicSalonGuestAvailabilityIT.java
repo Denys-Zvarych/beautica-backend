@@ -7,14 +7,13 @@ import com.beautica.config.TestSecurityConfig;
 import com.beautica.notification.sms.SmsService;
 import com.beautica.support.ClientIpHeaders;
 import com.beautica.support.ParityRequestId;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -27,6 +26,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -58,7 +58,7 @@ class PublicSalonGuestAvailabilityIT extends AbstractIntegrationTest {
     @Autowired private TestRestTemplate restTemplate;
     @Autowired private ObjectMapper objectMapper;
     @Autowired private PasswordEncoder passwordEncoder;
-    @MockBean private SmsService smsService;
+    @MockitoBean private SmsService smsService;
 
     private BookingTestFixtures fx;
     private PublicBookingPageFixtures pages;
@@ -133,7 +133,7 @@ class PublicSalonGuestAvailabilityIT extends AbstractIntegrationTest {
         JsonNode dayList = objectMapper.readTree(days.getBody());
         assertThat(dayList).hasSize(3);
         assertThat(dayList.get(0).path("working").asBoolean()).isTrue();
-        assertThat(dayList.get(0).fieldNames()).toIterable().containsExactlyInAnyOrder("date", "working");
+        assertThat(dayList.get(0).propertyNames().iterator()).toIterable().containsExactlyInAnyOrder("date", "working");
     }
 
     // ── 404 matrix (indistinguishable) ──────────────────────────────────────────────────────────

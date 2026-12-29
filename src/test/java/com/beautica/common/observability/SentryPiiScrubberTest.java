@@ -425,13 +425,17 @@ class SentryPiiScrubberTest {
         assertThat(span.getDescription()).isEqualTo("select * from users where email = ? and phone = '[phone]'");
     }
 
-    @Test
-    @DisplayName("SqlExceptionHelper log event carrying a pgjdbc Detail: row — message replaced by a fixed placeholder")
-    void should_dropDetail_when_sqlExceptionHelperLogsConstraintViolation() {
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {
+            "org.hibernate.orm.jdbc.error",
+            "org.hibernate.orm.jdbc.warn",
+            "org.hibernate.engine.jdbc.spi.SqlExceptionHelper"})
+    @DisplayName("Hibernate SQL log event carrying a pgjdbc Detail: row — message replaced by a fixed placeholder")
+    void should_dropDetail_when_sqlExceptionHelperLogsConstraintViolation(String logger) {
         String detail = "ERROR: null value in column \"note\" violates not-null constraint "
                 + "Detail: Failing row contains (" + NOTE_CANARY + ", Olha Koval)";
         SentryEvent event = new SentryEvent();
-        event.setLogger("org.hibernate.engine.jdbc.spi.SqlExceptionHelper");
+        event.setLogger(logger);
         Message message = new Message();
         message.setFormatted(detail);
         message.setMessage(detail);
@@ -487,5 +491,44 @@ class SentryPiiScrubberTest {
         event.setRequest(request);
 
         assertThat(scrubber.execute(event, new Hint()).getRequest().getData()).isNull();
+    }
+
+    static java.util.stream.Stream<Throwable> wrappedDisconnects() {
+        Throwable async = new org.springframework.web.context.request.async.AsyncRequestNotUsableException("gone");
+        Throwable abort = new org.apache.catalina.connector.ClientAbortException(new java.io.IOException("Broken pipe"));
+        return java.util.stream.Stream.of(
+                new org.springframework.http.converter.HttpMessageNotWritableException("write", async),
+                new org.springframework.http.converter.HttpMessageNotWritableException("write", abort),
+                new org.springframework.http.converter.HttpMessageNotWritableException("write",
+                        tools.jackson.core.exc.JacksonIOException.construct((java.io.IOException) abort)),
+                tools.jackson.core.exc.JacksonIOException.construct((java.io.IOException) abort));
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.MethodSource("wrappedDisconnects")
+    @DisplayName("B710 — a client disconnect anywhere in the cause chain never becomes an event")
+    void should_dropEvent_when_clientDisconnectIsWrapped(Throwable failure) {
+        assertThat(scrubber.execute(new SentryEvent(failure), new Hint())).isNull();
+    }
+
+    static java.util.stream.Stream<Throwable> serverFaults() {
+        Throwable first = new RuntimeException("first");
+        Throwable second = new RuntimeException("second", first);
+        first.initCause(second);
+        return java.util.stream.Stream.of(
+                new org.springframework.http.converter.HttpMessageNotWritableException("write",
+                        new IllegalStateException("no serializer")),
+                new org.springframework.web.client.ResourceAccessException("send",
+                        new java.io.IOException("Broken pipe")),
+                first);
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.MethodSource("serverFaults")
+    @DisplayName("B710 — our own write and outgoing-call failures are still sent, a cyclic chain included")
+    void should_keepEvent_when_failureIsNotAClientDisconnect(Throwable failure) {
+        SentryEvent event = new SentryEvent(failure);
+
+        assertThat(scrubber.execute(event, new Hint())).isSameAs(event);
     }
 }

@@ -4,7 +4,7 @@ import com.beautica.auth.Role;
 import com.beautica.auth.filter.AuthRateLimitFilter;
 import com.beautica.auth.filter.ClientIpResolver;
 import com.beautica.common.ApiResponse;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.github.benmanes.caffeine.cache.LoadingCache;
 import io.github.bucket4j.Bucket;
 import io.github.bucket4j.ConsumptionProbe;

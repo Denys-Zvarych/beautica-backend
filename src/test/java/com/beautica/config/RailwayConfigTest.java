@@ -124,6 +124,16 @@ class RailwayConfigTest {
     }
 
     @Test
+    @DisplayName("Gradle wrapper pins the distribution by SHA-256")
+    void should_pinDistributionChecksum_when_wrapperPropertiesParsed() throws Exception {
+        String wrapperProps = Files.readString(Path.of(WRAPPER_PROPERTIES));
+
+        assertThat(wrapperProps)
+                .as("%s must set distributionSha256Sum to the checksum of distributionUrl", WRAPPER_PROPERTIES)
+                .containsPattern("(?m)^distributionSha256Sum=[0-9a-f]{64}$");
+    }
+
+    @Test
     @DisplayName("Dockerfile builder stage never RUNs anything that downloads a Gradle distribution and builds with plain gradle")
     void should_notDownloadGradleDistribution_when_builderStageRunsParsed() throws Exception {
         List<String> builder = dockerStages().get("builder");
@@ -159,13 +169,33 @@ class RailwayConfigTest {
     }
 
     @Test
+    @DisplayName("Dockerfile runtime stage pins the JRE image by digest")
+    void should_pinRuntimeImageByDigest_when_runtimeStageParsed() throws Exception {
+        List<String> runtime = dockerStages().get("runtime");
+        assertThat(runtime).as("Dockerfile must have a stage named 'runtime'").isNotNull();
+
+        assertThat(instructions(runtime, "FROM"))
+                .singleElement().asString()
+                .matches("(?i)FROM eclipse-temurin:21-jre-alpine@sha256:[0-9a-f]{64} AS runtime");
+    }
+
+    @Test
+    void should_allow256mMetaspace_when_runtimeEntrypointParsed() throws Exception {
+        List<String> runtime = dockerStages().get("runtime");
+
+        List<String> entrypoint = instructions(runtime, "ENTRYPOINT");
+
+        assertThat(entrypoint).singleElement().asString().contains("-XX:MaxMetaspaceSize=256m");
+    }
+
+    @Test
     @DisplayName("RAILWAY_DEPLOYMENT_DRAINING_SECONDS covers 2x lifecycle phase (executor stop + web) + every executor grace + margin")
     void should_coverShutdownBudget_when_drainingSecondsCompared() throws Exception {
         int draining = RailwayDeploySettings.DRAINING_SECONDS;
         int web = webShutdownSeconds();
         Graces graces = graces();
 
-        // Spring 6.1+ (6.2.6 here): ExecutorConfigurationSupport is a SmartLifecycle (phase MAX_VALUE) whose
+        // Spring 6.1+ (6.2.19 here): ExecutorConfigurationSupport is a SmartLifecycle (phase MAX_VALUE) whose
         // stop() waits for in-flight tasks, capped by timeout-per-shutdown-phase; it stops BEFORE the web
         // server's graceful phase, which has its own cap. The per-pool awaitTermination graces then run
         // sequentially at bean destruction. So the lifecycle cap is spent twice.

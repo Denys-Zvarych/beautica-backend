@@ -8,16 +8,15 @@ import com.beautica.config.WebMvcTestSupport;
 import com.beautica.service.service.MasterServiceFavoriteDecorator;
 import com.beautica.service.service.SalonServiceFavoriteDecorator;
 import com.beautica.service.service.ServiceCatalogService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
@@ -31,6 +30,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
@@ -101,27 +101,27 @@ class ServiceValidationMessageContractTest {
     @Autowired
     private MockMvc mockMvc;
 
-    @MockBean
+    @MockitoBean
     private ServiceCatalogService serviceCatalogService;
 
-    @MockBean(name = "authz")
+    @MockitoBean(name = "authz")
     private AuthorizationService authorizationService;
 
-    @MockBean
+    @MockitoBean
     private JwtTokenProvider jwtTokenProvider;
 
-    @MockBean
+    @MockitoBean
     private MasterServiceFavoriteDecorator masterServiceFavoriteDecorator;
 
-    @MockBean
+    @MockitoBean
     private SalonServiceFavoriteDecorator salonServiceFavoriteDecorator;
 
-    @MockBean
+    @MockitoBean
     private com.beautica.service.service.MasterServiceBookabilityFilter masterServiceBookabilityFilter;
 
     // ServiceController constructor-depends on MediaService since Phase 342 (service-photo upload); this slice
     // never exercises those routes, so a mock satisfies the wiring. Without it the context fails to load.
-    @MockBean
+    @MockitoBean
     private com.beautica.media.service.MediaService mediaService;
 
     private static RequestPostProcessor owner() {

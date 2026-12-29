@@ -10,13 +10,11 @@ import com.beautica.booking.BookingTestFixtures;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.media.service.R2StorageService;
 import com.beautica.salon.repository.StaffClientReferenceAuditRepository;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.boot.test.mock.mockito.SpyBean;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
@@ -28,6 +26,8 @@ import java.time.OffsetDateTime;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.reset;
@@ -49,13 +49,13 @@ abstract class AbstractOwnerSelfDeleteWorldIT extends AbstractIntegrationTest {
     @Autowired protected ObjectMapper objectMapper;
     @Autowired protected PasswordEncoder passwordEncoder;
 
-    @MockBean protected R2StorageService r2;
+    @MockitoBean protected R2StorageService r2;
     /** Spied so a test can prove the staff-as-client audit issued NO statement for an owner delete. */
-    @SpyBean protected StaffClientReferenceAuditRepository staffClientReferenceAuditRepository;
+    @MockitoSpyBean protected StaffClientReferenceAuditRepository staffClientReferenceAuditRepository;
     /** Spied so a test can force a rollback after the R2 sweep was registered. */
-    @SpyBean protected AccountBlobPurgeRegistrar accountBlobPurgeRegistrar;
+    @MockitoSpyBean protected AccountBlobPurgeRegistrar accountBlobPurgeRegistrar;
     /** Spied (declared here so every subclass keeps ONE shared context) — the only way to observe a RAW invite token. */
-    @SpyBean protected InvitePersistenceService invitePersistenceService;
+    @MockitoSpyBean protected InvitePersistenceService invitePersistenceService;
 
     protected BookingTestFixtures fixtures;
     protected ClientSelfDeleteTestFixtures csd;
@@ -136,7 +136,7 @@ abstract class AbstractOwnerSelfDeleteWorldIT extends AbstractIntegrationTest {
             String json = body == null ? null : objectMapper.writeValueAsString(body);
             return restTemplate.exchange(path, method, new HttpEntity<>(json, fixtures.bearerHeaders(token)),
                     String.class);
-        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+        } catch (tools.jackson.core.JacksonException e) {
             throw new IllegalStateException(e);
         }
     }

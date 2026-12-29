@@ -509,7 +509,7 @@ class NotificationEmailIT extends AbstractPhoneIdentityIT {
                         + "WHERE recipient_user_id = ? AND type = 'SECURITY_EMAIL_CHANGED'", String.class, id))
                 .containsExactlyInAnyOrder(ContactMask.email(first), ContactMask.email(second));
         var feed = json(exchangeAs(token, HttpMethod.GET, "/api/v1/notifications", null));
-        assertThat(feed.findValuesAsText("maskedContact")).as("feed: %s", feed)
+        assertThat(feed.findValuesAsString("maskedContact")).as("feed: %s", feed)
                 .containsExactlyInAnyOrder(ContactMask.email(first), ContactMask.email(second));
     }
 }

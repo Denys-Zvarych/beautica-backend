@@ -2,8 +2,8 @@ package com.beautica.media;
 
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.media.service.R2StorageService;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -11,8 +11,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpEntity;
@@ -22,6 +21,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 
@@ -67,7 +67,7 @@ class SalonImageContractIT extends AbstractMediaIntegrationTest {
     @Autowired private ObjectMapper objectMapper;
     @Autowired private PasswordEncoder passwordEncoder;
 
-    @MockBean private R2StorageService r2;
+    @MockitoBean private R2StorageService r2;
 
     @Override protected TestRestTemplate restTemplate() { return restTemplate; }
     @Override protected ObjectMapper objectMapper() { return objectMapper; }
@@ -213,7 +213,7 @@ class SalonImageContractIT extends AbstractMediaIntegrationTest {
 
         ResponseEntity<String> resp = post(o.salonId(), "cover", o.token(), part("file", big, "big.jpg", "image/jpeg"));
 
-        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+        assertThat(resp.getStatusCode().value()).isEqualTo(413);
         assertImageRejectedUntouched(o);
     }
 

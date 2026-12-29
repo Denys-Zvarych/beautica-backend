@@ -4,14 +4,13 @@ import com.beautica.AbstractIntegrationTest;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.notification.sms.OtpSmsSender;
 import com.beautica.support.ClientIpHeaders;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -30,6 +29,7 @@ import java.util.UUID;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
@@ -64,7 +64,7 @@ public abstract class AbstractPhoneIdentityIT extends AbstractIntegrationTest {
     @Autowired
     protected ObjectMapper objectMapper;
 
-    @MockBean
+    @MockitoBean
     protected OtpSmsSender otpSmsSender;
 
     private static final java.util.concurrent.atomic.AtomicInteger IP_SEQUENCE = new java.util.concurrent.atomic.AtomicInteger();
@@ -118,7 +118,7 @@ public abstract class AbstractPhoneIdentityIT extends AbstractIntegrationTest {
         try {
             return restTemplate.postForEntity(url, new HttpEntity<>(objectMapper.writeValueAsString(body), headers),
                     String.class);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException(e);
         }
     }
@@ -174,7 +174,7 @@ public abstract class AbstractPhoneIdentityIT extends AbstractIntegrationTest {
         try {
             String payload = body == null ? null : objectMapper.writeValueAsString(body);
             return restTemplate.exchange(url, method, new HttpEntity<>(payload, headers), String.class);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException(e);
         }
     }
@@ -241,7 +241,7 @@ public abstract class AbstractPhoneIdentityIT extends AbstractIntegrationTest {
     protected JsonNode json(ResponseEntity<String> response) {
         try {
             return objectMapper.readTree(response.getBody());
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException(e);
         }
     }

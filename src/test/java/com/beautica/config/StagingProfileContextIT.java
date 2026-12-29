@@ -12,8 +12,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.core.env.Environment;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -26,6 +25,7 @@ import org.springframework.test.context.TestPropertySource;
 import javax.sql.DataSource;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
@@ -34,7 +34,7 @@ import static org.mockito.Mockito.when;
 /**
  * Phase 368 — the real {@code prod,staging} profile pair boots, wires the capture senders, and a guest
  * OTP request is mailed to the capture inbox with zero calls to Turbosms. Mail transport is a
- * {@code @MockBean JavaMailSender} (no SMTP test server on the classpath); what is asserted is the
+ * {@code @MockitoBean JavaMailSender} (no SMTP test server on the classpath); what is asserted is the
  * exact MIME message handed to the transport.
  *
  * <p>{@code inheritProfiles = false}: the {@code test} profile would disable {@code FlywayDataSourceConfig}
@@ -70,7 +70,7 @@ class StagingProfileContextIT extends AbstractStagingProfileIT {
     @Autowired
     private TestRestTemplate restTemplate;
 
-    @MockBean
+    @MockitoBean
     private JavaMailSender mailSender;
 
     @Test
@@ -175,7 +175,7 @@ class StagingProfileContextIT extends AbstractStagingProfileIT {
     }
 
     @Autowired
-    private org.springframework.boot.actuate.health.HealthContributorRegistry healthContributorRegistry;
+    private org.springframework.boot.health.registry.HealthContributorRegistry healthContributorRegistry;
 
     @Autowired
     private org.springframework.context.ApplicationContext applicationContext;
@@ -188,8 +188,8 @@ class StagingProfileContextIT extends AbstractStagingProfileIT {
         assertThat(contributor)
                 .as("one app DataSource => a single DataSourceHealthIndicator; a composite would mean flyway-pool "
                         + "became an autowire candidate again, actual=%s", contributor)
-                .isInstanceOf(org.springframework.boot.actuate.jdbc.DataSourceHealthIndicator.class);
-        var indicator = (org.springframework.boot.actuate.jdbc.DataSourceHealthIndicator) contributor;
+                .isInstanceOf(org.springframework.boot.jdbc.health.DataSourceHealthIndicator.class);
+        var indicator = (org.springframework.boot.jdbc.health.DataSourceHealthIndicator) contributor;
         DataSource probed = (DataSource) org.springframework.test.util.ReflectionTestUtils.getField(indicator, "dataSource");
 
         assertThat(probed)
@@ -199,6 +199,6 @@ class StagingProfileContextIT extends AbstractStagingProfileIT {
         assertThat(probed.unwrap(HikariDataSource.class).getPoolName()).isNotEqualTo("flyway-pool");
         assertThat(indicator.health().getStatus())
                 .as("the probe must actually succeed against the app pool")
-                .isEqualTo(org.springframework.boot.actuate.health.Status.UP);
+                .isEqualTo(org.springframework.boot.health.contributor.Status.UP);
     }
 }

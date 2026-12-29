@@ -2,13 +2,13 @@ package com.beautica.auth.phoneotp;
 
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.support.SpringDocWarmup;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springdoc.webmvc.api.OpenApiWebMvcResource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.TestPropertySource;
@@ -62,8 +62,8 @@ class PhoneOtpSendApiDocsContractIT extends AbstractIntegrationTest {
         JsonNode smsFormat = schema().path("properties").path("smsFormat");
 
         assertThat(smsFormat.isMissingNode()).as("smsFormat must be in the spec").isFalse();
-        assertThat(smsFormat.path("type").asText()).as("a String on the wire, never a Jackson enum")
-                .isEqualTo("string");
+        assertThat(texts(smsFormat.path("type"))).as("a nullable String on the wire, never a Jackson enum")
+                .containsExactly("string", "null");
         assertThat(texts(smsFormat.path("enum"))).containsExactlyInAnyOrder("DOMAIN_BOUND", "PLAIN");
         assertThat(smsFormat.path("maxLength").asInt()).isEqualTo(32);
     }
@@ -76,7 +76,7 @@ class PhoneOtpSendApiDocsContractIT extends AbstractIntegrationTest {
         assertThat(texts(schema.path("required"))).as("old website builds send no smsFormat")
                 .doesNotContain("smsFormat");
         List<String> fields = new ArrayList<>();
-        schema.path("properties").fieldNames().forEachRemaining(fields::add);
+        schema.path("properties").propertyNames().iterator().forEachRemaining(fields::add);
         assertThat(fields).as("additions only: the four pre-440 fields stay, smsFormat is the one new field")
                 .containsExactlyInAnyOrder("phone", "privacyAccepted", "privacyPolicyVersion", "turnstileToken",
                         "smsFormat");

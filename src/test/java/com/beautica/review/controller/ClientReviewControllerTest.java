@@ -14,9 +14,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -29,6 +28,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
@@ -81,9 +81,9 @@ class ClientReviewControllerTest {
     }
 
     @Autowired private MockMvc mockMvc;
-    @MockBean private ClientReviewService clientReviewService;
-    @MockBean(name = "authz") private AuthorizationService authorizationService;
-    @MockBean private JwtTokenProvider jwtTokenProvider;
+    @MockitoBean private ClientReviewService clientReviewService;
+    @MockitoBean(name = "authz") private AuthorizationService authorizationService;
+    @MockitoBean private JwtTokenProvider jwtTokenProvider;
 
     private static RequestPostProcessor as(UUID userId, Role role) {
         var token = new UsernamePasswordAuthenticationToken("u@beautica.test", null,

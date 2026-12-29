@@ -27,12 +27,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.Cacheable;
 import com.beautica.common.cache.CacheKeyFixtures;
 
 import org.springframework.data.domain.Pageable;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -77,7 +77,7 @@ class ServiceCatalogServiceCacheTest {
     //
     // Some of the mocks below are never stubbed and never verified by this file. That is NOT dead
     // weight and they must NOT be deleted: ServiceCatalogService is @RequiredArgsConstructor, so a
-    // missing @Mock makes Mockito inject NULL for that parameter (and a missing @MockBean makes the
+    // missing @Mock makes Mockito inject NULL for that parameter (and a missing @MockitoBean makes the
     // Spring context fail to start). An inert mock returns a default; a null NPEs the moment any
     // future test reaches the collaborator. The audit's own S1 fix proved this the hard way — adding
     // the AuthorizationService guard to the bulk path NPE'd every salon-branch test in
@@ -85,36 +85,36 @@ class ServiceCatalogServiceCacheTest {
     //
     // The ONE genuinely removable case was MasterCachePrefixEvictor: it was a never-read field on
     // the PRODUCTION class too, so the fix was deleting the constructor parameter, not the mock.
-    @MockBean ServiceRepository serviceRepository;
-    @MockBean MasterServiceRepository masterServiceRepository;
-    @MockBean SalonRepository salonRepository;
-    @MockBean MasterRepository masterRepository;
-    @MockBean ServiceTypeRepository serviceTypeRepository;
-    @MockBean CatalogCategoryRepository catalogCategoryRepository;
-    @MockBean PlatformCategoryRepository platformCategoryRepository;
-    @MockBean EmailService emailService;
-    @MockBean ServiceTypeSuggestionService serviceTypeSuggestionService;
+    @MockitoBean ServiceRepository serviceRepository;
+    @MockitoBean MasterServiceRepository masterServiceRepository;
+    @MockitoBean SalonRepository salonRepository;
+    @MockitoBean MasterRepository masterRepository;
+    @MockitoBean ServiceTypeRepository serviceTypeRepository;
+    @MockitoBean CatalogCategoryRepository catalogCategoryRepository;
+    @MockitoBean PlatformCategoryRepository platformCategoryRepository;
+    @MockitoBean EmailService emailService;
+    @MockitoBean ServiceTypeSuggestionService serviceTypeSuggestionService;
     // B14: ServiceCatalogService now collaborates with AuthorizationService for the
     // service-layer ownership guard. Mock it (void enforce* defaults to a no-op) so the
     // cache-behaviour tests below exercise the happy owner path.
-    @MockBean(name = "authz") com.beautica.common.security.AuthorizationService authz;
+    @MockitoBean(name = "authz") com.beautica.common.security.AuthorizationService authz;
     // Phase 23.x: ServiceCatalogService now delegates the catalogue free-slot gate to
     // SlotCalculationService. It is not on the @SpringBootTest classes list, so mock it to satisfy
     // the constructor wiring; the catalogue cache test stubs its filter as a pass-through.
-    @MockBean com.beautica.booking.service.SlotCalculationService slotCalculationService;
+    @MockitoBean com.beautica.booking.service.SlotCalculationService slotCalculationService;
     // Phase 307 D4 — ServiceCatalogService now collaborates with BookingRepository for the
     // per-assignment future-CONFIRMED-booking unassign guard. Not on the @SpringBootTest classes
     // list, so mock it to satisfy constructor wiring; no test below exercises unassignServiceFromMaster.
-    @MockBean com.beautica.booking.repository.BookingRepository bookingRepository;
-    @MockBean com.beautica.service.service.ServicePhotoBlobPurger servicePhotoBlobPurger;
+    @MockitoBean com.beautica.booking.repository.BookingRepository bookingRepository;
+    @MockitoBean com.beautica.service.service.ServicePhotoBlobPurger servicePhotoBlobPurger;
     // Audit 2026-10-05 (finding 1): assignment writes bracket their mutation with this guard; its
     // own behaviour is covered by MasterSearchVisibilityGuardTest, so it is inert here.
-    @MockBean com.beautica.master.service.MasterSearchVisibilityGuard searchVisibilityGuard;
+    @MockitoBean com.beautica.master.service.MasterSearchVisibilityGuard searchVisibilityGuard;
     // Phase 380 D6: slug-info eviction collaborator; its own behaviour is covered by MasterProfileCacheEvictorTest.
-    @MockBean com.beautica.common.cache.MasterProfileCacheEvictor masterProfileCacheEvictor;
+    @MockitoBean com.beautica.common.cache.MasterProfileCacheEvictor masterProfileCacheEvictor;
     // Phase 465: duplicate-name 409 copy lookup (own REQUIRES_NEW tx + DataSource); its behaviour is
     // covered by DuplicateServiceCopyLookupTest, so it is inert constructor wiring here.
-    @MockBean DuplicateServiceCopyLookup duplicateServiceCopyLookup;
+    @MockitoBean DuplicateServiceCopyLookup duplicateServiceCopyLookup;
     // Phase 23.x (perf/security #2): ServiceCatalogService evicts the salon-service-catalog cache via
     // this collaborator on every definition mutation. It is a REAL bean here (on the @SpringBootTest
     // classes list) so its @CacheEvict fires through the AOP proxy — the salon-catalogue eviction tests
@@ -361,7 +361,7 @@ class ServiceCatalogServiceCacheTest {
      * ({@code SlotCalculationService#evictMasterAvailabilityCaches}, keyed off
      * {@code BOOKING_WRITE_CACHES}) already covers as a superset.
      *
-     * <p>{@code slotCalculationService} is a {@code @MockBean} in this slice, so that off-thread
+     * <p>{@code slotCalculationService} is a {@code @MockitoBean} in this slice, so that off-thread
      * sweep is normally a no-op stub here. This helper delegates the mock's
      * {@code evictMasterAvailabilityCaches} call into the REAL {@link #cachePrefixEvictor} bean
      * (on the {@code @SpringBootTest} classes list), covering the same three cache names
@@ -386,7 +386,7 @@ class ServiceCatalogServiceCacheTest {
         // inline list evaluates to a List, and is NEVER wrapped in a SimpleKey (that type comes only
         // from the default SimpleKeyGenerator, used when no `key` attribute is given).
         //
-        // SlotCalculationService is a @MockBean in this slice, so its real @Cacheable proxy cannot be
+        // SlotCalculationService is a @MockitoBean in this slice, so its real @Cacheable proxy cannot be
         // driven from here. The key therefore comes from CacheKeyFixtures.spelKey rather than being
         // hand-rolled — and that helper is not an assumption: CachePrefixEvictionKeyShapeTest drives
         // the real getAvailableSlots proxy and asserts Spring's actual key equals its output. This
@@ -470,7 +470,7 @@ class ServiceCatalogServiceCacheTest {
         // immediately in unassignServiceFromMaster's else-branch.
         serviceCatalogService.unassignServiceFromMaster(ACTOR_ID, salonId, masterId, serviceDefId);
 
-        // Q17 (2026-09-13 audit): authz is a @MockBean whose void enforce* guards default to a
+        // Q17 (2026-09-13 audit): authz is a @MockitoBean whose void enforce* guards default to a
         // no-op, so WITHOUT this verification every write in this file would sail through
         // authorization regardless of whether the production code called it at all. Assert the
         // exact actor and salon the service passed, not merely that something was called.

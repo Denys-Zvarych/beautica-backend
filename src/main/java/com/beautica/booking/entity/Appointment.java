@@ -315,7 +315,8 @@ public class Appointment extends AuditableEntity {
     /**
      * Phase 385 — {@link #guestAppointment} with the guest's optional note for the WHOLE visit, stored on the header
      * ({@code appointments.client_comment}) exactly where the app's multi-service {@code POST /appointments} stores
-     * it; the chained child bookings carry none. The caller normalises it; {@code null} = no note.
+     * it; every chained child booking carries the same note (phase 770,
+     * BOOK-40). The caller normalises it; {@code null} = no note.
      */
     public static Appointment guestAppointment(
             Salon salon,

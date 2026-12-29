@@ -5,16 +5,15 @@ import com.beautica.auth.JwtTokenProvider;
 import com.beautica.auth.Role;
 import com.beautica.config.WebMvcTestSupport;
 import com.beautica.notification.repository.DeviceTokenRepository;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -27,6 +26,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
@@ -48,7 +48,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * {@code @WebMvcTest} slice for {@link DeviceController}.
  *
- * <p>{@link DeviceTokenRepository} is a {@code @MockBean}; no real database is required.
+ * <p>{@link DeviceTokenRepository} is a {@code @MockitoBean}; no real database is required.
  */
 @WebMvcTest(DeviceController.class)
 @TestPropertySource(properties = "app.frontend.base-url=http://localhost:3000")
@@ -87,10 +87,10 @@ class DeviceControllerTest {
     @Autowired
     private ObjectMapper objectMapper;
 
-    @MockBean
+    @MockitoBean
     private DeviceTokenRepository deviceTokenRepository;
 
-    @MockBean
+    @MockitoBean
     private JwtTokenProvider jwtTokenProvider;
 
     // ── Helpers ───────────────────────────────────────────────────────────────

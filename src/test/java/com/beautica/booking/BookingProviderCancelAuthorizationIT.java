@@ -11,14 +11,13 @@ import com.beautica.notification.entity.OutboxStatus;
 import com.beautica.notification.repository.NotificationOutboxRepository;
 import com.beautica.notification.service.NotificationOutboxDrainWorker;
 import com.beautica.notification.sms.SmsService;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -30,6 +29,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.List;
 import java.util.UUID;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -80,7 +80,7 @@ class BookingProviderCancelAuthorizationIT extends AbstractIntegrationTest {
     // Phase 25.7: declining a guest booking now sends an SMS (see
     // should_return204AndDrainWithoutDeadRow_when_providerDeclinesGuestBooking below). Mocked so
     // this class never performs real network I/O against the Turbosms API.
-    @MockBean
+    @MockitoBean
     private SmsService smsService;
 
     // ── /decline — actors missing from the existing matrix ───────────────────────

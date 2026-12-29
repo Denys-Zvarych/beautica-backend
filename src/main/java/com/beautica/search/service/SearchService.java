@@ -1,6 +1,7 @@
 package com.beautica.search.service;
 
 import com.beautica.booking.dto.BookingDetailResponse;
+import com.beautica.common.cache.IncompletePage;
 import com.beautica.common.exception.BusinessException;
 import com.beautica.common.security.ReviewViewerSide;
 import com.beautica.review.repository.ReviewSideSql;
@@ -47,6 +48,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+
+import static com.beautica.salon.repository.SalonSearchSql.IN_STRICT_ASSIGNMENTS_IS_TRUE;
 
 /**
  * Read-only search service for master and salon discovery.
@@ -212,8 +215,12 @@ public class SearchService {
     private static final int SALON_CITY_ID_IDX = 2;
     /** Salon projection index of the discovery {@code district_id}. */
     private static final int SALON_DISTRICT_ID_IDX = 3;
+    /** Salon projection index of {@code salons.avg_rating}. */
+    private static final int SALON_AVG_RATING_IDX = 12;
+    /** Salon projection index of {@code salons.review_count}. */
+    private static final int SALON_REVIEW_COUNT_IDX = 13;
     /** Salon projection index of the {@code COUNT(*) OVER()} total-count column. */
-    private static final int SALON_TOTAL_COUNT_IDX = 12;
+    private static final int SALON_TOTAL_COUNT_IDX = 14;
 
     /**
      * Probe pagination used to recover {@code totalElements} for an out-of-range
@@ -319,15 +326,6 @@ public class SearchService {
     private static final String CANDIDATE_LIMIT_PARAM = "candidateLimit";
 
     /**
-     * {@code IN (SELECT unnest(:strictAssignmentIds))} — the strict assignment membership test used
-     * inside correlated sub-queries and laterals. A hashed semi-join: Postgres hashes the unnested
-     * array once per statement, where {@code = ANY(:arr)} re-scans the whole array (up to thousands
-     * of ids) linearly for every row the sub-plan visits.
-     */
-    private static final String IN_STRICT_ASSIGNMENTS =
-            " IN (SELECT unnest(:" + SalonSearchSql.STRICT_ASSIGNMENT_IDS_PARAM + ")) ";
-
-    /**
      * Discover masters matching optional location (FK, district-primary),
      * category, rating, and price filters. Returns a page sorted by rating
      * descending with resolved {@code cityLabel}/{@code districtLabel}.
@@ -409,8 +407,7 @@ public class SearchService {
         // set is an empty page with no main query.
         StrictBookableResolver.StrictBookableSet strict = resolveStrictMasters(filters);
         if (strict.isEmpty()) {
-            writeMemoizedTotal(SearchCacheNames.MASTERS_TOTAL, totalKey, 0L);
-            return new PageImpl<>(List.of(), pageable, 0L);
+            return strictPage(strict, SearchCacheNames.MASTERS_TOTAL, totalKey, List.of(), pageable, 0L);
         }
 
         // PERF-M1: single query — COUNT(*) OVER() is column index 10.
@@ -437,12 +434,10 @@ public class SearchService {
             long recovered = pageable.getOffset() == 0 ? 0L
                     : probeTotalForEmptyPage(
                             buildMasterSearchSql(filters, strict, TOTAL_PROBE_PAGE), TOTAL_COUNT_IDX);
-            writeMemoizedTotal(SearchCacheNames.MASTERS_TOTAL, totalKey, recovered);
-            return new PageImpl<>(List.of(), pageable, recovered);
+            return strictPage(strict, SearchCacheNames.MASTERS_TOTAL, totalKey, List.of(), pageable, recovered);
         }
 
         long total = ((Number) rawRows.get(0)[TOTAL_COUNT_IDX]).longValue();
-        writeMemoizedTotal(SearchCacheNames.MASTERS_TOTAL, totalKey, total);
 
         DiscoveryLabels labels = resolveLabelsForRows(rawRows, 6, 7);
         List<MasterSearchResult> results = new ArrayList<>(rawRows.size());
@@ -450,7 +445,7 @@ public class SearchService {
             results.add(mapMasterRow(row, labels));
         }
 
-        return new PageImpl<>(results, pageable, total);
+        return strictPage(strict, SearchCacheNames.MASTERS_TOTAL, totalKey, results, pageable, total);
     }
 
     /**
@@ -474,7 +469,7 @@ public class SearchService {
                   "T(com.beautica.search.service.NormalizedSearchQuery).cacheKey(#request.q), " +
                   "#request.category, #request.sort, " +
                   "#request.minPrice, #request.maxPrice, " +
-                  "#request.normalizedServiceTypeSlugs(), " +
+                  "#request.minRating, #request.normalizedServiceTypeSlugs(), " +
                   "#pageable.pageNumber, #pageable.pageSize, @reviewViewerSide.reviewViewer()}",
             condition = "#pageable.pageNumber < 5",
             sync = true
@@ -498,6 +493,7 @@ public class SearchService {
         String category = normalizeCategory(request.category());
         BigDecimal minPrice = normalizePrice(request.minPrice());
         BigDecimal maxPrice = normalizePrice(request.maxPrice());
+        BigDecimal minRating = normalizeRating(request.minRating());
         SearchSort sort = SearchSort.orDefault(request.sort());
 
         // Phase 20.2: resolve the per-service filter under OR/union semantics
@@ -557,10 +553,11 @@ public class SearchService {
         // category half (see its class Javadoc); drop the `|| !qCategories.isEmpty()`
         // and salon category search silently returns zero rows again, with every
         // existing test still green.
-        if (!serviceTypes.isEmpty() || !qCategories.isEmpty()) {
+        // minRating takes the dynamic path too (756 D4), so the six static queries keep their plans.
+        if (!serviceTypes.isEmpty() || !qCategories.isEmpty() || minRating != null) {
             return searchSalonsWithServiceFilter(
                     cityId, districtId, category, query.tokens(), qCategories,
-                    minPrice, maxPrice, sort, serviceTypes, pageable, totalKey, reviewSide);
+                    minPrice, maxPrice, minRating, sort, serviceTypes, pageable, totalKey, reviewSide);
         }
 
         if (pageable.getOffset() > 0) {
@@ -572,10 +569,10 @@ public class SearchService {
 
         // SRCH-31: only salons with a strictly bookable master service are listed.
         StrictBookableResolver.StrictBookableSet strict = resolveStrictSalonMasters(new SalonCandidateFilters(
-                cityId, districtId, category, query.tokens(), List.of(), minPrice, maxPrice, sort, List.of(), reviewSide));
+                cityId, districtId, category, query.tokens(), List.of(), minPrice, maxPrice, null, sort,
+                List.of(), reviewSide));
         if (strict.isEmpty()) {
-            writeMemoizedTotal(SearchCacheNames.SALONS_TOTAL, totalKey, 0L);
-            return new PageImpl<>(List.of(), pageable, 0L);
+            return strictPage(strict, SearchCacheNames.SALONS_TOTAL, totalKey, List.of(), pageable, 0L);
         }
         UUID[] strictAssignmentIds = strict.assignmentIdArray();
 
@@ -595,8 +592,7 @@ public class SearchService {
                         minPrice, maxPrice, sort, TOTAL_PROBE_PAGE, strictAssignmentIds);
                 recovered = probe.isEmpty() ? 0L : probe.get(0).getTotalCount();
             }
-            writeMemoizedTotal(SearchCacheNames.SALONS_TOTAL, totalKey, recovered);
-            return new PageImpl<>(List.of(), pageable, recovered);
+            return strictPage(strict, SearchCacheNames.SALONS_TOTAL, totalKey, List.of(), pageable, recovered);
         }
 
         // Single-query pagination: COUNT(*) OVER() rides along on every paged row, so
@@ -604,7 +600,6 @@ public class SearchService {
         // statement that re-ran the whole correlated group EXISTS. Mirrors the master
         // path and searchSalonsWithServiceFilter.
         long total = projections.get(0).getTotalCount();
-        writeMemoizedTotal(SearchCacheNames.SALONS_TOTAL, totalKey, total);
 
         DiscoveryLabels labels = discoveryLocationResolver.resolveLabels(
                 distinct(projections, SalonSearchProjection::getCityId),
@@ -614,7 +609,7 @@ public class SearchService {
         for (SalonSearchProjection projection : projections) {
             results.add(toSalonSearchResult(projection, labels));
         }
-        return new PageImpl<>(results, pageable, total);
+        return strictPage(strict, SearchCacheNames.SALONS_TOTAL, totalKey, results, pageable, total);
     }
 
     /**
@@ -635,8 +630,9 @@ public class SearchService {
      */
     private Page<SalonSearchResult> searchSalonsWithServiceFilter(
             UUID cityId, UUID districtId, String category, List<String> qTokens,
-            List<String> qCategories, BigDecimal minPrice, BigDecimal maxPrice, SearchSort sort,
-            List<ResolvedServiceType> serviceTypes, Pageable pageable, Object totalKey, boolean reviewSide) {
+            List<String> qCategories, BigDecimal minPrice, BigDecimal maxPrice, BigDecimal minRating,
+            SearchSort sort, List<ResolvedServiceType> serviceTypes, Pageable pageable, Object totalKey,
+            boolean reviewSide) {
         if (pageable.getOffset() > 0) {
             Long memoizedTotal = readMemoizedTotal(SearchCacheNames.SALONS_TOTAL, totalKey);
             if (memoizedTotal != null && pageable.getOffset() >= memoizedTotal) {
@@ -646,14 +642,14 @@ public class SearchService {
 
         // SRCH-31 — see searchSalons.
         StrictBookableResolver.StrictBookableSet strict = resolveStrictSalonMasters(new SalonCandidateFilters(
-                cityId, districtId, category, qTokens, qCategories, minPrice, maxPrice, sort, serviceTypes, reviewSide));
+                cityId, districtId, category, qTokens, qCategories, minPrice, maxPrice, minRating, sort,
+                serviceTypes, reviewSide));
         if (strict.isEmpty()) {
-            writeMemoizedTotal(SearchCacheNames.SALONS_TOTAL, totalKey, 0L);
-            return new PageImpl<>(List.of(), pageable, 0L);
+            return strictPage(strict, SearchCacheNames.SALONS_TOTAL, totalKey, List.of(), pageable, 0L);
         }
 
         SqlAndParams dataSql = buildSalonSearchSql(
-                cityId, districtId, category, qTokens, qCategories, minPrice, maxPrice,
+                cityId, districtId, category, qTokens, qCategories, minPrice, maxPrice, minRating,
                 sort, serviceTypes, strict, pageable);
         Query dataQuery = entityManager.createNativeQuery(dataSql.sql());
         bind(dataQuery, dataSql);
@@ -667,20 +663,18 @@ public class SearchService {
             long recovered = pageable.getOffset() == 0 ? 0L
                     : probeTotalForEmptyPage(
                             buildSalonSearchSql(cityId, districtId, category, qTokens, qCategories,
-                                    minPrice, maxPrice, sort, serviceTypes, strict, TOTAL_PROBE_PAGE),
+                                    minPrice, maxPrice, minRating, sort, serviceTypes, strict, TOTAL_PROBE_PAGE),
                             SALON_TOTAL_COUNT_IDX);
-            writeMemoizedTotal(SearchCacheNames.SALONS_TOTAL, totalKey, recovered);
-            return new PageImpl<>(List.of(), pageable, recovered);
+            return strictPage(strict, SearchCacheNames.SALONS_TOTAL, totalKey, List.of(), pageable, recovered);
         }
 
         long total = ((Number) rawRows.get(0)[SALON_TOTAL_COUNT_IDX]).longValue();
-        writeMemoizedTotal(SearchCacheNames.SALONS_TOTAL, totalKey, total);
         DiscoveryLabels labels = resolveLabelsForRows(rawRows, SALON_CITY_ID_IDX, SALON_DISTRICT_ID_IDX);
         List<SalonSearchResult> results = new ArrayList<>(rawRows.size());
         for (Object[] row : rawRows) {
             results.add(mapSalonRow(row, labels));
         }
-        return new PageImpl<>(results, pageable, total);
+        return strictPage(strict, SearchCacheNames.SALONS_TOTAL, totalKey, results, pageable, total);
     }
 
     /**
@@ -781,8 +775,8 @@ public class SearchService {
      */
     private record SalonCandidateFilters(
             UUID cityId, UUID districtId, String category, List<String> qTokens,
-            List<String> qCategories, BigDecimal minPrice, BigDecimal maxPrice, SearchSort sort,
-            List<ResolvedServiceType> serviceTypes, boolean reviewSide) {
+            List<String> qCategories, BigDecimal minPrice, BigDecimal maxPrice, BigDecimal minRating,
+            SearchSort sort, List<ResolvedServiceType> serviceTypes, boolean reviewSide) {
 
         /** The static {@code SalonRepository} path: category is a membership gate there. */
         boolean staticPath() {
@@ -838,6 +832,7 @@ public class SearchService {
             params.put("maxPrice", f.maxPrice());
         }
         appendSalonServiceTypeExists(sb, f.serviceTypes(), params);
+        appendSalonMinRating(sb, f.minRating(), params);
         appendSalonOrderBy(sb, f.sort());
         sb.append(", m.id LIMIT :").append(CANDIDATE_LIMIT_PARAM);
         params.put(CANDIDATE_LIMIT_PARAM, StrictBookableResolver.CANDIDATE_CAP + 1);
@@ -847,9 +842,9 @@ public class SearchService {
     /**
      * Structural price band of the salon candidate query: the active salon services of its active,
      * scheduled masters (no strict gate — the strict set is what this query feeds), scoped like the
-     * search band (slugs and category). The ceiling is the GREATER of the static and dynamic band
-     * formulas, so the candidate band contains the band of whichever path then runs and a price
-     * filter can never drop a salon that path would list.
+     * search band (slugs and category). The ceiling is the GREATER of the plain override and
+     * {@link SalonSearchSql#BAND_CEILING} (used by both search paths), so the candidate band contains
+     * the band of whichever path then runs and a price filter can never drop a salon that path would list.
      */
     private static void appendSalonCandidatePriceLateral(
             StringBuilder sb, boolean hasCategory, List<ResolvedServiceType> serviceTypes) {
@@ -982,8 +977,7 @@ public class SearchService {
 
     /**
      * Filter-tuple key for the {@link SearchCacheNames#SALONS_TOTAL} memo — mirrors
-     * {@link MasterTotalKey} (see its Javadoc), minus the {@code minRating} field the salon
-     * request does not carry. Being a DIFFERENT record type than {@link MasterTotalKey} is
+     * {@link MasterTotalKey} (see its Javadoc). Being a DIFFERENT record type than {@link MasterTotalKey} is
      * itself part of the discrimination contract: even an identical location filter can never
      * {@code equals()} across the two record types, so the master and salon memos cannot
      * collide even though they are read/written through the same {@link #readMemoizedTotal} /
@@ -997,6 +991,7 @@ public class SearchService {
             SearchSort sort,
             BigDecimal minPrice,
             BigDecimal maxPrice,
+            BigDecimal minRating,
             List<String> serviceTypeSlugs,
             boolean reviewSide) {
     }
@@ -1049,6 +1044,7 @@ public class SearchService {
                 request.sort(),
                 request.minPrice(),
                 request.maxPrice(),
+                request.minRating(),
                 request.normalizedServiceTypeSlugs(),
                 reviewSide);
     }
@@ -1067,6 +1063,19 @@ public class SearchService {
                     ? new RawLocationIds(cityId, districtId)
                     : NONE;
         }
+    }
+
+    /**
+     * The one exit for a page built from a strict set: a complete set memoizes its total; an incomplete one
+     * (SRCH-E08) memoizes nothing and is marked so the page cache forgets it after 1 s.
+     */
+    private <T> Page<T> strictPage(StrictBookableResolver.StrictBookableSet strict, String totalCacheName,
+                                   Object totalKey, List<T> content, Pageable pageable, long total) {
+        if (strict.incomplete()) {
+            return new IncompletePage<>(content, pageable, total);
+        }
+        writeMemoizedTotal(totalCacheName, totalKey, total);
+        return new PageImpl<>(content, pageable, total);
     }
 
     /**
@@ -1262,11 +1271,11 @@ public class SearchService {
         StringBuilder inner = new StringBuilder();
         Map<String, Object> params = new LinkedHashMap<>();
 
-        appendDataSelect(inner);
+        appendDataSelect(inner, filters);
         appendFromClause(inner);
         appendWhereClause(inner, filters, params);
         appendStrictMasterPredicate(inner, filters, strict, params);
-        appendOrderBy(inner, filters.sort());
+        appendOrderBy(inner, filters.sort(), isPriceScoped(filters) ? "sort_price" : "m.min_effective_price");
         // Inner Top-N: LIMIT/OFFSET bound here so the index-ordered scan feeds a
         // bounded ~pageSize row set into the serviceNames lateral above.
         inner.append(" LIMIT :limit OFFSET :offset");
@@ -1292,7 +1301,7 @@ public class SearchService {
         appendFromClause(sb);
         appendWhereClause(sb, filters, params);
         appendReviewSide(sb, params, filters.reviewSide(), reviewViewerSide.reviewMasterIds());
-        appendOrderBy(sb, filters.sort());
+        appendOrderBy(sb, filters.sort(), sortPriceExpr(filters));
         sb.append(" LIMIT :").append(CANDIDATE_LIMIT_PARAM);
         params.put(CANDIDATE_LIMIT_PARAM, StrictBookableResolver.CANDIDATE_CAP + 1);
         return resolveCandidates(sb.toString(), params, "masters");
@@ -1334,7 +1343,7 @@ public class SearchService {
         if (!serviceTypes.isEmpty() || hasCategory) {
             sb.append("AND EXISTS (SELECT 1 FROM master_services sbm ")
                     .append("JOIN service_definitions sbd ON sbd.id = sbm.service_def_id ")
-                    .append("WHERE sbm.master_id = m.id AND sbm.id").append(IN_STRICT_ASSIGNMENTS);
+                    .append("WHERE sbm.master_id = m.id AND (sbm.id").append(IN_STRICT_ASSIGNMENTS_IS_TRUE);
             if (!serviceTypes.isEmpty()) {
                 sb.append("AND (");
                 appendServiceTypeMatchDisjunction(sb, "sbd", serviceTypes.size());
@@ -1372,7 +1381,7 @@ public class SearchService {
         }
         sb.append(") OR EXISTS (SELECT 1 FROM master_services sqm ")
                 .append("JOIN service_definitions sqd ON sqd.id = sqm.service_def_id ")
-                .append("WHERE sqm.master_id = m.id AND sqm.id").append(IN_STRICT_ASSIGNMENTS);
+                .append("WHERE sqm.master_id = m.id AND (sqm.id").append(IN_STRICT_ASSIGNMENTS_IS_TRUE);
         appendMasterTokenConjunction(sb, "u", "sqd", qTokens.size(), qCategories);
         sb.append(")) ");
     }
@@ -1444,9 +1453,8 @@ public class SearchService {
         // permitted by the guard.
         String matchedNamesExpr = hasMatchedNames ? "mn.matched_names" : "CAST(NULL AS text[])";
         // Displayed floor: scoped lateral MIN when filtering, else the indexed
-        // denormalised column. The price WHERE/ORDER BY keep using the indexed
-        // m./t.min_effective_price column (appendOrderBy/appendWhereClause) — only
-        // this DISPLAYED projection column switches source.
+        // denormalised column. The price order follows the same value (t.sort_price,
+        // 756 D6); only the coarse max-price pre-filter still reads the column.
         String minPriceExpr = hasPriceScope ? "sn.price_min" : "t.min_effective_price";
         StringBuilder sb = new StringBuilder();
         sb.append("SELECT t.master_id, t.first_name, t.last_name, ")
@@ -1468,7 +1476,7 @@ public class SearchService {
                 .append("JOIN service_definitions sd ON sd.id = ms.service_def_id AND sd.is_active = true ")
                 .append("WHERE ms.master_id = t.master_id AND ms.is_active = true ")
                 // B523: the preview lists only strictly bookable services (SRCH-30).
-                .append("AND ms.id").append(IN_STRICT_ASSIGNMENTS);
+                .append("AND (ms.id").append(IN_STRICT_ASSIGNMENTS_IS_TRUE);
         // Ownership gate: an active assignment alone does not prove the definition
         // belongs to THIS master (service_definitions is polymorphic). Without it a
         // stale cross-owner row would print a salon's service name on an independent
@@ -1490,26 +1498,16 @@ public class SearchService {
                 // price_min mirrors the denormalised min_effective_price formula
                 // (MIN(COALESCE(override, base_price)) — base_price is the RANGE
                 // floor) so a no-filter band still equals the indexed column.
-                .append("MIN(COALESCE(ms2.price_override, sd2.base_price)) AS price_min, ")
+                .append(scopedMinPrice("ms2", "sd2")).append(" AS price_min, ")
                 // Price ceiling: MAX over the scoped active services (no LIMIT).
                 .append("MAX(COALESCE(ms2.price_override, "
                         + "CASE WHEN sd2.price_type = 'RANGE' "
-                        + "THEN sd2.price_max ELSE sd2.base_price END)) AS price_max ")
-                .append("FROM master_services ms2 ")
-                .append("JOIN service_definitions sd2 ON sd2.id = ms2.service_def_id AND sd2.is_active = true ")
-                .append("WHERE ms2.master_id = t.master_id AND ms2.is_active = true ");
-        // Search-price bug fix: scope the price aggregate to the active filter so
-        // the card shows the MATCHED service's price, not the whole catalogue.
-        // Slug takes precedence over category (mirrors matched_names). Reuses
-        // :stId{n} / :category already bound by appendWhereClause — no
-        // new params, no CAST idiom. Whole-catalogue (no filter) = no predicate.
-        if (hasServiceFilter) {
-            sb.append("AND (");
-            appendServiceTypeMatchDisjunction(sb, "sd2", serviceTypes.size());
-            sb.append(") ");
-        } else if (hasCategoryFilter) {
-            sb.append("AND sd2.category = :category ");
-        }
+                        + "THEN sd2.price_max ELSE sd2.base_price END)) AS price_max ");
+        // Search-price bug fix: scope the price aggregate to the active filter so the card shows the
+        // MATCHED service's price, not the whole catalogue. Slug takes precedence over category
+        // (mirrors matched_names). Reuses :stId{n} / :category already bound by appendWhereClause.
+        // The price ORDER BY reads the same rows (756 D6, sortPriceExpr).
+        appendScopedServiceRows(sb, "ms2", "sd2", "t.master_id", serviceTypes, hasCategoryFilter);
         sb.append(") sn ON true ");
         if (hasMatchedNames) {
             appendMatchedNamesLateral(sb, serviceTypes, qTokenCount, qCategories);
@@ -1526,13 +1524,57 @@ public class SearchService {
      * branch ends with {@code m.id} as a deterministic tiebreaker so paging is
      * stable when the primary key collides (equal ratings/prices/review counts).
      */
-    private static void appendOrderBy(StringBuilder sb, SearchSort sort) {
+    private static void appendOrderBy(StringBuilder sb, SearchSort sort, String price) {
         sb.append(switch (sort) {
-            case PRICE_ASC -> "ORDER BY m.min_effective_price ASC NULLS LAST, m.id";
-            case PRICE_DESC -> "ORDER BY m.min_effective_price DESC NULLS LAST, m.id";
-            case REVIEWS_DESC -> "ORDER BY m.review_count DESC NULLS LAST, m.id";
-            case RATING_DESC -> "ORDER BY m.avg_rating DESC NULLS LAST, m.id";
+            case PRICE_ASC -> "ORDER BY " + price + " ASC NULLS LAST, m.id";
+            case PRICE_DESC -> "ORDER BY " + price + " DESC NULLS LAST, m.id";
+            case REVIEWS_DESC -> "ORDER BY m.review_count DESC NULLS LAST, m.avg_rating DESC NULLS LAST, m.id";
+            case RATING_DESC -> "ORDER BY m.avg_rating DESC NULLS LAST, m.review_count DESC NULLS LAST, m.id";
         });
+    }
+
+    /** A service or category filter is active: the card shows the price of the searched services. */
+    private static boolean isPriceScoped(MasterSearchFilters filters) {
+        return !filters.serviceTypes().isEmpty() || filters.category() != null;
+    }
+
+    /**
+     * The lowest price on the master's card (756 D6): the stored column, or under a service / category
+     * filter the same {@code MIN} over the same rows as the card lateral.
+     */
+    private static String sortPriceExpr(MasterSearchFilters filters) {
+        if (!isPriceScoped(filters)) {
+            return "m.min_effective_price";
+        }
+        StringBuilder sb = new StringBuilder("(SELECT ").append(scopedMinPrice("msp", "sdp")).append(' ');
+        appendScopedServiceRows(sb, "msp", "sdp", "m.id", filters.serviceTypes(), filters.category() != null);
+        return sb.append(')').toString();
+    }
+
+    private static String scopedMinPrice(String assignment, String definition) {
+        return "MIN(COALESCE(" + assignment + ".price_override, " + definition + ".base_price))";
+    }
+
+    /**
+     * {@code FROM … WHERE} of a master's active services in the searched scope: the selected slugs, else
+     * the category, else all. Shared by the card's price band and the price order.
+     */
+    private static void appendScopedServiceRows(
+            StringBuilder sb, String assignment, String definition, String masterIdExpr,
+            List<ResolvedServiceType> serviceTypes, boolean hasCategory) {
+        sb.append("FROM master_services ").append(assignment)
+                .append(" JOIN service_definitions ").append(definition)
+                .append(" ON ").append(definition).append(".id = ").append(assignment).append(".service_def_id")
+                .append(" AND ").append(definition).append(".is_active = true ")
+                .append("WHERE ").append(assignment).append(".master_id = ").append(masterIdExpr)
+                .append(" AND ").append(assignment).append(".is_active = true ");
+        if (!serviceTypes.isEmpty()) {
+            sb.append("AND (");
+            appendServiceTypeMatchDisjunction(sb, definition, serviceTypes.size());
+            sb.append(") ");
+        } else if (hasCategory) {
+            sb.append("AND ").append(definition).append(".category = :category ");
+        }
     }
 
     /**
@@ -1545,10 +1587,10 @@ public class SearchService {
      */
     private static void appendOuterOrderBy(StringBuilder sb, SearchSort sort) {
         sb.append(switch (sort) {
-            case PRICE_ASC -> "ORDER BY t.min_effective_price ASC NULLS LAST, t.master_id";
-            case PRICE_DESC -> "ORDER BY t.min_effective_price DESC NULLS LAST, t.master_id";
-            case REVIEWS_DESC -> "ORDER BY t.review_count DESC NULLS LAST, t.master_id";
-            case RATING_DESC -> "ORDER BY t.avg_rating DESC NULLS LAST, t.master_id";
+            case PRICE_ASC -> "ORDER BY t.sort_price ASC NULLS LAST, t.master_id";
+            case PRICE_DESC -> "ORDER BY t.sort_price DESC NULLS LAST, t.master_id";
+            case REVIEWS_DESC -> "ORDER BY t.review_count DESC NULLS LAST, t.avg_rating DESC NULLS LAST, t.master_id";
+            case RATING_DESC -> "ORDER BY t.avg_rating DESC NULLS LAST, t.review_count DESC NULLS LAST, t.master_id";
         });
     }
 
@@ -1568,7 +1610,7 @@ public class SearchService {
      * that {@link #mapMasterRow} expects (with {@code service_names} at index 9
      * and {@code total_count} at index 10).
      */
-    private static void appendDataSelect(StringBuilder sb) {
+    private static void appendDataSelect(StringBuilder sb, MasterSearchFilters filters) {
         sb.append("SELECT m.id AS master_id, ")
                 .append("u.first_name AS first_name, u.last_name AS last_name, ")
                 .append("m.avg_rating AS avg_rating, m.review_count AS review_count, ")
@@ -1582,6 +1624,10 @@ public class SearchService {
                 // PERF-M2: pre-computed column from V58 — avoids the per-request
                 // MIN(COALESCE(ms.price_override, sd.base_price)) aggregate.
                 .append("m.min_effective_price AS min_effective_price, ")
+                // Read only by the price sorts' outer ORDER BY; other sorts skip the correlated MIN.
+                .append(filters.sort() == SearchSort.PRICE_ASC || filters.sort() == SearchSort.PRICE_DESC
+                        ? sortPriceExpr(filters) : "m.min_effective_price")
+                .append(" AS sort_price, ")
                 // priceMax is NO LONGER computed here. PERF-M1 (Phase 19.x audit):
                 // it was a SECOND correlated pass over master_services ⋈
                 // service_definitions, duplicating the serviceNames lateral's walk
@@ -2239,7 +2285,7 @@ public class SearchService {
                 .append("JOIN service_definitions sd ON sd.id = ms.service_def_id AND sd.is_active = true ")
                 .append("WHERE ms.master_id = t.master_id AND ms.is_active = true ")
                 // B523: only a strictly bookable service explains the match (SRCH-30).
-                .append("AND ms.id").append(IN_STRICT_ASSIGNMENTS);
+                .append("AND (ms.id").append(IN_STRICT_ASSIGNMENTS_IS_TRUE);
         // Same ownership gate as the serviceNames preview — a stale cross-owner
         // assignment must not "explain" the match with a salon's service name.
         appendMasterOwnedServiceGate(sb, "sd", "t.master_id");
@@ -2429,9 +2475,9 @@ public class SearchService {
      */
     private static SqlAndParams buildSalonSearchSql(
             UUID cityId, UUID districtId, String category, List<String> qTokens,
-            List<String> qCategories, BigDecimal minPrice, BigDecimal maxPrice, SearchSort sort,
-            List<ResolvedServiceType> serviceTypes, StrictBookableResolver.StrictBookableSet strict,
-            Pageable pageable) {
+            List<String> qCategories, BigDecimal minPrice, BigDecimal maxPrice, BigDecimal minRating,
+            SearchSort sort, List<ResolvedServiceType> serviceTypes,
+            StrictBookableResolver.StrictBookableSet strict, Pageable pageable) {
         StringBuilder inner = new StringBuilder();
         Map<String, Object> params = new LinkedHashMap<>();
         boolean hasCategory = category != null;
@@ -2445,6 +2491,7 @@ public class SearchService {
                 .append("s.street AS street, s.building_no AS building_no, ")
                 .append("s.location_note AS location_note, ")
                 .append("pr.pmin AS pmin, pr.pmax AS pmax, ")
+                .append("s.avg_rating AS avg_rating, s.review_count AS review_count, ")
                 .append("COUNT(*) OVER() AS total_count ")
                 .append("FROM salons s ");
         appendSalonPriceAggregateLateral(inner, hasCategory, serviceTypes);
@@ -2501,6 +2548,7 @@ public class SearchService {
         }
         appendSalonServiceTypeExists(inner, serviceTypes, params);
         appendSalonStrictExists(inner, serviceTypes, hasCategory);
+        appendSalonMinRating(inner, minRating, params);
 
         appendSalonOrderBy(inner, sort);
         inner.append(" LIMIT :limit OFFSET :offset");
@@ -2518,10 +2566,11 @@ public class SearchService {
      * and the slug-scoped {@code matched_names} ({@code mn}) — computed for only
      * the paged rows. Mirrors {@link #wrapWithServiceNamesLateral}.
      *
-     * <p>The outer SELECT restores the stable 0–12 projection layout that
+     * <p>The outer SELECT restores the stable 0–14 projection layout that
      * {@link #mapSalonRow} expects: id, name, city_id (2), district_id (3),
      * avatar_url, pmin (5), pmax (6), pnames (7), street, building_no,
-     * location_note, matched_names (11), total_count (12). The price band
+     * location_note, matched_names (11), avg_rating (12), review_count (13),
+     * total_count (14). The price band
      * (pmin/pmax) and address trio are projected straight from {@code t}; only the
      * two name-preview columns come from the outer laterals.
      */
@@ -2533,7 +2582,7 @@ public class SearchService {
         sb.append("SELECT t.id, t.name, t.city_id, t.district_id, t.avatar_url, ")
                 .append("t.pmin, t.pmax, pn.pnames, ")
                 .append("t.street, t.building_no, t.location_note, ")
-                .append("mn.matched_names, t.total_count ")
+                .append("mn.matched_names, t.avg_rating, t.review_count, t.total_count ")
                 .append("FROM (").append(innerSql).append(") t ");
         appendSalonNamePreviewLateral(sb, hasCategory);
         appendSalonMatchedNamesLateral(sb, serviceTypes, qTokenCount, qCategories);
@@ -2560,16 +2609,14 @@ public class SearchService {
             StringBuilder sb, boolean hasCategory, List<ResolvedServiceType> serviceTypes) {
         // Bookable price band (salon service-type fix): the band is the MIN–MAX of
         // the PERFORMING masters' EFFECTIVE prices, not the salon-owned base_price.
-        // Effective price = COALESCE(price_override, base_price) for the floor and
-        // COALESCE(price_override, RANGE ceiling) for the ceiling — identical to the
-        // master path (appendPriceBandExists / the master serviceNames lateral).
+        // Effective price = COALESCE(price_override, base_price) for the floor; the ceiling is the
+        // master's own range when set (SalonSearchSql.BAND_CEILING, shared with the static query).
         // Rows are gated to active master_services on active masters (mirrors
         // ServiceRepository.findBookableServicesBySalon), so an unbookable owned
         // service never drags the band and a per-master override shows through.
         sb.append("LEFT JOIN LATERAL (")
                 .append("SELECT MIN(COALESCE(ms.price_override, sd.base_price)) AS pmin, ")
-                .append("MAX(COALESCE(ms.price_override, ")
-                .append("CASE WHEN sd.price_type = 'RANGE' THEN sd.price_max ELSE sd.base_price END)) AS pmax ")
+                .append(SalonSearchSql.BAND_CEILING).append(" AS pmax ")
                 .append("FROM master_services ms ")
                 .append("JOIN service_definitions sd ON sd.id = ms.service_def_id AND sd.is_active = true ")
                 // mad.salon_id = s.id closes the rotated-master leak, matching appendSalonBookableGate.
@@ -2581,7 +2628,7 @@ public class SearchService {
                 // (SalonSearchSql), previously missing on this dynamic path.
                 .append("AND").append(MasterBookabilitySql.hasSchedule("mad")).append(' ')
                 // SRCH-31: only strictly bookable assignments price the band (mirrors the static pr).
-                .append("AND ms.id").append(IN_STRICT_ASSIGNMENTS);
+                .append("AND (ms.id").append(IN_STRICT_ASSIGNMENTS_IS_TRUE);
         // Scope the price band to the matched services: slugs and category both narrow.
         if (!serviceTypes.isEmpty()) {
             sb.append("AND (");
@@ -2700,7 +2747,7 @@ public class SearchService {
                 .append("JOIN masters mxs ON mxs.id = mss.master_id AND mxs.salon_id = ")
                 .append(salonAlias).append(".id ")
                 .append("WHERE mss.service_def_id = ").append(defAlias).append(".id ")
-                .append("AND mss.id").append(IN_STRICT_ASSIGNMENTS).append(") ");
+                .append("AND (mss.id").append(IN_STRICT_ASSIGNMENTS_IS_TRUE).append(") ");
     }
 
     /**
@@ -2716,7 +2763,7 @@ public class SearchService {
         if (!serviceTypes.isEmpty() || hasCategory) {
             sb.append("JOIN service_definitions sbd ON sbd.id = sbm.service_def_id ");
         }
-        sb.append("WHERE sbm.id").append(IN_STRICT_ASSIGNMENTS);
+        sb.append("WHERE (sbm.id").append(IN_STRICT_ASSIGNMENTS_IS_TRUE);
         if (!serviceTypes.isEmpty()) {
             sb.append("AND (");
             appendServiceTypeMatchDisjunction(sb, "sbd", serviceTypes.size());
@@ -2729,35 +2776,42 @@ public class SearchService {
         sb.append(") ");
     }
 
-    /**
-     * Allow-listed salon {@code ORDER BY} over the lateral price aliases. Price
-     * sorts use {@code pr.pmin}/{@code pr.pmax}; rating/reviews fall back to name
-     * (salons carry no per-row rating in this projection — documented divergence,
-     * mirrors {@link #withSalonSort}). {@code s.id} is the stable tiebreaker.
-     */
-    private static void appendSalonOrderBy(StringBuilder sb, SearchSort sort) {
-        sb.append(switch (sort) {
-            case PRICE_ASC -> "ORDER BY pr.pmin ASC NULLS LAST, s.name, s.id";
-            case PRICE_DESC -> "ORDER BY pr.pmax DESC NULLS LAST, s.name, s.id";
-            case RATING_DESC, REVIEWS_DESC -> "ORDER BY s.name, s.id";
-        });
+    /** 756 D4: the masters' rating rule; a salon without reviews (NULL or 0.00) passes only a value of 0. */
+    private static void appendSalonMinRating(
+            StringBuilder sb, BigDecimal minRating, Map<String, Object> params) {
+        if (minRating != null) {
+            sb.append("AND s.avg_rating >= :minRating ");
+            params.put("minRating", minRating);
+        }
     }
 
     /**
-     * Outer {@code ORDER BY} re-applied on the derived-table aliases ({@code t.*})
-     * after the post-LIMIT name laterals. A {@code LEFT JOIN LATERAL} does not
-     * preserve the inner {@code ORDER BY}, so the paging order is restated over the
-     * already-bounded ~pageSize rows (a cheap final sort, not a candidate-wide
-     * one). Mirrors {@link #appendSalonOrderBy} with {@code pr.}/{@code s.} →
-     * {@code t.} — and the price columns are projected onto {@code t} so the sort
-     * resolves without re-touching the price lateral.
+     * Allow-listed salon {@code ORDER BY} of the page and candidate queries. Same order as the static
+     * {@link SalonSearchSql#STATIC_ORDER_LIMIT_TAIL} (756 D2/D6): price sorts by the lowest price,
+     * rating and reviews by the stored values, names in Ukrainian order, {@code s.id} last.
+     */
+    private static void appendSalonOrderBy(StringBuilder sb, SearchSort sort) {
+        sb.append("ORDER BY ").append(salonOrderKeys(sort, "pr.pmin", "s"));
+    }
+
+    /**
+     * The same order re-applied on the derived-table aliases ({@code t.*}) after the post-LIMIT name
+     * laterals: a {@code LEFT JOIN LATERAL} does not preserve the inner {@code ORDER BY}.
      */
     private static void appendSalonOuterOrderBy(StringBuilder sb, SearchSort sort) {
-        sb.append(switch (sort) {
-            case PRICE_ASC -> "ORDER BY t.pmin ASC NULLS LAST, t.name, t.id";
-            case PRICE_DESC -> "ORDER BY t.pmax DESC NULLS LAST, t.name, t.id";
-            case RATING_DESC, REVIEWS_DESC -> "ORDER BY t.name, t.id";
-        });
+        sb.append("ORDER BY ").append(salonOrderKeys(sort, "t.pmin", "t"));
+    }
+
+    private static String salonOrderKeys(SearchSort sort, String minPrice, String alias) {
+        String rating = SalonSearchSql.ratedOnly(alias) + " DESC NULLS LAST, ";
+        String reviews = alias + ".review_count DESC, ";
+        String keys = switch (sort) {
+            case PRICE_ASC -> minPrice + " ASC NULLS LAST, ";
+            case PRICE_DESC -> minPrice + " DESC NULLS LAST, ";
+            case RATING_DESC -> rating + reviews;
+            case REVIEWS_DESC -> reviews + rating;
+        };
+        return keys + alias + ".name COLLATE \"uk-x-icu\", " + alias + ".id";
     }
 
     // ── parameter normalisation ───────────────────────────────────────────────
@@ -3109,7 +3163,12 @@ public class SearchService {
                 // carried the whole match; the card then falls back to serviceNames.
                 // No per-service filter reaches this path (a slug filter routes to
                 // searchSalonsWithServiceFilter), so this is the pure-`q` half.
-                toMatchedServiceNames(proj.getMatchedServiceNames())
+                toMatchedServiceNames(proj.getMatchedServiceNames()),
+                false,
+                List.of(),
+                0,
+                salonAvgRating(proj.getReviewCount(), proj.getAvgRating()),
+                proj.getReviewCount()
         );
     }
 
@@ -3117,12 +3176,12 @@ public class SearchService {
      * Maps a raw native-query row from the per-service-filtered salon path
      * ({@link #searchSalonsWithServiceFilter}) to {@link SalonSearchResult}.
      *
-     * <p>13-column projection (indices 0–12):
+     * <p>15-column projection (indices 0–14):
      * {@code [id, name, city_id, district_id, avatar_url, price_min, price_max,
      * service_names, street, building_no, location_note, matched_names,
-     * total_count]}. The internal city/district UUIDs (2, 3) drive label
+     * avg_rating, review_count, total_count]}. The internal city/district UUIDs (2, 3) drive label
      * resolution and are not placed on the public DTO (§I); {@code total_count}
-     * (12) is read by the caller, not mapped.
+     * (14) is read by the caller, not mapped.
      */
     private static SalonSearchResult mapSalonRow(Object[] row, DiscoveryLabels labels) {
         UUID salonId = (UUID) row[0];
@@ -3137,6 +3196,8 @@ public class SearchService {
         String buildingNo = (String) row[9];
         String locationNote = (String) row[10];
         List<String> matchedServiceNames = toMatchedServiceNames(row[11]);
+        int reviewCount = ((Number) row[SALON_REVIEW_COUNT_IDX]).intValue();
+        BigDecimal avgRating = salonAvgRating(reviewCount, (BigDecimal) row[SALON_AVG_RATING_IDX]);
 
         return new SalonSearchResult(
                 salonId,
@@ -3150,7 +3211,17 @@ public class SearchService {
                 street,
                 buildingNo,
                 locationNote,
-                matchedServiceNames
+                matchedServiceNames,
+                false,
+                List.of(),
+                0,
+                avgRating,
+                reviewCount
         );
+    }
+
+    /** No reviews means no rating, whether the row holds NULL or 0.00 — the same rule as masters. */
+    private static BigDecimal salonAvgRating(int reviewCount, BigDecimal stored) {
+        return BookingDetailResponse.masterAvgRatingOrNull(reviewCount, stored);
     }
 }

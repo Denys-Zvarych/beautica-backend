@@ -7,7 +7,7 @@ import com.beautica.notification.sms.OtpSmsSender;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -24,6 +24,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -50,7 +51,11 @@ class PhoneOtpAttemptPoolIT extends AbstractIntegrationTest {
     @Autowired
     private JdbcTemplate jdbc;
 
-    @MockBean
+    @Autowired
+    @Qualifier("otpAttemptJdbcTemplate")
+    private JdbcTemplate otpAttemptJdbc;
+
+    @MockitoBean
     private OtpSmsSender otpSmsSender;
 
     @Autowired
@@ -113,5 +118,17 @@ class PhoneOtpAttemptPoolIT extends AbstractIntegrationTest {
         assertThat(connections).as("hikaricp.connections{pool=otp-attempt-pool}").isNotNull();
         assertThat(maxConnections).isNotNull();
         assertThat(maxConnections.value()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("an otp-attempt-pool connection has JIT switched off by the session, like the main pool")
+    void should_reportJitOffFromTheSession_when_aConnectionIsBorrowedFromTheAttemptPool() {
+        var jit = otpAttemptJdbc.queryForMap(
+                "SELECT setting, source FROM pg_settings WHERE name = 'jit'");
+
+        assertThat(jit)
+                .as("spring.datasource.hikari.connection-init-sql reaches the second pool (Phase 768 D6)")
+                .containsEntry("setting", "off")
+                .containsEntry("source", "session");
     }
 }

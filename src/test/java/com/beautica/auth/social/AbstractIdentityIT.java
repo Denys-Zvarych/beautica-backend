@@ -2,9 +2,9 @@ package com.beautica.auth.social;
 
 import com.beautica.auth.social.support.AbstractSocialAuthIT;
 import com.beautica.support.ClientIpHeaders;
-import com.fasterxml.jackson.core.JsonProcessingException;
+import tools.jackson.core.JacksonException;
 import com.beautica.user.User;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -106,7 +106,7 @@ abstract class AbstractIdentityIT extends AbstractSocialAuthIT {
         try {
             return restTemplate.postForEntity(LINK_URL, new HttpEntity<>(objectMapper.writeValueAsString(
                     Map.of("idToken", idToken, "currentPassword", currentPassword)), headers), String.class);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException(e);
         }
     }
@@ -132,7 +132,7 @@ abstract class AbstractIdentityIT extends AbstractSocialAuthIT {
             return restTemplate.postForEntity(IDENTITIES_URL + "/" + provider + "/unlink",
                     new HttpEntity<>(objectMapper.writeValueAsString(Map.of("currentPassword", currentPassword)),
                             headers), String.class);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException(e);
         }
     }

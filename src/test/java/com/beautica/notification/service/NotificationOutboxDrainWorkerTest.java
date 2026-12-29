@@ -12,7 +12,7 @@ import com.beautica.notification.entity.OutboxEventType;
 import com.beautica.notification.entity.OutboxStatus;
 import com.beautica.notification.inapp.push.InAppPushDispatcher;
 import com.beautica.notification.repository.NotificationOutboxRepository;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.mockito.Spy;
@@ -104,7 +104,7 @@ class NotificationOutboxDrainWorkerTest {
     private NotificationOutboxDrainWorker worker;
 
     // Shared real mapper — avoids repeated construction overhead across tests that need real JSON.
-    private static final ObjectMapper REAL_MAPPER = new ObjectMapper();
+    private static final ObjectMapper REAL_MAPPER = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build();
 
     @BeforeEach
     void wireself() {

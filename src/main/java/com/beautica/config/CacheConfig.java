@@ -3,6 +3,7 @@ package com.beautica.config;
 import com.beautica.booking.service.BookingMasterService;
 import com.beautica.booking.service.RetiredBookingSlugGuard;
 import com.beautica.client.service.ClientPassportService;
+import com.beautica.common.cache.IncompletePageExpiry;
 import com.beautica.common.cache.JitteredExpiry;
 import com.beautica.common.cache.SalonBookingInfoCacheEvictor;
 import com.beautica.common.cache.UserProfileCacheEvictor;
@@ -13,10 +14,12 @@ import com.beautica.search.service.SearchSuggestionActivePlaces;
 import com.beautica.search.service.SearchSuggestionAvailability;
 import com.beautica.search.service.SearchSuggestionCatalogue;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.github.benmanes.caffeine.cache.Ticker;
 import com.github.benmanes.caffeine.cache.Weigher;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.binder.cache.CaffeineCacheMetrics;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.cache.caffeine.CaffeineCacheManager;
@@ -63,6 +66,19 @@ import java.util.concurrent.TimeUnit;
 @Configuration
 @EnableCaching(order = Ordered.HIGHEST_PRECEDENCE)
 public class CacheConfig {
+
+    /** Ticker of the four search page caches only, so a test can move their time without sleeping. */
+    private final Ticker searchPageTicker;
+
+    public CacheConfig() {
+        this.searchPageTicker = Ticker.systemTicker();
+    }
+
+    /** Production has no {@link Ticker} bean and gets the system ticker. */
+    @Autowired
+    public CacheConfig(ObjectProvider<Ticker> searchPageTicker) {
+        this.searchPageTicker = searchPageTicker.getIfAvailable(Ticker::systemTicker);
+    }
 
     /** Bounded, cross-user-shared location-only discovery pages — unchanged sizing. */
     private static final int SEARCH_BROWSE_MAX_ENTRIES = 500;
@@ -115,6 +131,7 @@ public class CacheConfig {
     private static final int ENTRY_BASE_WEIGHT = 8;
     private static final long AVAILABLE_SLOTS_MAX_WEIGHT = 80_000;
     private static final long BOOKABLE_DAYS_MAX_WEIGHT = 156_000;
+    private static final long BOOKABLE_WINDOW_MAX_WEIGHT = 160_000;
     private static final Weigher<Object, Object> LIST_SIZE_WEIGHER =
             (key, value) -> ENTRY_BASE_WEIGHT + (value instanceof Collection<?> c ? c.size() : 0);
 
@@ -516,21 +533,13 @@ public class CacheConfig {
         // INDEPENDENT_MASTER name/locality writes clear discovery wholesale and MUST clear both
         // halves — they iterate SearchCacheNames.SALONS_ALL / MASTERS_ALL for that reason.
         registerMetered(manager, meterRegistry, SearchCacheNames.MASTERS_BROWSE,
-                Caffeine.newBuilder()
-                        .maximumSize(SEARCH_BROWSE_MAX_ENTRIES)
-                        .expireAfterWrite(SEARCH_BROWSE_TTL_SECONDS, TimeUnit.SECONDS));
+                searchPages(SEARCH_BROWSE_MAX_ENTRIES, SEARCH_BROWSE_TTL_SECONDS));
         registerMetered(manager, meterRegistry, SearchCacheNames.MASTERS_QUERY,
-                Caffeine.newBuilder()
-                        .maximumSize(SEARCH_QUERY_MAX_ENTRIES)
-                        .expireAfterWrite(SEARCH_QUERY_TTL_SECONDS, TimeUnit.SECONDS));
+                searchPages(SEARCH_QUERY_MAX_ENTRIES, SEARCH_QUERY_TTL_SECONDS));
         registerMetered(manager, meterRegistry, SearchCacheNames.SALONS_BROWSE,
-                Caffeine.newBuilder()
-                        .maximumSize(SEARCH_BROWSE_MAX_ENTRIES)
-                        .expireAfterWrite(SEARCH_BROWSE_TTL_SECONDS, TimeUnit.SECONDS));
+                searchPages(SEARCH_BROWSE_MAX_ENTRIES, SEARCH_BROWSE_TTL_SECONDS));
         registerMetered(manager, meterRegistry, SearchCacheNames.SALONS_QUERY,
-                Caffeine.newBuilder()
-                        .maximumSize(SEARCH_QUERY_MAX_ENTRIES)
-                        .expireAfterWrite(SEARCH_QUERY_TTL_SECONDS, TimeUnit.SECONDS));
+                searchPages(SEARCH_QUERY_MAX_ENTRIES, SEARCH_QUERY_TTL_SECONDS));
         // Filter-scoped totalElements memo (perf follow-up, architect decision — keyset/cursor
         // pagination REJECTED as the fix; see SearchCacheNames.MASTERS_TOTAL Javadoc). Read and
         // written directly through CacheManager inside SearchService (NOT @Cacheable — it is a
@@ -852,6 +861,17 @@ public class CacheConfig {
                 Caffeine.newBuilder()
                         .maximumSize(5000)
                         .expireAfter(new JitteredExpiry(Duration.ofSeconds(60), Duration.ofSeconds(10))));
+        // Phase 766 — the same verdict for a period of days, keyed [masterId, from, to]; evicted by the
+        // same by-master sweeps. Separate so dated verdicts cannot push out the normal ones. Bounded by
+        // WEIGHT (8 + services per entry): about 11 000 entries of a normal menu, an estimated 13 MB at most,
+        // whereas an entry count would let masters with 100 services take over 100 MB of the heap. It bounds
+        // memory, not work: one national period can fill 2 000 entries, and a lost entry only costs a
+        // recomputation.
+        registerMetered(manager, meterRegistry, BookingMasterService.BOOKABLE_ASSIGNMENTS_WINDOW_CACHE,
+                Caffeine.newBuilder()
+                        .maximumWeight(BOOKABLE_WINDOW_MAX_WEIGHT)
+                        .weigher(LIST_SIZE_WEIGHER)
+                        .expireAfter(new JitteredExpiry(Duration.ofSeconds(60), Duration.ofSeconds(10))));
         // Phase 13.6 (perf follow-up) — approved+active PlatformCategory ordering backing
         // ServiceCatalogService#buildCategoryOrderAndNames. Mirrors service-categories's config: this
         // is admin-approval-gated reference data, identical across every request, previously
@@ -882,6 +902,17 @@ public class CacheConfig {
         assertCustomRegistration(manager, UserProfileCacheEvictor.VERIFIED_PHONE_CACHE);
         assertCustomRegistration(manager, RetiredBookingSlugGuard.KNOWN_RETIRED_CACHE);
         return manager;
+    }
+
+    /**
+     * Builder of one search page cache: {@code ttlSeconds} for a complete page, 1 s for an incomplete one
+     * ({@link IncompletePageExpiry}, SRCH-E08).
+     */
+    private Caffeine<Object, Object> searchPages(int maximumSize, long ttlSeconds) {
+        return Caffeine.newBuilder()
+                .maximumSize(maximumSize)
+                .ticker(searchPageTicker)
+                .expireAfter(new IncompletePageExpiry(Duration.ofSeconds(ttlSeconds)));
     }
 
     /**

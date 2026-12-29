@@ -19,16 +19,16 @@ import com.beautica.support.ScheduleTestFixtures;
 import com.beautica.support.ScheduleTestFixtures.Actor;
 import com.beautica.support.ScheduleTestFixtures.SeededMaster;
 import com.beautica.support.SlotResponses;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.github.benmanes.caffeine.cache.LoadingCache;
 import io.github.bucket4j.Bucket;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -932,7 +932,7 @@ class MasterExtraHoursIT extends AbstractIntegrationTest {
             addWindows(m.masterId(), m.user(), iv(18, 0, 20, 0));
             Map<String, Object> body = objectMapper.convertValue(new WeeklyScheduleRequest(FUTURE_DATE, null,
                     List.of(new WeeklyScheduleDayRequest(FUTURE_DATE.getDayOfWeek().getValue(),
-                            List.of(iv(9, 0, 18, 0))))), new com.fasterxml.jackson.core.type.TypeReference<>() {});
+                            List.of(iv(9, 0, 18, 0))))), new tools.jackson.core.type.TypeReference<>() {});
             body.put("replaceExtraHours", true);
 
             ResponseEntity<String> response = exchange(HttpMethod.POST, "/" + m.masterId() + "/weekly-schedules",
@@ -1103,7 +1103,7 @@ class MasterExtraHoursIT extends AbstractIntegrationTest {
             addWindows(m.masterId(), m.user(), iv(18, 0, 20, 0));
             Map<String, Object> body = objectMapper.convertValue(new WeeklyScheduleRequest(FUTURE_DATE, null,
                     List.of(new WeeklyScheduleDayRequest(FUTURE_DATE.getDayOfWeek().getValue(),
-                            List.of(iv(9, 0, 17, 0))))), new com.fasterxml.jackson.core.type.TypeReference<>() {});
+                            List.of(iv(9, 0, 17, 0))))), new tools.jackson.core.type.TypeReference<>() {});
             body.put("replaceExtraHours", true);
 
             ResponseEntity<String> response = exchange(HttpMethod.PUT,

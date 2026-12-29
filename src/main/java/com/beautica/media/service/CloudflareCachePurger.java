@@ -4,9 +4,9 @@ import com.beautica.common.observability.ExternalCallFailure;
 import com.beautica.config.CloudflareCdnProperties;
 import com.beautica.notification.mail.BrevoRestClients;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.ObjectReader;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.ObjectReader;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.ObservationRegistry;
@@ -65,8 +65,8 @@ public class CloudflareCachePurger {
 
     /** Cloudflare's purge answer is a few hundred bytes; anything past this cap is not read (audit-fix cycle 1). */
     static final int MAX_RESPONSE_BYTES = 4096;
-    private static final ObjectReader RESPONSE_READER = new ObjectMapper()
-            .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).readerFor(PurgeResponse.class);
+    private static final ObjectReader RESPONSE_READER = JsonMapper.builderWithJackson2Defaults()
+            .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build().readerFor(PurgeResponse.class);
     private static final String PURGE_PATH = "/zones/{zoneId}/purge_cache";
     private static final String SERVICE = "cdn-purge";
     private static final String OP_PURGE = "purge";

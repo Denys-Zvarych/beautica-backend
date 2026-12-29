@@ -1,23 +1,18 @@
 import org.gradle.testing.jacoco.tasks.JacocoCoverageVerification
 
-// Build-classpath only (never shipped): the Boot 3.4.5 Gradle plugin brings jackson 2.18.3,
-// commons-compress 1.25.0, httpclient5 5.4.3 and httpcore5 5.3.4. Delete with the Boot upgrade.
+// Build-classpath only (never shipped): the Boot 4.2.1 Gradle plugin brings commons-compress 1.27.1, which the
+// phase 700 Dependabot alerts cover. Drop the constraint once the plugin brings 1.28.0 or newer.
 buildscript {
     dependencies {
         constraints {
-            classpath("com.fasterxml.jackson.core:jackson-core:2.18.11")
-            classpath("com.fasterxml.jackson.core:jackson-databind:2.18.11")
             classpath("org.apache.commons:commons-compress:1.28.0")
-            classpath("org.apache.httpcomponents.client5:httpclient5:5.6.5")
-            classpath("org.apache.httpcomponents.core5:httpcore5:5.4.4")
-            classpath("org.apache.httpcomponents.core5:httpcore5-h2:5.4.4")
         }
     }
 }
 
 plugins {
     java
-    id("org.springframework.boot") version "3.4.5"
+    id("org.springframework.boot") version "4.2.1"
     id("io.spring.dependency-management") version "1.1.7"
     jacoco
 }
@@ -40,63 +35,28 @@ repositories {
     mavenCentral()
 }
 
-// Override Boot 3.4.5's managed Flyway 10.20.1 (supports PostgreSQL <= 17; we pin PG 18 everywhere,
-// so every boot logged "PostgreSQL 18.x is newer than this version of Flyway"). 11.20.3 is the
-// newest 11.x on Maven Central; Boot dependency management is kept.
-extra["flyway.version"] = "11.20.3"
-
-// CVE patch overrides on the Boot 3.4.5 line (managed: Tomcat 10.1.40, Jackson 2.18.3, pgjdbc 42.7.5).
-// Delete all three with the Boot upgrade, once its BOM manages versions at least this new.
-// Tomcat: multipart DoS (CVE-2025-48988, CVE-2025-61795) and chunked smuggling (CVE-2026-24880).
-extra["tomcat.version"] = "10.1.62"
-// Jackson: quadratic number check on long numeric strings (CVE-2026-89407).
-extra["jackson-bom.version"] = "2.18.11"
-// pgjdbc: CVE-2026-42198.
-extra["postgresql.version"] = "42.7.15"
-
-// Runtime patch overrides for the open Dependabot alerts of these libraries (phase 701, alert numbers in
-// docs/backend-phases/dependabot-roadmap.md). DependencyCveRegressionTest pins Netty, Thymeleaf (core and spring6),
-// Logback, Log4j API and commons-lang3.
-// Delete each one with the Boot upgrade, once its BOM manages a version at least this new.
-// Netty (from the AWS SDK and Firebase; managed 4.1.119). Stays on 4.1, Boot 4 brings 4.2.
-extra["netty.version"] = "4.1.142.Final"
-// Thymeleaf email and web templates (managed 3.1.3).
+// Version overrides on the Boot 4.2.1 line. Never lower a version; delete each one once Boot manages a version
+// at least this new. In Boot 4 `jackson-bom.version` means Jackson 3, so Jackson 2 is `jackson-2-bom.version`.
+// Jackson 2 (managed 2.21.9): 2.21.10 covers the newest alerts (phase 701/705).
+extra["jackson-2-bom.version"] = "2.21.10"
+// Thymeleaf email and web templates (managed 3.1.7): 3.1.8 covers the phase 701 alerts.
+// DependencyCveRegressionTest pins it.
 extra["thymeleaf.version"] = "3.1.8.RELEASE"
-// Logback (managed 1.5.18).
-extra["logback.version"] = "1.5.38"
-// Log4j API, only used through log4j-to-slf4j (managed 2.24.3).
-extra["log4j2.version"] = "2.25.6"
-// commons-lang3 (managed 3.17.0).
-extra["commons-lang3.version"] = "3.18.0"
-
-// Test-only and unused entries of the Boot 3.4.5 version list (nothing here reaches the bootJar).
-// Delete with the Boot upgrade. Artemis is not used at all; the override only fixes the BOM import.
-extra["assertj.version"] = "3.27.7"
-extra["httpclient5.version"] = "5.6.5"
-extra["httpcore5.version"] = "5.4.4"
-extra["artemis.version"] = "2.40.0"
-
-// Override Spring Boot 3.4.5's managed Testcontainers 1.20.6 with 1.21.4.
-// The override began because docker-java 3.3.6 (TC 1.19.8) negotiated Docker API version 1.32,
-// which Docker Engine 25+ rejects (minimum supported is 1.40). TC 1.21.4 resolves
-// docker-java-api and docker-java-transport 3.4.2.
-dependencyManagement {
-    imports {
-        mavenBom("org.testcontainers:testcontainers-bom:1.21.4")
-    }
-}
 
 dependencies {
     // Web
-    implementation("org.springframework.boot:spring-boot-starter-web")
+    implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-validation")
+    // RestClient.Builder (Boot 4 split it out of the web starter).
+    implementation("org.springframework.boot:spring-boot-starter-restclient")
+    implementation("org.springframework.boot:spring-boot-starter-cache")
 
     // Data
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     runtimeOnly("org.postgresql:postgresql")
 
     // Flyway
-    implementation("org.flywaydb:flyway-core")
+    implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.flywaydb:flyway-database-postgresql")
 
     // Security
@@ -121,22 +81,32 @@ dependencies {
     // 2.x BOM versions are wire-compatible with the R2 S3-compatible API.
     implementation(platform("software.amazon.awssdk:bom:2.44.4"))
     implementation("software.amazon.awssdk:s3")
-    // Explicit at compile-time so S3Config can configure Apache HC5 timeouts
+    // Explicit at compile-time so S3Config can configure Apache HttpClient 4.5 timeouts
     // (default httpClientBuilder leaves socketTimeout=0 / infinite — Phase 7.2 perf LOW).
     implementation("software.amazon.awssdk:apache-client")
 
     // Firebase Admin SDK (push notifications)
-    implementation("com.google.firebase:firebase-admin:9.3.0")
+    implementation("com.google.firebase:firebase-admin:9.12.0") {
+        // Both come with the unused Cloud Storage client. jackson-dataformat-xml makes Spring MVC accept and answer
+        // XML on every endpoint; woodstox replaces the JDK's XML parser for the whole JVM, the AWS SDK's S3
+        // parsing included (DependencyCveRegressionTest, phase 706).
+        exclude(group = "com.fasterxml.jackson.dataformat", module = "jackson-dataformat-xml")
+        exclude(group = "com.fasterxml.woodstox", module = "woodstox-core")
+    }
+    constraints {
+        // firebase-admin brings Guava 33.6.0, which Dependabot alert 145 still covers (phase 706).
+        implementation("com.google.guava:guava:33.8.0-jre")
+    }
 
     // API docs
-    implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.8")
+    implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.3.1")
 
     // Observability
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     // Phase 371: Sentry error reporting (EU region). No Sentry Gradle plugin: source-context upload would
     // need an auth token in Railway's build, and JVM stack traces are unobfuscated.
-    implementation("io.sentry:sentry-spring-boot-starter-jakarta:8.60.0")
-    implementation("io.sentry:sentry-logback:8.60.0")
+    implementation("io.sentry:sentry-spring-boot-4-starter:8.69.1")
+    implementation("io.sentry:sentry-logback:8.69.1")
 
     // Dev tooling — local-only automatic restart on recompile.
     // 'developmentOnly' is excluded from the repackaged bootJar by the Spring Boot
@@ -151,14 +121,13 @@ dependencies {
 
     // Testing
     testImplementation("org.springframework.boot:spring-boot-starter-test")
+    testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
+    testImplementation("org.springframework.boot:spring-boot-starter-data-jpa-test")
+    testImplementation("org.springframework.boot:spring-boot-starter-security-test")
+    testImplementation("org.springframework.boot:spring-boot-resttestclient")
     testImplementation("org.springframework.boot:spring-boot-testcontainers")
-    testImplementation("org.springframework.security:spring-security-test")
-    testImplementation("org.testcontainers:junit-jupiter")
-    testImplementation("org.testcontainers:postgresql")
-    constraints {
-        // Testcontainers brings commons-compress 1.24.0.
-        testImplementation("org.apache.commons:commons-compress:1.28.0")
-    }
+    testImplementation("org.testcontainers:testcontainers-junit-jupiter")
+    testImplementation("org.testcontainers:testcontainers-postgresql")
     testImplementation("org.junit.platform:junit-platform-launcher")
     // Apache HttpClient 5 — required for TestRestTemplate to support PATCH
     // (JDK HttpURLConnection rejects PATCH; HttpComponentsClientHttpRequestFactory does not)

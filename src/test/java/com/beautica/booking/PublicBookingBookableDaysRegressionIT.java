@@ -7,14 +7,13 @@ import com.beautica.config.TestSecurityConfig;
 import com.beautica.notification.sms.SmsService;
 import com.beautica.support.BookableMasterSeeder;
 import com.beautica.support.ClientIpHeaders;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -33,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static com.beautica.booking.PublicBookingPageFixtures.randomIp;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -71,7 +71,7 @@ class PublicBookingBookableDaysRegressionIT extends AbstractIntegrationTest {
     @Autowired private ObjectMapper objectMapper;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private GuestTokenProvider guestTokenProvider;
-    @MockBean private SmsService smsService;
+    @MockitoBean private SmsService smsService;
 
     private PublicBookingPageFixtures pages;
     private LocalDate today;

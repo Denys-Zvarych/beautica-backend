@@ -45,7 +45,7 @@ public class S3Config {
     private static final Region R2_REGION = Region.of("auto");
 
     /**
-     * Apache HC5 timeouts and pool size for the sync S3 client.
+     * Apache HttpClient 4.5 timeouts and pool size for the sync S3 client.
      *
      * <p>Closes Phase 7.2 perf LOW: AWS SDK v2's default {@code httpClientBuilder} leaves
      * {@code socketTimeout=0} (infinite). A hung R2 TCP socket would pin a request thread
@@ -56,7 +56,7 @@ public class S3Config {
      * future bump (e.g. for Phase 7.5 portfolio batch uploads) lands in one place.
      */
     /**
-     * {@code socketTimeout} is Apache HC5's SO_TIMEOUT: an INACTIVITY timeout applied to each
+     * {@code socketTimeout} is Apache HttpClient 4.5's SO_TIMEOUT: an INACTIVITY timeout applied to each
      * blocking socket read (time with no bytes received), NOT a total-call deadline. A 5 MB upload
      * (see {@code spring.servlet.multipart.max-file-size}) on a slow mobile link therefore cannot be
      * cut off while bytes keep flowing; only a stalled R2 socket trips it. No
@@ -165,7 +165,7 @@ public class S3Config {
                 .requestChecksumCalculation(RequestChecksumCalculation.WHEN_REQUIRED)
                 .responseChecksumValidation(ResponseChecksumValidation.WHEN_REQUIRED)
                 .credentialsProvider(StaticCredentialsProvider.create(credentials))
-                // Explicit Apache HC5 tuning — defaults leave socketTimeout=0 (infinite),
+                // Explicit Apache HttpClient 4.5 tuning — defaults leave socketTimeout=0 (infinite),
                 // which would pin Tomcat worker threads on a hung R2 socket. See Phase 7.2
                 // perf audit; this closes the tracked LOW.
                 .httpClientBuilder(r2HttpClientBuilder(connectionTimeout, socketTimeout));

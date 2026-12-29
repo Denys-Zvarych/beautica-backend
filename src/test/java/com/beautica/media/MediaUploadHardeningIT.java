@@ -9,9 +9,9 @@ import com.beautica.config.TestSecurityConfig;
 import com.beautica.media.validation.ImageRejection;
 import com.beautica.media.service.R2StorageService;
 import com.beautica.service.ServiceTestFixtures;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -21,8 +21,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpEntity;
@@ -32,6 +31,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 
@@ -65,7 +65,7 @@ class MediaUploadHardeningIT extends AbstractMediaIntegrationTest {
     @Autowired private TestRestTemplate restTemplate;
     @Autowired private ObjectMapper objectMapper;
     @Autowired private PasswordEncoder passwordEncoder;
-    @MockBean private R2StorageService r2;
+    @MockitoBean private R2StorageService r2;
 
     @Override protected TestRestTemplate restTemplate() { return restTemplate; }
     @Override protected ObjectMapper objectMapper() { return objectMapper; }
@@ -381,7 +381,7 @@ class MediaUploadHardeningIT extends AbstractMediaIntegrationTest {
             assertThat(body.path("success").asBoolean()).isFalse();
             assertThat(body.path("data").path("code").asText()).isEqualTo(ImageDimensionsTooLargeException.ERROR_CODE);
             // requestId is a random UUID that can legitimately contain "4096"/"4097"; strip it before the check
-            ObjectNode withoutRequestId = body.deepCopy();
+            ObjectNode withoutRequestId = (ObjectNode) body.deepCopy();
             withoutRequestId.remove("requestId");
             assertThat(withoutRequestId.toString()).as("no dimensions echoed").doesNotContain("4097").doesNotContain("4096");
         }
@@ -396,8 +396,8 @@ class MediaUploadHardeningIT extends AbstractMediaIntegrationTest {
         ResponseEntity<String> gif = post("avatar", u8("GIF89a\u0001\u0000\u0001\u0000\u0000\u0000\u0000;"), "a.jpg", "image/jpeg");
 
         assertThat(trailing.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-        com.fasterxml.jackson.databind.node.ObjectNode a = (com.fasterxml.jackson.databind.node.ObjectNode) objectMapper.readTree(trailing.getBody());
-        com.fasterxml.jackson.databind.node.ObjectNode b = (com.fasterxml.jackson.databind.node.ObjectNode) objectMapper.readTree(gif.getBody());
+        tools.jackson.databind.node.ObjectNode a = (tools.jackson.databind.node.ObjectNode) objectMapper.readTree(trailing.getBody());
+        tools.jackson.databind.node.ObjectNode b = (tools.jackson.databind.node.ObjectNode) objectMapper.readTree(gif.getBody());
         assertThat(a.without("requestId").toString()).isEqualTo(b.without("requestId").toString());
         assertThat(objectMapper.readTree(trailing.getBody()).path("data").path("code").isMissingNode()).isTrue();
         assertThat(trailing.getBody()).doesNotContain(ImageRejection.UNSUPPORTED_MESSAGE.substring(0, 20));
@@ -500,6 +500,6 @@ class MediaUploadHardeningIT extends AbstractMediaIntegrationTest {
     void should_return413_when_partExceedsFiveMegabytes() {
         ResponseEntity<String> resp = post("avatar", ImageFixtures.jpegOfSize(FIVE_MB + 1), "big.jpg", "image/jpeg");
 
-        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+        assertThat(resp.getStatusCode().value()).isEqualTo(413);
     }
 }

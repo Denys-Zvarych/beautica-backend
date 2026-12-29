@@ -3,13 +3,15 @@ package com.beautica.booking;
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.auth.phoneotp.GuestTokenProvider;
 import com.beautica.booking.GuestPartialCancelSupport.Visit;
+import com.beautica.booking.entity.Booking;
+import com.beautica.notification.ClientReceiptEmailExpectedCopy;
 import com.beautica.notification.service.BookingVisit;
 import com.beautica.notification.service.EmailNotificationService;
 import com.beautica.notification.service.NotificationOutboxDrainWorker;
 import com.beautica.notification.service.NotificationOutboxService;
 import com.beautica.notification.sms.SmsService;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,11 +20,11 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.thymeleaf.spring6.SpringTemplateEngine;
 
 import java.time.Clock;
@@ -75,7 +77,7 @@ class GuestPartialCancelNotificationIT extends AbstractIntegrationTest {
     @Value("${app.invite.from-email:noreply@beautica.app}")
     private String fromAddress;
 
-    @MockBean private SmsService smsService;
+    @MockitoBean private SmsService smsService;
 
     private GuestPartialCancelSupport guest;
     private JavaMailSender mailSender;
@@ -96,6 +98,10 @@ class GuestPartialCancelNotificationIT extends AbstractIntegrationTest {
             real.sendClientCancelledEmail(inv.getArgument(0), inv.<BookingVisit>getArgument(1));
             return null;
         }).when(emailNotificationService).sendClientCancelledEmail(anyString(), any(BookingVisit.class));
+        doAnswer(inv -> {
+            real.sendClientCancelledEmail(inv.getArgument(0), inv.<Booking>getArgument(1));
+            return null;
+        }).when(emailNotificationService).sendClientCancelledEmail(anyString(), any(Booking.class));
     }
 
     @Test
@@ -156,9 +162,31 @@ class GuestPartialCancelNotificationIT extends AbstractIntegrationTest {
         drainWorker.drain();
         String second = singleCancelEmailBody();
 
+        assertThat(jdbcTemplate.queryForList("SELECT client_comment FROM bookings WHERE appointment_id = ?",
+                String.class, visit.appointmentId())).containsOnly(GuestPartialCancelSupport.CREATION_NOTE);
+        assertThat(List.of(first, second)).as("phase 770 D6: the e-mail never holds the booking note")
+                .allSatisfy(body -> assertThat(body)
+                        .doesNotContain(GuestPartialCancelSupport.CREATION_NOTE,
+                                ClientReceiptEmailExpectedCopy.REMOVED_BOOKING_NOTE_LABEL));
         assertThat(first).contains(NAMES.get(1)).doesNotContain(NAMES.get(0)).doesNotContain(NAMES.get(2));
         assertThat(second).contains(NAMES.get(0), NAMES.get(2)).doesNotContain(NAMES.get(1));
         assertThat(second.indexOf(NAMES.get(0))).as("visit order").isLessThan(second.indexOf(NAMES.get(2)));
+    }
+
+    @Test
+    @DisplayName("phase 770 D6: a single booking without an Appointment keeps its note out of the provider e-mail")
+    void should_omitBookingNoteInEmail_when_bookingWithoutAppointmentCancelled() throws Exception {
+        String slug = guest.masterSlug("single");
+        Visit single = guest.bookSingle(slug, guest.services(slug, NAMES).get(0), DAYS_AHEAD);
+        assertThat(jdbcTemplate.queryForObject("SELECT client_comment FROM bookings WHERE id = ?", String.class,
+                single.line(0))).isEqualTo(GuestPartialCancelSupport.CREATION_NOTE);
+
+        assertThat(guest.post(single.token()).getStatusCode()).isEqualTo(HttpStatus.OK);
+        drainWorker.drain();
+
+        assertThat(singleCancelEmailBody()).contains(NAMES.get(0))
+                .doesNotContain(GuestPartialCancelSupport.CREATION_NOTE,
+                                ClientReceiptEmailExpectedCopy.REMOVED_BOOKING_NOTE_LABEL);
     }
 
     @Test

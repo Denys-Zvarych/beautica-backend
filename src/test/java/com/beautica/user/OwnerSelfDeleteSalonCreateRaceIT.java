@@ -6,12 +6,11 @@ import com.beautica.auth.Role;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.salon.service.SalonService;
 import com.beautica.support.LockWaiters;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.SpyBean;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -29,6 +28,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
@@ -54,7 +54,7 @@ class OwnerSelfDeleteSalonCreateRaceIT extends AbstractIntegrationTest {
     @Autowired private JwtTokenProvider jwtTokenProvider;
     @Autowired private ObjectMapper objectMapper;
 
-    @SpyBean private SalonService salonService;
+    @MockitoSpyBean private SalonService salonService;
 
     @Test
     @DisplayName("delete locks first → create waits, then 404 (owner gone); no salon exists, none ownerless+active")
@@ -181,7 +181,7 @@ class OwnerSelfDeleteSalonCreateRaceIT extends AbstractIntegrationTest {
                     "name", "Race Salon", "cityId", testCityId(), "street", "Shevchenka St", "buildingNo", "7"));
             return restTemplate.exchange("/api/v1/salons", HttpMethod.POST,
                     new HttpEntity<>(body, headers(token)), String.class);
-        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+        } catch (tools.jackson.core.JacksonException e) {
             throw new IllegalStateException(e);
         }
     }

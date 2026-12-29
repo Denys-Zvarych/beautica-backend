@@ -18,11 +18,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
@@ -68,12 +68,12 @@ import static org.mockito.Mockito.when;
  * within the same thread as the test assertion.
  */
 @SpringBootTest(
-        // The REAL prefix evictor, never a @MockBean: it owns the cache-key-shape predicate whose
+        // The REAL prefix evictor, never a @MockitoBean: it owns the cache-key-shape predicate whose
         // silent mismatch made five evictions no-ops, so these tests must execute it.
         // com.beautica.config.ClockConfig (Phase 29.2 fallout): getMasterCalendar now needs a
         // Clock bean to resolve BookingResponse.awaitingClosure's "now" — none of this class's
         // tests assert on that flag, so the real systemUTC() clock ClockConfig provides is fine.
-        // Audit-fix cycle 2: the REAL UserProfileCacheEvictor, never a @MockBean. It owns the
+        // Audit-fix cycle 2: the REAL UserProfileCacheEvictor, never a @MockitoBean. It owns the
         // `user-profile` cache name and the afterCommit registration for the CROSS-AGGREGATE
         // eviction (a `masters` write invalidating a `users` cache) — mocking it would make every
         // assertion in the user-profile section below vacuous, which is exactly the coverage
@@ -113,30 +113,30 @@ class OwnerMasterCacheTest {
         }
     }
 
-    @MockBean MasterRepository masterRepository;
-    @MockBean UserRepository userRepository;
-    @MockBean SalonRepository salonRepository;
-    @MockBean WorkingHoursRepository workingHoursRepository;
-    @MockBean ScheduleExceptionRepository scheduleExceptionRepository;
-    @MockBean BookingRepository bookingRepository;
-    @MockBean LocationQueryService locationQueryService;
+    @MockitoBean MasterRepository masterRepository;
+    @MockitoBean UserRepository userRepository;
+    @MockitoBean SalonRepository salonRepository;
+    @MockitoBean WorkingHoursRepository workingHoursRepository;
+    @MockitoBean ScheduleExceptionRepository scheduleExceptionRepository;
+    @MockitoBean BookingRepository bookingRepository;
+    @MockitoBean LocationQueryService locationQueryService;
     // MasterService ctor dependency (saved-settlement label parts). A mock is right here: these
     // tests observe the master caches, not the resolver's own cache, and its default
     // Optional.empty() answer simply yields null label parts.
-    @MockBean com.beautica.location.SettlementDisplayNameResolver settlementDisplayNameResolver;
+    @MockitoBean com.beautica.location.SettlementDisplayNameResolver settlementDisplayNameResolver;
     // Phase 13.1: MasterService now constructor-depends on BookingSlugService.
-    @MockBean com.beautica.booking.service.BookingSlugService bookingSlugService;
+    @MockitoBean com.beautica.booking.service.BookingSlugService bookingSlugService;
     // Phase 21.3: MasterService now constructor-depends on AuthorizationService (rotateMasterToSalon).
-    @MockBean AuthorizationService authorizationService;
+    @MockitoBean AuthorizationService authorizationService;
     // Phase 21.x (62ec609): MasterService now constructor-depends on SlotCalculationService
     // (bookable-master gating) and SalonCatalogCacheEvictor (salon-catalogue cache eviction).
-    @MockBean com.beautica.booking.service.SlotCalculationService slotCalculationService;
-    @MockBean com.beautica.service.service.SalonCatalogCacheEvictor salonCatalogCacheEvictor;
-    @MockBean com.beautica.common.cache.MasterProfileCacheEvictor masterProfileCacheEvictor;
+    @MockitoBean com.beautica.booking.service.SlotCalculationService slotCalculationService;
+    @MockitoBean com.beautica.service.service.SalonCatalogCacheEvictor salonCatalogCacheEvictor;
+    @MockitoBean com.beautica.common.cache.MasterProfileCacheEvictor masterProfileCacheEvictor;
     // MasterService ctor dependency: public-roster gate's :bookableToday (getMastersByPage).
-    @MockBean com.beautica.master.service.ScheduleDateMath scheduleDateMath;
+    @MockitoBean com.beautica.master.service.ScheduleDateMath scheduleDateMath;
     // MasterService ctor dependency: the public roster's strict verdict (SAL-09).
-    @MockBean com.beautica.search.service.StrictBookableResolver strictBookableResolver;
+    @MockitoBean com.beautica.search.service.StrictBookableResolver strictBookableResolver;
 
     @Autowired MasterService masterService;
     @Autowired CacheManager cacheManager;
@@ -498,7 +498,7 @@ class OwnerMasterCacheTest {
     @DisplayName("salon-deletion deactivateMasters on the owner-master row sweeps the master's availability caches after commit")
     void should_evictMasterAvailabilityCachesAfterCommit_when_ownerMasterDeactivationCommits() {
         // Arrange — deactivateMasters delegates the available-slots sweep to
-        // SlotCalculationService#evictMasterAvailabilityCaches (by master, §F-2), a @MockBean here,
+        // SlotCalculationService#evictMasterAvailabilityCaches (by master, §F-2), a @MockitoBean here,
         // so the wiring is asserted on the delegate; the sweep itself is SlotCalculationService's own
         // test subject. (The removed deactivateOwnerMaster swept the cache inline instead.)
         Master ownerMaster = stubOwnerMasterForSalonDeletion();

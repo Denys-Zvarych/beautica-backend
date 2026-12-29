@@ -740,7 +740,7 @@ class BookingDetailResponseTest {
 
         assertThat(detail.guestPhone()).isNull();
         assertThat(detail.clientPhone()).isNull();
-        String json = new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules()
+        String json = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build()
                 .writeValueAsString(detail);
         assertThat(json).doesNotContain(GUEST_PHONE.substring(4));
     }
@@ -755,7 +755,7 @@ class BookingDetailResponseTest {
 
         assertThat(detail.guestPhone()).isNull();
         assertThat(detail.clientPhone()).isNull();
-        String json = new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules()
+        String json = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build()
                 .writeValueAsString(detail);
         assertThat(json).doesNotContain(ACCOUNT_PHONE.substring(4));
     }

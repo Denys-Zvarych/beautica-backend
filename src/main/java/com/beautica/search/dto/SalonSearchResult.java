@@ -108,7 +108,11 @@ public record SalonSearchResult(
          */
         List<SearchCardPhoto> photos,
         /** How many portfolio photos the salon has in total; 0 inside the search cache. */
-        int photoCount
+        int photoCount,
+        /** Stored average rating; {@code null} when the salon has no reviews (as on the public profile). */
+        BigDecimal avgRating,
+        /** Stored number of reviews; 0 when none. */
+        int reviewCount
 ) {
 
     /** Additive-field constructor: the caller-agnostic shape, {@code isFavorite = false}. */
@@ -117,7 +121,7 @@ public record SalonSearchResult(
             BigDecimal priceMin, BigDecimal priceMax, List<String> serviceNames, String street,
             String buildingNo, String locationNote, List<String> matchedServiceNames) {
         this(salonId, name, cityLabel, districtLabel, avatarUrl, priceMin, priceMax, serviceNames,
-                street, buildingNo, locationNote, matchedServiceNames, false, List.of(), 0);
+                street, buildingNo, locationNote, matchedServiceNames, false, List.of(), 0, null, 0);
     }
 
     /**
@@ -134,7 +138,7 @@ public record SalonSearchResult(
         return new SalonSearchResult(
                 salonId, name, cityLabel, districtLabel, avatarUrl,
                 priceMin, priceMax, serviceNames, null, null, null, matchedServiceNames,
-                isFavorite, photos, photoCount
+                isFavorite, photos, photoCount, avgRating, reviewCount
         );
     }
 
@@ -143,7 +147,7 @@ public record SalonSearchResult(
         return new SalonSearchResult(
                 salonId, name, cityLabel, districtLabel, avatarUrl, priceMin, priceMax,
                 serviceNames, street, buildingNo, locationNote, matchedServiceNames, isFavorite,
-                photos, photoCount
+                photos, photoCount, avgRating, reviewCount
         );
     }
 
@@ -152,7 +156,7 @@ public record SalonSearchResult(
         return new SalonSearchResult(
                 salonId, name, cityLabel, districtLabel, avatarUrl, priceMin, priceMax,
                 serviceNames, street, buildingNo, locationNote, matchedServiceNames, isFavorite,
-                photos, photoCount
+                photos, photoCount, avgRating, reviewCount
         );
     }
 }

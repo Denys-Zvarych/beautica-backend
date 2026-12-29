@@ -3,11 +3,10 @@ package com.beautica.booking;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.notification.service.NotificationOutboxService;
 import com.beautica.notification.sms.SmsService;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
@@ -20,6 +19,7 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -106,10 +106,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 class StaffBookingReadPathIT extends AbstractStaffBookingIT {
 
     /** Mocked at the interface, exactly as {@link StaffBookingEndpointIT} does — see its comment. */
-    @MockBean
+    @MockitoBean
     private SmsService smsService;
 
-    @MockBean
+    @MockitoBean
     private NotificationOutboxService notificationOutboxService;
 
     private static final String BOOKINGS_URL = "/api/v1/bookings";

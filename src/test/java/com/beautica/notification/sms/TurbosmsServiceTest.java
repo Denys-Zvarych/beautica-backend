@@ -392,4 +392,16 @@ class TurbosmsServiceTest {
         }
         return sb.toString();
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "<html>Bad Gateway</html>", "{\"response_status\":", "{\"response_status\":{},\"new\":1}"})
+    @DisplayName("phase 710: an error status with an unexpected body is a definite failure")
+    void should_throwDefiniteFailure_when_errorBodyIsUnexpected(String body) {
+        wireMock.stubFor(post(urlEqualTo(PATH)).willReturn(aResponse().withStatus(502).withBody(body)));
+
+        assertThatThrownBy(() -> service.send(PHONE, OTP_TEXT))
+                .isInstanceOf(SmsDeliveryException.class)
+                .isNotInstanceOf(SmsDeliveryAmbiguousException.class);
+    }
 }

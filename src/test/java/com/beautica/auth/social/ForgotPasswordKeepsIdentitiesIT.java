@@ -2,7 +2,7 @@ package com.beautica.auth.social;
 
 import com.beautica.notification.inapp.push.SecurityNoticeExpectedCopy;
 import com.beautica.notification.service.ContactChangeKind;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;

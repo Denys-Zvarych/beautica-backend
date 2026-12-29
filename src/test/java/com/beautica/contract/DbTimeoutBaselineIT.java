@@ -22,16 +22,18 @@ import com.beautica.service.dto.BulkServiceItemRequest;
 import com.beautica.service.entity.PriceType;
 import com.beautica.support.BookableMasterSeeder;
 import com.beautica.support.HeldDbLock;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
@@ -94,6 +96,14 @@ class DbTimeoutBaselineIT extends AbstractIntegrationTest {
         assertThat(body.path("message").asText()).isEqualTo(message);
     }
 
+    private static void assertOneTimeoutErrorLine(CapturedOutput output, String place) {
+        assertThat(output.getOut().lines()
+                .filter(line -> line.contains("service=postgres") && line.contains("reason=statement_timeout")))
+                .singleElement().asString()
+                .contains("ERROR", place)
+                .doesNotContain("SELECT");
+    }
+
     private static void assertWaited(long startedNanos, Duration floor) {
         assertThat(Duration.ofNanos(System.nanoTime() - startedNanos))
                 .as("answered only after waiting on the held lock").isGreaterThanOrEqualTo(floor);
@@ -137,6 +147,46 @@ class DbTimeoutBaselineIT extends AbstractIntegrationTest {
         assertErrorBody(response, HttpStatus.SERVICE_UNAVAILABLE, ServiceUnavailableMessages.GENERIC);
         assertThat(jdbcTemplate.queryForObject("SELECT first_name FROM users WHERE id = ?", String.class, userId))
                 .as("nothing written").isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/v1/search/masters", "/api/v1/search/salons"})
+    @DisplayName("GlobalExceptionHandler: search past statement_timeout is 503 then 200 after the release")
+    void should_return503GeneralText_when_searchExceedsStatementTimeout(String url, CapturedOutput output)
+            throws Exception {
+        long started;
+        ResponseEntity<String> response;
+        try (HeldDbLock ignored = HeldDbLock.masterServicesTable(dataSource)) {
+            started = System.nanoTime();
+            response = restTemplate.getForEntity(url, String.class);
+        }
+
+        assertWaited(started, STATEMENT_TIMEOUT_FLOOR);
+        assertErrorBody(response, HttpStatus.SERVICE_UNAVAILABLE, ServiceUnavailableMessages.GENERIC);
+        ResponseEntity<String> retried = restTemplate.getForEntity(url, String.class);
+        assertThat(retried.getStatusCode()).as("body=%s", retried.getBody()).isEqualTo(HttpStatus.OK);
+        assertOneTimeoutErrorLine(output, "at StrictBookableResolver.candidateIds(");
+    }
+
+    @Test
+    @DisplayName("GlobalExceptionHandler: dashboard revenue past statement_timeout is 503, then 200 after the release")
+    void should_return503GeneralText_when_dashboardExceedsStatementTimeout(CapturedOutput output) throws Exception {
+        String email = "b769-dash-" + UUID.randomUUID() + "@beautica.test";
+        fixtures().createIndependentMaster(email);
+        String token = fixtures().tokenFor(email);
+
+        long started;
+        ResponseEntity<String> response;
+        try (HeldDbLock ignored = HeldDbLock.bookingsTable(dataSource)) {
+            started = System.nanoTime();
+            response = send(HttpMethod.GET, "/api/v1/dashboard/revenue", token, null);
+        }
+
+        assertWaited(started, STATEMENT_TIMEOUT_FLOOR);
+        assertErrorBody(response, HttpStatus.SERVICE_UNAVAILABLE, ServiceUnavailableMessages.GENERIC);
+        ResponseEntity<String> retried = send(HttpMethod.GET, "/api/v1/dashboard/revenue", token, null);
+        assertThat(retried.getStatusCode()).as("body=%s", retried.getBody()).isEqualTo(HttpStatus.OK);
+        assertOneTimeoutErrorLine(output, "at DashboardService.executeQuery(");
     }
 
     @Test
@@ -219,7 +269,7 @@ class DbTimeoutBaselineIT extends AbstractIntegrationTest {
             result = anonymisationService.anonymiseDue(Instant.now());
         }
 
-        assertRunStoppedCleanly(bookingId, result, output, "PessimisticLockingFailureException");
+        assertRunStoppedCleanly(bookingId, result, output, "CannotAcquireLockException");
     }
 
     @Test

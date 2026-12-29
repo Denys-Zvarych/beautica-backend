@@ -15,14 +15,13 @@ import com.beautica.common.exception.ForbiddenException;
 import com.beautica.common.exception.NotFoundException;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.salon.service.SalonService;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.SpyBean;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
@@ -32,6 +31,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.OffsetDateTime;
 import java.util.UUID;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -79,7 +79,7 @@ class AdminRemovalHardDeleteIT extends AbstractIntegrationTest {
      * The only way to observe the RAW invite token for case 5's re-invite — see
      * {@code SalonStaffReinviteAfterDeletionIT}'s identical rationale.
      */
-    @SpyBean
+    @MockitoSpyBean
     private InvitePersistenceService invitePersistenceService;
 
     /**
@@ -87,7 +87,7 @@ class AdminRemovalHardDeleteIT extends AbstractIntegrationTest {
      * never reaches the disposal seam at all — {@code verify(..., never())} on the real bean,
      * delegating to real behaviour for every call this class does not assert on.
      */
-    @SpyBean
+    @MockitoSpyBean
     private TokensValidAfterCache tokensValidAfterCache;
 
     private SalonItFixtures fx;

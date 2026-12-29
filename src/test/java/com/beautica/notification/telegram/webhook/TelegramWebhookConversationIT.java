@@ -6,8 +6,8 @@ import com.beautica.notification.telegram.link.LinkStatus;
 import com.beautica.notification.telegram.link.TelegramLinkService;
 import com.beautica.notification.telegram.link.TelegramLinkTestSupport;
 import com.beautica.support.MutableTestClock;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -351,7 +351,7 @@ class TelegramWebhookConversationIT extends AbstractIntegrationTest {
             assertThat(atCap.getBytes(StandardCharsets.UTF_8)).hasSize(TelegramWebhookController.MAX_BODY_BYTES);
 
             reply(webhook.post(atCap), GUEST_CHAT, TelegramBotReplies.HELP);
-            assertThat(webhook.post(overCap).getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+            assertThat(webhook.post(overCap).getStatusCode().value()).isEqualTo(413);
         }
 
         @ParameterizedTest(name = "body {0}")

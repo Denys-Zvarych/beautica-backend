@@ -5,8 +5,8 @@ import ch.qos.logback.classic.LoggerContext;
 import ch.qos.logback.classic.PatternLayout;
 import ch.qos.logback.classic.joran.JoranConfigurator;
 import ch.qos.logback.classic.spi.LoggingEvent;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -70,7 +70,7 @@ class ProdJsonLogPatternTest {
 
         assertThat(line).endsWith(System.lineSeparator());
         assertThat(line.strip()).doesNotContain("\n").doesNotContain("\r");
-        JsonNode json = new ObjectMapper().readTree(line);
+        JsonNode json = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build().readTree(line);
         assertThat(json.path("msg").asText()).isEqualTo(hostile);
         assertThat(json.path("level").asText()).isEqualTo("WARN");
         assertThat(json.path("requestId").asText()).isEqualTo("req-12345678");
@@ -84,7 +84,7 @@ class ProdJsonLogPatternTest {
     void should_keepPlainMessage_when_nothingToEscape() throws Exception {
         String line = render("Booking created for salon 42");
 
-        assertThat(new ObjectMapper().readTree(line).path("msg").asText()).isEqualTo("Booking created for salon 42");
+        assertThat(tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build().readTree(line).path("msg").asText()).isEqualTo("Booking created for salon 42");
     }
 
     @Test
@@ -97,7 +97,7 @@ class ProdJsonLogPatternTest {
 
         assertThat(line.strip()).doesNotContain("\n").doesNotContain("\r");
         assertThat(line.split(System.lineSeparator(), -1)).hasSize(2);
-        JsonNode json = new ObjectMapper().readTree(line);
+        JsonNode json = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build().readTree(line);
         assertThat(json.size()).isEqualTo(6);
         assertThat(json.path("msg").asText()).isEqualTo("Unhandled exception");
         String exception = json.path("exception").asText();

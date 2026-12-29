@@ -6,8 +6,8 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.beautica.AbstractIntegrationTest;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -18,7 +18,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import org.springdoc.webmvc.api.OpenApiWebMvcResource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -363,11 +363,11 @@ class RegisterTermsConsentIT extends AbstractIntegrationTest {
         void should_notExposeConsent_when_anyResponseSchemaRead() throws Exception {
             JsonNode schemas = schemas();
             List<String> leaks = new ArrayList<>();
-            schemas.fields().forEachRemaining(entry -> {
+            schemas.properties().iterator().forEachRemaining(entry -> {
                 if (entry.getKey().endsWith("Request")) {
                     return;
                 }
-                entry.getValue().path("properties").fieldNames().forEachRemaining(name -> {
+                entry.getValue().path("properties").propertyNames().iterator().forEachRemaining(name -> {
                     if (CONSENT_KEYS.contains(name)) {
                         leaks.add(entry.getKey() + "." + name);
                     }
@@ -496,12 +496,12 @@ class RegisterTermsConsentIT extends AbstractIntegrationTest {
     }
 
     private static void collectFieldNames(JsonNode node, Set<String> names) {
-        node.fields().forEachRemaining(entry -> {
+        node.properties().iterator().forEachRemaining(entry -> {
             names.add(entry.getKey());
             collectFieldNames(entry.getValue(), names);
         });
-        node.elements().forEachRemaining(child -> {
-            if (child.isContainerNode() && !node.isObject()) {
+        node.values().iterator().forEachRemaining(child -> {
+            if (child.isContainer() && !node.isObject()) {
                 collectFieldNames(child, names);
             }
         });

@@ -10,7 +10,7 @@ import com.beautica.config.TestSecurityConfig;
 import com.beautica.notification.service.NotificationOutboxDrainWorker;
 import com.beautica.notification.sms.SmsService;
 import com.beautica.support.ClientIpHeaders;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import org.junit.jupiter.api.AfterEach;
@@ -49,7 +49,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Every other full-context suite touching these paths — {@code StaffBookingEndpointIT},
  * {@code GuestBookingConcurrencyIT}, {@code GuestReminderSweepPersistenceIT},
  * {@code GuestCancelConcurrencyIT}, {@code GuestBookingLifecycleContractIT},
- * {@code PhoneOtpIntegrationTest} — declares {@code @MockBean SmsService}. A {@code @MockBean}
+ * {@code PhoneOtpIntegrationTest} — declares {@code @MockitoBean SmsService}. A {@code @MockitoBean}
  * <b>replaces the bean {@code SmsConfig} registered</b>, so in those contexts the gate is not merely
  * untested, it is absent: the same Mockito stub is injected whether the flag is {@code true},
  * {@code false} or unset, and every one of those suites would stay green if
@@ -59,7 +59,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>Hence: <b>no subclass of this class may mock {@link SmsService}.</b> The real conditional
  * wiring resolves, {@code app.sms.turbosms.base-url} points at a WireMock server, and every claim
  * about delivery is an assertion on recorded HTTP — {@code verify(0, ...)} / {@code verify(1, ...)}.
- * The only {@code @MockBean}s in scope are the two mail beans {@link AbstractIntegrationTest}
+ * The only {@code @MockitoBean}s in scope are the two mail beans {@link AbstractIntegrationTest}
  * declares, which are genuinely external.
  *
  * <h2>Every consumer of the gate, not only the walk-in one</h2>

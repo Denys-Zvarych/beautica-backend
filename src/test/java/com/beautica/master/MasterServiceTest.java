@@ -1959,7 +1959,7 @@ class MasterServiceTest {
         when(masterRepository.findBookableIdsBySalonId(salonId, today)).thenReturn(List.of(masterId));
         when(strictBookableResolver.resolve(List.of(masterId), "salon-roster"))
                 .thenReturn(new com.beautica.search.service.StrictBookableResolver.StrictBookableSet(
-                        java.util.Set.of(masterId), java.util.Set.of(UUID.randomUUID())));
+                        java.util.Set.of(masterId), java.util.Set.of(UUID.randomUUID()), false));
         when(masterRepository.findBySalonIdAndIdInAndIsActiveTrueWithUser(
                 salonId, List.of(masterId), expectedNormalized))
                 .thenReturn(masterPage);

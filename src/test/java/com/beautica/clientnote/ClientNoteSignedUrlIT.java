@@ -5,7 +5,7 @@ import com.beautica.config.PrivateR2Properties;
 import com.beautica.config.PrivateS3Config;
 import com.beautica.media.service.PrivateBlobStorage;
 import com.beautica.support.InMemoryPrivateBlobStorage;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.TestConfiguration;

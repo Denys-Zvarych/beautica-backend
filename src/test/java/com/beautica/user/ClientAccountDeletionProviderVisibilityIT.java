@@ -2,14 +2,27 @@ package com.beautica.user;
 
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.booking.BookingTestFixtures;
+import com.beautica.booking.entity.Booking;
 import com.beautica.common.TimeZones;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.beautica.notification.ClientReceiptEmailExpectedCopy;
+import com.beautica.review.dto.ReviewResponse;
+import com.beautica.notification.service.EmailNotificationService;
+import com.beautica.notification.service.NotificationOutboxDrainWorker;
+import jakarta.mail.Session;
+import jakarta.mail.internet.MimeMessage;
+import org.mockito.ArgumentCaptor;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.thymeleaf.spring6.SpringTemplateEngine;
+import java.util.Properties;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -24,7 +37,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import static com.beautica.support.MimeMessageBodies.htmlBodyOf;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * Phase 338 QA follow-up — gaps the phase's own {@code ClientAccountDeletionFutureBookingsIT} /
@@ -64,6 +84,12 @@ class ClientAccountDeletionProviderVisibilityIT extends AbstractIntegrationTest 
 
     @Autowired
     private PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private SpringTemplateEngine templateEngine;
+
+    @Autowired
+    private NotificationOutboxDrainWorker drainWorker;
 
     private BookingTestFixtures fixtures;
     private ClientSelfDeleteTestFixtures csd;
@@ -423,5 +449,79 @@ class ClientAccountDeletionProviderVisibilityIT extends AbstractIntegrationTest 
 
     private String emailOf(UUID userId) {
         return jdbcTemplate.queryForObject("SELECT email FROM users WHERE id = ?", String.class, userId);
+    }
+
+    // ── Phase 770: the booking note stays in the master's journal ───────────
+
+    @ParameterizedTest(name = "with an Appointment: {0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("account deletion keeps the booking note without the name; the cancel e-mail does not hold it")
+    void should_keepNoteWithoutName_when_clientDeletesAccount(boolean withAppointment) throws Exception {
+        String note = "ZQ-NOTE-770 алергія";
+        String masterEmail = "pvi-note-master-" + System.nanoTime() + "@beautica.test";
+        UUID masterId = fixtures.createIndependentMaster(masterEmail);
+        UUID masterServiceId = fixtures.createIndependentMasterService(masterId);
+        fixtures.addWorkingHoursForEveryDay(masterId);
+        String masterToken = fixtures.tokenFor(masterEmail);
+        String clientEmail = "pvi-note-client-" + System.nanoTime() + "@beautica.test";
+        fixtures.createUser(clientEmail, "CLIENT", null);
+        String clientToken = fixtures.tokenFor(clientEmail);
+        HttpHeaders headers = fixtures.bearerHeaders(clientToken);
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        String startsAt = ZonedDateTime.now(TimeZones.KYIV).plusDays(5).withHour(10).withMinute(0)
+                .withSecond(0).withNano(0).toOffsetDateTime().toString();
+        Map<String, Object> body = new java.util.HashMap<>(Map.of(
+                "masterId", masterId.toString(), "startsAt", startsAt, "clientComment", note));
+        if (withAppointment) {
+            body.put("masterServiceIds", List.of(masterServiceId.toString()));
+        } else {
+            body.put("masterServiceId", masterServiceId.toString());
+        }
+        ResponseEntity<String> created = restTemplate.exchange(
+                withAppointment ? "/api/v1/appointments" : "/api/v1/bookings", HttpMethod.POST,
+                new HttpEntity<>(objectMapper.writeValueAsString(body), headers), String.class);
+        assertThat(created.getStatusCode()).as(created.getBody()).isEqualTo(HttpStatus.CREATED);
+        UUID bookingId = jdbcTemplate.queryForObject(
+                "SELECT id FROM bookings WHERE master_id = ?", UUID.class, masterId);
+        assertThat(detailData(bookingId, masterToken).path("clientComment").asText()).isEqualTo(note);
+        JavaMailSender mailSender = realCancelEmailOverMockSender();
+
+        ResponseEntity<Void> deleted = restTemplate.exchange("/api/v1/users/me", HttpMethod.DELETE,
+                new HttpEntity<>(fixtures.bearerHeaders(clientToken)), Void.class);
+        drainWorker.drain();
+
+        assertThat(deleted.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+        JsonNode after = detailData(bookingId, masterToken);
+        assertThat(after.path("clientComment").asText()).isEqualTo(note);
+        assertThat(after.path("clientFirstName").asText()).isEqualTo(ReviewResponse.DETACHED_CLIENT_LABEL);
+        ArgumentCaptor<MimeMessage> mail = ArgumentCaptor.forClass(MimeMessage.class);
+        verify(mailSender).send(mail.capture());
+        assertThat(mail.getValue().getSubject()).isEqualTo(ClientReceiptEmailExpectedCopy.MASTER_CANCEL_SUBJECT);
+        String cancellationNote = jdbcTemplate.queryForObject(
+                "SELECT client_cancellation_note FROM bookings WHERE id = ?", String.class, bookingId);
+        assertThat(cancellationNote).isNotBlank();
+        assertThat(htmlBodyOf(mail.getValue()))
+                .contains(ClientReceiptEmailExpectedCopy.MASTER_CANCEL_NOTE_LABEL, cancellationNote)
+                .doesNotContain("ZQ-NOTE-770", ClientReceiptEmailExpectedCopy.REMOVED_BOOKING_NOTE_LABEL);
+    }
+
+    private JavaMailSender realCancelEmailOverMockSender() {
+        JavaMailSender mailSender = mock(JavaMailSender.class);
+        Session session = Session.getInstance(new Properties());
+        when(mailSender.createMimeMessage()).thenAnswer(inv -> new MimeMessage(session));
+        EmailNotificationService real =
+                new EmailNotificationService(mailSender, templateEngine, "noreply@beautica.app");
+        doAnswer(inv -> {
+            real.sendClientCancelledEmail(inv.getArgument(0), inv.<Booking>getArgument(1));
+            return null;
+        }).when(emailNotificationService).sendClientCancelledEmail(anyString(), any(Booking.class));
+        return mailSender;
+    }
+
+    private JsonNode detailData(UUID bookingId, String token) throws Exception {
+        ResponseEntity<String> resp = restTemplate.exchange("/api/v1/bookings/" + bookingId, HttpMethod.GET,
+                new HttpEntity<>(fixtures.bearerHeaders(token)), String.class);
+        assertThat(resp.getStatusCode()).as(resp.getBody()).isEqualTo(HttpStatus.OK);
+        return objectMapper.readTree(resp.getBody()).path("data");
     }
 }

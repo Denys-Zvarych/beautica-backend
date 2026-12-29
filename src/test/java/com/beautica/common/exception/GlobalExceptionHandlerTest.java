@@ -19,7 +19,7 @@ import com.beautica.service.entity.MasterServiceAssignment;
 import com.beautica.service.entity.PriceType;
 import com.beautica.service.entity.ServiceDefinition;
 import com.beautica.user.User;
-import com.fasterxml.jackson.databind.exc.InvalidFormatException;
+import tools.jackson.databind.exc.InvalidFormatException;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Path;
@@ -41,6 +41,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.mock.http.MockHttpInputMessage;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -111,6 +112,7 @@ class GlobalExceptionHandlerTest {
         // Arrange — build an InvalidFormatException whose path contains an index-based
         // Reference (getFieldName() == null), simulating an error at e.g. roles[0].
         InvalidFormatException ife = new InvalidFormatException(
+                (tools.jackson.core.JsonParser) null,
                 "Cannot deserialise value",
                 "INVALID_ENUM_VALUE",
                 SelfRegistrationRoleStub.class
@@ -120,7 +122,7 @@ class GlobalExceptionHandlerTest {
 
         @SuppressWarnings("deprecation")
         HttpMessageNotReadableException ex = new HttpMessageNotReadableException(
-                "JSON parse error", ife
+                "JSON parse error", ife, new MockHttpInputMessage(new byte[0])
         );
 
         // Act
@@ -558,6 +560,17 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getBody().message())
                 .as("422 user-facing copy must be surfaced verbatim")
                 .isEqualTo("Скасування недоступне — менше ніж 2 год до запису");
+    }
+
+    @Test
+    @DisplayName("Should return 422 and SURFACE the message when UNPROCESSABLE_CONTENT BusinessException (B709 D22)")
+    void should_return422_with_message_when_unprocessableContentBusinessException() {
+        var ex = new BusinessException(HttpStatus.UNPROCESSABLE_CONTENT, "Скасування недоступне");
+
+        ResponseEntity<ApiResponse<Void>> response = handler.handleBusiness(ex);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(422);
+        assertThat(response.getBody().message()).isEqualTo("Скасування недоступне");
     }
 
     @ParameterizedTest(name = "503 echoes allow-listed message: {0}")
@@ -1355,7 +1368,7 @@ class GlobalExceptionHandlerTest {
                 handler.handleRescheduleLimitReached(ex);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(response.getBody()))
+        assertThat(tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build().writeValueAsString(response.getBody()))
                 .as("wire body; data.code is the mobile contract, message is the cap's own copy")
                 .isEqualTo("{\"success\":false,\"data\":{\"code\":\"RESCHEDULE_LIMIT_REACHED\"},"
                         + "\"message\":\"Reschedule limit reached for this booking\"}");
@@ -1372,7 +1385,7 @@ class GlobalExceptionHandlerTest {
                 handler.handleExtraModeMismatch(ex);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-        assertThat(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(response.getBody()))
+        assertThat(tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build().writeValueAsString(response.getBody()))
                 .as("wire body; data.code is the mobile contract, the message is the generic 400 copy")
                 .isEqualTo("{\"success\":false,\"data\":{\"code\":\"EXTRA_MODE_MISMATCH\"},"
                         + "\"message\":\"Invalid request\"}");
@@ -1399,7 +1412,7 @@ class GlobalExceptionHandlerTest {
                 handler.handleScheduleValidation(ex);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-        assertThat(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(response.getBody()))
+        assertThat(tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build().writeValueAsString(response.getBody()))
                 .isEqualTo("{\"success\":false,\"data\":{\"code\":\"" + code.name() + "\"},"
                         + "\"message\":\"Invalid request\"}");
     }
@@ -1491,12 +1504,158 @@ class GlobalExceptionHandlerTest {
         ResponseEntity<ApiResponse<Void>> response = handler.handleQueryTimeout(ex);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-        assertThat(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(response.getBody()))
+        assertThat(tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build().writeValueAsString(response.getBody()))
                 .as("same wire shape as every other 503 (ApiResponse.error), generic text, nothing from the cause")
                 .isEqualTo("{\"success\":false,\"data\":null,\"message\":\"Service temporarily unavailable\"}");
         assertThat(listAppender.list)
                 .extracting(ILoggingEvent::getFormattedMessage)
                 .noneMatch(m -> m.contains("SELECT") || m.contains("57014") || m.contains("salons"));
+    }
+
+    private static final String TIMEOUT_LINE =
+            "External call failed service=postgres op=query http=- reason=statement_timeout to=- detail=";
+
+    @Test
+    @DisplayName("repeated query timeouts are ERROR lines that open one capped Sentry issue, without SQL")
+    void should_openOneCappedSentryIssue_when_queryTimeoutsRepeat() {
+        String sql = "SELECT s.* FROM salons s";
+        var cause = new java.sql.SQLException("canceling statement due to statement timeout", "57014");
+        var spring = new org.springframework.dao.QueryTimeoutException("could not execute [" + sql + "]", cause);
+        var hibernate = new org.hibernate.QueryTimeoutException("could not execute [" + sql + "]", cause, sql);
+        listAppender.list.clear();
+
+        try (var sentry = com.beautica.common.observability.SentryEventCapture.attach(
+                (Logger) LoggerFactory.getLogger(GlobalExceptionHandler.class))) {
+            for (int i = 0; i < 5; i++) {
+                handler.handleQueryTimeout(spring);
+                handler.handleQueryTimeout(hibernate);
+            }
+
+            assertThat(listAppender.list).hasSize(10).allMatch(event -> event.getLevel() == Level.ERROR);
+            assertThat(sentry.forwarded()).hasSize(5).allSatisfy(event -> {
+                assertThat(event.getFingerprints()).containsExactly("external-call", "postgres", "statement_timeout");
+                assertThat(event.getThrowable()).isNull();
+                assertThat(event.getExceptions()).isNullOrEmpty();
+                assertThat(event.getMessage().getFormatted()).doesNotContain("SELECT", "salons", "57014");
+                assertThat(event.getMessage().getParams()).noneMatch(p -> p.contains("SELECT"));
+            });
+        }
+    }
+
+    static List<RuntimeException> untranslatedQueryTimeouts() {
+        String sql = "SELECT s.* FROM salons s";
+        var cause = new java.sql.SQLException("canceling statement due to statement timeout", "57014");
+        String message = "could not execute [" + cause.getMessage() + " 57014] [" + sql + "]";
+        return List.of(new org.hibernate.QueryTimeoutException(message, cause, sql));
+    }
+
+    @ParameterizedTest
+    @MethodSource("untranslatedQueryTimeouts")
+    @DisplayName("an untranslated query timeout is the same 503, with one ERROR naming class and line, never the SQL")
+    void should_return503WithGenericBody_when_untranslatedQueryTimeout(RuntimeException ex) throws Exception {
+        listAppender.list.clear();
+
+        ResponseEntity<ApiResponse<Void>> response = handler.handleQueryTimeout(ex);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build().writeValueAsString(response.getBody()))
+                .isEqualTo("{\"success\":false,\"data\":null,\"message\":\"" + ServiceUnavailableMessages.GENERIC + "\"}");
+        assertThat(listAppender.list).singleElement().satisfies(event -> {
+            assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+            assertThat(event.getFormattedMessage())
+                    .matches(java.util.regex.Pattern.quote(TIMEOUT_LINE)
+                            + "QueryTimeoutException at GlobalExceptionHandlerTest\\.untranslatedQueryTimeouts\\(\\d+\\)")
+                    .doesNotContain("SELECT", "57014", "salons");
+            assertThat(event.getThrowableProxy()).isNull();
+        });
+    }
+
+    @Test
+    @DisplayName("a bare PersistenceException caused by a query timeout is 503; any other cause stays 500")
+    void should_return503Only_when_persistenceExceptionIsCausedByQueryTimeout() {
+        var sqlCause = new java.sql.SQLException("canceling statement due to statement timeout", "57014");
+        var timeout = new jakarta.persistence.PersistenceException("wrapped",
+                new org.hibernate.QueryTimeoutException("timeout", sqlCause, "SELECT 1"));
+        var other = new jakarta.persistence.PersistenceException("wrapped", sqlCause);
+
+        listAppender.list.clear();
+        assertThat(handler.handlePersistence(timeout).getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(listAppender.list).singleElement().extracting(ILoggingEvent::getFormattedMessage).asString()
+                .startsWith(TIMEOUT_LINE + "QueryTimeoutException at ");
+        assertThat(handler.handlePersistence(other).getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+
+    static List<RuntimeException> dispatchedQueryTimeouts() {
+        var sqlCause = new java.sql.SQLException("canceling statement due to statement timeout", "57014");
+        var hibernate = new org.hibernate.QueryTimeoutException("timeout", sqlCause, "SELECT 1");
+        return List.of(
+                new org.springframework.dao.QueryTimeoutException("timeout"),
+                hibernate,
+                new jakarta.persistence.QueryTimeoutException("timeout", hibernate),
+                new jakarta.persistence.PersistenceException("wrapped", hibernate));
+    }
+
+    @ParameterizedTest
+    @MethodSource("dispatchedQueryTimeouts")
+    @DisplayName("the @ExceptionHandler annotations send every query timeout form to the 503 answer")
+    void should_dispatchTo503_when_anyQueryTimeoutForm(RuntimeException ex) throws Exception {
+        ResponseEntity<?> response = dispatch(ex);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(((ApiResponse<?>) response.getBody()).message()).isEqualTo(ServiceUnavailableMessages.GENERIC);
+    }
+
+    @Test
+    @DisplayName("a PersistenceException that is no timeout is dispatched to a 500 with an ERROR log and its trace")
+    void should_dispatchTo500WithErrorLog_when_persistenceExceptionIsNotATimeout() throws Exception {
+        var ex = new jakarta.persistence.PersistenceException("wrapped",
+                new java.sql.SQLException("syntax error", "42601"));
+        listAppender.list.clear();
+
+        ResponseEntity<?> response = dispatch(ex);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+        assertThat(listAppender.list).singleElement().satisfies(event -> {
+            assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+            assertThat(event.getThrowableProxy()).isNotNull();
+        });
+    }
+
+    /** Picks the handler method as Spring MVC does, from the annotations, then calls it. */
+    private ResponseEntity<?> dispatch(RuntimeException ex) throws Exception {
+        var method = new org.springframework.web.method.annotation.ExceptionHandlerMethodResolver(
+                GlobalExceptionHandler.class).resolveMethodByThrowable(ex);
+        assertThat(method).isNotNull();
+        return (ResponseEntity<?>) method.invoke(handler, ex);
+    }
+
+    @Test
+    @DisplayName("the timeout line skips generated frames and its place survives redaction")
+    void should_logFirstSourceFrame_when_generatedProxyFrameComesFirst() {
+        var ex = new jakarta.persistence.QueryTimeoutException("timeout");
+        ex.setStackTrace(new StackTraceElement[] {
+                new StackTraceElement("com.beautica.booking.entity.Booking$HibernateProxy", "getStatus", null, -1),
+                new StackTraceElement("com.beautica.search.service.SearchService", "searchSalonsWithServiceFilter",
+                        "SearchService.java", 658)});
+        listAppender.list.clear();
+
+        handler.handleQueryTimeout(ex);
+
+        assertThat(listAppender.list).extracting(ILoggingEvent::getFormattedMessage).containsExactly(
+                TIMEOUT_LINE + "QueryTimeoutException at SearchService.searchSalonsWithServiceFilter(658)");
+    }
+
+    @Test
+    @DisplayName("the timeout line says «unknown» without an application frame")
+    void should_logUnknownLocation_when_noApplicationFrame() {
+        var ex = new jakarta.persistence.QueryTimeoutException("timeout");
+        ex.setStackTrace(new StackTraceElement[0]);
+        listAppender.list.clear();
+
+        handler.handleQueryTimeout(ex);
+
+        assertThat(listAppender.list).extracting(ILoggingEvent::getFormattedMessage)
+                .containsExactly(TIMEOUT_LINE + "QueryTimeoutException at unknown");
     }
 
     @Test
@@ -1659,6 +1818,7 @@ class GlobalExceptionHandlerTest {
         // The exception should NOT be logged at ERROR; DEBUG is sufficient.
         var ex = new org.springframework.web.servlet.resource.NoResourceFoundException(
                 org.springframework.http.HttpMethod.GET,
+                "/swagger-ui/index.html",
                 "/swagger-ui/index.html");
 
         listAppender.list.clear();
@@ -2020,8 +2180,7 @@ class GlobalExceptionHandlerTest {
     @Test
     @DisplayName("B682: rejections for different reasons give byte-identical bodies")
     void should_returnIdenticalBody_when_reasonsDiffer() throws Exception {
-        var mapper = new com.fasterxml.jackson.databind.ObjectMapper()
-                .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule());
+        var mapper = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build();
         var bodies = java.util.stream.Stream.of(
                         com.beautica.auth.social.SocialTokenInvalidException.Reason.EXPIRED,
                         com.beautica.auth.social.SocialTokenInvalidException.Reason.SIGNATURE,
@@ -2031,7 +2190,7 @@ class GlobalExceptionHandlerTest {
                 .map(r -> {
                     try {
                         return r.getStatusCode().value() + mapper.writeValueAsString(r.getBody());
-                    } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+                    } catch (tools.jackson.core.JacksonException e) {
                         throw new IllegalStateException(e);
                     }
                 })

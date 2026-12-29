@@ -247,7 +247,7 @@ class SearchTotalMemoIntegrationTest extends AbstractIntegrationTest {
 
     private SalonSearchRequest salonRequest(String cityName) {
         return new SalonSearchRequest(new LocationFilter(majorCityIdByName(cityName), null), null, null,
-                null, null, null, null, null, null);
+                null, null, null, null, null, null, null);
     }
 
     /**

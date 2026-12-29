@@ -39,7 +39,10 @@ spring:
       # (that config is @Profile("!test"), so Flyway borrows the Testcontainers-backed main pool)
       # — which is safe because migrations that need longer already SET LOCAL statement_timeout
       # inside their own transaction, overriding this session default; V173 does the same.
-      connection-init-sql: SET statement_timeout = '5s'
+      # jit = off (Phase 768): JIT compiled search queries for far longer than they ran (custom plan of the
+      # static salon page: 766 of 829 ms compiling 293 functions, 35 ms of work). It is decided after the
+      # plan is chosen, so no plan and no result changes.
+      connection-init-sql: SET statement_timeout = '5s'; SET jit = off
       # pgjdbc driver properties: socketTimeout (seconds) bounds a read on a half-open socket after a DB restart
       # (above the 30 s longest transaction budget / 5 s statement_timeout); tcpKeepAlive detects dead peers.
       data-source-properties:
@@ -61,10 +64,23 @@ spring:
         order_updates: true
         query:
           in_clause_parameter_padding: true
+          native:
+            # Hibernate 7 would return java.time types from native queries; the call sites expect java.sql types.
+            prefer_jdbc_datetime_types: true
 
   flyway:
     enabled: true
     locations: classpath:db/migration
+
+  jackson:
+    # Phase 710: installed apps cannot follow a change of the JSON rules, so both settings stay.
+    # Null for an int -> 0, text after the JSON ignored, declared order also for fields that are not
+    # constructor parameters (records keep their order anyway).
+    use-jackson2-defaults: true
+    json:
+      write:
+        # Emoji stay escaped (\uD83D\uDC85). This is a JSON factory rule, which the line above does not cover.
+        combine-unicode-surrogates-in-utf8: false
 
   data:
     web:
@@ -171,23 +187,19 @@ server:
     # >>> compression. server.compression has no path-exclusion knob, so that needs a servlet
     # >>> Filter / response wrapper — do not just trust this note to stay true.
     mime-types: application/json
-    # INERT in this application — kept only as a documented floor for any future handler that
-    # sets Content-Length explicitly (none does today). Measured, not assumed
-    # (ResponseCompressionIT#should_gzipSubThresholdBody_when_responseIsChunked): Spring MVC's
-    # Jackson converter streams JSON with NO Content-Length, so every JSON response goes out
-    # Transfer-Encoding: chunked with contentLength == -1. Tomcat's gate is
-    # `contentLength == -1 || contentLength > min`; the first arm short-circuits, so this
-    # threshold gates NOTHING for chunked bodies — all JSON here is compressed regardless of
-    # size, from 70-byte 404s upward. (The earlier comment claiming a single-entity body
-    # "would miss the default entirely" and that <1KB "risks growing a small body" was wrong on
-    # both counts: the growth already happens at every size and the threshold is not what
-    # prevents it.) Left at 1KB rather than deleted so it is pinned by that test and takes
-    # effect immediately should a handler ever back-fill Content-Length.
+    # Applies only where Tomcat knows the length: since Spring 7.0.6 (gh-36385) the JSON converter's flush
+    # does nothing, so a small body from a handler that returns ApiResponse directly goes out with
+    # Content-Length and, under this size, uncompressed. ResponseEntity answers (login, the error handler)
+    # are still flushed, so they stay chunked and are compressed at every size. Both sides are pinned in
+    # ResponseCompressionIT.
     min-response-size: 1KB
   tomcat:
     # Swallow up to 6 MB of an oversized request body so Tomcat returns a clean 413
     # rather than aborting the TCP connection mid-stream. Matches max-request-size above.
     max-swallow-size: 6MB
+    # Per-part multipart header limit. Tomcat's default (512 B) rejects a 255-character Cyrillic file name
+    # (510 bytes of UTF-8 before the other headers). max-part-count stays at its default of 50.
+    max-part-header-size: 1KB
 
 notification:
   outbox:
@@ -218,12 +230,19 @@ notification:
 
 management:
   endpoints:
+    jackson:
+      # Phase 710: Boot's own actuator mapper has Jackson 3 defaults (fields sorted by name). Switched off;
+      # JsonConfig#endpointJsonMapper replaces it, so actuator JSON stays apart from the API mapper.
+      isolated-json-mapper: false
     web:
       exposure:
         include: health
   endpoint:
     health:
       show-details: never
+      # Boot 4 turns liveness/readiness groups on; they would join the deploy group Railway checks.
+      probes:
+        enabled: false
       group:
         # Phase 668 D1: Railway's deploy healthcheck. Root (/actuator/health, UptimeRobot) includes outboxBacklog;
         # this group does not, so a stuck outbox never blocks the deploy that would fix it.

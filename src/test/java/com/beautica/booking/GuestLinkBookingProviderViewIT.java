@@ -6,14 +6,13 @@ import com.beautica.config.TestSecurityConfig;
 import com.beautica.notification.sms.SmsService;
 import com.beautica.support.BookableMasterSeeder;
 import com.beautica.support.ClientIpHeaders;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -28,6 +27,7 @@ import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -54,7 +54,7 @@ class GuestLinkBookingProviderViewIT extends AbstractIntegrationTest {
     @Autowired private ObjectMapper objectMapper;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private GuestTokenProvider guestTokenProvider;
-    @MockBean private SmsService smsService;
+    @MockitoBean private SmsService smsService;
 
     private final java.util.Map<String, String> tokens = new java.util.HashMap<>();
     private BookingTestFixtures fx;
@@ -210,6 +210,29 @@ class GuestLinkBookingProviderViewIT extends AbstractIntegrationTest {
             assertThat(data(get("/api/v1/bookings/" + child, ownerToken)).path("guestPhone").isNull()).isTrue();
             ResponseEntity<String> asMaster = get("/api/v1/bookings/" + child, performingMasterToken);
             assertThat(asMaster.getBody()).doesNotContain(GUEST_DIGITS);
+        }
+    }
+
+    @Test
+    @DisplayName("phase 770, BOOK-40/GST-21: several services over the master link: that master, owner and admin read "
+            + "the note on every booking; another master and a foreign admin get 403")
+    void should_showNoteOnEveryBooking_when_severalServicesBookedOverMasterLink() throws Exception {
+        JsonNode visit = created(guestBook("\"masterServiceIds\":[\"" + firstService + "\",\"" + secondService
+                + "\"]", 5, ",\"clientComment\":\"" + NOTE + "\""));
+        List<UUID> children = jdbcTemplate.queryForList("SELECT id FROM bookings WHERE appointment_id = ?",
+                UUID.class, UUID.fromString(visit.path("appointmentId").asText()));
+        assertThat(children).hasSize(2);
+
+        for (UUID child : children) {
+            for (String token : List.of(performingMasterToken, ownerToken, adminToken)) {
+                assertThat(data(get("/api/v1/bookings/" + child, token)).path("clientComment").asText())
+                        .isEqualTo(NOTE);
+            }
+            for (String token : List.of(otherMasterToken, foreignAdminToken)) {
+                ResponseEntity<String> refused = get("/api/v1/bookings/" + child, token);
+                assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+                assertThat(String.valueOf(refused.getBody())).doesNotContain("ZQ-NOTE-QA-385");
+            }
         }
     }
 }

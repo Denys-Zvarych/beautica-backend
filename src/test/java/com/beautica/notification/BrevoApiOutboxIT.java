@@ -8,8 +8,8 @@ import com.beautica.master.entity.Master;
 import com.beautica.service.entity.MasterServiceAssignment;
 import com.beautica.service.entity.ServiceDefinition;
 import com.beautica.user.User;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.beautica.notification.mail.BrevoApiMailSender;
 import com.beautica.notification.mail.MailTransportProperties;
 import com.beautica.notification.service.EmailNotificationService;
@@ -66,7 +66,7 @@ import static org.mockito.Mockito.when;
 /**
  * Phase 374 — the outbox over the Brevo HTTPS API transport, end to end on real Postgres: the context runs with
  * {@code app.mail.transport=brevo-api}, so the ONLY {@link JavaMailSender} is {@link BrevoApiMailSender}, pointed at
- * WireMock. Real outbox, real drain worker, real Thymeleaf; the base class's {@code @MockBean EmailNotificationService}
+ * WireMock. Real outbox, real drain worker, real Thymeleaf; the base class's {@code @MockitoBean EmailNotificationService}
  * delegates {@code sendRequestDecisionEmail} (B520: was the invite e-mail) to a real instance built on the context's sender and mail properties.
  */
 @ExtendWith(OutputCaptureExtension.class)
@@ -108,7 +108,7 @@ class BrevoApiOutboxIT extends AbstractIntegrationTest {
     @Autowired
     private MeterRegistry meterRegistry;
 
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build();
     private static final String LOGO_URL = "https://beautica.app/email/logo.png";
 
     @BeforeEach
@@ -142,7 +142,7 @@ class BrevoApiOutboxIT extends AbstractIntegrationTest {
         return aggregateId;
     }
 
-    @org.springframework.boot.test.mock.mockito.MockBean
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
     private RequestDecisionLoader requestDecisionLoader;
 
     /** Recipient user id (= aggregate id) → address, per test. */

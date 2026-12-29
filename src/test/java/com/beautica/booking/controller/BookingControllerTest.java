@@ -18,15 +18,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import com.beautica.auth.JwtTokenProvider;
 import com.beautica.auth.Role;
 import com.beautica.common.security.AuthorizationService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import java.util.UUID;
 import java.util.List;
 import java.time.ZonedDateTime;
@@ -54,6 +53,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.data.domain.Page;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
@@ -99,10 +99,10 @@ class BookingControllerTest {
 
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper objectMapper;
-    @MockBean private BookingService bookingService;
-    @MockBean private PendingBookingActionsService pendingBookingActionsService;
-    @MockBean(name = "authz") private AuthorizationService authorizationService;
-    @MockBean private JwtTokenProvider jwtTokenProvider;
+    @MockitoBean private BookingService bookingService;
+    @MockitoBean private PendingBookingActionsService pendingBookingActionsService;
+    @MockitoBean(name = "authz") private AuthorizationService authorizationService;
+    @MockitoBean private JwtTokenProvider jwtTokenProvider;
 
     private static RequestPostProcessor authenticatedAs(UUID userId, String email, Role role) {
         var authority = new SimpleGrantedAuthority("ROLE_" + role.name());

@@ -14,9 +14,15 @@ import java.io.IOException;
 import java.net.Socket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.util.Collections;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -104,22 +110,54 @@ class ProdErrorPageIT extends AbstractWireContractIT {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "POST /api/v1/auth/login        | X-Wire-Probe | {}",
-            "GET /api/v1/service-categories | Accept       | ''"})
-    @DisplayName("should answer an empty 400 when the firewall refuses a header value inside Spring MVC")
-    void should_answerEmpty400_when_headerValueIsRefusedInsideMvc(String requestLine, String header, String body)
+            "GET /api/v1/service-categories | Accept        | ''",
+            "GET /api/v1/users/me           | Authorization | ''"})
+    @DisplayName("should answer an empty 400 when the firewall refuses a header value that is read")
+    void should_answerEmpty400_when_readHeaderValueIsRefused(String requestLine, String header, String body)
             throws IOException {
         String response = rawExchange(requestLine, header + ": \u0080", body);
 
-        assertThat(response).startsWith("HTTP/1.1 400");
-        assertThat(response.substring(response.indexOf("\r\n\r\n") + 4)).isEmpty();
+        assertEmpty400(response);
+    }
+
+    /** The key is read after the body, so the body has to pass validation for the firewall to be reached. */
+    @Test
+    @DisplayName("should answer an empty 400 when the firewall refuses the Idempotency-Key of a booking")
+    void should_answerEmpty400_when_idempotencyKeyIsRefused() throws Exception {
+        WireSeed seed = seed();
+        seed.client(WireSeed.CLIENT_EMAIL);
+        String startsAt = ZonedDateTime.now(ZoneOffset.UTC).plusDays(7).format(DateTimeFormatter.ISO_INSTANT);
+        String body = "{\"masterId\":\"" + UUID.randomUUID() + "\",\"masterServiceId\":\"" + UUID.randomUUID()
+                + "\",\"startsAt\":\"" + startsAt + "\"}";
+
+        String response = rawExchange("POST /api/v1/bookings",
+                "Authorization: Bearer " + seed.token(WireSeed.CLIENT_EMAIL) + "\r\nIdempotency-Key: \u0080", body);
+
+        assertEmpty400(response);
+    }
+
+    /** Phase 709 D12: Spring 7.1 no longer copies every header to read a body, so an unread one is not checked. */
+    @Test
+    @DisplayName("should answer as without it when a header nobody reads holds a refused byte")
+    void should_answerAsWithoutIt_when_unreadHeaderValueIsRefused() throws IOException {
+        // One validation error only: the order of two in the body is not fixed.
+        String login = "{\"email\":\"nobody@beautica.test\"}";
+        String without = rawExchange("POST /api/v1/auth/login", "X-Other: 1", login);
+
+        String refused = rawExchange("POST /api/v1/auth/login", "X-Wire-Probe: \u0080", login);
+
+        assertThat(statusLine(refused)).isEqualTo(statusLine(without));
+        assertThat(withoutRequestId(bodyOf(refused))).isEqualTo(withoutRequestId(bodyOf(without)));
     }
 
     @Test
     @DisplayName("should answer an empty 406 when Accept lists too many types to negotiate")
     void should_answerEmpty406_when_acceptListsTooManyTypes() {
         HttpHeaders headers = new HttpHeaders();
-        headers.set(HttpHeaders.ACCEPT, String.join(",", Collections.nCopies(26, "*/*")));
+        // Phase 705 D6: the 26 entries must differ. Spring 6.2.19 collapses identical copies before the 50-entry limit.
+        headers.set(HttpHeaders.ACCEPT, IntStream.rangeClosed(1, 26)
+                .mapToObj(i -> String.format(Locale.ROOT, "*/*;q=0.%02d", i))
+                .collect(Collectors.joining(",")));
 
         ResponseEntity<byte[]> response = call(HttpMethod.GET, "/api/v1/service-categories", headers, null);
 
@@ -181,6 +219,23 @@ class ProdErrorPageIT extends AbstractWireContractIT {
             socket.getOutputStream().flush();
             return new String(socket.getInputStream().readAllBytes(), StandardCharsets.ISO_8859_1);
         }
+    }
+
+    private static void assertEmpty400(String response) {
+        assertThat(response).startsWith("HTTP/1.1 400");
+        assertThat(bodyOf(response)).isEmpty();
+    }
+
+    private static String statusLine(String response) {
+        return response.substring(0, response.indexOf("\r\n"));
+    }
+
+    private static String bodyOf(String response) {
+        return response.substring(response.indexOf("\r\n\r\n") + 4);
+    }
+
+    private static String withoutRequestId(String body) {
+        return body.replaceAll("\"requestId\":\"[^\"]*\"", "\"requestId\":\"*\"");
     }
 
     private static void assertSecurityHeaders(ResponseEntity<byte[]> response) {

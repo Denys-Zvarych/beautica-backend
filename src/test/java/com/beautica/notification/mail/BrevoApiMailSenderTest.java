@@ -436,4 +436,23 @@ class BrevoApiMailSenderTest {
 
         assertThat(props.toString()).doesNotContain(API_KEY).contains("apiKey=***");
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"<html>Bad Request</html>", "{\"code\":"})
+    @DisplayName("phase 710: an error body that is not JSON keeps the permanent verdict of a 400")
+    void should_throwPermanent_when_errorBodyIsNotJson(String body) {
+        stubStatus(400, body);
+
+        assertThatThrownBy(() -> sender.send(message()))
+                .isInstanceOf(BrevoPermanentMailException.class);
+    }
+
+    @Test
+    @DisplayName("phase 710: an unknown field in the error body is ignored, the code still classifies")
+    void should_classifyByCode_when_errorBodyHasUnknownField() {
+        stubStatus(400, "{\"code\":\"not_enough_credits\",\"message\":{},\"new\":1}");
+
+        assertThatThrownBy(() -> sender.send(message()))
+                .isInstanceOf(BrevoTransientMailException.class);
+    }
 }

@@ -32,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * the 5 s ceiling to get here. A migration that needed longer and did not {@code SET LOCAL} its own
  * timeout would fail the context load, not this assertion.
  */
+@org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
 @DisplayName("datasource — runtime statement_timeout backstop")
 class DataSourceStatementTimeoutIT extends AbstractIntegrationTest {
 
@@ -63,6 +64,18 @@ class DataSourceStatementTimeoutIT extends AbstractIntegrationTest {
                 .isNotNull();
     }
 
+    @Test
+    @DisplayName("a pooled connection has JIT switched off by the session, not by the server default")
+    void should_reportJitOffFromTheSession_when_aConnectionIsBorrowedFromThePool() {
+        java.util.Map<String, Object> jit = jdbcTemplate.queryForMap(
+                "SELECT setting, source FROM pg_settings WHERE name = 'jit'");
+
+        assertThat(jit)
+                .as("application.yml hikari.connection-init-sql (Phase 768 D6)")
+                .containsEntry("setting", "off")
+                .containsEntry("source", "session");
+    }
+
     @Autowired
     private jakarta.persistence.EntityManager entityManager;
 
@@ -83,7 +96,7 @@ class DataSourceStatementTimeoutIT extends AbstractIntegrationTest {
             try {
                 entityManager.createNativeQuery("SELECT CAST(pg_sleep(2) AS text)").getSingleResult();
             } catch (RuntimeException ex) {
-                throw org.springframework.orm.jpa.EntityManagerFactoryUtils.convertJpaAccessExceptionIfPossible(ex);
+                throw new org.springframework.orm.jpa.vendor.HibernateJpaDialect().translateExceptionIfPossible(ex);
             }
         }));
 
@@ -100,7 +113,7 @@ class DataSourceStatementTimeoutIT extends AbstractIntegrationTest {
     @DisplayName("a lock wait cancelled by statement_timeout on a REAL repository call is a 503 through MockMvc, not a 500")
     void should_return503_when_repositoryLockWaitIsCancelledByStatementTimeout() throws Exception {
         // The end-to-end shape the 503 handler exists for: a statement the server cancels (57014) on the
-        // repository proxy's own exception translation (not a hand-called convertJpaAccessExceptionIfPossible),
+        // repository proxy's own exception translation (not a hand-called translation),
         // then resolved by the real GlobalExceptionHandler through Spring MVC's resolver chain. An advisory lock
         // held on another connection blocks lockBookingSlugCandidates; a transaction-local 300ms
         // statement_timeout fires before the query's own fused 3s lock_timeout, so the wait ends as 57014,
@@ -119,15 +132,75 @@ class DataSourceStatementTimeoutIT extends AbstractIntegrationTest {
                 .as("the repository proxy must translate 57014 to the 503 handler's type, actual=%s", thrown)
                 .isInstanceOf(org.springframework.dao.QueryTimeoutException.class);
 
-        var mockMvc = org.springframework.test.web.servlet.setup.MockMvcBuilders
-                .standaloneSetup(new ThrowingController((RuntimeException) thrown))
-                .setControllerAdvice(new com.beautica.common.exception.GlobalExceptionHandler())
-                .build();
+        assertServiceUnavailableThroughHandler((RuntimeException) thrown);
+    }
 
-        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/stmt-timeout"))
+    @Test
+    @DisplayName("a direct EntityManager query cancelled by statement_timeout arrives wrapped and is a 503")
+    void should_return503_when_directEntityManagerQueryIsCancelled() throws Exception {
+        var tx = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(() -> tx.executeWithoutResult(status -> {
+            entityManager.createNativeQuery("SELECT set_config('statement_timeout', '100ms', true)").getSingleResult();
+            entityManager.createNativeQuery("SELECT CAST(pg_sleep(2) AS text)").getSingleResult();
+        }));
+
+        assertThat(thrown)
+                .isExactlyInstanceOf(jakarta.persistence.PersistenceException.class)
+                .hasCauseInstanceOf(org.hibernate.QueryTimeoutException.class);
+        assertServiceUnavailableThroughHandler((RuntimeException) thrown);
+    }
+
+    @Test
+    @DisplayName("a lazy load cancelled by statement_timeout keeps the Hibernate type and is a 503")
+    void should_return503_when_lazyLoadIsCancelled() throws Exception {
+        var tx = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        Throwable thrown;
+        try (var ignored = com.beautica.support.HeldDbLock.bookingsTable(dataSource)) {
+            thrown = org.assertj.core.api.Assertions.catchThrowable(() -> tx.executeWithoutResult(status -> {
+                entityManager.createNativeQuery("SELECT set_config('statement_timeout', '300ms', true)")
+                        .getSingleResult();
+                org.hibernate.Hibernate.initialize(entityManager.getReference(
+                        com.beautica.booking.entity.Booking.class, java.util.UUID.randomUUID()));
+            }));
+        }
+
+        assertThat(thrown).isInstanceOf(org.hibernate.QueryTimeoutException.class);
+        assertServiceUnavailableThroughHandler((RuntimeException) thrown);
+    }
+
+    @Test
+    @DisplayName("a direct query with a SQL error stays a 500 with an ERROR log")
+    void should_return500_when_directQueryHasSqlError(
+            org.springframework.boot.test.system.CapturedOutput output) throws Exception {
+        var tx = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(() -> tx.executeWithoutResult(status ->
+                entityManager.createNativeQuery("SELECT 1 FROM no_such_table_b769").getResultList()));
+
+        assertThat(thrown).isInstanceOf(jakarta.persistence.PersistenceException.class);
+        performThroughHandler((RuntimeException) thrown)
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status()
+                        .isInternalServerError());
+        assertThat(output.getOut().lines().filter(line -> line.contains("Unhandled exception")))
+                .singleElement().asString().contains("ERROR");
+    }
+
+    private void assertServiceUnavailableThroughHandler(RuntimeException thrown) throws Exception {
+        performThroughHandler(thrown)
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isServiceUnavailable())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().json(
-                        "{\"success\":false,\"data\":null,\"message\":\"Service temporarily unavailable\"}", true));
+                        "{\"success\":false,\"data\":null,\"message\":\""
+                                + com.beautica.common.exception.ServiceUnavailableMessages.GENERIC + "\"}", true));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions performThroughHandler(RuntimeException thrown)
+            throws Exception {
+        return org.springframework.test.web.servlet.setup.MockMvcBuilders
+                .standaloneSetup(new ThrowingController(thrown))
+                .setControllerAdvice(new com.beautica.common.exception.GlobalExceptionHandler())
+                .build()
+                .perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/stmt-timeout"));
     }
 
     @org.springframework.web.bind.annotation.RestController

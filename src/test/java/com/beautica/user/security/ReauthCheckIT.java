@@ -278,10 +278,10 @@ class ReauthCheckIT extends AbstractAppleIT {
         return jdbcTemplate.queryForObject("SELECT phone_number FROM users WHERE id = ?", String.class, id);
     }
 
-    private static String errorCodeOf(ResponseEntity<String> response, com.fasterxml.jackson.databind.ObjectMapper om) {
+    private static String errorCodeOf(ResponseEntity<String> response, tools.jackson.databind.ObjectMapper om) {
         try {
             return om.readTree(response.getBody()).at("/data/code").asText();
-        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+        } catch (tools.jackson.core.JacksonException e) {
             throw new IllegalStateException(e);
         }
     }

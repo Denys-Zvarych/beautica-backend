@@ -9,16 +9,15 @@ import com.beautica.common.security.PhoneHasher;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.notification.sms.SmsService;
 import com.beautica.support.ClientIpHeaders;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -28,6 +27,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
@@ -66,13 +66,14 @@ class ClientPhoneAttachCreateIT extends AbstractIntegrationTest {
     @Autowired private ObjectMapper objectMapper;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private GuestTokenProvider guestTokenProvider;
+    @Autowired private com.beautica.booking.retention.GuestPiiAnonymisationService anonymisationService;
     @Autowired private PhoneHasher phoneHasher;
     @Autowired private TransactionTemplate transactionTemplate;
     @Autowired private ClientPhoneAttachService attachService;
     @Autowired private jakarta.persistence.EntityManagerFactory emf;
-    @MockBean private SmsService smsService;
+    @MockitoBean private SmsService smsService;
     /** The one external edge of the push chain; FIREBASE_ENABLED=true so the feed write also enqueues INAPP_PUSH. */
-    @MockBean private com.beautica.config.FirebaseConfig.FirebaseSender firebaseSender;
+    @MockitoBean private com.beautica.config.FirebaseConfig.FirebaseSender firebaseSender;
 
     private PublicBookingPageFixtures pages;
     private final Map<UUID, String> providerTokens = new java.util.concurrent.ConcurrentHashMap<>();
@@ -416,7 +417,8 @@ class ClientPhoneAttachCreateIT extends AbstractIntegrationTest {
         UUID second = secondService(master);
         String ids = "\"masterServiceIds\":[\"" + masterServiceOf(master) + "\",\"" + second + "\"]";
 
-        JsonNode body = created(linkBook(master, PHONE, slot(3, 12), ids));
+        JsonNode body = created(linkBook(master, PHONE, slot(3, 12),
+                ids + ",\"clientComment\":\"ZQ-NOTE-770\""));
 
         UUID appointmentId = UUID.fromString(body.path("appointmentId").asText());
         assertThat(jdbcTemplate.queryForObject("SELECT client_id FROM appointments WHERE id = ?", UUID.class,
@@ -430,6 +432,12 @@ class ClientPhoneAttachCreateIT extends AbstractIntegrationTest {
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM bookings WHERE appointment_id = ? "
                 + "AND client_link_reason = 'BOOKING' AND guest_phone IS NULL", Integer.class, appointmentId))
                 .isEqualTo(2);
+        assertThat(jdbcTemplate.queryForList("SELECT client_comment FROM bookings WHERE appointment_id = ?",
+                String.class, appointmentId)).hasSize(2).containsOnly("ZQ-NOTE-770");
+        // D4: an attached booking belongs to the account; erase-by-phone does not touch its note.
+        anonymisationService.eraseByPhone(PHONE, null);
+        assertThat(jdbcTemplate.queryForList("SELECT client_comment FROM bookings WHERE appointment_id = ?",
+                String.class, appointmentId)).hasSize(2).containsOnly("ZQ-NOTE-770");
     }
 
     private UUID secondService(IndependentMaster master) {

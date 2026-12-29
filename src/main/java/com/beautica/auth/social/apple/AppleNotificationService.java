@@ -14,9 +14,9 @@ import com.beautica.user.User;
 import com.beautica.user.UserRepository;
 import com.beautica.user.security.ContactChangeNotifier;
 import com.beautica.common.exception.BusinessException;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -245,7 +245,7 @@ public class AppleNotificationService {
                 throw badPayload();
             }
             return new Event(text(events.get("type")), text(events.get("sub")), text(events.get("event_time")));
-        } catch (JsonProcessingException | IllegalArgumentException e) {
+        } catch (JacksonException | IllegalArgumentException e) {
             throw badPayload();
         }
     }

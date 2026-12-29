@@ -14,7 +14,7 @@ import static org.mockito.Mockito.when;
  * Shared test helper: a mocked {@link JavaMailSender} whose {@code createMimeMessage()} hands out a FRESH
  * {@link MimeMessage} per call (a single shared instance would let the second e-mail overwrite the first),
  * for ITs that build a real {@code EmailNotificationService} over a stubbed SMTP socket. A plain helper, not a
- * bean or {@code @MockBean}: it adds nothing to the Spring context, so users stay on the cached context.
+ * bean or {@code @MockitoBean}: it adds nothing to the Spring context, so users stay on the cached context.
  */
 public final class MockedMailSender {
 

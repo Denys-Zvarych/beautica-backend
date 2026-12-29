@@ -3,8 +3,9 @@ package com.beautica.notification.sms;
 import com.beautica.common.observability.ExternalCallFailure;
 import com.beautica.config.OutboundTimeouts;
 import com.beautica.config.TurbosmsProperties;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -53,7 +54,7 @@ public class TurbosmsService implements SmsService {
     private static final String OP_SEND = "send";
     private static final String REASON_NOT_CONFIGURED = "not_configured";
     private static final int MAX_ERROR_BODY_BYTES = 4096;
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = JsonMapper.builderWithJackson2Defaults().build();
     /** Cause-chain walk bound in {@link #isOutcomeUnknown}; real chains are 2-4 deep (owned by {@link SmsTransportErrors}). */
     static final int MAX_CAUSE_DEPTH = SmsTransportErrors.MAX_CAUSE_DEPTH;
     private final RestClient restClient;
@@ -163,12 +164,12 @@ public class TurbosmsService implements SmsService {
      * Connection refused, connect timeout, unknown host, no route and a failed TLS handshake all happen before the
      * request is written, so those stay definite (retry-safe) failures.
      *
-     * <p>Phase 441 — a bare {@link java.util.concurrent.CancellationException} (Spring 6.2.6's JDK-client read-timeout
-     * cancel winning the race, not wrapped in {@code ResourceAccessException}) with no pre-send cause is also UNKNOWN.
+     * <p>Phase 441 — a bare {@link java.util.concurrent.CancellationException} (the JDK-client read-timeout cancel
+     * arriving unwrapped; Spring 6.2.19 normally wraps it) with no pre-send cause is also UNKNOWN.
      */
     static boolean isOutcomeUnknown(RuntimeException e) {
         // Phase 439: the classification moved, verbatim, to SmsTransportErrors so SMSClub shares it.
-        // Phase 441: also treat Spring 6.2.6's bare read-timeout CancellationException as UNKNOWN, as SMSClub does.
+        // Phase 441: also treat a bare read-timeout CancellationException as UNKNOWN, as SMSClub does.
         return SmsTransportErrors.isOutcomeUnknownOrCancelled(e);
     }
 
@@ -187,7 +188,7 @@ public class TurbosmsService implements SmsService {
                 return "";
             }
             JsonNode status = JSON.readTree(new String(bytes, StandardCharsets.UTF_8)).path("response_status");
-            return status.isValueNode() ? status.asText("") : "";
+            return status.isValueNode() ? status.asString("") : "";
         } catch (IOException | RuntimeException e) {
             return "";
         }

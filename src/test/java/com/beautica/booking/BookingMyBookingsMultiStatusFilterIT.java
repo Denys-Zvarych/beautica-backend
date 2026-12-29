@@ -2,13 +2,13 @@ package com.beautica.booking;
 
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.config.TestSecurityConfig;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
@@ -34,7 +34,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * real Spring Security, a real {@link com.beautica.booking.service.BookingService}, and a real
  * Postgres Testcontainers instance. Mocks cannot validate the {@code (:statuses IS NULL OR
  * b.status IN :statuses)} JPQL binding or the two-query provider ID-page-then-hydrate pattern's
- * ordering — this suite is deliberately real-DB, no {@code @MockBean} on the service/repository.
+ * ordering — this suite is deliberately real-DB, no {@code @MockitoBean} on the service/repository.
  *
  * <p>Covers four gaps the pre-existing unit/slice/repository coverage left open:
  * <ol>

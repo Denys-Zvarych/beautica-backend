@@ -65,7 +65,7 @@ class TestHttpClientPolicyTest {
      * the base class's hook, and therefore call {@link TestHttpClients} themselves.
      *
      * <p>Every entry is a {@code @SpringBootTest} that declares its own context (its own
-     * {@code @TestPropertySource} / {@code @MockBean} shape) and so cannot extend
+     * {@code @TestPropertySource} / {@code @MockitoBean} shape) and so cannot extend
      * {@link com.beautica.AbstractIntegrationTest}. They are all single-test concurrency races, and
      * they are the ONLY classes in the suite running HTTP without the base-class hook — note that
      * means they also run without {@code SlowTestExtension}'s 10 s per-test cap, so the client's

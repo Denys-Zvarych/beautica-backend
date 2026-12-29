@@ -16,8 +16,8 @@ import com.beautica.notification.inapp.repository.InAppNotificationRepository;
 import com.beautica.notification.inapp.service.NotificationViewAssembler;
 import com.beautica.notification.service.NotificationOutboxDrainWorker;
 import com.beautica.notification.sms.SmsService;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -25,11 +25,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpEntity;
@@ -37,6 +35,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -92,8 +92,8 @@ class GuestPiiRetentionIT extends AbstractIntegrationTest {
     @Autowired private JwtTokenProvider jwtTokenProvider;
     @Autowired private ObjectMapper objectMapper;
 
-    @SpyBean private BookingRepository bookingRepository;
-    @MockBean private SmsService smsService;
+    @MockitoSpyBean private BookingRepository bookingRepository;
+    @MockitoBean private SmsService smsService;
 
     /** Phase 435 — a well-formed v2 sealed value (V230 v2-only format CHECK); the content is irrelevant to the purge. */
     private static final String SEALED = "v2:00000000:AAAAAAAAAAAAAAAAAAAAAA==";
@@ -734,7 +734,7 @@ class GuestPiiRetentionIT extends AbstractIntegrationTest {
                     HttpMethod.POST, HttpEntity.EMPTY, String.class);
 
             assertThat(ok.getStatusCode()).isEqualTo(HttpStatus.OK);
-            assertThat(tooLate.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+            assertThat(tooLate.getStatusCode().value()).isEqualTo(422);
             assertThat(fx.booking(far).get("status")).isEqualTo("CANCELLED");
             assertThat(fx.count("SELECT COUNT(*) FROM notification_outbox WHERE event_type = 'CLIENT_CANCELLED' "
                     + "AND aggregate_id = ?", far)).isEqualTo(1);

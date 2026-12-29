@@ -300,6 +300,80 @@ class StrictBookableResolverTest {
     }
 
     @Test
+    @DisplayName("a set missing a master whose owner failed says it is incomplete")
+    void should_markIncomplete_when_ownerFails() throws Exception {
+        resolver = new StrictBookableResolver(
+                cacheManager, bookingMasterService, new NoOpTransactionManager(), Duration.ofSeconds(5));
+        CountDownLatch ownerComputing = new CountDownLatch(1);
+        CountDownLatch failOwner = new CountDownLatch(1);
+        when(bookingMasterService.computeBookableAssignmentIds(any())).thenAnswer(invocation -> {
+            ownerComputing.countDown();
+            assertThat(failOwner.await(10, TimeUnit.SECONDS)).isTrue();
+            throw new QueryTimeoutException("statement cancelled");
+        });
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+
+        try {
+            pool.submit(() -> resolver.resolve(List.of(MASTER_A), "owner"));
+            assertThat(ownerComputing.await(5, TimeUnit.SECONDS)).as("the owner claimed MASTER_A").isTrue();
+            Future<StrictBookableResolver.StrictBookableSet> joiner =
+                    pool.submit(() -> resolver.resolve(List.of(MASTER_A), "joiner"));
+            awaitWaiting(joiner, pool);
+            failOwner.countDown();
+
+            assertThat(joiner.get(5, TimeUnit.SECONDS).incomplete()).isTrue();
+        } finally {
+            failOwner.countDown();
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    @DisplayName("a set missing a master whose join timed out says it is incomplete")
+    void should_markIncomplete_when_joinTimesOut() throws Exception {
+        resolver = new StrictBookableResolver(
+                cacheManager, bookingMasterService, new NoOpTransactionManager(), SHORT_JOIN);
+        cache().put(BookingMasterService.bookableAssignmentsCacheKey(MASTER_B), Set.of(ASSIGNMENT_B));
+        CountDownLatch ownerComputing = new CountDownLatch(1);
+        CountDownLatch releaseOwner = new CountDownLatch(1);
+        when(bookingMasterService.computeBookableAssignmentIds(any())).thenAnswer(invocation -> {
+            ownerComputing.countDown();
+            assertThat(releaseOwner.await(10, TimeUnit.SECONDS)).isTrue();
+            return Map.of(MASTER_A, Set.of(ASSIGNMENT_A));
+        });
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+
+        try {
+            pool.submit(() -> resolver.resolve(List.of(MASTER_A), "owner"));
+            assertThat(ownerComputing.await(5, TimeUnit.SECONDS)).as("the owner claimed MASTER_A").isTrue();
+
+            StrictBookableResolver.StrictBookableSet joiner = pool
+                    .submit(() -> resolver.resolve(List.of(MASTER_A, MASTER_B), "joiner"))
+                    .get(5, TimeUnit.SECONDS);
+
+            assertThat(joiner.incomplete()).isTrue();
+            assertThat(joiner.masterIds()).as("what is known is still answered").containsExactly(MASTER_B);
+        } finally {
+            releaseOwner.countDown();
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    @DisplayName("a candidate-cap hit is a stable result, not an incomplete one")
+    void should_notMarkIncomplete_when_capIsHit() {
+        List<UUID> candidates = new ArrayList<>();
+        for (int i = 0; i <= StrictBookableResolver.CANDIDATE_CAP; i++) {
+            candidates.add(UUID.randomUUID());
+        }
+        when(bookingMasterService.computeBookableAssignmentIds(any())).thenReturn(Map.of());
+
+        StrictBookableResolver.StrictBookableSet result = resolver.resolve(candidates, "test");
+
+        assertThat(result.incomplete()).isFalse();
+    }
+
+    @Test
     @DisplayName("a joiner waits outside any transaction; only the candidate query runs in one")
     void should_holdNoTransaction_when_joinerWaits() throws Exception {
         List<Boolean> txActiveAtJoinerLookup = new CopyOnWriteArrayList<>();

@@ -19,7 +19,7 @@ import com.beautica.service.dto.ServiceDefinitionResponse;
 import com.beautica.service.service.MasterServiceFavoriteDecorator;
 import com.beautica.service.service.SalonServiceFavoriteDecorator;
 import com.beautica.service.service.ServiceCatalogService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -29,9 +29,8 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
@@ -47,6 +46,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
@@ -79,7 +79,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *
  * <p>Migrated from {@code @SpringBootTest(RANDOM_PORT)} + Testcontainers. All
  * collaborators ({@link ServiceCatalogService}, {@link AuthorizationService}) are
- * {@code @MockBean}s; no real database is required.
+ * {@code @MockitoBean}s; no real database is required.
  */
 @WebMvcTest(ServiceController.class)
 @TestPropertySource(properties = "app.frontend.base-url=http://localhost:3000")
@@ -121,25 +121,25 @@ class ServiceControllerTest {
     @Autowired
     private ObjectMapper objectMapper;
 
-    @MockBean
+    @MockitoBean
     private ServiceCatalogService serviceCatalogService;
 
-    @MockBean
+    @MockitoBean
     private MediaService mediaService;
 
-    @MockBean(name = "authz")
+    @MockitoBean(name = "authz")
     private AuthorizationService authorizationService;
 
-    @MockBean
+    @MockitoBean
     private JwtTokenProvider jwtTokenProvider;
 
-    @MockBean
+    @MockitoBean
     private MasterServiceFavoriteDecorator masterServiceFavoriteDecorator;
 
-    @MockBean
+    @MockitoBean
     private SalonServiceFavoriteDecorator salonServiceFavoriteDecorator;
 
-    @MockBean
+    @MockitoBean
     private com.beautica.service.service.MasterServiceBookabilityFilter masterServiceBookabilityFilter;
 
     /**

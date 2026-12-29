@@ -152,7 +152,7 @@ class PhoneChangeIT extends AbstractPhoneIdentityIT {
         assertThat(securityNotices(id)).isOne();
         var feed = json(exchangeAs(accessToken(newPhone), org.springframework.http.HttpMethod.GET,
                 "/api/v1/notifications", null));
-        assertThat(feed.findValuesAsText("maskedContact")).as("feed: %s", feed)
+        assertThat(feed.findValuesAsString("maskedContact")).as("feed: %s", feed)
                 .containsExactly(ContactMask.phone(newPhone));
         verify(emailNotificationService, timeout(MAIL_WAIT_MS))
                 .sendContactChangedEmail(email, ContactChangeKind.PHONE, ContactMask.phone(newPhone));
@@ -242,7 +242,7 @@ class PhoneChangeIT extends AbstractPhoneIdentityIT {
         assertThat(verified.getStatusCode()).as("body: %s", verified.getBody()).isEqualTo(HttpStatus.OK);
         var feed = json(exchangeAs(accessToken(thirdPhone), org.springframework.http.HttpMethod.GET,
                 "/api/v1/notifications", null));
-        assertThat(feed.findValuesAsText("maskedContact")).as("feed: %s", feed)
+        assertThat(feed.findValuesAsString("maskedContact")).as("feed: %s", feed)
                 .containsExactlyInAnyOrder(ContactMask.phone(secondPhone), ContactMask.phone(thirdPhone));
     }
 

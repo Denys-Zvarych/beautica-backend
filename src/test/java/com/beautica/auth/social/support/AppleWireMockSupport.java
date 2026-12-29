@@ -1,7 +1,7 @@
 package com.beautica.auth.social.support;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 
@@ -29,7 +29,7 @@ public final class AppleWireMockSupport {
     public static final String JWKS_PATH = "/apple/keys";
     public static final String TOKEN_PATH = "/apple/auth/token";
     public static final String REVOKE_PATH = "/apple/auth/revoke";
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build();
 
     private final WireMockServer server = new WireMockServer(options().dynamicPort());
 
@@ -121,7 +121,7 @@ public final class AppleWireMockSupport {
     public static JsonNode claimsOf(String jwt) {
         try {
             return JSON.readTree(Base64.getUrlDecoder().decode(jwt.split("\\.")[1]));
-        } catch (java.io.IOException e) {
+        } catch (tools.jackson.core.JacksonException e) {
             throw new IllegalStateException(e);
         }
     }

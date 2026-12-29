@@ -7,7 +7,7 @@ import com.beautica.notification.entity.OutboxEventType;
 import com.beautica.notification.entity.OutboxStatus;
 import com.beautica.notification.inapp.push.InAppPushDispatcher;
 import com.beautica.notification.repository.NotificationOutboxRepository;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.BeforeEach;
@@ -45,7 +45,7 @@ import static org.mockito.Mockito.when;
 @DisplayName("Outbox drain - SMTP failure end to end (unit)")
 class NotificationOutboxEmailFailureTest {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final ObjectMapper MAPPER = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build();
     private static final String RECIPIENT = "fail-recipient@example.com";
     private static final UUID REQUESTER_ID = UUID.fromString("00000000-0000-0000-0000-000000000491");
 

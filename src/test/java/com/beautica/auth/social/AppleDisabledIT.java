@@ -5,7 +5,7 @@ import com.beautica.auth.social.apple.AppleNotificationService;
 import com.beautica.auth.social.apple.dto.AppleNotificationRequest;
 import com.beautica.common.exception.NotFoundException;
 import com.beautica.config.SocialAuthProperties;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;

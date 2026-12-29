@@ -1,16 +1,22 @@
 package com.beautica.config;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.context.ConfigurationPropertiesAutoConfiguration;
 import org.flywaydb.core.Flyway;
-import org.springframework.boot.autoconfigure.flyway.FlywayAutoConfiguration;
-import org.springframework.boot.autoconfigure.flyway.FlywayDataSource;
-import org.springframework.boot.autoconfigure.flyway.FlywayMigrationStrategy;
-import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
-import org.springframework.boot.autoconfigure.jdbc.JdbcTemplateAutoConfiguration;
+import org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration;
+import org.springframework.boot.flyway.autoconfigure.FlywayDataSource;
+import org.springframework.boot.flyway.autoconfigure.FlywayMigrationStrategy;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
+import org.springframework.boot.jdbc.autoconfigure.JdbcTemplateAutoConfiguration;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -131,6 +137,29 @@ class FlywayDataSourceConfigTest {
     }
 
     @Test
+    @DisplayName("non-test profile — building the pool logs no keepaliveTime warning (Phase 705 D10)")
+    void should_logNoKeepaliveWarning_when_flywayPoolBuilt() {
+        Logger hikariLogger = (Logger) LoggerFactory.getLogger(HikariConfig.class);
+        Level previousLevel = hikariLogger.getLevel();
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        hikariLogger.addAppender(appender);
+        try {
+            nonTestProfile().run(context -> {
+                // Set inside run(): context start-up may re-apply the logging configuration.
+                hikariLogger.setLevel(Level.WARN);
+                context.getBean("flywayDataSource");
+                assertThat(appender.list)
+                        .extracting(ILoggingEvent::getFormattedMessage)
+                        .noneMatch(message -> message.contains("keepaliveTime"));
+            });
+        } finally {
+            hikariLogger.detachAppender(appender);
+            hikariLogger.setLevel(previousLevel);
+        }
+    }
+
+    @Test
     @DisplayName("non-test profile — bean carries the @FlywayDataSource qualifier and is NOT the primary DataSource")
     void should_qualifyBeanForFlywayOnly_when_flywayPoolBuilt() {
         nonTestProfile().run(context -> {
@@ -166,7 +195,7 @@ class FlywayDataSourceConfigTest {
 
     /** Configured app pool size — application.yml spring.datasource.hikari.maximum-pool-size. */
     private static final int APP_POOL_MAX = 10;
-    private static final String APP_INIT_SQL = "SET statement_timeout = '5s'";
+    private static final String APP_INIT_SQL = "SET statement_timeout = '5s'; SET jit = off";
     private static final long APP_LEAK_DETECTION_MS = 35_000L;
     private static final long APP_CONNECTION_TIMEOUT_MS = 10_000L;
     private static final String FLYWAY_POOL_NAME = "flyway-pool";

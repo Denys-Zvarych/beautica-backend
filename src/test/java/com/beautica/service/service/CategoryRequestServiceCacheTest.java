@@ -14,7 +14,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.cache.CacheManager;
 import org.springframework.context.annotation.Bean;
 
@@ -24,6 +23,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.times;
@@ -63,14 +63,14 @@ class CategoryRequestServiceCacheTest {
         }
     }
 
-    @MockBean PlatformCategoryRepository platformCategoryRepository;
-    @MockBean EmailService emailService;
-    @MockBean InAppNotificationService inAppNotificationService;
-    @MockBean NotificationOutboxService notificationOutboxService;
-    @MockBean AdminRequestsPortalLink adminRequestsPortalLink;
-    @MockBean ServiceTypeSuggestionService serviceTypeSuggestionService;
-    @MockBean CategoryIconUrls categoryIconUrls;
-    @MockBean CategoryIconGate categoryIconGate;
+    @MockitoBean PlatformCategoryRepository platformCategoryRepository;
+    @MockitoBean EmailService emailService;
+    @MockitoBean InAppNotificationService inAppNotificationService;
+    @MockitoBean NotificationOutboxService notificationOutboxService;
+    @MockitoBean AdminRequestsPortalLink adminRequestsPortalLink;
+    @MockitoBean ServiceTypeSuggestionService serviceTypeSuggestionService;
+    @MockitoBean CategoryIconUrls categoryIconUrls;
+    @MockitoBean CategoryIconGate categoryIconGate;
 
     @Autowired CategoryRequestService service;
     @Autowired PlatformCategoryOrderLookup platformCategoryOrderLookup;

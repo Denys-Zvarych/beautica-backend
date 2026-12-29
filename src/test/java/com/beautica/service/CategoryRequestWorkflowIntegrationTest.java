@@ -13,7 +13,7 @@ import com.beautica.service.repository.PlatformCategoryRepository;
 import com.beautica.service.service.CategoryRequestService;
 import com.beautica.service.service.CategoryRequestService.DecisionOutcome;
 import com.beautica.service.service.ServiceCatalogService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,7 +21,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -49,7 +49,7 @@ import static org.mockito.Mockito.verify;
  *   <li>After approval, the category is accepted by the service-create validation gate.</li>
  * </ol>
  *
- * <p>{@link com.beautica.notification.EmailService} is a {@code @MockBean} (inherited
+ * <p>{@link com.beautica.notification.EmailService} is a {@code @MockitoBean} (inherited
  * from {@link AbstractIntegrationTest}) so no real SMTP fires.
  */
 @Import(TestSecurityConfig.class)

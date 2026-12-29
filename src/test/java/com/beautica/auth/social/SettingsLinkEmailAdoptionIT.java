@@ -2,12 +2,11 @@ package com.beautica.auth.social;
 
 import com.beautica.notification.inapp.push.PushTestSupport;
 import com.beautica.notification.service.ContactChangeKind;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.annotation.Import;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.TestPropertySource;
 
@@ -24,9 +23,8 @@ import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 
 @TestPropertySource(properties = "FIREBASE_ENABLED=true")
-@Import(PushTestSupport.class)
 @DisplayName("Settings link of Google — the Gmail becomes the notifications email (B689 D4/D5/D6)")
-class SettingsLinkEmailAdoptionIT extends AbstractAppleIT {
+class SettingsLinkEmailAdoptionIT extends AbstractAppleIT implements PushTestSupport {
 
     @Autowired
     private MeterRegistry meterRegistry;
@@ -51,7 +49,7 @@ class SettingsLinkEmailAdoptionIT extends AbstractAppleIT {
 
     private static List<String> keys(JsonNode node) {
         List<String> keys = new ArrayList<>();
-        node.fieldNames().forEachRemaining(keys::add);
+        node.propertyNames().iterator().forEachRemaining(keys::add);
         return keys;
     }
 

@@ -1,6 +1,6 @@
 package com.beautica.auth.registration;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
+import tools.jackson.core.JacksonException;
 import com.github.benmanes.caffeine.cache.LoadingCache;
 import io.github.bucket4j.Bucket;
 import org.junit.jupiter.api.BeforeEach;
@@ -66,7 +66,7 @@ class ClientIpRealIpRateLimitIT extends AbstractPhoneIdentityIT {
         try {
             return restTemplate.exchange(url, HttpMethod.POST,
                     new HttpEntity<>(objectMapper.writeValueAsString(body), headers), String.class);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException(e);
         }
     }

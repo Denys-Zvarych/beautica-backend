@@ -2,15 +2,15 @@ package com.beautica.user.contract;
 
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.support.SpringDocWarmup;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springdoc.webmvc.api.OpenApiWebMvcResource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.TestPropertySource;
@@ -61,7 +61,7 @@ class UserProfileOpenApiContractTest extends AbstractIntegrationTest {
     private static final String API_DOCS_PATH = "/api-docs";
     private static final String SCHEMA_NAME = "UserProfileResponse";
     private static final String FIELD = "hasMasterProfile";
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final ObjectMapper MAPPER = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build();
 
     @Autowired
     private TestRestTemplate restTemplate;
@@ -98,7 +98,7 @@ class UserProfileOpenApiContractTest extends AbstractIntegrationTest {
         assertThat(schema.isMissingNode())
                 .as("components.schemas.%s must be published — without the schema itself every "
                         + "assertion about its fields is vacuous; schema keys=%s",
-                        SCHEMA_NAME, spec.path("components").path("schemas").fieldNames())
+                        SCHEMA_NAME, spec.path("components").path("schemas").propertyNames().iterator())
                 .isFalse();
 
         JsonNode field = schema.path("properties").path(FIELD);
@@ -107,7 +107,7 @@ class UserProfileOpenApiContractTest extends AbstractIntegrationTest {
                 .as("%s.%s must be present in the published schema — the mobile owner-settings hub "
                         + "reads this exact wire name to decide whether to draw the toggle and "
                         + "whether GET /masters/me will 404; published properties=%s",
-                        SCHEMA_NAME, FIELD, schema.path("properties").fieldNames())
+                        SCHEMA_NAME, FIELD, schema.path("properties").propertyNames().iterator())
                 .isFalse();
 
         assertThat(typeNames(field))
@@ -138,11 +138,11 @@ class UserProfileOpenApiContractTest extends AbstractIntegrationTest {
                 .path("200")
                 .path("content");
 
-        assertThat(content.elements().hasNext())
+        assertThat(content.values().iterator().hasNext())
                 .as("GET /api/v1/users/me must publish a 200 response body; content node=%s", content)
                 .isTrue();
 
-        JsonNode responseSchema = content.elements().next().path("schema");
+        JsonNode responseSchema = content.values().iterator().next().path("schema");
 
         assertThat(responseSchema.path("$ref").asText())
                 .as("GET /api/v1/users/me 200 must $ref the ApiResponse wrapper around %s, so the "

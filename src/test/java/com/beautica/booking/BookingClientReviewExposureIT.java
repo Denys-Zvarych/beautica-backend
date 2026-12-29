@@ -8,17 +8,16 @@ import com.beautica.common.ApiResponse;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.review.repository.ReviewRepository;
 import com.beautica.support.HibernateStatistics;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.SpyBean;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -31,6 +30,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -93,7 +93,7 @@ class BookingClientReviewExposureIT extends AbstractIntegrationTest {
      * phase-317 "swap, not addition" claim can be asserted by METHOD rather than inferred from a
      * total: {@code findViewByBookingId} once, {@code existsByBookingId} never, on the detail path.
      */
-    @SpyBean
+    @MockitoSpyBean
     private ReviewRepository reviewRepository;
 
     @Test
@@ -232,7 +232,7 @@ class BookingClientReviewExposureIT extends AbstractIntegrationTest {
      *
      * <p>So the absolute and the delta below remain <b>containment</b> gates: they catch any
      * SECOND statement appearing on the open branch. What pins phase 317's actual claim — one
-     * {@code reviews} read, not two — is the {@code @SpyBean} verification inside the test, which
+     * {@code reviews} read, not two — is the {@code @MockitoSpyBean} verification inside the test, which
      * names the repository methods directly and is immune to an unrelated statement drifting into
      * either count.
      *

@@ -13,7 +13,7 @@ import com.beautica.notification.service.BookingVisit;
 import com.beautica.notification.service.EmailNotificationService;
 import com.beautica.notification.service.NotificationOutboxDrainWorker;
 import com.beautica.support.MockedMailSender;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.mail.Message;
 import jakarta.mail.internet.MimeMessage;
 import jakarta.persistence.EntityManagerFactory;
@@ -29,7 +29,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -77,7 +77,7 @@ import static org.mockito.Mockito.when;
  * {@link JavaMailSender} and the context's real {@link SpringTemplateEngine}: rendering, context
  * assembly and MIME construction all run for real, only the socket write is stubbed. The base mock
  * is left in place (rather than overridden as a bean) deliberately — declaring no extra
- * {@code @MockBean} keeps this class on the SAME cached Spring context as
+ * {@code @MockitoBean} keeps this class on the SAME cached Spring context as
  * {@code AppointmentCreateIT}, so it costs no additional container and no additional context boot.
  *
  * <p>Booking notes are never asserted or rendered here — the locked track-25 rule keeps them out of

@@ -4,14 +4,14 @@ import com.beautica.AbstractIntegrationTest;
 import com.beautica.booking.BookingTestFixtures;
 import com.beautica.common.security.ReviewAccountRegistry;
 import com.beautica.support.ReviewAccountFixtures;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.cache.CacheManager;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
@@ -141,6 +141,35 @@ class ReviewAccountSearchHidingIT extends AbstractIntegrationTest {
                 .containsExactly(s(realMaster.masterId()));
         assertThat(masterIds(MASTERS + "?serviceTypeSlugs=" + slug + "&page=0&size=20", reviewClient))
                 .containsExactly(s(reviewMaster.masterId()));
+    }
+
+    @Test
+    @DisplayName("a rating filter (the dynamic path) keeps the side and the totals, masters and salons")
+    void should_keepSide_when_minRating() throws Exception {
+        ReviewAccountFixtures.IndependentMaster realMaster = fixtures.independentMaster(false);
+        ReviewAccountFixtures.SalonProvider realSalon = fixtures.salon(false);
+        ReviewAccountFixtures.IndependentMaster reviewMaster = fixtures.independentMaster(true);
+        ReviewAccountFixtures.SalonProvider reviewSalon = fixtures.salon(true);
+        String reviewClient = fixtures.clientToken(true);
+        fixtures.publishFlags();
+        jdbcTemplate.update("UPDATE masters SET avg_rating = 4.50, review_count = 1 WHERE id IN (?, ?)",
+                realMaster.masterId(), reviewMaster.masterId());
+        jdbcTemplate.update("UPDATE salons SET avg_rating = 4.50, review_count = 1 WHERE id IN (?, ?)",
+                realSalon.salonId(), reviewSalon.salonId());
+        String query = "?minRating=4&page=0&size=20";
+
+        for (String token : new String[] {null, reviewClient}) {
+            boolean review = token != null;
+            JsonNode masters = page(MASTERS + query, token);
+            JsonNode salons = page(SALONS + query, token);
+
+            assertThat(ids(masters, "masterId"))
+                    .containsExactly(s(review ? reviewMaster.masterId() : realMaster.masterId()));
+            assertThat(masters.path("totalElements").asLong()).isEqualTo(1);
+            assertThat(ids(salons, "salonId"))
+                    .containsExactly(s(review ? reviewSalon.salonId() : realSalon.salonId()));
+            assertThat(salons.path("totalElements").asLong()).isEqualTo(1);
+        }
     }
 
     // ── real <-> real ─────────────────────────────────────────────────────────────────────

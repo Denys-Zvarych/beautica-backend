@@ -426,7 +426,7 @@ public class AppointmentTransitionService {
         // header lock runs BEFORE any target's own status change is written below. Routed through
         // the SAME package-private wrapper declineAppointmentItem uses (G3, cycle-7 audit
         // 2026-08-03 — previously called the private lockHeaderBeforeItemTransition directly) so
-        // AppointmentCrossPathTransitionConcurrencyIT has an identical @SpyBean-able rendezvous
+        // AppointmentCrossPathTransitionConcurrencyIT has an identical @MockitoSpyBean-able rendezvous
         // point for this batched path too; see that wrapper's Javadoc.
         boolean headerWasLocked = lockAppointmentHeaderBeforeItemDecline(appointmentId);
 
@@ -626,7 +626,7 @@ public class AppointmentTransitionService {
      *       {@link #lockAppointmentHeaderBeforeItemComplete} — a dedicated wrapper around the SAME
      *       {@link #lockHeaderBeforeItemTransition} seam {@link #declineAppointmentItem} uses (see that
      *       method's Javadoc for why every per-item family gets its own package-private wrapper — a
-     *       {@code @SpyBean}-able rendezvous point for a future concurrency IT);</li>
+     *       {@code @MockitoSpyBean}-able rendezvous point for a future concurrency IT);</li>
      *   <li>same post-lock freshness re-check of {@code target} via
      *       {@link BookingRepository#existsConfirmedById} — the SAME race this class's Javadoc already
      *       documents at length on {@link #declineAppointmentItem} (a sibling per-item write on the
@@ -1070,7 +1070,7 @@ public class AppointmentTransitionService {
      * for {@link #declineAppointmentItem} specifically — same visibility rationale as
      * {@link #lockAppointmentHeaderBeforeClientItemCancel}/
      * {@link #lockAppointmentHeaderBeforeItemReschedule}: {@code AppointmentCrossPathTransitionConcurrencyIT}
-     * (same package) needs an exact, {@code @SpyBean}-able rendezvous point at THIS method's
+     * (same package) needs an exact, {@code @MockitoSpyBean}-able rendezvous point at THIS method's
      * precise header-lock instant to force a per-item decline racer to arrive at its own lock
      * attempt at effectively the same moment as another racer (F1, HIGH, cycle-6 audit
      * 2026-08-03). Spying {@link com.beautica.booking.repository.AppointmentRepository} directly is
@@ -1095,7 +1095,7 @@ public class AppointmentTransitionService {
     /**
      * Thin package-private wrapper around {@link #lockHeaderBeforeItemTransition}, the completion
      * counterpart of {@link #lockAppointmentHeaderBeforeItemDecline} — same visibility rationale: a
-     * dedicated, {@code @SpyBean}-able rendezvous point at THIS method's precise header-lock instant
+     * dedicated, {@code @MockitoSpyBean}-able rendezvous point at THIS method's precise header-lock instant
      * for a future concurrency IT to force a per-item complete racer to arrive at its own lock attempt
      * at effectively the same moment as another per-item racer (mirrors the decline seam's own
      * Javadoc). See {@link #completeAppointmentItem}'s "Lock-ordering / deadlock analysis" Javadoc
@@ -1175,7 +1175,7 @@ public class AppointmentTransitionService {
      * <p><b>Visibility (cycle-2 audit finding 5, resolved).</b> Package-private, not {@code public}:
      * its only caller, {@code BookingService#cancelBooking}, already lives in this same package
      * ({@code com.beautica.booking.service}), and {@code AppointmentClientLegCancelConcurrencyIT} —
-     * the regression test that {@code @SpyBean}s this exact method — now lives in this package too
+     * the regression test that {@code @MockitoSpyBean}s this exact method — now lives in this package too
      * (moved from {@code com.beautica.booking} specifically to unblock this narrowing; it shares the
      * now-{@code public} {@code com.beautica.booking.BookingTestFixtures} across the package
      * boundary instead).

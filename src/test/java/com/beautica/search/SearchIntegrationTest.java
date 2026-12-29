@@ -7,14 +7,14 @@ import com.beautica.search.dto.MasterSearchRequest;
 import com.beautica.search.dto.MasterSearchResult;
 import com.beautica.search.service.SearchService;
 import com.beautica.support.ClientIpHeaders;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.data.domain.Page;
@@ -2225,7 +2225,7 @@ class SearchIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("GET /search/salons — ?sort=PRICE_DESC orders salons by descending priceMax band ceiling")
+    @DisplayName("GET /search/salons — ?sort=PRICE_DESC orders salons by descending lowest price (priceMin)")
     void should_orderSalonsByPriceDescending_when_sortPriceDesc() throws Exception {
         UUID cheap = seedSalonWithFixedService("Київ", new BigDecimal("100.00"));
         UUID dear = seedSalonWithFixedService("Київ", new BigDecimal("500.00"));
@@ -2236,10 +2236,10 @@ class SearchIntegrationTest extends AbstractIntegrationTest {
 
         JsonNode rows = objectMapper.readTree(response.getBody()).path("data").path("data");
         assertThat(rows.get(0).path("salonId").asText())
-                .as("PRICE_DESC: dearest band ceiling first")
+                .as("PRICE_DESC: highest lowest price first")
                 .isEqualTo(dear.toString());
         assertThat(rows.get(rows.size() - 1).path("salonId").asText())
-                .as("PRICE_DESC: cheapest band ceiling last")
+                .as("PRICE_DESC: lowest lowest price last")
                 .isEqualTo(cheap.toString());
     }
 

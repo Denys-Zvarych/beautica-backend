@@ -5,16 +5,17 @@ import com.beautica.support.TestHttpClients;
 import com.beautica.booking.repository.BookingRepository;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.notification.sms.SmsService;
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -22,6 +23,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.testcontainers.containers.PostgreSQLContainer;
 
 import java.time.OffsetDateTime;
@@ -49,6 +51,7 @@ import static org.mockito.Mockito.verify;
  *
  * <p>No {@code @Transactional} — each HTTP request is its own committing transaction.
  */
+@AutoConfigureTestRestTemplate
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
 @Import(TestSecurityConfig.class)
@@ -79,7 +82,7 @@ class GuestCancelConcurrencyIT {
 
     // The cancellation SMS is irrelevant to the consume race — mock it so the
     // exactly-once assertion is on the dispatch count, not a real provider call.
-    @MockBean private SmsService smsService;
+    @MockitoBean private SmsService smsService;
 
     @BeforeEach
     void configureHttpClient() {
@@ -122,7 +125,7 @@ class GuestCancelConcurrencyIT {
                 try {
                     go.await();
                     ResponseEntity<String> resp = restTemplate.exchange(
-                            url, HttpMethod.POST, new HttpEntity<>(null), String.class);
+                            url, HttpMethod.POST, new HttpEntity<>((HttpHeaders) null), String.class);
                     if (resp.getStatusCode() == HttpStatus.OK) { // phase 436: 200 + after-view (was 204)
                         noContent.incrementAndGet();
                     } else if (resp.getStatusCode() == HttpStatus.NOT_FOUND) {

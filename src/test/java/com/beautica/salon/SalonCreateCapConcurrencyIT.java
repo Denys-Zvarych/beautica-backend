@@ -8,21 +8,21 @@ import com.beautica.salon.service.SalonService;
 import com.beautica.support.HeldDbLock;
 import com.beautica.support.LockWaiters;
 import com.beautica.support.RepositorySpies;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.SpyBean;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -68,7 +68,7 @@ import static org.mockito.Mockito.verify;
  * and adds no statement (the owner row had to be read regardless).
  *
  * <p><b>Test technique.</b> One-sided gate, the pattern proven by
- * {@link PendingInviteCancelAcceptRaceIT}: {@code @SpyBean} on {@link SalonService#lockOwnerForCreate}
+ * {@link PendingInviteCancelAcceptRaceIT}: {@code @MockitoSpyBean} on {@link SalonService#lockOwnerForCreate}
  * pauses the FIRST create immediately after its real (locked, in the fixed code) read, before its
  * transaction commits; a second create is then fired on another thread. The decisive assertion runs
  * BEFORE the first thread is released — the second create must NOT have completed inside a generous
@@ -97,7 +97,7 @@ class SalonCreateCapConcurrencyIT extends AbstractIntegrationTest {
     @Autowired
     private PasswordEncoder passwordEncoder;
 
-    @SpyBean
+    @MockitoSpyBean
     private SalonService salonService;
 
     /** Pass-through spy (reset after each test); stubbed only by the slug-lock timeout test. */

@@ -3,7 +3,7 @@ package com.beautica.booking;
 import com.beautica.booking.crypto.GuestCancelTokenCipher;
 import com.beautica.notification.service.NotificationOutboxDrainWorker;
 import com.beautica.support.ClientIpHeaders;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;

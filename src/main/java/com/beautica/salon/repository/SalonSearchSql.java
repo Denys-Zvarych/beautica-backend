@@ -159,6 +159,23 @@ public final class SalonSearchSql {
      */
     public static final String STRICT_ASSIGNMENT_IDS_PARAM = "strictAssignmentIds";
 
+    /**
+     * Tail of the strict assignment membership test, the one definition every search statement uses
+     * (both salon forms here and {@code SearchService}): write {@code (<alias>.id} then this.
+     *
+     * <p>The {@code IS TRUE} is load-bearing (Phase 768). A bare {@code IN (SELECT unnest(...))} in a
+     * {@code WHERE} is pulled up into a semi-join inside every correlated sub-query and lateral, so
+     * the id list is read and hashed again for every outer row (measured: 12 000 ids, 2 000 salons,
+     * 975 ms custom plan / 4 910 ms generic plan). Under {@code IS TRUE} it stays a hashed sub-plan,
+     * read once per textual occurrence per statement, in both plan modes. Not {@code = ANY(:ids)}:
+     * that hashes only when the array is known at planning time, so a generic plan of the
+     * server-side prepared statement scans the list linearly.
+     * {@code LocalityDiscoveryPerfHardeningTest} pins the plan shape. JIT is off on the application pool
+     * (Phase 768 D6, {@code application.yml}), so the custom plan of the static salon page takes 35 ms.</p>
+     */
+    public static final String IN_STRICT_ASSIGNMENTS_IS_TRUE =
+            " IN (SELECT unnest(:" + STRICT_ASSIGNMENT_IDS_PARAM + "))) IS TRUE ";
+
     // ── bookable-master gate (alias-parameterised via constant concatenation) ──
 
     /*
@@ -182,8 +199,8 @@ public final class SalonSearchSql {
     private static final String GATE_TAIL = GATE_TAIL_STRUCTURAL
             // SRCH-31 (2026-11-18): the performing assignment must pass the strict free-slot
             // verdict — a q match is only explained by a service a client can actually book.
-            // Hashed semi-join (one hash of the array per statement), not a per-row `= ANY` scan.
-            + " AND msq.id IN (SELECT unnest(:" + STRICT_ASSIGNMENT_IDS_PARAM + "))) ";
+            // Hashed sub-plan, id list read once per statement (see IN_STRICT_ASSIGNMENTS_IS_TRUE).
+            + " AND (msq.id" + IN_STRICT_ASSIGNMENTS_IS_TRUE + ") ";
 
     /** Bookable gate for the WHERE-clause form: salon {@code s}, definition {@code sdq}. */
     private static final String BOOKABLE_MASTER_GATE = GATE_HEAD + "s" + GATE_MID + "sdq" + GATE_TAIL;
@@ -387,6 +404,27 @@ public final class SalonSearchSql {
      */
 
     /**
+     * Ceiling of a salon price band: the performing master's effective own range (override) over the
+     * definition's. ONE definition for the static projection and the dynamic builder (756 D8) — the dynamic
+     * copy once read an own «400–600» range as 400.
+     */
+    public static final String BAND_CEILING =
+            "MAX(CASE WHEN COALESCE(ms.price_type_override, sd.price_type) = 'RANGE' "
+                    + "THEN COALESCE(ms.price_max_override, sd.price_max) "
+                    + "ELSE COALESCE(ms.price_override, sd.base_price) END)";
+
+    // A salon without reviews holds NULL (never reviewed) or 0.00 (last review removed), both with count 0.
+    // Both are "no rating" in every sort (756 D2).
+    private static final String RATED_HEAD = "CASE WHEN ";
+    private static final String RATED_MID = ".review_count = 0 THEN NULL ELSE ";
+    private static final String RATED_TAIL = ".avg_rating END";
+
+    /** The rating a salon is sorted by: its stored average, or NULL when it has no reviews. */
+    public static String ratedOnly(String alias) {
+        return RATED_HEAD + alias + RATED_MID + alias + RATED_TAIL;
+    }
+
+    /**
      * Outer projection + the head of the inner Top-N derived table {@code t}, up to
      * and including the salon-membership gate. Callers append the location predicate, then
      * {@link #STATIC_Q_GROUP_PREDICATE}, optionally {@link #STATIC_PRICE_PREDICATE}, then
@@ -500,7 +538,8 @@ public final class SalonSearchSql {
      * window, per master, in Java. That walk is still not re-implemented in SQL: {@code SearchService}
      * resolves it up front through {@code StrictBookableResolver} (the catalogue's own
      * {@code filterBookableAssignmentsBatch} verdict, cached per master) and binds the surviving
-     * {@code master_services} ids as {@code :strictAssignmentIds}. {@code ms.id IN (SELECT unnest(...))} then makes
+     * {@code master_services} ids as {@code :strictAssignmentIds}. The {@link #IN_STRICT_ASSIGNMENTS_IS_TRUE}
+     * test (the id list is read once per statement, not once per salon) then makes
      * {@code pr.bookable_rows > 0} a strict membership gate and prices the band from bookable
      * assignments only, so a fully occupied salon leaves search instead of keeping its band
      * ({@code SalonSearchPriceBandIT} pins the new rule; the previous deliberate-divergence pin was
@@ -519,6 +558,8 @@ public final class SalonSearchSql {
                    t.building_no  AS building_no,
                    t.location_note AS location_note,
                    mnq.matched_names AS matched_service_names,
+                   t.avg_rating   AS avg_rating,
+                   t.review_count AS review_count,
                    t.total_count  AS total_count
             FROM (
                 SELECT s.id           AS id,
@@ -531,13 +572,14 @@ public final class SalonSearchSql {
                        s.street       AS street,
                        s.building_no  AS building_no,
                        s.location_note AS location_note,
+                       s.avg_rating   AS avg_rating,
+                       s.review_count AS review_count,
                        COUNT(*) OVER() AS total_count
                 FROM salons s
                 LEFT JOIN LATERAL (
                     SELECT MIN(COALESCE(ms.price_override, sd.base_price)) AS pmin,
-                           MAX(CASE WHEN COALESCE(ms.price_type_override, sd.price_type) = 'RANGE'
-                                    THEN COALESCE(ms.price_max_override, sd.price_max)
-                                    ELSE COALESCE(ms.price_override, sd.base_price) END) AS pmax,
+                           """ + BAND_CEILING + """
+                            AS pmax,
                            COUNT(*) AS bookable_rows
                     FROM master_services ms
                     JOIN service_definitions sd ON sd.id = ms.service_def_id AND sd.is_active = true
@@ -546,7 +588,7 @@ public final class SalonSearchSql {
                       AND sd.owner_id = s.id
                       AND ms.is_active = true
                       AND """ + MasterBookabilitySql.HAS_SCHEDULE_MAD + """
-                      AND ms.id IN (SELECT unnest(:strictAssignmentIds))
+                      AND (ms.id""" + IN_STRICT_ASSIGNMENTS_IS_TRUE + """
                       AND (CAST(:category AS text) IS NULL OR sd.category = CAST(:category AS text))
                 ) pr ON true
                 WHERE s.is_active = true
@@ -572,7 +614,17 @@ public final class SalonSearchSql {
             " END ASC NULLS LAST,\n"
                     + "                     CASE WHEN CAST(:sortMode AS text) = 'PRICE_DESC' THEN ";
     private static final String ORDER_BY_TAIL = " END DESC NULLS LAST,\n                     ";
-    private static final String ORDER_BY_NAME = ".name, ";
+    // RATING_DESC: rating, count. REVIEWS_DESC: count, rating. Price sorts leave all three NULL.
+    private static final String ORDER_BY_REVIEWS_FIRST =
+            "CASE WHEN CAST(:sortMode AS text) = 'REVIEWS_DESC' THEN ";
+    private static final String ORDER_BY_REVIEWS_FIRST_END =
+            ".review_count END DESC NULLS LAST,\n                     "
+                    + "CASE WHEN CAST(:sortMode AS text) IN ('RATING_DESC', 'REVIEWS_DESC') THEN " + RATED_HEAD;
+    private static final String ORDER_BY_REVIEWS_SECOND =
+            " END DESC NULLS LAST,\n                     CASE WHEN CAST(:sortMode AS text) = 'RATING_DESC' THEN ";
+    private static final String ORDER_BY_REVIEWS_SECOND_END =
+            ".review_count END DESC NULLS LAST,\n                     ";
+    private static final String ORDER_BY_NAME = ".name COLLATE \"uk-x-icu\", ";
     private static final String ORDER_BY_ID = ".id\n";
 
     /** District-primary location predicate for the inner Top-N. */
@@ -602,7 +654,7 @@ public final class SalonSearchSql {
      * the {@code name}/{@code id} tiebreaker, so it is injection-safe and total.
      *
      * <p>Non-selected branches evaluate to NULL for every row, which ties and defers
-     * to {@code s.name, s.id}. {@code NULLS LAST} is explicit on both so a salon with
+     * to {@code s.name} (Ukrainian collation), {@code s.id}. {@code NULLS LAST} is explicit on both so a salon with
      * no priced service sorts last in either direction rather than flipping with the
      * direction default.</p>
      *
@@ -612,7 +664,9 @@ public final class SalonSearchSql {
      * over ≤ pageSize+offset rows instead.</p>
      */
     public static final String STATIC_ORDER_LIMIT_TAIL =
-            "    " + ORDER_BY_HEAD + "pr.pmin" + ORDER_BY_MID + "pr.pmax" + ORDER_BY_TAIL
+            "    " + ORDER_BY_HEAD + "pr.pmin" + ORDER_BY_MID + "pr.pmin" + ORDER_BY_TAIL
+                    + ORDER_BY_REVIEWS_FIRST + "s" + ORDER_BY_REVIEWS_FIRST_END + "s" + RATED_MID + "s" + RATED_TAIL
+                    + ORDER_BY_REVIEWS_SECOND + "s" + ORDER_BY_REVIEWS_SECOND_END
                     + "s" + ORDER_BY_NAME + "s" + ORDER_BY_ID
                     + "                LIMIT :limit OFFSET :offset\n"
                     + "            ) t\n";
@@ -642,7 +696,7 @@ public final class SalonSearchSql {
                                       JOIN masters mm2 ON mm2.id = ms2.master_id AND mm2.is_active = true AND mm2.salon_id = t.id
                                       WHERE ms2.service_def_id = sd2.id AND ms2.is_active = true
                                         AND """ + MasterBookabilitySql.HAS_SCHEDULE_MM2 + """
-                                        AND ms2.id IN (SELECT unnest(:strictAssignmentIds))
+                                        AND (ms2.id""" + IN_STRICT_ASSIGNMENTS_IS_TRUE + """
                                       )
                           AND (CAST(:category AS text) IS NULL OR sd2.category = CAST(:category AS text))
                         ORDER BY sd2.name
@@ -657,13 +711,15 @@ public final class SalonSearchSql {
      * <p>Column-for-column identical to {@link #STATIC_ORDER_LIMIT_TAIL} <b>by
      * construction, not by hand</b>: both are assembled from the same
      * {@code ORDER_BY_*} chunks with only the price expressions
-     * ({@code pr.pmin}/{@code pr.pmax} → {@code t.price_min}/{@code t.price_max}) and
+     * ({@code pr.pmin} → {@code t.price_min}) and
      * the row alias ({@code s} → {@code t}) substituted. The two used to be separate
      * text blocks — see the {@code ORDER_BY_HEAD} comment for what silent drift
      * between them would have cost.</p>
      */
     public static final String STATIC_OUTER_ORDER_BY =
-            ORDER_BY_HEAD + "t.price_min" + ORDER_BY_MID + "t.price_max" + ORDER_BY_TAIL
+            ORDER_BY_HEAD + "t.price_min" + ORDER_BY_MID + "t.price_min" + ORDER_BY_TAIL
+                    + ORDER_BY_REVIEWS_FIRST + "t" + ORDER_BY_REVIEWS_FIRST_END + "t" + RATED_MID + "t" + RATED_TAIL
+                    + ORDER_BY_REVIEWS_SECOND + "t" + ORDER_BY_REVIEWS_SECOND_END
                     + "t" + ORDER_BY_NAME + "t" + ORDER_BY_ID;
 
     // ── dynamic (StringBuilder) form: emitted only for tokens that exist ──────

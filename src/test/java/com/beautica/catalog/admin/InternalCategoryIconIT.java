@@ -16,16 +16,15 @@ import com.beautica.media.service.AfterCommitBlobPurger;
 import com.beautica.media.service.R2StorageService;
 import com.beautica.service.ServiceTestFixtures;
 import com.beautica.service.repository.PlatformCategoryRepository;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.http.HttpEntity;
@@ -36,6 +35,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
@@ -65,7 +65,7 @@ import static org.mockito.Mockito.when;
  * B539 (SVC-58 / SVC-59) — {@code PUT /api/v1/internal/catalog/categories/{name}/icon} through the REAL chain (Tomcat,
  * Security, {@code InternalApiKeyFilter}, MVC) on Postgres, read back through the app's picker
  * ({@code GET /service-categories/approved}) and the portal reads ({@code GET /internal/catalog/categories},
- * {@code GET /internal/catalog/requests}). R2 is a {@code @MockBean} (the media-IT fake): its invocations are the
+ * {@code GET /internal/catalog/requests}). R2 is a {@code @MockitoBean} (the media-IT fake): its invocations are the
  * ledger of uploads / deletes, and the test profile runs {@code blobPurgeExecutor} synchronously.
  *
  * <p>Own rows: {@value #CATEGORY} (APPROVED), {@value #PENDING_CATEGORY} and {@value #REJECTED_CATEGORY} (requests),
@@ -100,7 +100,7 @@ class InternalCategoryIconIT extends AbstractIntegrationTest {
     @Autowired private TransactionTemplate transactionTemplate;
     @Autowired private Clock clock;
 
-    @MockBean private R2StorageService r2;
+    @MockitoBean private R2StorageService r2;
 
     private CatalogRequestFixture fixture;
     private ServiceTestFixtures serviceFixtures;
@@ -498,7 +498,7 @@ class InternalCategoryIconIT extends AbstractIntegrationTest {
         EnumSet<CategoryIconInvalidException.Reason> seen = EnumSet.noneOf(CategoryIconInvalidException.Reason.class);
         int sent = 0;
 
-        for (Iterator<Map.Entry<String, JsonNode>> it = table.fields(); it.hasNext(); ) {
+        for (Iterator<Map.Entry<String, JsonNode>> it = table.properties().iterator(); it.hasNext(); ) {
             Map.Entry<String, JsonNode> row = it.next();
             if (!row.getKey().startsWith("reject/")) {
                 continue;

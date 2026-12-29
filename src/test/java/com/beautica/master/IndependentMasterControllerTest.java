@@ -7,14 +7,13 @@ import com.beautica.config.WebMvcTestSupport;
 import com.beautica.master.controller.IndependentMasterController;
 import com.beautica.user.UserProfileResponse;
 import com.beautica.user.UserService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
@@ -29,6 +28,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
@@ -123,14 +123,14 @@ class IndependentMasterControllerTest {
      * Production collaborator. Stub per test for the happy path; no stub needed
      * for validation-failure tests (the controller never reaches the service).
      */
-    @MockBean
+    @MockitoBean
     private UserService userService;
 
     /**
      * Required by {@link WebMvcTestSupport}'s pass-through filter override.
      * Never configured — the pass-through filter does not invoke token validation.
      */
-    @MockBean
+    @MockitoBean
     private JwtTokenProvider jwtTokenProvider;
 
     // ── Helper ────────────────────────────────────────────────────────────────

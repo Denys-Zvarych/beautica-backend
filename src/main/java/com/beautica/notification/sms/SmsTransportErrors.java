@@ -58,9 +58,10 @@ final class SmsTransportErrors {
      * Phase 439 audit cycle 2 — {@link #isOutcomeUnknown(RuntimeException)} plus one additive guard, used by both
      * {@link SmsClubService} and {@link TurbosmsService} (TurboSMS switched to it in phase 441).
      *
-     * <p>Spring 6.2.6 {@code JdkClientHttpRequest} enforces the read timeout by cancelling the response future; when
-     * the cancel wins the race, {@code future.get()} throws a bare {@link CancellationException} that RestClient does
-     * not wrap in {@link ResourceAccessException}. The timeout fires only after the request was handed to the client,
+     * <p>{@code JdkClientHttpRequest} enforces the read timeout by cancelling the response future. Spring 6.2.19 wraps
+     * the resulting {@link CancellationException} in an {@code IOException} (so it arrives as a
+     * {@link ResourceAccessException}); a bare one is still handled here in case one escapes unwrapped. The timeout
+     * fires only after the request was handed to the client,
      * so it is a "maybe sent" failure: a {@link CancellationException} anywhere in the depth-capped chain with no
      * pre-send cause reads as UNKNOWN (never retried, never reported as definitely not sent).
      */

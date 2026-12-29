@@ -9,9 +9,9 @@ import com.beautica.common.ApiResponse;
 import com.beautica.common.TimeZones;
 import com.beautica.common.exception.BookingElapsedException;
 import com.beautica.config.TestSecurityConfig;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
@@ -23,7 +23,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -62,7 +62,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
  * per-child. The concurrent last-two-legs race is deliberately NOT exercised here — see
  * {@link com.beautica.booking.service.AppointmentClientLegCancelConcurrencyIT} for why it needed
  * its own file (and now lives in {@code .service}, not this package — cycle-2 audit finding 5) with
- * a {@code @SpyBean}-gated test instead.
+ * a {@code @MockitoSpyBean}-gated test instead.
  */
 @Import(TestSecurityConfig.class)
 @DisplayName("Single-booking transitions refuse a multi-service visit child (BE-4 guard)")

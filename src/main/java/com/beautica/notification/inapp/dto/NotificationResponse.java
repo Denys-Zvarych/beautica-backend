@@ -1,7 +1,6 @@
 package com.beautica.notification.inapp.dto;
 
 import com.beautica.notification.inapp.entity.InAppNotificationType;
-import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -21,6 +20,6 @@ public record NotificationResponse(
         Instant createdAt,
         boolean read,
         NotificationTarget target,
-        @Schema(types = {"object", "null"}, nullable = true) NotificationParams params
+        NotificationParams params
 ) {
 }

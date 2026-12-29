@@ -4,14 +4,13 @@ import com.beautica.config.TestSecurityConfig;
 import com.beautica.media.service.R2StorageService;
 import com.beautica.salon.entity.SalonImageSlot;
 import com.beautica.salon.service.SalonService;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -19,6 +18,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -61,7 +61,7 @@ class SalonImageIT extends AbstractMediaIntegrationTest {
     @Autowired private SalonService salonService;
     @Autowired private PlatformTransactionManager transactionManager;
 
-    @MockBean private R2StorageService r2;
+    @MockitoBean private R2StorageService r2;
 
     @Override protected TestRestTemplate restTemplate() { return restTemplate; }
     @Override protected ObjectMapper objectMapper() { return objectMapper; }

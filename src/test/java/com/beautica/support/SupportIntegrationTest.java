@@ -6,15 +6,15 @@ import com.beautica.auth.dto.LoginRequest;
 import com.beautica.common.ApiResponse;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.support.dto.SupportAttachment;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
@@ -41,7 +41,7 @@ import static org.mockito.Mockito.verify;
  *
  * <p>Exercises the full stack — HTTP → security filter chain → {@link com.beautica.support.controller.SupportController}
  * → {@link com.beautica.support.service.SupportService} → {@link com.beautica.notification.EmailService}.
- * The real SMTP send is never performed: {@code EmailService} is a {@code @MockBean}
+ * The real SMTP send is never performed: {@code EmailService} is a {@code @MockitoBean}
  * supplied by {@link AbstractIntegrationTest}, so this test verifies the wiring and the
  * resolved recipient/attachment payload without standing up a mail server.
  *

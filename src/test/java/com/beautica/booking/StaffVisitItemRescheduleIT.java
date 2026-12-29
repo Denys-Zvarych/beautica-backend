@@ -5,7 +5,7 @@ import com.beautica.notification.entity.NotificationOutboxEntry;
 import com.beautica.notification.entity.OutboxStatus;
 import com.beautica.notification.repository.NotificationOutboxRepository;
 import com.beautica.notification.service.NotificationOutboxDrainWorker;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -59,7 +59,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * </ol>
  *
  * <p>{@code NotificationService} is left REAL (the sinks below it — {@code EmailService} /
- * {@code EmailNotificationService} — are already {@code @MockBean} on
+ * {@code EmailNotificationService} — are already {@code @MockitoBean} on
  * {@link com.beautica.AbstractIntegrationTest}), because point 4 needs the genuine
  * enqueue-then-drain path; a mocked notification service would prove nothing about it.
  */

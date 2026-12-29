@@ -1,11 +1,10 @@
 HTTP 200
 access-control-allow-origin: http://localhost:3000
 cache-control: no-cache, no-store, max-age=0, must-revalidate
-content-encoding: gzip
 content-type: application/json
 expires: 0
 pragma: no-cache
-vary: origin,access-control-request-method,access-control-request-headers,accept-encoding
+vary: Origin | Access-Control-Request-Method | Access-Control-Request-Headers
 x-content-type-options: nosniff
 x-frame-options: DENY
 x-request-id: <request-id>

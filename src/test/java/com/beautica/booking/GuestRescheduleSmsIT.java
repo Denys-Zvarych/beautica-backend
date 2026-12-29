@@ -54,7 +54,7 @@ import static org.mockito.Mockito.verify;
  * on that master's booking is a SELF action (no master e-mail), while the owner or an admin acting on
  * an invited {@code SALON_MASTER}'s booking is not. Shares its context with
  * {@link GuestProviderCancellationSmsIT} and {@link WalkInBookingSmsEnabledIT}; the flag-off row lives
- * in {@link GuestRescheduleSmsDisabledIT}. Every e-mail assertion is on the {@code @MockBean}
+ * in {@link GuestRescheduleSmsDisabledIT}. Every e-mail assertion is on the {@code @MockitoBean}
  * {@code EmailNotificationService} declared by {@code AbstractIntegrationTest}.
  */
 @TestPropertySource(properties = "app.booking.sms.enabled=true")

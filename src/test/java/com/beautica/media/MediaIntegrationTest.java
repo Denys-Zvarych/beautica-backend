@@ -5,9 +5,9 @@ import com.beautica.media.dto.MediaFileResponse;
 import com.beautica.media.entity.EntityType;
 import com.beautica.media.repository.MediaRepository;
 import com.beautica.media.service.R2StorageService;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,9 +18,7 @@ import org.mockito.ArgumentCaptor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.boot.test.mock.mockito.SpyBean;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -33,6 +31,8 @@ import java.util.List;
 import java.util.UUID;
 
 import org.springframework.data.domain.Pageable;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -77,16 +77,16 @@ class MediaIntegrationTest extends AbstractMediaIntegrationTest {
     @Autowired
     private PasswordEncoder passwordEncoder;
 
-    @MockBean
+    @MockitoBean
     private R2StorageService r2StorageService;
 
     /**
      * Phase 7.7 — spied so the cache-hit IT can assert the underlying repository was
-     * touched exactly once across two GETs. {@code @SpyBean} keeps the real bean
+     * touched exactly once across two GETs. {@code @MockitoSpyBean} keeps the real bean
      * wired into the application context, so cache-aside semantics on
      * {@code MediaService.getPortfolio} are exercised end-to-end.
      */
-    @SpyBean
+    @MockitoSpyBean
     private MediaRepository mediaRepository;
 
     @Override
@@ -372,7 +372,7 @@ class MediaIntegrationTest extends AbstractMediaIntegrationTest {
                 new HttpEntity<>(jpegMultipartBodyOfSize(FIVE_MB + 1), bearerMultipartHeaders(token)), String.class);
 
         // Assert
-        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+        assertThat(resp.getStatusCode().value()).isEqualTo(413);
         verify(r2StorageService, never()).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
     }
 

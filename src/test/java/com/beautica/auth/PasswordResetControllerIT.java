@@ -17,8 +17,8 @@ import com.beautica.user.PasswordResetTicketRepository;
 import com.beautica.user.RefreshTokenRepository;
 import com.beautica.user.User;
 import com.beautica.user.UserRepository;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -27,7 +27,7 @@ import org.mockito.Mockito;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -53,7 +53,7 @@ import static org.mockito.Mockito.verify;
  * </ol>
  *
  * <p>Uses the shared singleton Testcontainers Postgres from {@link AbstractIntegrationTest}.
- * {@code EmailNotificationService} is a {@code @MockBean} there — no SMTP connection needed;
+ * {@code EmailNotificationService} is a {@code @MockitoBean} there — no SMTP connection needed;
  * we verify calls on the mock to confirm emails are sent or suppressed.
  */
 @Import(TestSecurityConfig.class)

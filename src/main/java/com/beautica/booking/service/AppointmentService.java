@@ -387,11 +387,13 @@ public class AppointmentService {
         // yields the same 409; correctness is unchanged.
         PostLockSlotGuard.assertStillFreeAfterLock(bookingRepository, master.getId(), firstStart, lastEnd);
 
+        // Phase 770 (BOOK-40): the note belongs to the header AND to every booking of the visit.
+        String clientComment = BookingComments.normalize(request.clientComment());
         Appointment appointment = Appointment.builder()
                 .client(client)
                 .salon(master.getSalon())
                 .status(BookingStatus.CONFIRMED)
-                .clientComment(BookingComments.normalize(request.clientComment()))
+                .clientComment(clientComment)
                 .idempotencyKey(idempotencyKey)
                 .bookingSource(BookingSource.APP)
                 .build();
@@ -413,6 +415,7 @@ public class AppointmentService {
                     .bufferMinutesAtBooking(item.buffer())
                     .bookingSource(BookingSource.APP)
                     .appointment(appointment)
+                    .clientComment(clientComment)
                     .build());
         }
 

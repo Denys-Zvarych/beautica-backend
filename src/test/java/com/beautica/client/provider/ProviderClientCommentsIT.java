@@ -3,8 +3,8 @@ package com.beautica.client.provider;
 import com.beautica.client.provider.ProviderClientFixtures.Independent;
 import com.beautica.support.HibernateStatistics;
 import com.beautica.support.NotATimedTest;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.DisplayName;
@@ -99,7 +99,7 @@ class ProviderClientCommentsIT extends AbstractClientRatingSubjectIT {
 
     private static List<String> fieldNames(JsonNode node) {
         List<String> out = new ArrayList<>();
-        Iterator<String> it = node.fieldNames();
+        Iterator<String> it = node.propertyNames().iterator();
         it.forEachRemaining(out::add);
         return out;
     }

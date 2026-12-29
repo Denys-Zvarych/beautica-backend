@@ -5,10 +5,10 @@ import com.beautica.auth.dto.LoginRequest;
 import com.beautica.common.ApiResponse;
 import com.beautica.common.TimeZones;
 import com.beautica.support.LocalityTestLookup;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -60,7 +60,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * / {@code AppointmentCrossPathTransitionConcurrencyIT} are {@code public} specifically so those
  * two concurrency regression tests can live in {@code com.beautica.booking.service} — the same
  * package as {@code AppointmentTransitionService} — which in turn lets the header-lock methods they
- * {@code @SpyBean} stay package-private instead of being forced {@code public} purely for test
+ * {@code @MockitoSpyBean} stay package-private instead of being forced {@code public} purely for test
  * reachability. This is test-only source ({@code src/test}), never shipped.
  */
 public class BookingTestFixtures {

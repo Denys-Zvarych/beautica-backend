@@ -2,8 +2,10 @@ package com.beautica.common.cache;
 
 import com.beautica.auth.Role;
 import com.beautica.booking.repository.BookingRepository;
+import com.beautica.booking.service.BookingMasterService;
 import com.beautica.booking.service.BookingSlugService;
 import com.beautica.booking.service.SlotCalculationService;
+import com.beautica.common.DateRange;
 import com.beautica.common.security.AuthorizationService;
 import com.beautica.config.CacheConfig;
 import com.beautica.dashboard.service.DashboardService;
@@ -27,7 +29,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.interceptor.SimpleKey;
@@ -47,6 +48,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -130,34 +132,34 @@ class CachePrefixEvictionKeyShapeTest {
     }
 
     // MasterService collaborators
-    @MockBean MasterRepository masterRepository;
-    @MockBean UserRepository userRepository;
-    @MockBean SalonRepository salonRepository;
-    @MockBean WorkingHoursRepository workingHoursRepository;
-    @MockBean BookingRepository bookingRepository;
+    @MockitoBean MasterRepository masterRepository;
+    @MockitoBean UserRepository userRepository;
+    @MockitoBean SalonRepository salonRepository;
+    @MockitoBean WorkingHoursRepository workingHoursRepository;
+    @MockitoBean BookingRepository bookingRepository;
     // Phase 240 perf MEDIUM fix: MasterService no longer depends on CityRepository — resolveOblastId
     // now delegates to the shared cached resolver (LocationQueryService#resolveCityOblastId).
-    @MockBean LocationQueryService locationQueryService;
+    @MockitoBean LocationQueryService locationQueryService;
     // MasterService ctor dependency (saved-settlement label parts). A mock is right here: these
     // tests observe the master caches, not the resolver's own cache, and its default
     // Optional.empty() answer simply yields null label parts.
-    @MockBean com.beautica.location.SettlementDisplayNameResolver settlementDisplayNameResolver;
-    @MockBean BookingSlugService bookingSlugService;
-    @MockBean AuthorizationService authorizationService;
-    @MockBean SalonCatalogCacheEvictor salonCatalogCacheEvictor;
-    @MockBean com.beautica.common.cache.MasterProfileCacheEvictor masterProfileCacheEvictor;
+    @MockitoBean com.beautica.location.SettlementDisplayNameResolver settlementDisplayNameResolver;
+    @MockitoBean BookingSlugService bookingSlugService;
+    @MockitoBean AuthorizationService authorizationService;
+    @MockitoBean SalonCatalogCacheEvictor salonCatalogCacheEvictor;
+    @MockitoBean com.beautica.common.cache.MasterProfileCacheEvictor masterProfileCacheEvictor;
 
     // SlotCalculationService collaborators
-    @MockBean MasterServiceRepository masterServiceRepository;
-    @MockBean MasterScheduleService masterScheduleService;
-    @MockBean com.beautica.master.service.ScheduleDateMath scheduleDateMath;
+    @MockitoBean MasterServiceRepository masterServiceRepository;
+    @MockitoBean MasterScheduleService masterScheduleService;
+    @MockitoBean com.beautica.master.service.ScheduleDateMath scheduleDateMath;
     // MasterService ctor dependency: the public roster's strict verdict (SAL-09).
-    @MockBean com.beautica.search.service.StrictBookableResolver strictBookableResolver;
-    @MockBean com.beautica.common.util.TimeSlotCalculator timeSlotCalculator;
-    @MockBean com.beautica.master.timeblock.repository.MasterTimeBlockRepository timeBlockRepository;
+    @MockitoBean com.beautica.search.service.StrictBookableResolver strictBookableResolver;
+    @MockitoBean com.beautica.common.util.TimeSlotCalculator timeSlotCalculator;
+    @MockitoBean com.beautica.master.timeblock.repository.MasterTimeBlockRepository timeBlockRepository;
 
     // DashboardService collaborators
-    @MockBean EntityManager entityManager;
+    @MockitoBean EntityManager entityManager;
 
     @Autowired SlotCalculationService slotCalculationService;
     @Autowired MasterService masterService;
@@ -267,6 +269,50 @@ class CachePrefixEvictionKeyShapeTest {
                             + "over with cache.clear() (Anti-Bug §F-6)")
                     .containsExactly(CacheKeyFixtures.spelKey(bystanderId, SLOT_DATE, serviceId));
         }
+    }
+
+    @Test
+    @DisplayName("the period verdict key [masterId, from, to] is removed by the same by-master scan")
+    void should_evictOnlyTargetMastersPeriodVerdicts_when_evictByKeyPrefixNow() {
+        Cache cache = cacheManager.getCache(BookingMasterService.BOOKABLE_ASSIGNMENTS_WINDOW_CACHE);
+        DateRange period = new DateRange(SLOT_DATE, SLOT_DATE.plusDays(6));
+        Object bystander = BookingMasterService.bookableAssignmentsWindowCacheKey(bystanderId, period);
+        cache.put(BookingMasterService.bookableAssignmentsWindowCacheKey(targetId, period), Set.of());
+        cache.put(bystander, Set.of());
+
+        evictor.evictByKeyPrefixNow(targetId, BookingMasterService.BOOKABLE_ASSIGNMENTS_WINDOW_CACHE);
+
+        assertThat(nativeKeys(cache)).containsExactly(bystander);
+    }
+
+    @Test
+    @DisplayName("the set form removes every given master's period verdicts")
+    void should_evictGivenMastersPeriodVerdicts_when_evictByMasterPrefixes() {
+        Cache cache = cacheManager.getCache(BookingMasterService.BOOKABLE_ASSIGNMENTS_WINDOW_CACHE);
+        cache.clear();
+        DateRange period = new DateRange(SLOT_DATE, SLOT_DATE.plusDays(6));
+        UUID secondTarget = UUID.randomUUID();
+        Object bystander = BookingMasterService.bookableAssignmentsWindowCacheKey(bystanderId, period);
+        cache.put(BookingMasterService.bookableAssignmentsWindowCacheKey(targetId, period), Set.of());
+        cache.put(BookingMasterService.bookableAssignmentsWindowCacheKey(secondTarget, period), Set.of());
+        cache.put(bystander, Set.of());
+
+        evictor.evictByMasterPrefixes(List.of(targetId, secondTarget),
+                BookingMasterService.BOOKABLE_ASSIGNMENTS_WINDOW_CACHE);
+
+        assertThat(nativeKeys(cache)).containsExactly(bystander);
+    }
+
+    @Test
+    @DisplayName("the live period verdict cache is bounded by weight 160 000, not by entry count")
+    void should_boundPeriodVerdictCacheByWeight_when_built() {
+        Cache cache = cacheManager.getCache(BookingMasterService.BOOKABLE_ASSIGNMENTS_WINDOW_CACHE);
+
+        var nativeCache = (com.github.benmanes.caffeine.cache.Cache<?, ?>) cache.getNativeCache();
+
+        var eviction = nativeCache.policy().eviction().orElseThrow();
+        assertThat(eviction.isWeighted()).isTrue();
+        assertThat(eviction.getMaximum()).isEqualTo(160_000);
     }
 
     // ════════════════════════════════════════════════════════════════════════

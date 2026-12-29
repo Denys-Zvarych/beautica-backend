@@ -10,7 +10,7 @@ import com.beautica.booking.filter.BookingRateLimitFilter;
 import com.beautica.booking.filter.BookingRateLimitFilterTestFactory;
 import com.beautica.booking.filter.BookingRateLimitFilterTestFactory.Slot;
 import com.beautica.config.JwtConfig;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.github.benmanes.caffeine.cache.LoadingCache;
 import io.github.bucket4j.Bucket;
 import jakarta.servlet.http.HttpServlet;
@@ -93,7 +93,7 @@ class CatalogueBrowseBearerDeferralTest {
                 .with(Slot.CATALOGUE_BROWSE_PRINCIPAL, perPrincipalBuckets)
                 .with(Slot.CATALOGUE_BROWSE, perIpBuckets)
                 .with(Slot.CATALOGUE_BROWSE_AUTHENTICATED_IP, authenticatedIpBuckets)
-                .build(new ObjectMapper());
+                .build(tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build());
     }
 
     @AfterEach

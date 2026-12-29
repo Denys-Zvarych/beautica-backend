@@ -12,16 +12,15 @@ import com.beautica.review.dto.CreateReviewRequest;
 import com.beautica.review.dto.MasterReviewSummaryResponse;
 import com.beautica.review.dto.ReviewResponse;
 import com.beautica.review.dto.SalonReviewSummaryResponse;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -35,6 +34,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
@@ -57,7 +57,7 @@ class ReviewIntegrationTest extends AbstractIntegrationTest {
     @Autowired
     private PasswordEncoder passwordEncoder;
 
-    @MockBean
+    @MockitoBean
     private NotificationOutboxService notificationOutboxService;
 
     // ── tests ──────────────────────────────────────────────────────────────────
@@ -334,7 +334,7 @@ class ReviewIntegrationTest extends AbstractIntegrationTest {
         assertThat(firstGet.getStatusCode()).isEqualTo(HttpStatus.OK);
         var firstWrapper = objectMapper.readValue(
                 firstGet.getBody(),
-                new com.fasterxml.jackson.core.type.TypeReference<
+                new tools.jackson.core.type.TypeReference<
                         com.beautica.common.ApiResponse<com.beautica.common.PageResponse<ReviewResponse>>>() {});
         assertThat(firstWrapper.data().data())
                 .as("no reviews before POST — list must be empty")
@@ -352,7 +352,7 @@ class ReviewIntegrationTest extends AbstractIntegrationTest {
         assertThat(secondGet.getStatusCode()).isEqualTo(HttpStatus.OK);
         var secondWrapper = objectMapper.readValue(
                 secondGet.getBody(),
-                new com.fasterxml.jackson.core.type.TypeReference<
+                new tools.jackson.core.type.TypeReference<
                         com.beautica.common.ApiResponse<com.beautica.common.PageResponse<ReviewResponse>>>() {});
         assertThat(secondWrapper.data().data())
                 .as("review list must contain the new review after cache was evicted post-commit")

@@ -37,7 +37,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpStatus;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -45,6 +44,7 @@ import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.client.RestClient;
 
 import java.math.BigDecimal;
@@ -153,7 +153,7 @@ class ProviderWireBaselineIT extends AbstractIntegrationTest {
     @Autowired private AppleAuthClient apple;
     @Autowired private MeterRegistry meterRegistry;
 
-    @MockBean private AppleClientSecretFactory appleSecrets;
+    @MockitoBean private AppleClientSecretFactory appleSecrets;
 
     @DynamicPropertySource
     static void providerUrls(DynamicPropertyRegistry registry) {

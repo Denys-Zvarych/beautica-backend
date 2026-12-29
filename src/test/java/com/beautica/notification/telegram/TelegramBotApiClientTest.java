@@ -776,4 +776,24 @@ class TelegramBotApiClientTest {
             return now;
         }
     }
+
+    @Test
+    @DisplayName("phase 710: broken JSON on a 200 is transient, never a parse exception")
+    void should_throwTransient_when_okBodyIsBrokenJson() {
+        stub(200, "{\"ok\":tru");
+
+        Throwable thrown = catchThrowable(() -> client.send(CHAT_ID, TEXT));
+
+        assertThat(thrown).isInstanceOf(TelegramDeliveryException.class).hasMessageContaining("HTTP 200");
+    }
+
+    @Test
+    @DisplayName("phase 710: a retry_after beyond the long range is still a plain 429")
+    void should_throwTransient_when_retryAfterOverflows() {
+        stub(429, "{\"ok\":false,\"parameters\":{\"retry_after\":99999999999999999999},\"new\":1}");
+
+        Throwable thrown = catchThrowable(() -> client.send(CHAT_ID, TEXT));
+
+        assertThat(thrown).isInstanceOf(TelegramDeliveryException.class).hasMessageContaining("HTTP 429");
+    }
 }

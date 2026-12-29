@@ -94,4 +94,45 @@ class MasterCachePrefixEvictorTest {
                 .as("a key that is not a SpEL inline-list cannot belong to any master")
                 .isNotNull();
     }
+
+    @Test
+    @DisplayName("should evict all given masters in one call and keep every other master's entries")
+    void should_evictAllGivenMastersInOnePass_and_keepOthers() {
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        cacheManager.getCache(CACHE_A).put(key(first, "from", "to"), Boolean.TRUE);
+        cacheManager.getCache(CACHE_B).put(key(second, "from", "to"), List.of());
+        cacheManager.getCache(CACHE_A).put(key(other, "from", "to"), Boolean.TRUE);
+        cacheManager.getCache(CACHE_B).put(key(other, "from", "to"), List.of());
+
+        evictor.evictByMasterPrefixes(List.of(first, second), CACHE_A, CACHE_B);
+
+        assertThat(cacheManager.getCache(CACHE_A).get(key(first, "from", "to"))).isNull();
+        assertThat(cacheManager.getCache(CACHE_B).get(key(second, "from", "to"))).isNull();
+        assertThat(cacheManager.getCache(CACHE_A).get(key(other, "from", "to"))).isNotNull();
+        assertThat(cacheManager.getCache(CACHE_B).get(key(other, "from", "to"))).isNotNull();
+    }
+
+    @Test
+    @DisplayName("should evict nothing when no master is given")
+    void should_doNothing_when_masterCollectionIsEmpty() {
+        UUID masterId = UUID.randomUUID();
+        cacheManager.getCache(CACHE_A).put(key(masterId, "from", "to"), Boolean.TRUE);
+
+        evictor.evictByMasterPrefixes(List.of(), CACHE_A);
+
+        assertThat(cacheManager.getCache(CACHE_A).get(key(masterId, "from", "to"))).isNotNull();
+    }
+
+    @Test
+    @DisplayName("the set form is one task on the eviction executor, whatever the number of masters")
+    void should_runAsOneAsyncTask_when_evictingManyMasters() throws NoSuchMethodException {
+        var method = MasterCachePrefixEvictor.class
+                .getMethod("evictByMasterPrefixes", java.util.Collection.class, String[].class);
+
+        assertThat(method.getAnnotation(org.springframework.scheduling.annotation.Async.class))
+                .extracting(org.springframework.scheduling.annotation.Async::value)
+                .isEqualTo("cacheEvictionExecutor");
+    }
 }

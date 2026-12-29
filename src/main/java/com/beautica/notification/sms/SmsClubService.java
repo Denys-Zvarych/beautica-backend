@@ -3,9 +3,10 @@ package com.beautica.notification.sms;
 import com.beautica.common.observability.ExternalCallFailure;
 import com.beautica.config.OutboundTimeouts;
 import com.beautica.config.SmsClubProperties;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -60,7 +61,7 @@ public class SmsClubService implements SmsService {
     private static final Pattern SHORT_DIGIT_RUN = Pattern.compile("\\d{4,8}");
     private static final List<String> ERROR_TEXT_FIELDS = List.of("message", "error", "detail", "description");
     private static final Pattern UA_MOBILE_E164 = Pattern.compile("^\\+380\\d{9}$");
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = JsonMapper.builderWithJackson2Defaults().build();
 
     private final RestClient restClient;
     private final String baseUrl;
@@ -243,12 +244,12 @@ public class SmsClubService implements SmsService {
             }
             for (String field : ERROR_TEXT_FIELDS) {
                 JsonNode value = root.path(field);
-                if (value.isValueNode() && !value.asText("").isBlank()) {
-                    return value.asText();
+                if (value.isValueNode() && !value.asString("").isBlank()) {
+                    return value.asString();
                 }
             }
             return "";
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             return "";
         }
     }
@@ -316,7 +317,7 @@ public class SmsClubService implements SmsService {
         }
         try {
             return JSON.readTree(responseBody);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw ambiguous(to, e);
         }
     }
@@ -332,8 +333,8 @@ public class SmsClubService implements SmsService {
         if (!info.isObject()) {
             return false;
         }
-        for (Iterator<JsonNode> it = info.elements(); it.hasNext(); ) {
-            if (digits.equals(it.next().asText())) {
+        for (Iterator<JsonNode> it = info.values().iterator(); it.hasNext(); ) {
+            if (digits.equals(it.next().asString(""))) {
                 return true;
             }
         }
@@ -343,7 +344,7 @@ public class SmsClubService implements SmsService {
     /** The entry for the sent number if present, else the first one (a request-level reject such as {@code src_addr}). */
     private static String rejectionText(JsonNode addInfo, String digits) {
         JsonNode own = addInfo.get(digits);
-        return (own != null ? own : addInfo.elements().next()).asText("");
+        return (own != null ? own : addInfo.values().iterator().next()).asString("");
     }
 
     /** Fixed reason tokens for the provider's {@code add_info} texts; the raw text never leaves this class. */

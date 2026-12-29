@@ -5,7 +5,7 @@ import com.beautica.booking.retention.GuestPiiAnonymisationService;
 import com.beautica.clientnote.repository.ClientNoteRepository;
 import com.beautica.media.ImageFixtures;
 import com.beautica.support.ScheduleTestFixtures.Actor;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -240,7 +240,7 @@ class ClientNoteCrudIT extends AbstractClientNoteIT {
         ResponseEntity<String> response = addPhoto(s.actor(), s.bookingId(), null,
                 ImageFixtures.jpegOfSize(5 * 1024 * 1024 + 1));
 
-        assertThat(response.getStatusCode()).as("body=%s", response.getBody()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+        assertThat(response.getStatusCode().value()).as("body=%s", response.getBody()).isEqualTo(413);
         assertThat(rows("client_notes")).isZero();
         assertThat(fake().liveKeys()).isEmpty();
     }

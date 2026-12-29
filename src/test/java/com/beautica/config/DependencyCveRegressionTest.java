@@ -6,18 +6,20 @@ import jakarta.validation.Valid;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
-import org.springframework.boot.autoconfigure.http.HttpMessageConvertersAutoConfiguration;
-import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
-import org.springframework.boot.autoconfigure.validation.ValidationAutoConfiguration;
-import org.springframework.boot.autoconfigure.web.embedded.EmbeddedWebServerFactoryCustomizerAutoConfiguration;
-import org.springframework.boot.autoconfigure.web.servlet.DispatcherServletAutoConfiguration;
-import org.springframework.boot.autoconfigure.web.servlet.MultipartAutoConfiguration;
-import org.springframework.boot.autoconfigure.web.servlet.ServletWebServerFactoryAutoConfiguration;
-import org.springframework.boot.autoconfigure.web.servlet.WebMvcAutoConfiguration;
+import org.springframework.boot.http.converter.autoconfigure.HttpMessageConvertersAutoConfiguration;
+import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
+import org.springframework.boot.validation.autoconfigure.ValidationAutoConfiguration;
+import org.springframework.boot.tomcat.autoconfigure.servlet.TomcatServletWebServerAutoConfiguration;
+import org.springframework.boot.webmvc.autoconfigure.DispatcherServletAutoConfiguration;
+import org.springframework.boot.servlet.autoconfigure.MultipartAutoConfiguration;
+import org.springframework.boot.webmvc.autoconfigure.WebMvcAutoConfiguration;
+import org.springframework.boot.tomcat.autoconfigure.TomcatServerProperties;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.util.unit.DataSize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -26,6 +28,8 @@ import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import javax.xml.stream.XMLInputFactory;
+import javax.xml.stream.XMLOutputFactory;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -50,8 +54,8 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 /**
  * Guards the dependency patch overrides in {@code build.gradle.kts}. Tomcat and Jackson are probed against a real
  * embedded Tomcat, using the shipped {@code application.yml} multipart limits (MockMvc never parses a multipart body,
- * so it cannot see any of this). Netty, Thymeleaf, Logback, Log4j API, commons-lang3, pgjdbc and Tomcat are also
- * checked by the version actually on the classpath.
+ * so it cannot see any of this). Netty, Thymeleaf, Logback, Log4j API, commons-lang3, pgjdbc, Tomcat, Jackson, Guava,
+ * protobuf, gRPC and the OpenTelemetry API are also checked by the version actually on the classpath.
  */
 @SpringBootTest(
         classes = DependencyCveRegressionTest.App.class,
@@ -60,12 +64,11 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 class DependencyCveRegressionTest {
 
     private static final String BOUNDARY = "cve-boundary";
-    private static final Pattern VERSION = Pattern.compile("(\\d+(?:\\.\\d+){2,3})(?:\\.Final|\\.RELEASE)?");
+    private static final Pattern VERSION = Pattern.compile("(\\d+(?:\\.\\d+){2,3})(?:\\.Final|\\.RELEASE|-jre)?");
 
     @Configuration(proxyBeanMethods = false)
     @ImportAutoConfiguration({
-            ServletWebServerFactoryAutoConfiguration.class,
-            EmbeddedWebServerFactoryCustomizerAutoConfiguration.class,
+            TomcatServletWebServerAutoConfiguration.class,
             DispatcherServletAutoConfiguration.class,
             WebMvcAutoConfiguration.class,
             MultipartAutoConfiguration.class,
@@ -73,7 +76,7 @@ class DependencyCveRegressionTest {
             HttpMessageConvertersAutoConfiguration.class,
             ValidationAutoConfiguration.class
     })
-    @Import({JsonConfig.class, TomcatMultipartConfig.class, GlobalExceptionHandler.class, ProbeController.class})
+    @Import({JsonConfig.class, GlobalExceptionHandler.class, ProbeController.class})
     static class App {
     }
 
@@ -99,6 +102,9 @@ class DependencyCveRegressionTest {
     @LocalServerPort
     private int port;
 
+    @Autowired
+    private TomcatServerProperties tomcatProperties;
+
     private final HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
 
     @Test
@@ -122,13 +128,16 @@ class DependencyCveRegressionTest {
     }
 
     @Test
-    @DisplayName("51 multipart parts are rejected with a 4xx")
-    void should_rejectWith4xx_when_multipartBodyHasFiftyOneParts() throws Exception {
+    @DisplayName("51 multipart parts are rejected with 413, not as a malformed body (phase 705 D11)")
+    void should_return413_when_multipartBodyHasFiftyOneParts() throws Exception {
         String body = field("p", "x").repeat(51) + closing();
 
         HttpResponse<String> response = send("GET", "/probe/public", multipartType(), body);
 
-        assertThat(response.statusCode()).isBetween(400, 499);
+        assertThat(response.statusCode()).isEqualTo(413);
+        assertThat(response.body())
+                .contains("Upload exceeds the maximum allowed size")
+                .doesNotContain("MALFORMED_MULTIPART");
     }
 
     @Test
@@ -139,6 +148,12 @@ class DependencyCveRegressionTest {
         HttpResponse<String> response = send("POST", "/probe/upload", multipartType(), body);
 
         assertThat(response.statusCode()).isBetween(400, 499);
+    }
+
+    @Test
+    @DisplayName("the shipped per-part header limit is 1024 bytes")
+    void should_bindPartHeaderLimitOf1024Bytes_when_applicationYmlLoaded() {
+        assertThat(tomcatProperties.getMaxPartHeaderSize()).isEqualTo(DataSize.ofBytes(1024));
     }
 
     @Test
@@ -168,17 +183,18 @@ class DependencyCveRegressionTest {
     }
 
     @Test
-    @DisplayName("every Netty module on the classpath is at least 4.1.142")
+    @DisplayName("every Netty module on the classpath is at least 4.2.22")
     void should_haveOnlyPatchedNettyModules_when_classpathRead() throws IOException {
         Map<String, String> modules = nettyModuleVersions();
 
         assertThat(modules).containsKeys("netty-common", "netty-handler", "netty-codec-http", "netty-codec-http2");
-        modules.forEach((module, version) -> assertAtLeast(module, version, "4.1.142"));
+        modules.forEach((module, version) -> assertAtLeast(module, version, "4.2.22"));
     }
 
     /**
-     * Module to version, from the version file every Netty jar carries. grpc-netty-shaded ships the same file,
-     * unrelocated, for its private Netty copy: it is upgraded with firebase-admin (phase 706), so it is skipped.
+     * Module to version, from the version file every Netty jar carries. grpc-netty-shaded ships such a file for its
+     * private, relocated Netty copy, which follows firebase-admin's gRPC and no override here, so it is skipped
+     * (phase 706, D9).
      */
     private static Map<String, String> nettyModuleVersions() throws IOException {
         Map<String, String> modules = new TreeMap<>();
@@ -215,22 +231,22 @@ class DependencyCveRegressionTest {
     }
 
     @Test
-    @DisplayName("log4j-api on the classpath is at least 2.25.6")
+    @DisplayName("log4j-api on the classpath is at least 2.26.1")
     void should_havePatchedLog4jApi_when_classpathRead() throws IOException {
-        assertAtLeast("log4j-api", pomVersion("org.apache.logging.log4j", "log4j-api"), "2.25.6");
+        assertAtLeast("log4j-api", pomVersion("org.apache.logging.log4j", "log4j-api"), "2.26.1");
     }
 
     @Test
-    @DisplayName("commons-lang3 on the classpath is at least 3.18.0")
+    @DisplayName("commons-lang3 on the classpath is at least 3.21.0")
     void should_havePatchedCommonsLang_when_classpathRead() throws IOException {
-        assertAtLeast("commons-lang3", pomVersion("org.apache.commons", "commons-lang3"), "3.18.0");
+        assertAtLeast("commons-lang3", pomVersion("org.apache.commons", "commons-lang3"), "3.21.0");
     }
 
     @Test
-    @DisplayName("logback-core and logback-classic on the classpath are at least 1.5.38")
+    @DisplayName("logback-core and logback-classic on the classpath are at least 1.6.8")
     void should_havePatchedLogback_when_classpathRead() throws IOException {
         for (String artifact : List.of("logback-core", "logback-classic")) {
-            assertAtLeast(artifact, pomVersion("ch.qos.logback", artifact), "1.5.38");
+            assertAtLeast(artifact, pomVersion("ch.qos.logback", artifact), "1.6.8");
         }
     }
 
@@ -243,10 +259,95 @@ class DependencyCveRegressionTest {
         assertAtLeast("postgresql", String.valueOf(version), "42.7.15");
     }
 
+    /** A library that brings jackson-dataformat-xml would make Spring MVC accept and answer XML (phase 706). */
     @Test
-    @DisplayName("embedded Tomcat on the classpath is at least 10.1.62")
+    @DisplayName("an XML request body is a 415: no XML converter is registered")
+    void should_return415_when_requestBodyIsXml() throws Exception {
+        String body = "<r><priceType>FIXED</priceType><price>100</price></r>";
+
+        HttpResponse<String> response = send("PATCH", "/probe/price", "application/xml", body);
+
+        assertThat(response.statusCode()).isEqualTo(415);
+    }
+
+    /** woodstox registers itself as the StAX parser of the whole JVM, S3 answers included (phase 706, D7). */
+    @Test
+    @DisplayName("the XML parser and writer are the JDK's own")
+    void should_useJdkStaxImplementation_when_factoriesAreCreated() {
+        String jdk = "com.sun.xml.internal.stream.";
+
+        assertThat(XMLInputFactory.newFactory().getClass().getName()).startsWith(jdk);
+        assertThat(XMLOutputFactory.newFactory().getClass().getName()).startsWith(jdk);
+    }
+
+    @Test
+    @DisplayName("embedded Tomcat on the classpath is at least 11.0.30")
     void should_havePatchedTomcat_when_classpathRead() {
-        assertAtLeast("tomcat", org.apache.catalina.util.ServerInfo.getServerNumber(), "10.1.62");
+        assertAtLeast("tomcat", org.apache.catalina.util.ServerInfo.getServerNumber(), "11.0.30");
+    }
+
+    @Test
+    @DisplayName("jackson-core and jackson-databind on the classpath are at least 2.21.10")
+    void should_havePatchedJackson_when_classpathRead() throws IOException {
+        for (String artifact : List.of("jackson-core", "jackson-databind")) {
+            assertAtLeast(artifact, pomVersion("com.fasterxml.jackson.core", artifact), "2.21.10");
+        }
+    }
+
+    /** The line Boot 4 brings beside Jackson 2 (phase 709). Floor: the version in the bootJar. */
+    @Test
+    @DisplayName("Jackson 3 core, databind and YAML on the classpath are at least 3.1.9")
+    void should_havePatchedJackson3_when_classpathRead() throws IOException {
+        for (String artifact : List.of("jackson-core", "jackson-databind")) {
+            assertAtLeast(artifact, pomVersion("tools.jackson.core", artifact), "3.1.9");
+        }
+        assertAtLeast("jackson-dataformat-yaml",
+                pomVersion("tools.jackson.dataformat", "jackson-dataformat-yaml"), "3.1.9");
+    }
+
+    @Test
+    @DisplayName("Dependabot alert 145: Guava on the classpath is at least 33.7.2")
+    void should_havePatchedGuava_when_classpathRead() throws IOException {
+        assertAtLeast("guava", pomVersion("com.google.guava", "guava"), "33.7.2");
+    }
+
+    /** Alert 3 is fixed in 3.25.5, 4.27.5 and 4.28.2; the floor is the one for the 4.x line in use (phase 706, D1). */
+    @Test
+    @DisplayName("Dependabot alert 3: protobuf-java on the classpath is at least 4.28.2")
+    void should_havePatchedProtobuf_when_classpathRead() throws ReflectiveOperationException {
+        // Reflection on purpose: compile-time constants would be inlined.
+        Class<?> runtime = Class.forName("com.google.protobuf.RuntimeVersion");
+        String version = runtime.getField("MAJOR").get(null) + "." + runtime.getField("MINOR").get(null)
+                + "." + runtime.getField("PATCH").get(null);
+
+        assertAtLeast("protobuf-java", version, "4.28.2");
+    }
+
+    @Test
+    @DisplayName("Dependabot alert 19: gRPC, its shaded Netty transport included, is at least 1.75.0")
+    void should_havePatchedGrpc_when_classpathRead() throws ClassNotFoundException {
+        Map<String, String> classes = Map.of(
+                "grpc-api", "io.grpc.ManagedChannel",
+                "grpc-netty-shaded", "io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder");
+
+        for (var artifact : classes.entrySet()) {
+            // Neither jar carries pom.properties; the version is in its manifest.
+            String version = Class.forName(artifact.getValue()).getPackage().getImplementationVersion();
+            assertAtLeast(artifact.getKey(), version, "1.75.0");
+        }
+    }
+
+    /** 1.67.0 is the first release without GHSA-ccrj-gw8r-854m and GHSA-rcgg-9c38-7xpx (phase 706, D3). */
+    @Test
+    @DisplayName("opentelemetry-api on the classpath is at least 1.67.0")
+    void should_havePatchedOpenTelemetry_when_classpathRead() throws IOException {
+        String path = "io/opentelemetry/api/version.properties";
+        try (InputStream in = DependencyCveRegressionTest.class.getClassLoader().getResourceAsStream(path)) {
+            assertThat(in).as("%s on the classpath", path).isNotNull();
+            var properties = new Properties();
+            properties.load(in);
+            assertAtLeast("opentelemetry-api", properties.getProperty("sdk.version"), "1.67.0");
+        }
     }
 
     private static String pomVersion(String group, String artifact) throws IOException {

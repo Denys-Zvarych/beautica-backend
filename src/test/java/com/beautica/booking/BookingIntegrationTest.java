@@ -10,15 +10,14 @@ import com.beautica.common.ApiResponse;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.notification.service.NotificationOutboxService;
 import com.beautica.notification.sms.SmsService;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -32,8 +31,9 @@ import com.beautica.booking.repository.BookingRepository;
 import com.beautica.booking.service.SlotCalculationService;
 import com.beautica.common.TimeZones;
 import com.beautica.service.entity.MasterServiceAssignment;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.mockito.stubbing.Answer;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import javax.sql.DataSource;
@@ -103,13 +103,13 @@ class BookingIntegrationTest extends AbstractIntegrationTest {
     @Autowired
     private GuestTokenProvider guestTokenProvider;
 
-    @MockBean
+    @MockitoBean
     private NotificationOutboxService notificationOutboxService;
 
     // Guest-booking regression test (Phase 19.4 out-of-scope guard) drives the real
     // POST /api/v1/book/{slug}/booking flow, which sends a confirmation SMS after commit —
     // mock the provider so no real SMS call is attempted (mirrors GuestBookingConcurrencyIT).
-    @MockBean
+    @MockitoBean
     private SmsService smsService;
 
     @Test

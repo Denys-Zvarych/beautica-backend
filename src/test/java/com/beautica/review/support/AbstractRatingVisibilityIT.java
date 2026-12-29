@@ -4,11 +4,11 @@ import com.beautica.AbstractIntegrationTest;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.notification.service.NotificationOutboxService;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.UUID;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /**
  * Shared seeding base for the Phase 240 rating-visibility integration tests.
@@ -17,7 +17,7 @@ import java.util.UUID;
  * {@code ReviewVisibilityAfterElapsedConfirmedIT} need byte-identical provider/booking fixtures
  * (the elapsed-CONFIRMED shape from the bug report, seeded at the DB's default rating state) and
  * would otherwise carry two verbatim copies of five helpers. Consolidating the
- * {@code @Import}/{@code @MockBean} declarations here also collapses both classes onto one
+ * {@code @Import}/{@code @MockitoBean} declarations here also collapses both classes onto one
  * cached Spring context instead of two.
  *
  * <p>Every seeded provider starts at {@code avg_rating = 0.00, review_count = 0} — the literal
@@ -40,7 +40,7 @@ public abstract class AbstractRatingVisibilityIT extends AbstractIntegrationTest
      * Review creation publishes no outbox notification today, but the bean is mocked so a future
      * notification on this path cannot turn these rating assertions into a mail/encryption test.
      */
-    @MockBean
+    @MockitoBean
     protected NotificationOutboxService notificationOutboxService;
 
     /**

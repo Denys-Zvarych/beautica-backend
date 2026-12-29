@@ -3,14 +3,13 @@ package com.beautica.catalog.admin;
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.catalog.CatalogCacheEvictor;
 import com.beautica.media.service.R2StorageService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.http.HttpEntity;
@@ -25,6 +24,7 @@ import org.springframework.test.context.TestPropertySource;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Set;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -59,7 +59,7 @@ class CategoryIconGateIT extends AbstractIntegrationTest {
     @Autowired private CatalogCacheEvictor cacheEvictor;
     @Autowired private CacheManager cacheManager;
 
-    @MockBean private R2StorageService r2;
+    @MockitoBean private R2StorageService r2;
 
     private CatalogRequestFixture fixture;
     private long pendingId;

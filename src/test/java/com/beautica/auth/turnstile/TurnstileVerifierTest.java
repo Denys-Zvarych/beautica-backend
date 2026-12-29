@@ -221,6 +221,35 @@ class TurnstileVerifierTest {
     }
 
     @Test
+    @DisplayName("phase 710: a read timeout while the body arrives is a failed read («io», as before), not unreadable")
+    void should_logFailedRead_when_bodyStallsAfterHeaders() {
+        wireMock.stubFor(post(urlEqualTo(PATH)).willReturn(aResponse().withStatus(200)
+                .withHeader("Content-Type", "application/json").withBody(SUCCESS)
+                .withChunkedDribbleDelay(5, 5000)));
+        TurnstileVerifier slow = new TurnstileVerifier(RestClient.builder(),
+                props(true, List.of(), "", Duration.ofMillis(1500)));
+
+        assertUnavailable(() -> slow.verify(TOKEN, IP));
+
+        assertThat(logAppender.list).extracting(ILoggingEvent::getFormattedMessage)
+                .anyMatch(line -> line.contains("reason=io"))
+                .noneMatch(line -> line.contains("reason=unreadable_response"));
+    }
+
+    @Test
+    @DisplayName("phase 710: a connection broken while the body arrives is logged as io, not as unreadable")
+    void should_logIo_when_connectionBreaksInsideBody() {
+        wireMock.stubFor(post(urlEqualTo(PATH)).willReturn(aResponse()
+                .withFault(com.github.tomakehurst.wiremock.http.Fault.MALFORMED_RESPONSE_CHUNK)));
+
+        assertUnavailable(() -> prodLike().verify(TOKEN, IP));
+
+        assertThat(logAppender.list).extracting(ILoggingEvent::getFormattedMessage)
+                .anyMatch(line -> line.contains("reason=io"))
+                .noneMatch(line -> line.contains("reason=unreadable_response"));
+    }
+
+    @Test
     @DisplayName("should_failWith503_when_bodyIsMalformedJson")
     void should_failWith503_when_bodyIsMalformedJson() {
         stub(200, "{not json");

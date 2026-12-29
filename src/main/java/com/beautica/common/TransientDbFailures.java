@@ -20,9 +20,11 @@ import java.util.Set;
  * A real DB outage always carries one of the connection types below in its chain, so sockets need no separate rule.
  *
  * <p>{@code DataAccessResourceFailureException} and {@code CannotCreateTransactionException} are NOT matched on their
- * own: Spring maps Postgres SQLState classes 53/54/57/58 (disk full, too many connections, statement timeout) to the
- * former and the latter can wrap non-connection failures. They match only through a connection-level cause deeper in
- * the chain, or any {@link SQLException} whose SQLState is in class 08 (connection exception).
+ * own: Spring maps Postgres SQLState classes 53/54/57/58 (disk full, too many connections, operator intervention) to
+ * the former and the latter can wrap non-connection failures. A statement timeout (57014) is the exception: it becomes
+ * a {@code QueryTimeoutException}. {@code DataAccessResourceFailureException} and
+ * {@code CannotCreateTransactionException} match only through a connection-level cause deeper in the chain, or any
+ * {@link SQLException} whose SQLState is in class 08 (connection exception).
  */
 public final class TransientDbFailures {
 

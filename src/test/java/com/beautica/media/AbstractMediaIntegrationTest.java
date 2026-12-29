@@ -4,10 +4,10 @@ import com.beautica.AbstractIntegrationTest;
 import com.beautica.auth.dto.AuthResponse;
 import com.beautica.auth.dto.LoginRequest;
 import com.beautica.common.ApiResponse;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -24,7 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Shared fixture helpers for media integration and security tests.
  *
- * <p>Concrete subclasses declare their own {@code @Autowired} fields, {@code @MockBean}s,
+ * <p>Concrete subclasses declare their own {@code @Autowired} fields, {@code @MockitoBean}s,
  * and {@code @BeforeEach} setup — this class only provides stateless seeding and
  * request-building helpers so neither concrete class needs to duplicate them.
  *
@@ -38,7 +38,7 @@ abstract class AbstractMediaIntegrationTest extends AbstractIntegrationTest {
     /** A real, structurally complete JPEG (phase 615: the upload path validates structure). */
     static final byte[] JPEG_HEADER = ImageFixtures.jpeg();
 
-    // Declared abstract so subclasses resolve the correct @MockBean-scoped context beans.
+    // Declared abstract so subclasses resolve the correct @MockitoBean-scoped context beans.
     protected abstract TestRestTemplate restTemplate();
     protected abstract ObjectMapper objectMapper();
     protected abstract PasswordEncoder passwordEncoder();

@@ -15,8 +15,8 @@ import com.beautica.booking.dto.RescheduleBookingRequest;
 import com.beautica.booking.repository.BookingRepository;
 import com.beautica.common.TimeZones;
 import com.beautica.config.TestSecurityConfig;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.time.OffsetDateTime;
@@ -32,14 +32,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.SpyBean;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 /**
  * Race-proven negative half of {@code com.beautica.booking.ClientConflictOverrideIT}'s RESCHEDULE
@@ -93,7 +93,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
  * {@code BookingRepository} spy of its own once they left. This class already spies
  * {@code BookingRepository} + {@code BookingService} + {@code AppointmentTransitionService} for the
  * race tests above, so co-locating the positive half here reuses that same context instead of paying
- * for a second, narrower one — cutting this diff's new distinct {@code @SpyBean} combinations from 2
+ * for a second, narrower one — cutting this diff's new distinct {@code @MockitoSpyBean} combinations from 2
  * to 1 (that 3-spy combo is itself irreducible: Mockito cannot {@code callRealMethod()} on a Spring
  * Data JPA proxy, so the pause-gates above must sit on the package-private service seams, and the
  * repository spy is the mutation-proof both halves need). Neither positive test races anything or
@@ -118,13 +118,13 @@ class RescheduleMasterOverlapGuardConcurrencyIT extends AbstractIntegrationTest 
 
     /** Verify-only (never stubbed with fake behaviour) — see class Javadoc for why this call carries
      * the mutation-proof weight neither reschedule test's HTTP status assertion can carry alone. */
-    @SpyBean
+    @MockitoSpyBean
     private BookingRepository bookingRepository;
 
-    @SpyBean
+    @MockitoSpyBean
     private BookingService bookingService;
 
-    @SpyBean
+    @MockitoSpyBean
     private AppointmentTransitionService appointmentTransitionService;
 
     private static final String CLIENT_LOCK_SQL =

@@ -18,7 +18,7 @@ import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.orm.jpa.HibernatePropertiesCustomizer;
+import org.springframework.boot.hibernate.autoconfigure.HibernatePropertiesCustomizer;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
@@ -759,7 +759,7 @@ class ScheduleOverrideDeclineNotificationIT extends AbstractWalkInBookingSmsIT {
             return restTemplate.exchange("/api/v1/masters/" + masterId + "/overrides/" + request.date(),
                     HttpMethod.PUT, new HttpEntity<>(objectMapper.writeValueAsString(request), bearerHeaders(token)),
                     String.class);
-        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+        } catch (tools.jackson.core.JacksonException e) {
             throw new IllegalStateException(e);
         }
     }

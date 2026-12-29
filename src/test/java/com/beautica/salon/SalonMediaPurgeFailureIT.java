@@ -8,7 +8,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -16,6 +15,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.List;
 import java.util.UUID;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -38,8 +38,8 @@ import static org.mockito.Mockito.doThrow;
  *       alone its {@code try/catch}, at all — it needs a real {@code @Transactional} commit.</li>
  *   <li>{@link SalonDeactivationCascadeIT} needs the REAL {@code MediaService} — several of its
  *       own phase-268 cases assert the actual DB rows/columns the real sweep leaves behind. This
- *       class {@code @MockBean}s {@code MediaService} instead, which forces a SEPARATE Spring
- *       context (a different {@code @MockBean} set is a different cache key) so that override
+ *       class {@code @MockitoBean}s {@code MediaService} instead, which forces a SEPARATE Spring
+ *       context (a different {@code @MockitoBean} set is a different cache key) so that override
  *       never leaks into the sibling class.</li>
  *   <li>{@code R2StorageService} is disabled in the {@code test} profile (see
  *       {@code application-test.yml}), so its own {@code deleteFile} is already a no-op that
@@ -60,7 +60,7 @@ class SalonMediaPurgeFailureIT extends AbstractIntegrationTest {
     @Autowired
     private PasswordEncoder passwordEncoder;
 
-    @MockBean
+    @MockitoBean
     private MediaService mediaService;
 
     @BeforeEach

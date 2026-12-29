@@ -6,14 +6,13 @@ import com.beautica.location.DiscoveryLocationResolver;
 import com.beautica.search.dto.LocationFilter;
 import com.beautica.search.dto.MasterSearchRequest;
 import com.beautica.search.dto.SalonSearchRequest;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.SpyBean;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -27,6 +26,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -50,7 +50,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *   <li><b>M2 seam call-site.</b> Discovery locality is obtained exclusively
  *       through {@link DiscoveryLocationResolver}; {@code SearchService} never
  *       reads {@code district_id} directly to decide the filter. Asserted two
- *       ways: behaviourally (a {@code @SpyBean} resolver is invoked on every
+ *       ways: behaviourally (a {@code @MockitoSpyBean} resolver is invoked on every
  *       search) and structurally (the {@code SearchService} source contains no
  *       district-branching outside the seam call).</li>
  *   <li><b>M3 DTO-is-object.</b> The request location filter is a structured
@@ -94,7 +94,7 @@ class SearchReworkRegressionTest extends AbstractIntegrationTest {
      * resolver to read {@code district_id}/{@code city_id} directly would make
      * these {@code verify} calls fail.
      */
-    @SpyBean
+    @MockitoSpyBean
     private DiscoveryLocationResolver discoveryLocationResolver;
 
     private static HttpEntity<Void> anonymous() {

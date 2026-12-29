@@ -3,8 +3,8 @@ package com.beautica.booking;
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.support.ClientIpHeaders;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -12,7 +12,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
@@ -49,7 +49,7 @@ class GuestPhoneProviderVisibilityIT extends AbstractIntegrationTest {
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private com.beautica.auth.phoneotp.GuestTokenProvider guestTokenProvider;
     @Autowired private com.beautica.notification.repository.NotificationOutboxRepository outboxRepository;
-    @org.springframework.boot.test.mock.mockito.MockBean private com.beautica.notification.sms.SmsService smsService;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean private com.beautica.notification.sms.SmsService smsService;
 
     private BookingTestFixtures fx;
     private BookingTestFixtures.SalonFixture salon;

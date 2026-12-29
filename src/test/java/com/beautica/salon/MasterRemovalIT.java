@@ -8,15 +8,14 @@ import com.beautica.common.exception.NotFoundException;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.review.service.RatingRecalculationService;
 import com.beautica.salon.service.SalonService;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.SpyBean;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
@@ -33,6 +32,7 @@ import java.sql.Timestamp;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -80,7 +80,7 @@ class MasterRemovalIT extends AbstractIntegrationTest {
     private ObjectMapper objectMapper;
 
     /** Case 15 — proves {@code MasterService#deactivateMaster} actually fired. */
-    @SpyBean
+    @MockitoSpyBean
     private RatingRecalculationService ratingRecalculationService;
 
     private BookingTestFixtures fixtures;

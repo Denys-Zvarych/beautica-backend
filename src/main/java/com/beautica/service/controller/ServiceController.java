@@ -748,7 +748,6 @@ public class ServiceController {
     @PreAuthorize("hasAnyRole('SALON_OWNER','SALON_ADMIN','INDEPENDENT_MASTER')")
     public ResponseEntity<ApiResponse<ServiceDefinitionResponse>> uploadServicePhoto(
             @PathVariable UUID serviceDefId,
-            @Parameter(content = @Content(mediaType = MediaType.MULTIPART_FORM_DATA_VALUE))
             @RequestParam("file") MultipartFile file,
             Authentication authentication
     ) {

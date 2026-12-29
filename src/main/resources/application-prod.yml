@@ -27,13 +27,17 @@ spring:
   flyway:
     enabled: true
 
+  # Boot 4 reads the error page settings here; the old server.error.* keys are ignored. All three are Boot's
+  # defaults too, kept explicit on purpose.
+  web:
+    error:
+      include-stacktrace: never
+      include-message: never
+      include-binding-errors: never
+
 server:
   port: ${PORT:8080}
   shutdown: graceful
-  error:
-    include-stacktrace: never
-    include-message: never
-    include-binding-errors: never
 
 logging:
   level:
@@ -41,6 +45,9 @@ logging:
     com.beautica: INFO
     # Hibernate logs sqlException.getMessage() (pgjdbc Detail: row values) with no throwable; PII must not reach logs.
     org.hibernate.engine.jdbc.spi.SqlExceptionHelper: "OFF"
+    # Hibernate 7 logs the same SQL errors and warnings under these names; the line above covers the old one.
+    org.hibernate.orm.jdbc.error: "OFF"
+    org.hibernate.orm.jdbc.warn: "OFF"
 
 # Explicitly disable OpenAPI / Swagger in production — base config sets these false,
 # but repeating here prevents a sibling profile from accidentally re-enabling them.
