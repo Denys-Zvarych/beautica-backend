@@ -63,6 +63,18 @@ class DataSourceStatementTimeoutIT extends AbstractIntegrationTest {
                 .isNotNull();
     }
 
+    @Test
+    @DisplayName("a pooled connection has JIT switched off by the session, not by the server default")
+    void should_reportJitOffFromTheSession_when_aConnectionIsBorrowedFromThePool() {
+        java.util.Map<String, Object> jit = jdbcTemplate.queryForMap(
+                "SELECT setting, source FROM pg_settings WHERE name = 'jit'");
+
+        assertThat(jit)
+                .as("application.yml hikari.connection-init-sql (Phase 768 D6)")
+                .containsEntry("setting", "off")
+                .containsEntry("source", "session");
+    }
+
     @Autowired
     private jakarta.persistence.EntityManager entityManager;
 

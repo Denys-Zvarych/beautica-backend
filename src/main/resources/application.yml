@@ -39,7 +39,10 @@ spring:
       # (that config is @Profile("!test"), so Flyway borrows the Testcontainers-backed main pool)
       # — which is safe because migrations that need longer already SET LOCAL statement_timeout
       # inside their own transaction, overriding this session default; V173 does the same.
-      connection-init-sql: SET statement_timeout = '5s'
+      # jit = off (Phase 768): JIT compiled search queries for far longer than they ran (custom plan of the
+      # static salon page: 766 of 829 ms compiling 293 functions, 35 ms of work). It is decided after the
+      # plan is chosen, so no plan and no result changes.
+      connection-init-sql: SET statement_timeout = '5s'; SET jit = off
       # pgjdbc driver properties: socketTimeout (seconds) bounds a read on a half-open socket after a DB restart
       # (above the 30 s longest transaction budget / 5 s statement_timeout); tcpKeepAlive detects dead peers.
       data-source-properties:

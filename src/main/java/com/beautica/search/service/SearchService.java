@@ -48,6 +48,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import static com.beautica.salon.repository.SalonSearchSql.IN_STRICT_ASSIGNMENTS_IS_TRUE;
+
 /**
  * Read-only search service for master and salon discovery.
  *
@@ -321,15 +323,6 @@ public class SearchService {
 
     /** Bind name of the candidate-query row limit ({@link StrictBookableResolver#CANDIDATE_CAP} + 1). */
     private static final String CANDIDATE_LIMIT_PARAM = "candidateLimit";
-
-    /**
-     * {@code IN (SELECT unnest(:strictAssignmentIds))} — the strict assignment membership test used
-     * inside correlated sub-queries and laterals. A hashed semi-join: Postgres hashes the unnested
-     * array once per statement, where {@code = ANY(:arr)} re-scans the whole array (up to thousands
-     * of ids) linearly for every row the sub-plan visits.
-     */
-    private static final String IN_STRICT_ASSIGNMENTS =
-            " IN (SELECT unnest(:" + SalonSearchSql.STRICT_ASSIGNMENT_IDS_PARAM + ")) ";
 
     /**
      * Discover masters matching optional location (FK, district-primary),
@@ -1345,7 +1338,7 @@ public class SearchService {
         if (!serviceTypes.isEmpty() || hasCategory) {
             sb.append("AND EXISTS (SELECT 1 FROM master_services sbm ")
                     .append("JOIN service_definitions sbd ON sbd.id = sbm.service_def_id ")
-                    .append("WHERE sbm.master_id = m.id AND sbm.id").append(IN_STRICT_ASSIGNMENTS);
+                    .append("WHERE sbm.master_id = m.id AND (sbm.id").append(IN_STRICT_ASSIGNMENTS_IS_TRUE);
             if (!serviceTypes.isEmpty()) {
                 sb.append("AND (");
                 appendServiceTypeMatchDisjunction(sb, "sbd", serviceTypes.size());
@@ -1383,7 +1376,7 @@ public class SearchService {
         }
         sb.append(") OR EXISTS (SELECT 1 FROM master_services sqm ")
                 .append("JOIN service_definitions sqd ON sqd.id = sqm.service_def_id ")
-                .append("WHERE sqm.master_id = m.id AND sqm.id").append(IN_STRICT_ASSIGNMENTS);
+                .append("WHERE sqm.master_id = m.id AND (sqm.id").append(IN_STRICT_ASSIGNMENTS_IS_TRUE);
         appendMasterTokenConjunction(sb, "u", "sqd", qTokens.size(), qCategories);
         sb.append(")) ");
     }
@@ -1478,7 +1471,7 @@ public class SearchService {
                 .append("JOIN service_definitions sd ON sd.id = ms.service_def_id AND sd.is_active = true ")
                 .append("WHERE ms.master_id = t.master_id AND ms.is_active = true ")
                 // B523: the preview lists only strictly bookable services (SRCH-30).
-                .append("AND ms.id").append(IN_STRICT_ASSIGNMENTS);
+                .append("AND (ms.id").append(IN_STRICT_ASSIGNMENTS_IS_TRUE);
         // Ownership gate: an active assignment alone does not prove the definition
         // belongs to THIS master (service_definitions is polymorphic). Without it a
         // stale cross-owner row would print a salon's service name on an independent
@@ -2287,7 +2280,7 @@ public class SearchService {
                 .append("JOIN service_definitions sd ON sd.id = ms.service_def_id AND sd.is_active = true ")
                 .append("WHERE ms.master_id = t.master_id AND ms.is_active = true ")
                 // B523: only a strictly bookable service explains the match (SRCH-30).
-                .append("AND ms.id").append(IN_STRICT_ASSIGNMENTS);
+                .append("AND (ms.id").append(IN_STRICT_ASSIGNMENTS_IS_TRUE);
         // Same ownership gate as the serviceNames preview — a stale cross-owner
         // assignment must not "explain" the match with a salon's service name.
         appendMasterOwnedServiceGate(sb, "sd", "t.master_id");
@@ -2630,7 +2623,7 @@ public class SearchService {
                 // (SalonSearchSql), previously missing on this dynamic path.
                 .append("AND").append(MasterBookabilitySql.hasSchedule("mad")).append(' ')
                 // SRCH-31: only strictly bookable assignments price the band (mirrors the static pr).
-                .append("AND ms.id").append(IN_STRICT_ASSIGNMENTS);
+                .append("AND (ms.id").append(IN_STRICT_ASSIGNMENTS_IS_TRUE);
         // Scope the price band to the matched services: slugs and category both narrow.
         if (!serviceTypes.isEmpty()) {
             sb.append("AND (");
@@ -2749,7 +2742,7 @@ public class SearchService {
                 .append("JOIN masters mxs ON mxs.id = mss.master_id AND mxs.salon_id = ")
                 .append(salonAlias).append(".id ")
                 .append("WHERE mss.service_def_id = ").append(defAlias).append(".id ")
-                .append("AND mss.id").append(IN_STRICT_ASSIGNMENTS).append(") ");
+                .append("AND (mss.id").append(IN_STRICT_ASSIGNMENTS_IS_TRUE).append(") ");
     }
 
     /**
@@ -2765,7 +2758,7 @@ public class SearchService {
         if (!serviceTypes.isEmpty() || hasCategory) {
             sb.append("JOIN service_definitions sbd ON sbd.id = sbm.service_def_id ");
         }
-        sb.append("WHERE sbm.id").append(IN_STRICT_ASSIGNMENTS);
+        sb.append("WHERE (sbm.id").append(IN_STRICT_ASSIGNMENTS_IS_TRUE);
         if (!serviceTypes.isEmpty()) {
             sb.append("AND (");
             appendServiceTypeMatchDisjunction(sb, "sbd", serviceTypes.size());
