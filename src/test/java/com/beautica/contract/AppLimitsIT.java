@@ -13,8 +13,11 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter;
 
 import java.util.List;
 import java.util.Map;
@@ -38,6 +41,19 @@ class AppLimitsIT extends AbstractIntegrationTest {
 
     @Autowired
     private PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private RequestMappingHandlerAdapter requestMappingHandlerAdapter;
+
+    /** The reader limits below sit on the Jackson 2 mapper only; Boot 4 picks Jackson 3 unless it is told not to. */
+    @Test
+    @DisplayName("should read and write the API JSON with Jackson 2")
+    void should_useJackson2Converter_when_apiHandlesJson() {
+        assertThat(requestMappingHandlerAdapter.getMessageConverters())
+                .hasAtLeastOneElementOfType(MappingJackson2HttpMessageConverter.class)
+                // By exact class: Spring Data's projection converter extends it and reads @ProjectedPayload only.
+                .noneMatch(converter -> converter.getClass() == JacksonJsonHttpMessageConverter.class);
+    }
 
     @Test
     @DisplayName("should cap the page size at 100 when a larger one is asked")
