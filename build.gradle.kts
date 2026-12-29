@@ -50,8 +50,6 @@ dependencies {
     // RestClient.Builder (Boot 4 split it out of the web starter).
     implementation("org.springframework.boot:spring-boot-starter-restclient")
     implementation("org.springframework.boot:spring-boot-starter-cache")
-    // Phase 709: the API stays on Jackson 2 through this (deprecated) module; phase 710 removes it.
-    implementation("org.springframework.boot:spring-boot-jackson2")
 
     // Data
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")

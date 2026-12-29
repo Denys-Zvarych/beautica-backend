@@ -6,6 +6,7 @@ import com.beautica.config.SmsClubProperties;
 import tools.jackson.core.JsonProcessingException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -60,7 +61,7 @@ public class SmsClubService implements SmsService {
     private static final Pattern SHORT_DIGIT_RUN = Pattern.compile("\\d{4,8}");
     private static final List<String> ERROR_TEXT_FIELDS = List.of("message", "error", "detail", "description");
     private static final Pattern UA_MOBILE_E164 = Pattern.compile("^\\+380\\d{9}$");
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = JsonMapper.builderWithJackson2Defaults().build();
 
     private final RestClient restClient;
     private final String baseUrl;

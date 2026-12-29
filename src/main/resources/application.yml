@@ -72,10 +72,14 @@ spring:
     enabled: true
     locations: classpath:db/migration
 
-  http:
-    converters:
-      # Phase 709: the API JSON stays on Jackson 2 (spring-boot-jackson2). Boot 4 would pick Jackson 3.
-      preferred-json-mapper: jackson2
+  jackson:
+    # Phase 710: installed apps cannot follow a change of the JSON rules, so both settings stay.
+    # Null for an int -> 0, text after the JSON ignored, fields in declared order.
+    use-jackson2-defaults: true
+    json:
+      write:
+        # Emoji stay escaped (\uD83D\uDC85). This is a JSON factory rule, which the line above does not cover.
+        combine-unicode-surrogates-in-utf8: false
 
   data:
     web:

@@ -5,6 +5,7 @@ import com.beautica.config.TelegramProperties;
 import com.beautica.notification.mail.BrevoRestClients;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
@@ -62,7 +63,7 @@ public class TelegramBotApiClient implements TelegramMessenger {
     static final int MAX_DESCRIPTION_CHARS = 200;
     static final int MAX_RESPONSE_BYTES = 16 * 1024;
 
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = JsonMapper.builderWithJackson2Defaults().build();
     private static final String CHAT_NOT_FOUND = "chat not found";
     private static final String NO_STATUS = "none";
     private static final String SERVICE = "telegram";

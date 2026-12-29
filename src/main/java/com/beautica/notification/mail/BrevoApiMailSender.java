@@ -4,6 +4,7 @@ import com.beautica.common.observability.ExternalCallFailure;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.mail.MessagingException;
@@ -61,7 +62,7 @@ public class BrevoApiMailSender implements JavaMailSender {
     private static final int PAYMENT_REQUIRED = 402;
     /** Not a Brevo code, so {@link BrevoErrorCode#parse} maps it to {@link BrevoErrorCode#OTHER}. */
     private static final String UNREADABLE_CODE = "unreadable";
-    private static final ObjectMapper BODY_READER = new ObjectMapper();
+    private static final ObjectMapper BODY_READER = JsonMapper.builderWithJackson2Defaults().build();
 
     private final RestClient restClient;
     /** Same HTTP client, longer read budget: the JDK read timeout includes uploading the attachments. */

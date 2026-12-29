@@ -5,6 +5,7 @@ import com.beautica.config.OutboundTimeouts;
 import com.beautica.config.TurbosmsProperties;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -53,7 +54,7 @@ public class TurbosmsService implements SmsService {
     private static final String OP_SEND = "send";
     private static final String REASON_NOT_CONFIGURED = "not_configured";
     private static final int MAX_ERROR_BODY_BYTES = 4096;
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = JsonMapper.builderWithJackson2Defaults().build();
     /** Cause-chain walk bound in {@link #isOutcomeUnknown}; real chains are 2-4 deep (owned by {@link SmsTransportErrors}). */
     static final int MAX_CAUSE_DEPTH = SmsTransportErrors.MAX_CAUSE_DEPTH;
     private final RestClient restClient;

@@ -5,6 +5,7 @@ import com.beautica.config.SmsClubProperties;
 import tools.jackson.core.JsonProcessingException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -35,7 +36,7 @@ public class SmsClubBalanceClient {
     static final String CAUSE_INTERNAL = "internal";
     static final String CAUSE_UNEXPECTED_CURRENCY = "unexpected_currency";
     private static final String EXPECTED_CURRENCY = "UAH";
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = JsonMapper.builderWithJackson2Defaults().build();
     /** R1 — longest money text parsed; longer is rejected before {@code new BigDecimal}. */
     private static final int MAX_MONEY_TEXT_CHARS = 32;
     /** R1 — max integer digits ({@code precision - scale}) of an accepted amount. */
