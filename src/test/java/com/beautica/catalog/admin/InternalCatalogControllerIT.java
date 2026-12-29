@@ -221,7 +221,8 @@ class InternalCatalogControllerIT extends AbstractIntegrationTest {
         assertOk(response);
         List<String> rows = new ArrayList<>();
         json(response).path("data").forEach(s -> rows.add(s.path("type").asText() + "|"
-                + s.path("categoryKey").asText() + "|" + s.path("serviceTypeSlug").asText()));
+                + s.path("categoryKey").asText() + "|"
+                + (s.path("serviceTypeSlug").isNull() ? "null" : s.path("serviceTypeSlug").asText())));
         return rows;
     }
 
