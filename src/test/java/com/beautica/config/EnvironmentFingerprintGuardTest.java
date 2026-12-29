@@ -929,6 +929,34 @@ class EnvironmentFingerprintGuardTest {
     private static final String EU_DSN = "https://0123456789abcdef@o42.ingest.de.sentry.io/4500000000000001";
     private static final String US_DSN = "https://0123456789abcdef@o42.ingest.us.sentry.io/4500000000000001";
 
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {
+            "sentry.data-collection.user-info",
+            "sentry.data-collection.http-bodies",
+            "sentry.dataCollection.userInfo",
+            "sentry.datacollection.user-info",
+            "SENTRY_DATA_COLLECTION_USER_INFO",
+            "SENTRY_DATACOLLECTION_USERINFO"})
+    @DisplayName("phase 709: any sentry.data-collection property outside local fails, without echoing the value")
+    void should_fail_when_sentryDataCollectionIsSetOutsideLocal(String property) {
+        MockEnvironment staging = stagingEnv().withProperty(property, "false");
+        MockEnvironment prod = prodEnv().withProperty(property, SECRET);
+
+        assertThatThrownBy(() -> run(staging, DeployEnvironment.STAGING, SmsMode.CAPTURE))
+                .hasMessageContaining("rule sentry-data-collection");
+        assertThatThrownBy(() -> run(prod, DeployEnvironment.PROD, SmsMode.TURBOSMS))
+                .hasMessageContaining("rule sentry-data-collection")
+                .hasMessageNotContaining(SECRET);
+    }
+
+    @Test
+    @DisplayName("phase 709: sentry.data-collection is free in local")
+    void should_pass_when_sentryDataCollectionIsSetInLocal() {
+        MockEnvironment local = new MockEnvironment().withProperty("sentry.data-collection.user-info", "true");
+
+        assertThatCode(() -> run(local, DeployEnvironment.LOCAL, SmsMode.CAPTURE)).doesNotThrowAnyException();
+    }
+
     private static MockEnvironment localEnv() {
         return new MockEnvironment();
     }
@@ -1371,8 +1399,8 @@ class EnvironmentFingerprintGuardTest {
                 org.springframework.core.io.support.SpringFactoriesLoader.forDefaultResourceLocation(
                         getClass().getClassLoader());
 
-        List<org.springframework.boot.env.EnvironmentPostProcessor> processors = loader.load(
-                org.springframework.boot.env.EnvironmentPostProcessor.class,
+        List<org.springframework.boot.EnvironmentPostProcessor> processors = loader.load(
+                org.springframework.boot.EnvironmentPostProcessor.class,
                 org.springframework.core.io.support.SpringFactoriesLoader.ArgumentResolver.of(
                         org.springframework.boot.logging.DeferredLogFactory.class, factory));
 

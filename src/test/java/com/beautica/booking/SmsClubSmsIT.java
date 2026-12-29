@@ -11,7 +11,7 @@ import com.beautica.notification.sms.OtpSmsSender;
 import com.beautica.notification.sms.SmsClubOtpSmsSender;
 import com.beautica.notification.sms.SmsClubService;
 import com.beautica.support.ClientIpHeaders;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import io.sentry.SentryEvent;

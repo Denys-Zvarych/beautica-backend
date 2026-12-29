@@ -4,14 +4,14 @@ import com.beautica.AbstractIntegrationTest;
 import com.beautica.auth.phoneotp.GuestTokenProvider;
 import com.beautica.booking.GuestPartialCancelSupport.Visit;
 import com.beautica.notification.sms.SmsService;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -226,7 +226,7 @@ class GuestPartialCancelIT extends AbstractIntegrationTest {
 
             ResponseEntity<String> response = guest.post(visit.token(), List.of(visit.line(1)));
 
-            assertThat(response.getStatusCode()).as(response.getBody()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+            assertThat(response.getStatusCode().value()).as(response.getBody()).isEqualTo(422);
             assertThat(guest.body(response).path("success").asBoolean(true)).isFalse();
             assertThat(guest.statuses(visit)).containsExactly("CONFIRMED", "CANCELLED", "CONFIRMED");
             assertThat(guest.headerStatus(visit.appointmentId())).isEqualTo("CONFIRMED");
@@ -241,7 +241,7 @@ class GuestPartialCancelIT extends AbstractIntegrationTest {
 
             ResponseEntity<String> response = guest.post(visit.token(), List.of(visit.line(0), visit.line(2)));
 
-            assertThat(response.getStatusCode()).as(response.getBody()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+            assertThat(response.getStatusCode().value()).as(response.getBody()).isEqualTo(422);
             assertThat(guest.statuses(visit)).containsOnly("CONFIRMED");
         }
 
@@ -326,7 +326,7 @@ class GuestPartialCancelIT extends AbstractIntegrationTest {
 
             ResponseEntity<String> response = postEncoded(oversized);
 
-            assertThat(response.getStatusCode()).as(response.getBody()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+            assertThat(response.getStatusCode().value()).as(response.getBody()).isEqualTo(413);
             assertThat(guest.body(response).path("success").asBoolean(true)).isFalse();
         }
 

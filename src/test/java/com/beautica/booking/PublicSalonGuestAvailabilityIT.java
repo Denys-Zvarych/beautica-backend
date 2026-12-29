@@ -7,13 +7,13 @@ import com.beautica.config.TestSecurityConfig;
 import com.beautica.notification.sms.SmsService;
 import com.beautica.support.ClientIpHeaders;
 import com.beautica.support.ParityRequestId;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -133,7 +133,7 @@ class PublicSalonGuestAvailabilityIT extends AbstractIntegrationTest {
         JsonNode dayList = objectMapper.readTree(days.getBody());
         assertThat(dayList).hasSize(3);
         assertThat(dayList.get(0).path("working").asBoolean()).isTrue();
-        assertThat(dayList.get(0).fieldNames()).toIterable().containsExactlyInAnyOrder("date", "working");
+        assertThat(dayList.get(0).propertyNames().iterator()).toIterable().containsExactlyInAnyOrder("date", "working");
     }
 
     // ── 404 matrix (indistinguishable) ──────────────────────────────────────────────────────────

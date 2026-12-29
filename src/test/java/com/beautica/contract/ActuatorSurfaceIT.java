@@ -3,14 +3,14 @@ package com.beautica.contract;
 import com.beautica.auth.JwtTokenProvider;
 import com.beautica.auth.Role;
 import com.beautica.booking.BookingTestFixtures;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.actuate.health.HealthContributorRegistry;
-import org.springframework.boot.actuate.health.HealthEndpointGroup;
-import org.springframework.boot.actuate.health.HealthEndpointGroups;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.health.registry.HealthContributorRegistry;
+import org.springframework.boot.health.actuate.endpoint.HealthEndpointGroup;
+import org.springframework.boot.health.actuate.endpoint.HealthEndpointGroups;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -18,7 +18,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -72,7 +71,7 @@ class ActuatorSurfaceIT extends AbstractBaselineSurfaceIT {
     @DisplayName("should keep the parts of the health groups when the context starts")
     void should_keepHealthGroupMembers_when_contextStarts() {
         List<String> parts = StreamSupport.stream(contributors.spliterator(), false)
-                .map(named -> named.getName()).sorted().toList();
+                .map(named -> named.name()).sorted().toList();
         HealthEndpointGroup deploy = groups.get("deploy");
 
         WireGolden.assertMatches("actuator-health-groups",
@@ -97,12 +96,8 @@ class ActuatorSurfaceIT extends AbstractBaselineSurfaceIT {
     }
 
     private List<String> linkNames(String body) {
-        try {
-            List<String> names = new ArrayList<>();
-            objectMapper.readTree(body).path("_links").fieldNames().forEachRemaining(names::add);
-            return names.stream().sorted().toList();
-        } catch (IOException unreadable) {
-            throw new UncheckedIOException(unreadable);
-        }
+        List<String> names = new ArrayList<>();
+        objectMapper.readTree(body).path("_links").propertyNames().iterator().forEachRemaining(names::add);
+        return names.stream().sorted().toList();
     }
 }

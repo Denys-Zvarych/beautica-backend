@@ -6,13 +6,13 @@ import com.beautica.common.TimeZones;
 import com.beautica.favorite.entity.FavoriteTargetType;
 import com.beautica.search.service.SearchCacheNames;
 import com.beautica.support.BookableMasterSeeder;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -454,7 +454,7 @@ class SearchStrictBookabilityIT extends AbstractIntegrationTest {
                 .as("favourites (and the home rail) keep the structural rule").containsExactly(master.toString());
         assertThat(ids(http.get("/api/v1/favorites/salons", clientToken), "salonId"))
                 .as("favourite salons keep the structural rule").containsExactly(salon.toString());
-        assertThat(http.get(SUGGESTIONS_URL + "?limit=8&q=" + typeName).findValuesAsText("serviceTypeSlug"))
+        assertThat(http.get(SUGGESTIONS_URL + "?limit=8&q=" + typeName).findValuesAsString("serviceTypeSlug"))
                 .as("suggestions keep the structural rule").contains(slugOf(def));
     }
 

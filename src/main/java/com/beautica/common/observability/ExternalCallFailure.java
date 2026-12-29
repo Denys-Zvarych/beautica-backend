@@ -1,6 +1,6 @@
 package com.beautica.common.observability;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
+import io.jsonwebtoken.io.DeserializationException;
 import org.slf4j.Logger;
 import org.slf4j.MDC;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -17,6 +17,8 @@ import java.util.Locale;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.exc.JacksonIOException;
 
 /**
  * Phase 441 — the single ERROR line for a failed outbound call to an external service (SMS, mail, Telegram, FCM,
@@ -134,7 +136,7 @@ public record ExternalCallFailure(String service, String op, Integer http, Strin
             if (specific != null) {
                 return specific;
             }
-            if (t instanceof HttpMessageNotReadableException || t instanceof JsonProcessingException) {
+            if (isUnreadableBody(t)) {
                 return UNREADABLE_RESPONSE;
             }
             if (t instanceof IOException) {
@@ -142,6 +144,20 @@ public record ExternalCallFailure(String service, String op, Integer http, Strin
             }
         }
         return fallback;
+    }
+
+    /**
+     * A body that arrived but could not be parsed: by Spring, by Jackson 3, or by jjwt (the signing-key sets, still on
+     * Jackson 2). Jackson 3 also wraps a failed read in {@link JacksonIOException}, and Spring wraps that one again;
+     * neither counts, so the cause below still says {@value #TIMEOUT} or {@value #IO}.
+     */
+    private static boolean isUnreadableBody(Throwable t) {
+        Throwable parseFailure = t instanceof HttpMessageNotReadableException ? t.getCause() : t;
+        if (parseFailure instanceof JacksonIOException) {
+            return false;
+        }
+        return t instanceof HttpMessageNotReadableException || t instanceof JacksonException
+                || t instanceof DeserializationException;
     }
 
     private static String specificReason(Throwable t) {

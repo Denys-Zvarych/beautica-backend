@@ -5,8 +5,8 @@ import com.beautica.common.security.PhoneHasher;
 import com.beautica.review.repository.ClientReviewRepository;
 import com.beautica.support.HibernateStatistics;
 import com.beautica.support.SpringDocWarmup;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.stat.Statistics;
 import com.beautica.client.provider.ProviderClientFixtures.Independent;
@@ -16,7 +16,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springdoc.webmvc.api.OpenApiWebMvcResource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -119,7 +119,7 @@ class ProviderClientCardIT extends AbstractIntegrationTest {
 
     /** The error body minus its per-request correlation id (the only field that legitimately differs). */
     private String withoutRequestId(ResponseEntity<String> resp) throws Exception {
-        com.fasterxml.jackson.databind.node.ObjectNode body = (com.fasterxml.jackson.databind.node.ObjectNode)
+        tools.jackson.databind.node.ObjectNode body = (tools.jackson.databind.node.ObjectNode)
                 objectMapper.readTree(resp.getBody());
         body.remove("requestId");
         return body.toString();
@@ -163,7 +163,7 @@ class ProviderClientCardIT extends AbstractIntegrationTest {
         assertThat(stats.path("completedVisits").asInt()).isEqualTo(2);
         assertThat(stats.path("upcomingVisits").asInt()).isEqualTo(1);
         List<String> keys = new ArrayList<>();
-        stats.fieldNames().forEachRemaining(keys::add);
+        stats.propertyNames().iterator().forEachRemaining(keys::add);
         assertThat(keys).containsExactlyInAnyOrder("totalVisits", "completedVisits", "upcomingVisits");
         assertThat(data.path("kind").asText()).isEqualTo("REGISTERED");
         assertThat(data.path("userId").asText()).isEqualTo(c.toString());
@@ -342,9 +342,9 @@ class ProviderClientCardIT extends AbstractIntegrationTest {
         assertThat(visitsA).hasSize(1);
         assertThat(visitsA.get(0).path("visitKey").asText()).isEqualTo(visitA.toString());
         assertThat(visitsA.get(0).path("items")).hasSize(2);
-        assertThat(visitsA.get(0).path("items").findValuesAsText("bookingId"))
+        assertThat(visitsA.get(0).path("items").findValuesAsString("bookingId"))
                 .containsExactlyInAnyOrder(rowA1.toString(), rowA2.toString());
-        assertThat(visitsA.get(0).path("items").findValuesAsText("masterId")).containsOnly(s.masterId().toString());
+        assertThat(visitsA.get(0).path("items").findValuesAsString("masterId")).containsOnly(s.masterId().toString());
         assertThat(visitsA.toString()).doesNotContain(rowB1.toString()).doesNotContain(singleB.toString());
         assertThat(asOwner.path("stats").path("totalVisits").asInt()).isEqualTo(3);
         assertThat(visitsOwner).hasSize(3);
@@ -1146,7 +1146,7 @@ class ProviderClientCardIT extends AbstractIntegrationTest {
 
         assertThat(visits).hasSize(1);
         assertThat(visits.get(0).path("visitKey").asText()).isEqualTo(visit.toString());
-        assertThat(visits.get(0).path("items").findValuesAsText("bookingId")).containsExactly(inScope.toString());
+        assertThat(visits.get(0).path("items").findValuesAsString("bookingId")).containsExactly(inScope.toString());
         assertThat(visits.toString()).doesNotContain(anonymised.toString());
     }
 
@@ -1308,7 +1308,7 @@ class ProviderClientCardIT extends AbstractIntegrationTest {
 
     /** The card's {@code nextVisit} item booking ids, in response order. */
     private static List<String> nextItemIds(JsonNode card) {
-        return card.path("nextVisit").path("items").findValuesAsText("bookingId");
+        return card.path("nextVisit").path("items").findValuesAsString("bookingId");
     }
 
     @Test
@@ -1369,7 +1369,7 @@ class ProviderClientCardIT extends AbstractIntegrationTest {
         // Assert
         assertThat(salonWide.path("nextVisit").path("visitKey").asText()).isEqualTo(withB.toString());
         assertThat(onlyA.path("nextVisit").path("visitKey").asText()).isEqualTo(withA.toString());
-        assertThat(onlyA.path("nextVisit").path("items").findValuesAsText("masterId"))
+        assertThat(onlyA.path("nextVisit").path("items").findValuesAsString("masterId"))
                 .containsOnly(s.masterId().toString());
         assertThat(guestOnlyA.path("nextVisit").path("visitKey").asText()).isEqualTo(guestA.toString());
         assertThat(nextItemIds(guestOnlyA)).containsExactly(guestA.toString());

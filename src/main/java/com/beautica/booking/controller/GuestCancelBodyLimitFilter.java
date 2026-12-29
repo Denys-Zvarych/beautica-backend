@@ -2,7 +2,7 @@ package com.beautica.booking.controller;
 
 import com.beautica.common.ApiResponse;
 import com.beautica.common.web.RequestMatchPath;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ReadListener;
 import jakarta.servlet.ServletException;

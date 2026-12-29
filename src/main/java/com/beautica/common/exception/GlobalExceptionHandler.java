@@ -18,7 +18,7 @@ import com.beautica.salon.dto.SalonDeletionBlockedResponse;
 import com.beautica.service.dto.DuplicateServiceResponse;
 import com.beautica.service.dto.ServicePriceShapeMismatchResponse;
 import com.beautica.user.OwnerAccountDeletionBlockedResponse;
-import com.fasterxml.jackson.databind.exc.InvalidFormatException;
+import tools.jackson.databind.exc.InvalidFormatException;
 import io.jsonwebtoken.JwtException;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.servlet.http.HttpServletRequest;
@@ -694,7 +694,7 @@ public class GlobalExceptionHandler {
             // verbatim. These messages are non-sensitive product strings — no enum
             // constants, SQL, IDs, or bound values — so echoing ex.getMessage() here is
             // safe and intended, unlike the genericised CONFLICT/BAD_REQUEST branches.
-            case UNPROCESSABLE_ENTITY -> ex.getMessage();
+            case UNPROCESSABLE_ENTITY, UNPROCESSABLE_CONTENT -> ex.getMessage();
             // 503: echo only allow-listed fixed strings (ServiceUnavailableMessages); anything
             // else collapses to a generic message so an ad-hoc 503 can never leak internals.
             case SERVICE_UNAVAILABLE -> ServiceUnavailableMessages.safe(ex.getMessage());
@@ -1120,7 +1120,7 @@ public class GlobalExceptionHandler {
                 && ife.getTargetType() != null
                 && ife.getTargetType().isEnum()) {
             String rawName = ife.getPath().isEmpty() ? null
-                    : ife.getPath().get(ife.getPath().size() - 1).getFieldName();
+                    : ife.getPath().get(ife.getPath().size() - 1).getPropertyName();
             String fieldName = (rawName != null) ? rawName : "a field";
             safeMessage = "Invalid value for field '" + fieldName + "': not a recognised option";
         } else {

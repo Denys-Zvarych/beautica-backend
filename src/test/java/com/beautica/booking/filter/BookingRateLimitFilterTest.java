@@ -2,8 +2,8 @@ package com.beautica.booking.filter;
 
 import com.beautica.booking.filter.BookingRateLimitFilterTestFactory.Slot;
 import com.beautica.config.RateLimitConfig;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.LoadingCache;
 import io.github.bucket4j.Bandwidth;
@@ -54,7 +54,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class BookingRateLimitFilterTest {
 
     private static final String CREATE_PATH = "/api/v1/bookings";
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    private static final ObjectMapper OBJECT_MAPPER = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build();
 
     @AfterEach
     void clearSecurityContext() {

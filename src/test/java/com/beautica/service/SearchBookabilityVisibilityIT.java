@@ -4,13 +4,13 @@ import com.beautica.AbstractIntegrationTest;
 import com.beautica.common.TimeZones;
 import com.beautica.support.BookableMasterSeeder;
 import com.beautica.support.LocalityTestLookup;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
@@ -189,8 +189,8 @@ class SearchBookabilityVisibilityIT extends AbstractIntegrationTest {
         JsonNode configured = http.get(SUGGESTIONS_URL + "?limit=8&q=" + fx.configuredType().query());
         JsonNode unscheduled = http.get(SUGGESTIONS_URL + "?limit=8&q=" + fx.unscheduledType().query());
 
-        assertThat(configured.findValuesAsText("serviceTypeSlug")).contains(fx.configuredType().slug());
-        assertThat(unscheduled.findValuesAsText("serviceTypeSlug")).doesNotContain(fx.unscheduledType().slug());
+        assertThat(configured.findValuesAsString("serviceTypeSlug")).contains(fx.configuredType().slug());
+        assertThat(unscheduled.findValuesAsString("serviceTypeSlug")).doesNotContain(fx.unscheduledType().slug());
     }
 
     // ── membership changes reach the cached search ──────────────────────────────────────────

@@ -2,15 +2,15 @@ package com.beautica.service;
 
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.support.SpringDocWarmup;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springdoc.webmvc.api.OpenApiWebMvcResource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.TestPropertySource;
@@ -105,7 +105,7 @@ class ServiceWriteApiDocsContractIT extends AbstractIntegrationTest {
         // The mapping declares no `produces`, so springdoc keys the media type as `*/*`
         // (springdoc.default-produces-media-type) rather than `application/json`. Read the schema
         // from whichever single media type the content block actually carries.
-        JsonNode mediaType = successContent.elements().next();
+        JsonNode mediaType = successContent.values().iterator().next();
         JsonNode schema = mediaType.path("schema");
         assertThat(schema.isMissingNode())
                 .as("200 content for %s %s must declare a schema under its media type",
@@ -222,9 +222,9 @@ class ServiceWriteApiDocsContractIT extends AbstractIntegrationTest {
                 .as("Phase 313 D4 — the single-assign endpoint must declare a 409 response")
                 .isFalse();
 
-        JsonNode schema409 = response409.path("content").elements().hasNext()
-                ? response409.path("content").elements().next().path("schema")
-                : com.fasterxml.jackson.databind.node.MissingNode.getInstance();
+        JsonNode schema409 = response409.path("content").values().iterator().hasNext()
+                ? response409.path("content").values().iterator().next().path("schema")
+                : tools.jackson.databind.node.MissingNode.getInstance();
         assertThat(schema409.path("$ref").asText())
                 .as("the 409 schema must $ref DuplicateServiceErrorResponse, the same schema the "
                         + "bulk endpoint declares — no parallel error DTO; schema was: %s", schema409)

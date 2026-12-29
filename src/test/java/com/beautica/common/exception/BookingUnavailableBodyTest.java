@@ -1,8 +1,8 @@
 package com.beautica.common.exception;
 
 import com.beautica.common.ApiResponse;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -18,7 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class BookingUnavailableBodyTest {
 
     private final GlobalExceptionHandler handler = new GlobalExceptionHandler();
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build();
 
     @Test
     @DisplayName("master scope → 409, data.code BOOKING_UNAVAILABLE, master wording, no errors")
@@ -42,7 +42,7 @@ class BookingUnavailableBodyTest {
         JsonNode salon = json(handler.handleBookingUnavailable(BookingUnavailableException.forSalon()));
 
         assertThat(salon.path("message").asText()).isEqualTo("Запис до цього салону зараз недоступний");
-        ((com.fasterxml.jackson.databind.node.ObjectNode) salon).set("message", master.path("message"));
+        ((tools.jackson.databind.node.ObjectNode) salon).set("message", master.path("message"));
         assertThat(salon).isEqualTo(master);
     }
 

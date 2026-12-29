@@ -22,7 +22,7 @@ import com.beautica.common.security.PhoneHasher;
 import com.beautica.common.security.PhoneHasher.HashedPhone;
 import com.beautica.moderation.service.ClientBlockService;
 import com.beautica.moderation.service.ClientBlockService.BlockedAmong;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -88,7 +88,7 @@ class ProviderClientServiceTest {
     @BeforeEach
     void setUp() {
         service = new ProviderClientService(repository, clientBlockService, phoneHasher,
-                new ClientPhonePolicy(authz), ratingSummaryService, Clock.fixed(NOW, ZoneOffset.UTC), new ObjectMapper(),
+                new ClientPhonePolicy(authz), ratingSummaryService, Clock.fixed(NOW, ZoneOffset.UTC), tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build(),
                 listRemovalService);
     }
 
@@ -351,7 +351,7 @@ class ProviderClientServiceTest {
         olderChip.put("firstName", "Стара");
         olderChip.put("lastName", null);
         olderChip.put("avatarUrl", null);
-        String json = new ObjectMapper().writeValueAsString(List.of(
+        String json = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build().writeValueAsString(List.of(
                 Map.of("masterId", recent, "firstName", "Олена", "lastName", " Нова ",
                         "avatarUrl", "https://cdn.example/m.png"),
                 olderChip));

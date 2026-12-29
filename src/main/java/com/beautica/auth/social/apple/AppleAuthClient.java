@@ -5,7 +5,8 @@ import com.beautica.config.OutboundTimeouts;
 import com.beautica.config.SocialAuthProperties;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -13,7 +14,6 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 
-import java.io.IOException;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.concurrent.ExecutionException;
@@ -119,7 +119,7 @@ public class AppleAuthClient {
     private TokenResponse parse(byte[] body) {
         try {
             return body.length == 0 ? null : objectMapper.readValue(body, TokenResponse.class);
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             throw new AppleCallException(ExternalCallFailure.UNREADABLE_RESPONSE, null);
         }
     }

@@ -2,7 +2,7 @@ package com.beautica.booking;
 
 import com.beautica.auth.phoneotp.GuestTokenProvider;
 import com.beautica.notification.service.NotificationOutboxDrainWorker;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;

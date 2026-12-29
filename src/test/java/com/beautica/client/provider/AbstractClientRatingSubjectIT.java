@@ -2,7 +2,7 @@ package com.beautica.client.provider;
 
 import com.beautica.auth.registration.AbstractPhoneIdentityIT;
 import com.beautica.common.security.PhoneHasher;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;

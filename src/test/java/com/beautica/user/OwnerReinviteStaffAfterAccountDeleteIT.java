@@ -5,7 +5,7 @@ import com.beautica.auth.InvitePersistenceService;
 import com.beautica.auth.Role;
 import com.beautica.auth.dto.InviteAcceptRequest;
 import com.beautica.auth.dto.SelfRegistrationRole;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;

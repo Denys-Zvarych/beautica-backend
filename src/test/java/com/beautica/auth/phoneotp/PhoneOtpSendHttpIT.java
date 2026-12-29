@@ -5,15 +5,15 @@ import com.beautica.common.exception.ServiceUnavailableMessages;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.notification.sms.OtpSmsSender;
 import com.beautica.notification.sms.SmsDeliveryException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -88,7 +88,7 @@ class PhoneOtpSendHttpIT extends AbstractIntegrationTest {
             String body = objectMapper.writeValueAsString(java.util.Map.of("phone", phone, "privacyAccepted", true,
                     "privacyPolicyVersion", "2026-10-20", "smsFormat", smsFormat));
             return restTemplate.postForEntity("/api/v1/book/otp/send", json(body), String.class);
-        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+        } catch (tools.jackson.core.JacksonException e) {
             throw new IllegalStateException(e);
         }
     }

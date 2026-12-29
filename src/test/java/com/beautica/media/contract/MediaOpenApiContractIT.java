@@ -2,15 +2,15 @@ package com.beautica.media.contract;
 
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.support.SpringDocWarmup;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springdoc.webmvc.api.OpenApiWebMvcResource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.TestPropertySource;
@@ -36,7 +36,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("OpenAPI contract — media upload endpoints are multipart (Phase 341)")
 class MediaOpenApiContractIT extends AbstractIntegrationTest {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final ObjectMapper MAPPER = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build();
     private static final String MULTIPART = "multipart/form-data";
 
     @Autowired
@@ -250,7 +250,7 @@ class MediaOpenApiContractIT extends AbstractIntegrationTest {
         List<String> multipartOperations = new ArrayList<>();
         List<String> withEncoding = new ArrayList<>();
 
-        spec.path("paths").fields().forEachRemaining(path -> path.getValue().fields().forEachRemaining(operation -> {
+        spec.path("paths").properties().iterator().forEachRemaining(path -> path.getValue().properties().iterator().forEachRemaining(operation -> {
             JsonNode multipart = operation.getValue().path("requestBody").path("content").path(MULTIPART);
             if (!multipart.isMissingNode()) {
                 String name = operation.getKey() + " " + path.getKey();

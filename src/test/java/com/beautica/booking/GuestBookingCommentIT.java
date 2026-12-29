@@ -10,8 +10,8 @@ import com.beautica.notification.repository.NotificationOutboxRepository;
 import com.beautica.notification.sms.SmsService;
 import com.beautica.support.BookableMasterSeeder;
 import com.beautica.support.ClientIpHeaders;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -19,7 +19,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -95,7 +95,7 @@ class GuestBookingCommentIT extends AbstractIntegrationTest {
     }
 
     private static String comment(String value) throws Exception {
-        return ",\"clientComment\":" + new ObjectMapper().writeValueAsString(value);
+        return ",\"clientComment\":" + tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build().writeValueAsString(value);
     }
 
     private static String single(UUID masterServiceId) {
@@ -237,7 +237,7 @@ class GuestBookingCommentIT extends AbstractIntegrationTest {
         JsonNode with = objectMapper.readTree(book(master, svc, slot(3), comment(NOTE)).getBody());
         JsonNode without = objectMapper.readTree(book(master, svc, slot(4), "").getBody());
 
-        assertThat(with.fieldNames()).toIterable().containsExactlyInAnyOrderElementsOf(
-                () -> without.fieldNames());
+        assertThat(with.propertyNames().iterator()).toIterable().containsExactlyInAnyOrderElementsOf(
+                () -> without.propertyNames().iterator());
     }
 }

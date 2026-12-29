@@ -119,7 +119,7 @@ class MimeToBrevoPayloadMapperTest {
         new java.util.Random(374).nextBytes(bytes);
         BrevoEmailRequest.Attachment attachment = new BrevoEmailRequest.Attachment("attachment-1.pdf", bytes);
 
-        String json = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(attachment);
+        String json = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build().writeValueAsString(attachment);
 
         assertThat(json).isEqualTo("{\"name\":\"attachment-1.pdf\",\"content\":\""
                 + Base64.getEncoder().encodeToString(bytes) + "\"}");

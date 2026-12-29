@@ -1,8 +1,8 @@
 package com.beautica.auth.appcheck;
 
 import com.beautica.auth.registration.AbstractPhoneIdentityIT;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import io.jsonwebtoken.JwtBuilder;

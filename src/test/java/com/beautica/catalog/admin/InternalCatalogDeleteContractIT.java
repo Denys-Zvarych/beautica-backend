@@ -10,15 +10,15 @@ import com.beautica.service.dto.SuggestServiceTypeRequest;
 import com.beautica.service.entity.PriceType;
 import com.beautica.service.service.ServiceTypeSuggestionService;
 import com.beautica.support.ClientIpHeaders;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.http.HttpEntity;
@@ -218,7 +218,7 @@ class InternalCatalogDeleteContractIT extends AbstractIntegrationTest {
         assertThat(response.getStatusCode()).as("raw=%s", raw).isEqualTo(HttpStatus.CONFLICT);
         JsonNode body = objectMapper.readTree(raw);
         List<String> rootKeys = new ArrayList<>();
-        body.fieldNames().forEachRemaining(rootKeys::add);
+        body.propertyNames().iterator().forEachRemaining(rootKeys::add);
         assertThat(rootKeys).as("root keys, raw=%s", raw).containsExactlyElementsOf(ERROR_ROOT_KEYS);
         assertThat(body.path("success").isBoolean() && !body.path("success").asBoolean())
                 .as("success=false, raw=%s", raw).isTrue();

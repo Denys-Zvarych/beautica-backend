@@ -21,7 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * Pure unit test for the boot-time {@code DATABASE_URL} normalizer.
  * <p>
- * Drives the {@link org.springframework.boot.env.EnvironmentPostProcessor} contract directly against a
+ * Drives the {@link org.springframework.boot.EnvironmentPostProcessor} contract directly against a
  * real {@link StandardEnvironment} (a {@code ConfigurableEnvironment}) — no Spring context is started.
  * Each test seeds a {@code DATABASE_URL} property source, runs the post-processor, then asserts the
  * exact {@code spring.datasource.*} properties it injects. A regression here is a prod-only startup

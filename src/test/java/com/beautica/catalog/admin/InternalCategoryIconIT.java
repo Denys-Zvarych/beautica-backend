@@ -16,15 +16,15 @@ import com.beautica.media.service.AfterCommitBlobPurger;
 import com.beautica.media.service.R2StorageService;
 import com.beautica.service.ServiceTestFixtures;
 import com.beautica.service.repository.PlatformCategoryRepository;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.http.HttpEntity;
@@ -498,7 +498,7 @@ class InternalCategoryIconIT extends AbstractIntegrationTest {
         EnumSet<CategoryIconInvalidException.Reason> seen = EnumSet.noneOf(CategoryIconInvalidException.Reason.class);
         int sent = 0;
 
-        for (Iterator<Map.Entry<String, JsonNode>> it = table.fields(); it.hasNext(); ) {
+        for (Iterator<Map.Entry<String, JsonNode>> it = table.properties().iterator(); it.hasNext(); ) {
             Map.Entry<String, JsonNode> row = it.next();
             if (!row.getKey().startsWith("reject/")) {
                 continue;

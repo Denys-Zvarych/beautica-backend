@@ -30,11 +30,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * size would leave the whole setting silently doing nothing, and no other test would notice.
  *
  * <p><b>Why a bespoke HTTP client.</b> Every other integration test drives the app through
- * {@link org.springframework.boot.test.web.client.TestRestTemplate} over Apache HttpClient 5's
+ * {@link org.springframework.boot.resttestclient.TestRestTemplate} over Apache HttpClient 5's
  * default exec chain, which includes {@code ContentCompressionExec} — it negotiates
- * {@code Accept-Encoding: gzip} and transparently decodes, then STRIPS the
- * {@code Content-Encoding} response header. That transparency is exactly what makes enabling
- * compression safe for the rest of the suite, and exactly what makes it unassertable there. So
+ * {@code Accept-Encoding: gzip} and transparently decodes, so those tests never see the raw wire bytes. So
  * this class builds one client with {@code disableContentCompression()} and sets the request
  * header by hand, leaving the raw wire bytes and headers intact.
  *
@@ -125,33 +123,21 @@ class ResponseCompressionIT extends AbstractIntegrationTest {
     }
 
     /**
-     * <b>{@code min-response-size} does not gate anything in this application.</b> Measured, not
-     * inferred: this probe is a ~70-byte 404 body and it comes back gzipped.
+     * <b>{@code min-response-size} does not gate a chunked body.</b> Measured, not inferred: this probe is a
+     * ~70-byte 404 body and it comes back gzipped.
      *
      * <p>Tomcat's {@code CompressionConfig.useCompression} compresses when
-     * {@code contentLength == -1 || contentLength > compressionMinSize}. Spring MVC's Jackson
-     * converter streams the body without setting {@code Content-Length}, so every JSON response
-     * this app produces goes out {@code Transfer-Encoding: chunked} with {@code contentLength ==
-     * -1} — the first arm of that OR short-circuits and the configured minimum is never consulted.
-     * The threshold would only bite on a handler that sets {@code Content-Length} explicitly, and
-     * there is none.
+     * {@code contentLength == -1 || contentLength > compressionMinSize}. A {@code ResponseEntity} answer (here
+     * the error handler's) is flushed before its length is known, so it goes out
+     * {@code Transfer-Encoding: chunked} and the configured minimum is never consulted. A body returned
+     * directly is not (B709 D20); see the next test.
      *
-     * <p>Two beliefs elsewhere rest on the opposite assumption, and both are false:
-     * <ul>
-     *   <li>application.yml's comment that a sub-threshold body "would miss the default entirely"
-     *       and that going below 1KB risks gzip "growing a small body" — that growth is happening
-     *       NOW, at every size, and the threshold is not what prevents it;</li>
-     *   <li>the {@code backend-security} note that {@code AuthResponse}-family bodies are ~570
-     *       bytes and therefore "never compressed". Measured at the same time as this test:
-     *       {@code POST /api/v1/auth/login} returns 884 plain bytes and IS gzipped to 624 on the
-     *       wire. Bearer-token responses are compressed today; the size argument never applied.</li>
-     * </ul>
+     * <p>So the {@code AuthResponse}-family bodies, which are {@code ResponseEntity} answers, are compressed
+     * although they are under 1 KB: {@code POST /api/v1/auth/login} returns 884 plain bytes and is gzipped to
+     * 624 on the wire. The size argument never applied to them.
      *
-     * <p>Kept as a characterization test rather than folded into the assertions above: the
-     * inertness of the threshold is the surprising fact, and pinning it is what stops the next
-     * reader re-deriving the same wrong conclusion from the config value. If {@code /auth/**} is
-     * later excluded from compression, or handlers start setting {@code Content-Length}, this test
-     * is the one that will notice.
+     * <p>If {@code /auth/**} is later excluded from compression, or the flush behaviour changes, this test is
+     * the one that will notice.
      */
     @Test
     @DisplayName("gzips a JSON body far under min-response-size, because chunked responses bypass the threshold entirely")
@@ -174,6 +160,25 @@ class ResponseCompressionIT extends AbstractIntegrationTest {
                 .as("probe must be well under the %d-byte configured minimum, or it proves nothing",
                         MIN_RESPONSE_SIZE_BYTES)
                 .isLessThan(MIN_RESPONSE_SIZE_BYTES / 2);
+    }
+
+    /**
+     * The other side of the threshold (B709 D20): a handler that returns {@code ApiResponse} directly is no longer
+     * flushed by the JSON converter (Spring 7.0.6, gh-36385), so Tomcat knows the length of a small answer and
+     * {@code min-response-size} applies.
+     */
+    @Test
+    @DisplayName("does NOT gzip a JSON body under min-response-size when its length is known")
+    void should_notCompressSmallBody_when_handlerReturnsBodyDirectly() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set(HttpHeaders.ACCEPT_ENCODING, "gzip");
+
+        ResponseEntity<byte[]> response = rawRestTemplate.exchange(
+                url("/api/v1/service-categories"), HttpMethod.GET, new HttpEntity<>(headers), byte[].class);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        assertThat(response.getHeaders().getFirst(HttpHeaders.CONTENT_ENCODING)).isNull();
+        assertThat(response.getHeaders().getContentLength()).isBetween(1L, MIN_RESPONSE_SIZE_BYTES - 1L);
     }
 
     /**

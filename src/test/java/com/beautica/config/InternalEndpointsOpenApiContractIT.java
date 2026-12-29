@@ -2,13 +2,13 @@ package com.beautica.config;
 
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.support.SpringDocWarmup;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springdoc.webmvc.api.OpenApiWebMvcResource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.TestPropertySource;
@@ -45,7 +45,7 @@ class InternalEndpointsOpenApiContractIT extends AbstractIntegrationTest {
         JsonNode spec = objectMapper.readTree(response.getBody());
 
         List<String> paths = new ArrayList<>();
-        spec.path("paths").fieldNames().forEachRemaining(paths::add);
+        spec.path("paths").propertyNames().iterator().forEachRemaining(paths::add);
         List<String> tags = new ArrayList<>();
         spec.path("tags").forEach(tag -> tags.add(tag.path("name").asText()));
 

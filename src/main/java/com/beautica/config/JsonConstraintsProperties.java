@@ -12,7 +12,7 @@ import org.springframework.validation.annotation.Validated;
  * <p>Binding prefix: {@code app.json}.
  *
  * <h2>Why this exists</h2>
- * Jackson 2.18's default {@code maxStringLength} is ~20 MB. Without an explicit cap a
+ * Jackson 3's default {@code maxStringLength} is 100 million characters. Without an explicit cap a
  * single multi-megabyte JSON string value (e.g. a {@code comment} / {@code note} field)
  * is fully materialised onto the heap during the parse phase, <em>before</em> any
  * {@code @Size(max = …)} Bean-Validation constraint can reject it. That is a

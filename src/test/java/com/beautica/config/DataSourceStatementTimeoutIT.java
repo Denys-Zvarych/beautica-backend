@@ -95,7 +95,7 @@ class DataSourceStatementTimeoutIT extends AbstractIntegrationTest {
             try {
                 entityManager.createNativeQuery("SELECT CAST(pg_sleep(2) AS text)").getSingleResult();
             } catch (RuntimeException ex) {
-                throw org.springframework.orm.jpa.EntityManagerFactoryUtils.convertJpaAccessExceptionIfPossible(ex);
+                throw new org.springframework.orm.jpa.vendor.HibernateJpaDialect().translateExceptionIfPossible(ex);
             }
         }));
 
@@ -112,7 +112,7 @@ class DataSourceStatementTimeoutIT extends AbstractIntegrationTest {
     @DisplayName("a lock wait cancelled by statement_timeout on a REAL repository call is a 503 through MockMvc, not a 500")
     void should_return503_when_repositoryLockWaitIsCancelledByStatementTimeout() throws Exception {
         // The end-to-end shape the 503 handler exists for: a statement the server cancels (57014) on the
-        // repository proxy's own exception translation (not a hand-called convertJpaAccessExceptionIfPossible),
+        // repository proxy's own exception translation (not a hand-called translation),
         // then resolved by the real GlobalExceptionHandler through Spring MVC's resolver chain. An advisory lock
         // held on another connection blocks lockBookingSlugCandidates; a transaction-local 300ms
         // statement_timeout fires before the query's own fused 3s lock_timeout, so the wait ends as 57014,

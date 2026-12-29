@@ -1,6 +1,6 @@
 package com.beautica.booking.controller;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.DisplayName;
@@ -19,7 +19,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @DisplayName("GuestCancelBodyLimitFilter — body cap on POST /api/v1/book/cancel/*")
 class GuestCancelBodyLimitFilterTest {
 
-    private final GuestCancelBodyLimitFilter filter = new GuestCancelBodyLimitFilter(new ObjectMapper());
+    private final GuestCancelBodyLimitFilter filter = new GuestCancelBodyLimitFilter(tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build());
 
     @Test
     @DisplayName("bounds a chunked (no Content-Length) body: reading past 4 KB throws, so nothing is parsed")

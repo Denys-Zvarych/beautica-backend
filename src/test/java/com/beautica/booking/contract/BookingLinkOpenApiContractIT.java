@@ -2,13 +2,13 @@ package com.beautica.booking.contract;
 
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.support.SpringDocWarmup;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springdoc.webmvc.api.OpenApiWebMvcResource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.TestPropertySource;
@@ -104,7 +104,7 @@ class BookingLinkOpenApiContractIT extends AbstractIntegrationTest {
         assertThat(spec.path("paths").path("/api/v1/book/s/{slug}/info").has("get")).isTrue();
         JsonNode page = schemas.path("SalonBookingSlugInfoResponse");
         List<String> pageFields = new ArrayList<>();
-        page.path("properties").fieldNames().forEachRemaining(pageFields::add);
+        page.path("properties").propertyNames().iterator().forEachRemaining(pageFields::add);
         assertThat(pageFields).containsExactlyInAnyOrder(
                 "salonId", "name", "city", "avatarUrl", "coverImageUrl", "avgRating", "reviewCount",
                 "bookable", "masters", "region", "street", "buildingNo", "updatedAt", "description", "locationNote",
@@ -120,7 +120,7 @@ class BookingLinkOpenApiContractIT extends AbstractIntegrationTest {
                 .containsExactlyInAnyOrder("number", "null");
         JsonNode master = schemas.path("SalonBookingSlugMasterItem");
         List<String> masterFields = new ArrayList<>();
-        master.path("properties").fieldNames().forEachRemaining(masterFields::add);
+        master.path("properties").propertyNames().iterator().forEachRemaining(masterFields::add);
         assertThat(masterFields).containsExactlyInAnyOrder("masterSlug", "name", "avatarUrl", "professionalTitle",
                 "avgRating", "reviewCount", "masterId");
         // Phase 391 D3: masterSlug is nullable (slug-less masters are listed); masterId is the required key.
@@ -131,7 +131,7 @@ class BookingLinkOpenApiContractIT extends AbstractIntegrationTest {
         assertThat(texts(coverage.path("required"))).containsExactlyInAnyOrder("serviceId", "masters");
         JsonNode ref = schemas.path("SalonServiceMasterRef");
         List<String> refFields = new ArrayList<>();
-        ref.path("properties").fieldNames().forEachRemaining(refFields::add);
+        ref.path("properties").propertyNames().iterator().forEachRemaining(refFields::add);
         assertThat(refFields).containsExactlyInAnyOrder("masterId", "masterServiceId", "durationMinutes");
         assertThat(texts(ref.path("required"))).containsExactlyInAnyOrder("masterId", "masterServiceId", "durationMinutes");
         assertThat(texts(master.path("properties").path("avgRating").path("type")))
@@ -145,7 +145,7 @@ class BookingLinkOpenApiContractIT extends AbstractIntegrationTest {
 
         JsonNode page = schemas.path("BookingSlugInfoResponse");
         List<String> fields = new ArrayList<>();
-        page.path("properties").fieldNames().forEachRemaining(fields::add);
+        page.path("properties").propertyNames().iterator().forEachRemaining(fields::add);
         assertThat(fields).containsExactlyInAnyOrder(
                 "masterName", "avatarUrl", "bio", "services", "masterId", "masterType", "professionalTitle", "city",
                 "region", "salon", "avgRating", "reviewCount", "categories", "portfolio", "latestReviews",
@@ -224,8 +224,8 @@ class BookingLinkOpenApiContractIT extends AbstractIntegrationTest {
     }
 
     private static JsonNode fieldNames(JsonNode node) {
-        com.fasterxml.jackson.databind.node.ArrayNode names = new ObjectMapper().createArrayNode();
-        node.fieldNames().forEachRemaining(names::add);
+        tools.jackson.databind.node.ArrayNode names = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build().createArrayNode();
+        node.propertyNames().iterator().forEachRemaining(names::add);
         return names;
     }
 }

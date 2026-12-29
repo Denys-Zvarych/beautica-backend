@@ -2,9 +2,9 @@ package com.beautica.support;
 
 import com.beautica.booking.BookingTestFixtures;
 import com.beautica.common.security.ReviewAccountRegistry;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -104,7 +104,7 @@ public final class ReviewAccountFixtures {
         if (node instanceof ObjectNode obj) {
             obj.remove("timestamp");
             obj.remove("requestId");
-            obj.elements().forEachRemaining(this::strip);
+            obj.values().iterator().forEachRemaining(this::strip);
         }
     }
 }
