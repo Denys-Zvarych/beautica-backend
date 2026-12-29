@@ -65,7 +65,11 @@ public class SentryPiiScrubber implements SentryOptions.BeforeSendCallback,
     static final Set<String> ALLOWED_HEADERS = Set.of("user-agent", "x-request-id");
     static final String HTTP_SPAN_OP_PREFIX = "http";
 
-    static final String SQL_EXCEPTION_HELPER_LOGGER = "org.hibernate.engine.jdbc.spi.SqlExceptionHelper";
+    /** Hibernate's SQL error/warning loggers: the Hibernate 7 names and the older class-named one. */
+    static final Set<String> SQL_EXCEPTION_LOGGERS = Set.of(
+            "org.hibernate.orm.jdbc.error",
+            "org.hibernate.orm.jdbc.warn",
+            "org.hibernate.engine.jdbc.spi.SqlExceptionHelper");
     static final String SQL_EXCEPTION_HELPER_PLACEHOLDER = "[sql exception detail dropped]";
 
     private static final Set<String> PERSISTENCE_TYPE_NAMES = Set.of(
@@ -89,7 +93,8 @@ public class SentryPiiScrubber implements SentryOptions.BeforeSendCallback,
         if (breadcrumbs != null) {
             breadcrumbs.forEach(SentryPiiScrubber::scrubBreadcrumb);
         }
-        if (SQL_EXCEPTION_HELPER_LOGGER.equals(event.getLogger())) {
+        String logger = event.getLogger();
+        if (logger != null && SQL_EXCEPTION_LOGGERS.contains(logger)) {
             dropSqlExceptionHelperMessage(event);
         } else {
             scrubMessage(event.getMessage());
@@ -131,7 +136,7 @@ public class SentryPiiScrubber implements SentryOptions.BeforeSendCallback,
     }
 
     /**
-     * Hibernate logs {@code sqlException.getMessage()} (no throwable) through this logger; pgjdbc can put the
+     * Hibernate logs {@code sqlException.getMessage()} (no throwable) through these loggers; pgjdbc can put the
      * server's {@code Detail:} row values into it. Backstop to {@code logServerErrorDetail=false}.
      */
     private static void dropSqlExceptionHelperMessage(SentryEvent event) {
