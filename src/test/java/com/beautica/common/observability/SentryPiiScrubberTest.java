@@ -425,13 +425,17 @@ class SentryPiiScrubberTest {
         assertThat(span.getDescription()).isEqualTo("select * from users where email = ? and phone = '[phone]'");
     }
 
-    @Test
-    @DisplayName("SqlExceptionHelper log event carrying a pgjdbc Detail: row — message replaced by a fixed placeholder")
-    void should_dropDetail_when_sqlExceptionHelperLogsConstraintViolation() {
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {
+            "org.hibernate.orm.jdbc.error",
+            "org.hibernate.orm.jdbc.warn",
+            "org.hibernate.engine.jdbc.spi.SqlExceptionHelper"})
+    @DisplayName("Hibernate SQL log event carrying a pgjdbc Detail: row — message replaced by a fixed placeholder")
+    void should_dropDetail_when_sqlExceptionHelperLogsConstraintViolation(String logger) {
         String detail = "ERROR: null value in column \"note\" violates not-null constraint "
                 + "Detail: Failing row contains (" + NOTE_CANARY + ", Olha Koval)";
         SentryEvent event = new SentryEvent();
-        event.setLogger("org.hibernate.engine.jdbc.spi.SqlExceptionHelper");
+        event.setLogger(logger);
         Message message = new Message();
         message.setFormatted(detail);
         message.setMessage(detail);

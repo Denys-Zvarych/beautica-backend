@@ -152,7 +152,7 @@ class WalkInBookingSmsEnabledIT extends AbstractWalkInBookingSmsIT {
 
         ResponseEntity<String> cancel = restTemplate.postForEntity("/api/v1/book/cancel/" + token.value(), null, String.class);
 
-        assertThat(cancel.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+        assertThat(cancel.getStatusCode().value()).isEqualTo(422);
         assertThat(onlyBooking().get("status")).isEqualTo("CONFIRMED");
     }
 

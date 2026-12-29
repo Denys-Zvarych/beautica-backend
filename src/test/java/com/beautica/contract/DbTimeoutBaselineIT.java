@@ -31,7 +31,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
@@ -219,7 +219,7 @@ class DbTimeoutBaselineIT extends AbstractIntegrationTest {
             result = anonymisationService.anonymiseDue(Instant.now());
         }
 
-        assertRunStoppedCleanly(bookingId, result, output, "PessimisticLockingFailureException");
+        assertRunStoppedCleanly(bookingId, result, output, "CannotAcquireLockException");
     }
 
     @Test

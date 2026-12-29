@@ -164,7 +164,7 @@ class ServicePhotoIT extends AbstractServicePhotoIT {
 
         ResponseEntity<String> resp = upload(f.serviceDefId(), f.ownerToken(), big);
 
-        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+        assertThat(resp.getStatusCode().value()).isEqualTo(413);
         assertThat(photoKey(f.serviceDefId())).isNull();
     }
 

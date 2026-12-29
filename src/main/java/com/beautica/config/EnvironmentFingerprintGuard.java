@@ -9,18 +9,21 @@ import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.context.properties.bind.Binder;
-import org.springframework.boot.env.EnvironmentPostProcessor;
+import org.springframework.boot.EnvironmentPostProcessor;
 import org.springframework.boot.logging.DeferredLogFactory;
 import org.springframework.core.Ordered;
 import org.springframework.core.env.ConfigurableEnvironment;
+import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /**
  * Refuses to boot a container whose independent environment signals disagree (Phase 368, D2).
@@ -69,6 +72,7 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
 
     private static final List<String> RESERVED_EXAMPLE_DOMAINS = List.of("example.com", "example.net", "example.org");
 
+    private static final Pattern NAME_SEPARATORS = Pattern.compile("[-_.]");
     private static final Profiles PROD = Profiles.of("prod");
     private static final Profiles STAGING = Profiles.of("staging");
     private static final Profiles TEST = Profiles.of("test");
@@ -189,8 +193,9 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
      *   <li>{@code sentry-local}: LOCAL (incl. test) may enable Sentry only with a loopback DSN (WireMock ITs).</li>
      *   <li>{@code sentry-region}: a staging/prod DSN must point at the EU ingest ({@value #SENTRY_EU_HOST_SUFFIX}).</li>
      *   <li>{@code sentry-debug} / {@code sentry-send-default-pii}: outside LOCAL both must be unset or false
- *       ({@code SENTRY_DEBUG=true} prints the DSN; default PII would attach IPs and user data).</li>
- *   <li>{@code sentry-environment}: when enabled, {@code sentry.environment} must equal the lower-case
+     *       ({@code SENTRY_DEBUG=true} prints the DSN; default PII would attach IPs and user data).</li>
+     *   <li>{@code sentry-data-collection}: outside LOCAL no {@code sentry.data-collection.*} property may be set.</li>
+     *   <li>{@code sentry-environment}: when enabled, {@code sentry.environment} must equal the lower-case
      *       {@code beautica.environment} token (blocks a stray {@code SENTRY_ENVIRONMENT}).</li>
      *   <li>{@code sentry-dsn-required} (Phase 367 D5): a blank DSN is a violation in PROD only.</li>
      * </ul>
@@ -223,6 +228,11 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
                 violations.add("rule sentry-send-default-pii: sentry.send-default-pii must be false in "
                         + environment.token());
             }
+            // Sentry's finer switches for the same data (phase 709): none of them may be set, not even to false.
+            if (hasSentryDataCollection(env)) {
+                violations.add("rule sentry-data-collection: sentry.data-collection.* must not be set in "
+                        + environment.token());
+            }
         }
         if (enabled && !environment.token().equals(readOrNull(env, "sentry.environment"))) {
             violations.add("rule sentry-environment: sentry.environment must equal beautica.environment");
@@ -250,6 +260,18 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
     /** Unset = the SDK default (false). Anything but a literal false (true, garbage) fails closed. */
     private static boolean isUnsetOrFalse(String raw) {
         return isBlank(raw) || "false".equalsIgnoreCase(raw.strip());
+    }
+
+    /**
+     * A prefix can only be found by listing names. Case, {@code -}, {@code _} and {@code .} are ignored, so every
+     * spelling relaxed binding accepts is covered, {@code SENTRY_DATA_COLLECTION_*} included.
+     */
+    private static boolean hasSentryDataCollection(Environment env) {
+        return env instanceof ConfigurableEnvironment configurable && configurable.getPropertySources().stream()
+                .filter(EnumerablePropertySource.class::isInstance)
+                .flatMap(source -> Arrays.stream(((EnumerablePropertySource<?>) source).getPropertyNames()))
+                .anyMatch(name -> NAME_SEPARATORS.matcher(name).replaceAll("").toLowerCase(Locale.ROOT)
+                        .startsWith("sentrydatacollection"));
     }
 
     private static boolean sentryEnabledFlag(Environment env) {

@@ -21,7 +21,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpEntity;
@@ -500,6 +500,6 @@ class MediaUploadHardeningIT extends AbstractMediaIntegrationTest {
     void should_return413_when_partExceedsFiveMegabytes() {
         ResponseEntity<String> resp = post("avatar", ImageFixtures.jpegOfSize(FIVE_MB + 1), "big.jpg", "image/jpeg");
 
-        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+        assertThat(resp.getStatusCode().value()).isEqualTo(413);
     }
 }

@@ -48,7 +48,7 @@ class RequestEmailPortalLinkIT extends AbstractIntegrationTest {
 
     @Autowired private CategoryRequestService categoryRequestService;
     @Autowired private ServiceTypeSuggestionService suggestionService;
-    @Autowired private org.springframework.boot.test.web.client.TestRestTemplate restTemplate;
+    @Autowired private org.springframework.boot.resttestclient.TestRestTemplate restTemplate;
     @Autowired private com.fasterxml.jackson.databind.ObjectMapper objectMapper;
     @Autowired private org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
     @Autowired private SpringTemplateEngine templateEngine;

@@ -42,7 +42,9 @@ import static org.mockito.Mockito.verify;
  */
 @ExtendWith(OutputCaptureExtension.class)
 // The prod level (application-prod.yml): Hibernate's JDBC error logger would print the pgjdbc Detail with the address.
-@TestPropertySource(properties = "logging.level.org.hibernate.engine.jdbc.spi.SqlExceptionHelper=OFF")
+@TestPropertySource(properties = {
+        "logging.level.org.hibernate.orm.jdbc.error=OFF",
+        "logging.level.org.hibernate.orm.jdbc.warn=OFF"})
 @DisplayName("Email adoption vs AUTH-50, unlink, reset, deletion, the other provider and another account (B689 D3)")
 class EmailAdoptionRaceIT extends AbstractAppleIT {
 

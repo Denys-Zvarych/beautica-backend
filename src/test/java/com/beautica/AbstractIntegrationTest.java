@@ -9,12 +9,13 @@ import com.beautica.support.ClientIpHeaders;
 import com.beautica.support.LocalityTestLookup;
 import com.beautica.support.SlowTestExtension;
 import com.beautica.support.TestHttpClients;
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.cache.CacheManager;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -39,6 +40,7 @@ import java.util.UUID;
  * application-test.yml with the live Testcontainers port at context-load time,
  * regardless of how many Spring contexts are created (e.g. due to @MockitoBean).
  */
+@AutoConfigureTestRestTemplate
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
 @ExtendWith(SlowTestExtension.class)

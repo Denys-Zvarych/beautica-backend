@@ -62,7 +62,7 @@ class ClientPassportContractIT extends AbstractIntegrationTest {
     private static final String TEST_PASSWORD = "Str0ngP@ss1!";
 
     @Autowired
-    private org.springframework.boot.test.web.client.TestRestTemplate restTemplate;
+    private org.springframework.boot.resttestclient.TestRestTemplate restTemplate;
 
     @Autowired
     private ObjectMapper objectMapper;

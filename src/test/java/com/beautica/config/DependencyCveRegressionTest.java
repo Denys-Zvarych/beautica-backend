@@ -6,15 +6,14 @@ import jakarta.validation.Valid;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
-import org.springframework.boot.autoconfigure.http.HttpMessageConvertersAutoConfiguration;
-import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
-import org.springframework.boot.autoconfigure.validation.ValidationAutoConfiguration;
-import org.springframework.boot.autoconfigure.web.embedded.EmbeddedWebServerFactoryCustomizerAutoConfiguration;
-import org.springframework.boot.autoconfigure.web.servlet.DispatcherServletAutoConfiguration;
-import org.springframework.boot.autoconfigure.web.servlet.MultipartAutoConfiguration;
-import org.springframework.boot.autoconfigure.web.servlet.ServletWebServerFactoryAutoConfiguration;
-import org.springframework.boot.autoconfigure.web.servlet.WebMvcAutoConfiguration;
-import org.springframework.boot.autoconfigure.web.ServerProperties;
+import org.springframework.boot.http.converter.autoconfigure.HttpMessageConvertersAutoConfiguration;
+import org.springframework.boot.jackson2.autoconfigure.Jackson2AutoConfiguration;
+import org.springframework.boot.validation.autoconfigure.ValidationAutoConfiguration;
+import org.springframework.boot.tomcat.autoconfigure.servlet.TomcatServletWebServerAutoConfiguration;
+import org.springframework.boot.webmvc.autoconfigure.DispatcherServletAutoConfiguration;
+import org.springframework.boot.servlet.autoconfigure.MultipartAutoConfiguration;
+import org.springframework.boot.webmvc.autoconfigure.WebMvcAutoConfiguration;
+import org.springframework.boot.tomcat.autoconfigure.TomcatServerProperties;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -69,12 +68,11 @@ class DependencyCveRegressionTest {
 
     @Configuration(proxyBeanMethods = false)
     @ImportAutoConfiguration({
-            ServletWebServerFactoryAutoConfiguration.class,
-            EmbeddedWebServerFactoryCustomizerAutoConfiguration.class,
+            TomcatServletWebServerAutoConfiguration.class,
             DispatcherServletAutoConfiguration.class,
             WebMvcAutoConfiguration.class,
             MultipartAutoConfiguration.class,
-            JacksonAutoConfiguration.class,
+            Jackson2AutoConfiguration.class,
             HttpMessageConvertersAutoConfiguration.class,
             ValidationAutoConfiguration.class
     })
@@ -105,7 +103,7 @@ class DependencyCveRegressionTest {
     private int port;
 
     @Autowired
-    private ServerProperties serverProperties;
+    private TomcatServerProperties tomcatProperties;
 
     private final HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
 
@@ -155,7 +153,7 @@ class DependencyCveRegressionTest {
     @Test
     @DisplayName("the shipped per-part header limit is 1024 bytes")
     void should_bindPartHeaderLimitOf1024Bytes_when_applicationYmlLoaded() {
-        assertThat(serverProperties.getTomcat().getMaxPartHeaderSize()).isEqualTo(DataSize.ofBytes(1024));
+        assertThat(tomcatProperties.getMaxPartHeaderSize()).isEqualTo(DataSize.ofBytes(1024));
     }
 
     @Test
@@ -185,12 +183,12 @@ class DependencyCveRegressionTest {
     }
 
     @Test
-    @DisplayName("every Netty module on the classpath is at least 4.1.142")
+    @DisplayName("every Netty module on the classpath is at least 4.2.22")
     void should_haveOnlyPatchedNettyModules_when_classpathRead() throws IOException {
         Map<String, String> modules = nettyModuleVersions();
 
         assertThat(modules).containsKeys("netty-common", "netty-handler", "netty-codec-http", "netty-codec-http2");
-        modules.forEach((module, version) -> assertAtLeast(module, version, "4.1.142"));
+        modules.forEach((module, version) -> assertAtLeast(module, version, "4.2.22"));
     }
 
     /**
@@ -233,22 +231,22 @@ class DependencyCveRegressionTest {
     }
 
     @Test
-    @DisplayName("log4j-api on the classpath is at least 2.25.6")
+    @DisplayName("log4j-api on the classpath is at least 2.26.1")
     void should_havePatchedLog4jApi_when_classpathRead() throws IOException {
-        assertAtLeast("log4j-api", pomVersion("org.apache.logging.log4j", "log4j-api"), "2.25.6");
+        assertAtLeast("log4j-api", pomVersion("org.apache.logging.log4j", "log4j-api"), "2.26.1");
     }
 
     @Test
-    @DisplayName("commons-lang3 on the classpath is at least 3.18.0")
+    @DisplayName("commons-lang3 on the classpath is at least 3.21.0")
     void should_havePatchedCommonsLang_when_classpathRead() throws IOException {
-        assertAtLeast("commons-lang3", pomVersion("org.apache.commons", "commons-lang3"), "3.18.0");
+        assertAtLeast("commons-lang3", pomVersion("org.apache.commons", "commons-lang3"), "3.21.0");
     }
 
     @Test
-    @DisplayName("logback-core and logback-classic on the classpath are at least 1.5.38")
+    @DisplayName("logback-core and logback-classic on the classpath are at least 1.6.8")
     void should_havePatchedLogback_when_classpathRead() throws IOException {
         for (String artifact : List.of("logback-core", "logback-classic")) {
-            assertAtLeast(artifact, pomVersion("ch.qos.logback", artifact), "1.5.38");
+            assertAtLeast(artifact, pomVersion("ch.qos.logback", artifact), "1.6.8");
         }
     }
 
@@ -283,9 +281,9 @@ class DependencyCveRegressionTest {
     }
 
     @Test
-    @DisplayName("embedded Tomcat on the classpath is at least 10.1.62")
+    @DisplayName("embedded Tomcat on the classpath is at least 11.0.30")
     void should_havePatchedTomcat_when_classpathRead() {
-        assertAtLeast("tomcat", org.apache.catalina.util.ServerInfo.getServerNumber(), "10.1.62");
+        assertAtLeast("tomcat", org.apache.catalina.util.ServerInfo.getServerNumber(), "11.0.30");
     }
 
     @Test
@@ -293,6 +291,15 @@ class DependencyCveRegressionTest {
     void should_havePatchedJackson_when_classpathRead() throws IOException {
         for (String artifact : List.of("jackson-core", "jackson-databind")) {
             assertAtLeast(artifact, pomVersion("com.fasterxml.jackson.core", artifact), "2.21.10");
+        }
+    }
+
+    /** The line Boot 4 brings beside Jackson 2 (phase 709). Floor: the version in the bootJar. */
+    @Test
+    @DisplayName("Jackson 3 core and databind on the classpath are at least 3.1.9")
+    void should_havePatchedJackson3_when_classpathRead() throws IOException {
+        for (String artifact : List.of("jackson-core", "jackson-databind")) {
+            assertAtLeast(artifact, pomVersion("tools.jackson.core", artifact), "3.1.9");
         }
     }
 

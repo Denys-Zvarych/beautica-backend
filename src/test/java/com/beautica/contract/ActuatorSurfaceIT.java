@@ -7,10 +7,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.actuate.health.HealthContributorRegistry;
-import org.springframework.boot.actuate.health.HealthEndpointGroup;
-import org.springframework.boot.actuate.health.HealthEndpointGroups;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.health.registry.HealthContributorRegistry;
+import org.springframework.boot.health.actuate.endpoint.HealthEndpointGroup;
+import org.springframework.boot.health.actuate.endpoint.HealthEndpointGroups;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -72,7 +72,7 @@ class ActuatorSurfaceIT extends AbstractBaselineSurfaceIT {
     @DisplayName("should keep the parts of the health groups when the context starts")
     void should_keepHealthGroupMembers_when_contextStarts() {
         List<String> parts = StreamSupport.stream(contributors.spliterator(), false)
-                .map(named -> named.getName()).sorted().toList();
+                .map(named -> named.name()).sorted().toList();
         HealthEndpointGroup deploy = groups.get("deploy");
 
         WireGolden.assertMatches("actuator-health-groups",

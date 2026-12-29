@@ -1,10 +1,12 @@
 package com.beautica.config;
 
 import com.fasterxml.jackson.core.StreamReadConstraints;
-import org.springframework.boot.autoconfigure.jackson.Jackson2ObjectMapperBuilderCustomizer;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.http.converter.autoconfigure.ServerHttpMessageConvertersCustomizer;
+import org.springframework.boot.jackson2.autoconfigure.Jackson2ObjectMapperBuilderCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.converter.yaml.JacksonYamlHttpMessageConverter;
 
 /**
  * Hardens Jackson's parser against DoS-amplification by capping the size of the
@@ -20,7 +22,8 @@ import org.springframework.context.annotation.Configuration;
  * <p>{@code Jackson2ObjectMapperBuilder} does not expose {@code StreamReadConstraints}
  * directly, so we install them on the underlying {@code JsonFactory} via
  * {@link org.springframework.http.converter.json.Jackson2ObjectMapperBuilder#postConfigurer}.
- * Every parse the mapper performs goes through that factory, so the cap is global.
+ * Every parse this mapper performs goes through that factory. The cap covers this mapper only, not
+ * other parsers, so {@link #noYamlBodyConverter()} removes the YAML one Spring MVC would add by itself.
  *
  * @see JsonConstraintsProperties for the cap values and their justification
  */
@@ -48,5 +51,12 @@ public class JsonConfig {
 
         return builder -> builder.postConfigurer(
                 mapper -> mapper.getFactory().setStreamReadConstraints(constraints));
+    }
+
+    /** The API is JSON only; a YAML body would be parsed without the limits above (phase 709). */
+    @Bean
+    public ServerHttpMessageConvertersCustomizer noYamlBodyConverter() {
+        return builder -> builder.configureMessageConvertersList(
+                converters -> converters.removeIf(JacksonYamlHttpMessageConverter.class::isInstance));
     }
 }
