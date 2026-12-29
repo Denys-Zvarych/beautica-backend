@@ -20,7 +20,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
@@ -30,6 +29,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 
@@ -54,7 +54,7 @@ import static org.mockito.Mockito.verify;
  *
  * <p>Runs the <b>real</b> {@code NotificationService} + drain worker so the {@code REVIEW_REQUESTED}
  * outbox row is dispatched for real; the two <b>transports</b> are mocked — {@code emailNotificationService}
- * (inherited {@code @MockBean}, whose review-request body render is already unit-pinned by
+ * (inherited {@code @MockitoBean}, whose review-request body render is already unit-pinned by
  * {@code EmailNotificationServiceTest} Phase 18.5) and {@link PushNotificationService}. Delivery is
  * verified at the transport seam: correct client recipient, a scheme-valid {@code /bookings/{id}/review}
  * URL, and a {@code type=REVIEW_REQUESTED} push.
@@ -93,7 +93,7 @@ class ReviewLoopIT extends AbstractIntegrationTest {
     @Autowired
     private ApplicationEvents applicationEvents;
 
-    @MockBean
+    @MockitoBean
     private PushNotificationService pushService;
 
     // ── T3: drain dispatches the review prompt to the client (email + push) ──────

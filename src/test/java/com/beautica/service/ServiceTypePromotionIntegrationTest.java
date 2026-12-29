@@ -37,7 +37,7 @@ import static org.mockito.Mockito.verify;
  * type. This IT pins the dropdown contract end-to-end against PostgreSQL.
  *
  * <p>HAIRDRESSING is seeded APPROVED+active (V74) and maps to the Hair System-A bucket
- * (V78). {@link com.beautica.notification.EmailService} is a {@code @MockBean} (inherited); the suggestion is
+ * (V78). {@link com.beautica.notification.EmailService} is a {@code @MockitoBean} (inherited); the suggestion is
  * approved by id (the portal decision, the only one since B545).
  */
 @Import(TestSecurityConfig.class)

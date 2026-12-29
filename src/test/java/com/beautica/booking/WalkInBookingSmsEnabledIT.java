@@ -358,7 +358,7 @@ class WalkInBookingSmsEnabledIT extends AbstractWalkInBookingSmsIT {
 
     /**
      * The acceptance row nothing proved before 2026-08-18: the guest (LINK) confirmation is on this
-     * flag. Every other suite covering it declares {@code @MockBean SmsService}, which REPLACES the
+     * flag. Every other suite covering it declares {@code @MockitoBean SmsService}, which REPLACES the
      * conditional bean, so all of them would have stayed green with {@code @ConditionalOnProperty}
      * deleted outright. Asserted here at the wire, against the real {@code permitAll} route and a
      * real guest JWT, with {@code WalkInBookingSmsIT}'s mirror row holding the gate-off half.

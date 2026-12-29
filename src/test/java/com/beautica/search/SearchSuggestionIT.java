@@ -9,7 +9,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.cache.CacheManager;
 import org.springframework.http.HttpEntity;
@@ -22,6 +21,7 @@ import org.springframework.http.ResponseEntity;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.clearInvocations;
@@ -59,7 +59,7 @@ class SearchSuggestionIT extends AbstractIntegrationTest {
     @Autowired
     private CacheManager cacheManager;
 
-    @SpyBean
+    @MockitoSpyBean
     private SearchSuggestionAvailabilityRepository availabilityRepository;
 
     /**

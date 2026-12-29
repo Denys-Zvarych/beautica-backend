@@ -25,7 +25,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
@@ -39,6 +38,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
@@ -64,7 +64,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *
  * <p>Migrated from {@code @SpringBootTest(RANDOM_PORT)} + Testcontainers to avoid the
  * full application-context startup cost (8–15 s per class). Authorization decisions that
- * previously required real DB data are now stubbed via {@code @MockBean AuthorizationService}.
+ * previously required real DB data are now stubbed via {@code @MockitoBean AuthorizationService}.
  *
  * <p>Follow the pattern established in {@link com.beautica.user.UserControllerTest}:
  * pass-through filter overrides, {@code authentication()} post-processor for auth,
@@ -138,17 +138,17 @@ class SalonControllerTest {
     @Autowired
     private ObjectMapper objectMapper;
 
-    @MockBean
+    @MockitoBean
     private SalonService salonService;
 
     /** Backs the real {@link ProviderFavoriteDecorator} the controller composes post-cache. */
-    @MockBean
+    @MockitoBean
     private FavoriteRepository favoriteRepository;
 
-    @MockBean(name = "authz")
+    @MockitoBean(name = "authz")
     private AuthorizationService authorizationService;
 
-    @MockBean
+    @MockitoBean
     private JwtTokenProvider jwtTokenProvider;
 
     /**
@@ -156,14 +156,14 @@ class SalonControllerTest {
      * the guard, and an annotated handler without a guard fails closed (500). A no-op mock = App Check passes; the
      * ENFORCE behaviour is pinned by {@code AppCheckGuardIT}.
      */
-    @MockBean
+    @MockitoBean
     private com.beautica.auth.appcheck.AppCheckGuard appCheckGuard;
 
     // Phase 23.x: SalonController now constructor-injects BookingMasterService for the
     // GET /{salonId}/services/{serviceDefId}/masters booking-selection endpoint. Without this
-    // @MockBean the @WebMvcTest context fails to load (no bean of type BookingMasterService),
+    // @MockitoBean the @WebMvcTest context fails to load (no bean of type BookingMasterService),
     // which previously took down all 33 tests in this class.
-    @MockBean
+    @MockitoBean
     private com.beautica.booking.service.BookingMasterService bookingMasterService;
 
     // ── Helpers ───────────────────────────────────────────────────────────────
@@ -291,7 +291,7 @@ class SalonControllerTest {
     // ── GET /api/v1/salons/{salonId}/services/{serviceDefId}/masters ──────────
     // Phase 23.x booking-selection endpoint. The @WebMvcTest slice proves only the HTTP
     // contract (public access, JSON shape, 404 passthrough); the schedule-usability filter
-    // itself lives in BookingMasterService (a @MockBean here) and is covered end-to-end by
+    // itself lives in BookingMasterService (a @MockitoBean here) and is covered end-to-end by
     // BookingMasterServiceIT against a real Postgres.
 
     @Test
@@ -819,7 +819,7 @@ class SalonControllerTest {
     // ── Phase 20.x: instagramUrl widened validation ──────────────────────────
     // Before these two tests, no test anywhere in this class ever set instagramUrl to a
     // non-null value: the @Pattern widen (URL-only → handle-or-URL) had zero HTTP-boundary
-    // coverage. SalonService is a @MockBean here, so normalisation itself is proven by
+    // coverage. SalonService is a @MockitoBean here, so normalisation itself is proven by
     // SalonServiceTest — this class proves @Valid actually lets a bare handle reach the
     // controller/service (201, not 400) and still rejects a value matching neither pattern.
 

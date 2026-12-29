@@ -62,7 +62,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
  * per-child. The concurrent last-two-legs race is deliberately NOT exercised here — see
  * {@link com.beautica.booking.service.AppointmentClientLegCancelConcurrencyIT} for why it needed
  * its own file (and now lives in {@code .service}, not this package — cycle-2 audit finding 5) with
- * a {@code @SpyBean}-gated test instead.
+ * a {@code @MockitoSpyBean}-gated test instead.
  */
 @Import(TestSecurityConfig.class)
 @DisplayName("Single-booking transitions refuse a multi-service visit child (BE-4 guard)")

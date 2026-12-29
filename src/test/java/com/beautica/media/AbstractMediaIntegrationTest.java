@@ -24,7 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Shared fixture helpers for media integration and security tests.
  *
- * <p>Concrete subclasses declare their own {@code @Autowired} fields, {@code @MockBean}s,
+ * <p>Concrete subclasses declare their own {@code @Autowired} fields, {@code @MockitoBean}s,
  * and {@code @BeforeEach} setup — this class only provides stateless seeding and
  * request-building helpers so neither concrete class needs to duplicate them.
  *
@@ -38,7 +38,7 @@ abstract class AbstractMediaIntegrationTest extends AbstractIntegrationTest {
     /** A real, structurally complete JPEG (phase 615: the upload path validates structure). */
     static final byte[] JPEG_HEADER = ImageFixtures.jpeg();
 
-    // Declared abstract so subclasses resolve the correct @MockBean-scoped context beans.
+    // Declared abstract so subclasses resolve the correct @MockitoBean-scoped context beans.
     protected abstract TestRestTemplate restTemplate();
     protected abstract ObjectMapper objectMapper();
     protected abstract PasswordEncoder passwordEncoder();

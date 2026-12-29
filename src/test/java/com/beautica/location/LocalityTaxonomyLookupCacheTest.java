@@ -9,13 +9,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.Cacheable;
 
 import java.lang.reflect.Method;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.times;
@@ -49,7 +49,7 @@ import static org.mockito.Mockito.when;
 @DisplayName("LocalityTaxonomyLookup — @Cacheable behaviour (≤1 query cold, 0 warm)")
 class LocalityTaxonomyLookupCacheTest {
 
-    @MockBean
+    @MockitoBean
     private CityRepository cityRepository;
 
     @Autowired

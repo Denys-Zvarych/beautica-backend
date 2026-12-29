@@ -12,7 +12,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.core.env.Environment;
 import org.springframework.http.HttpEntity;
@@ -26,6 +25,7 @@ import org.springframework.test.context.TestPropertySource;
 import javax.sql.DataSource;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
@@ -34,7 +34,7 @@ import static org.mockito.Mockito.when;
 /**
  * Phase 368 — the real {@code prod,staging} profile pair boots, wires the capture senders, and a guest
  * OTP request is mailed to the capture inbox with zero calls to Turbosms. Mail transport is a
- * {@code @MockBean JavaMailSender} (no SMTP test server on the classpath); what is asserted is the
+ * {@code @MockitoBean JavaMailSender} (no SMTP test server on the classpath); what is asserted is the
  * exact MIME message handed to the transport.
  *
  * <p>{@code inheritProfiles = false}: the {@code test} profile would disable {@code FlywayDataSourceConfig}
@@ -70,7 +70,7 @@ class StagingProfileContextIT extends AbstractStagingProfileIT {
     @Autowired
     private TestRestTemplate restTemplate;
 
-    @MockBean
+    @MockitoBean
     private JavaMailSender mailSender;
 
     @Test

@@ -8,7 +8,6 @@ import com.beautica.support.ClientIpHeaders;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -20,6 +19,7 @@ import org.springframework.http.ResponseEntity;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
@@ -31,7 +31,7 @@ import static org.mockito.Mockito.verify;
  * blocked phone still gets its code and token); a CLIENT block never refuses a guest booking even when the
  * account's profile phone equals the guest phone; another phone books normally.
  *
- * <p>Same {@code @Import} + {@code @MockBean} set as {@code PhoneOtpIntegrationTest}, so the cached context is
+ * <p>Same {@code @Import} + {@code @MockitoBean} set as {@code PhoneOtpIntegrationTest}, so the cached context is
  * shared; the OTP code is read off the mocked {@link OtpSmsSender}.
  */
 @Import(TestSecurityConfig.class)
@@ -41,7 +41,7 @@ class GuestBookingBlockGuardIT extends AbstractBookingBlockIT {
     private static final String BLOCKED_PHONE = "+380671234501";
     private static final String OTHER_PHONE = "+380671234502";
 
-    @MockBean
+    @MockitoBean
     private OtpSmsSender otpSmsSender;
 
     @Test

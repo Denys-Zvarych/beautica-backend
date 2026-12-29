@@ -46,7 +46,7 @@ import static org.mockito.Mockito.verify;
 /**
  * Phase 395 — {@code POST /api/v1/reports} end to end against real Postgres (V207): idempotent repeat, one
  * support e-mail per report, the unique index under concurrent submits, visibility 404 parity, self-report and
- * the per-user rate limit. {@code EmailService} is the shared {@code @MockBean} of
+ * the per-user rate limit. {@code EmailService} is the shared {@code @MockitoBean} of
  * {@link AbstractIntegrationTest}; the after-commit listener runs on the request thread, so the e-mail call is
  * observable as soon as the response returns.
  */

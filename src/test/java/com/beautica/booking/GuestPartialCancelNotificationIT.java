@@ -18,11 +18,11 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.thymeleaf.spring6.SpringTemplateEngine;
 
 import java.time.Clock;
@@ -75,7 +75,7 @@ class GuestPartialCancelNotificationIT extends AbstractIntegrationTest {
     @Value("${app.invite.from-email:noreply@beautica.app}")
     private String fromAddress;
 
-    @MockBean private SmsService smsService;
+    @MockitoBean private SmsService smsService;
 
     private GuestPartialCancelSupport guest;
     private JavaMailSender mailSender;

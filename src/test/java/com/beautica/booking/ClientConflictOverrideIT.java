@@ -49,7 +49,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
  * <p><b>The two RESCHEDULE-path positive tests</b> (client-initiated, target master slot genuinely
  * free, only the client's own calendar overlaps) moved to
  * {@code com.beautica.booking.service.RescheduleMasterOverlapGuardConcurrencyIT} (backend-qa LOW /
- * backend-perf, cycle audit 2026-08-26) — that class already carries a superset {@code @SpyBean}
+ * backend-perf, cycle audit 2026-08-26) — that class already carries a superset {@code @MockitoSpyBean}
  * combination ({@code BookingRepository} + {@code BookingService} + {@code AppointmentTransitionService})
  * for its own negative race tests, so co-locating the positive half there avoids bootstrapping a
  * SECOND, narrower Spring context (this class's old {@code BookingRepository}-only spy) purely to

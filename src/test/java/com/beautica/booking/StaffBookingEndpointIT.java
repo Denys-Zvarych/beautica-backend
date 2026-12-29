@@ -12,7 +12,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -26,6 +25,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -72,10 +72,10 @@ class StaffBookingEndpointIT extends AbstractStaffBookingIT {
      * {@code app.booking.sms.enabled}, and no caller can tell which. Mocking it keeps this suite
      * about the ENDPOINT — no Turbosms HTTP stub, no dependence on the flag's value.
      */
-    @MockBean
+    @MockitoBean
     private SmsService smsService;
 
-    @MockBean
+    @MockitoBean
     private NotificationOutboxService notificationOutboxService;
 
     /** Statement-count gate only ({@code InAppFeed}'s own nested class below) — see that class. */
@@ -192,7 +192,7 @@ class StaffBookingEndpointIT extends AbstractStaffBookingIT {
 
     // ════════════════════════════════════════════════════════════════════════════════
     // Phase 333 — the in-app feed. InAppNotificationService is a REAL bean here (never
-    // @MockBean, unlike notificationOutboxService above), so every row below is asserted
+    // @MockitoBean, unlike notificationOutboxService above), so every row below is asserted
     // straight off the database — the same lens onlyBooking() uses for the bookings table.
     // ════════════════════════════════════════════════════════════════════════════════
 

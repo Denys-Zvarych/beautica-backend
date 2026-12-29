@@ -27,7 +27,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.Page;
@@ -44,6 +43,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
@@ -107,13 +107,13 @@ class ReviewControllerTest {
 
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper objectMapper;
-    @MockBean private ReviewService reviewService;
+    @MockitoBean private ReviewService reviewService;
     /** Backs the real {@link ReviewViewerService} (phase 395 authoredByViewer). */
-    @MockBean private ReviewRepository reviewRepository;
+    @MockitoBean private ReviewRepository reviewRepository;
     /** B590: the real {@link ReviewViewerService} asks it whether a review's provider is hidden (default: no). */
-    @MockBean private com.beautica.common.security.ReviewViewerSide reviewViewerSide;
-    @MockBean(name = "authz") private AuthorizationService authorizationService;
-    @MockBean private JwtTokenProvider jwtTokenProvider;
+    @MockitoBean private com.beautica.common.security.ReviewViewerSide reviewViewerSide;
+    @MockitoBean(name = "authz") private AuthorizationService authorizationService;
+    @MockitoBean private JwtTokenProvider jwtTokenProvider;
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 

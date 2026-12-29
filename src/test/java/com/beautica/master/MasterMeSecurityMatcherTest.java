@@ -27,13 +27,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
@@ -145,29 +145,29 @@ class MasterMeSecurityMatcherTest {
     @Autowired
     private MockMvc mockMvc;
 
-    @MockBean
+    @MockitoBean
     private MasterService masterService;
 
     /** Backs the real {@link ProviderFavoriteDecorator} the controller composes post-cache. */
-    @MockBean
+    @MockitoBean
     private FavoriteRepository favoriteRepository;
 
-    @MockBean
+    @MockitoBean
     private SlotCalculationService slotCalculationService;
 
-    @MockBean
+    @MockitoBean
     private com.beautica.master.service.MasterScheduleService masterScheduleService;
 
-    @MockBean
+    @MockitoBean
     private com.beautica.booking.service.ScheduleOverrideConflictService scheduleOverrideConflictService;
 
-    @MockBean(name = "authz")
+    @MockitoBean(name = "authz")
     private AuthorizationService authorizationService;
 
-    @MockBean
+    @MockitoBean
     private JwtTokenProvider jwtTokenProvider;
 
-    @MockBean
+    @MockitoBean
     private UserService userService;
 
     private static RequestPostProcessor authenticatedAs(UUID userId, String email, Role role) {

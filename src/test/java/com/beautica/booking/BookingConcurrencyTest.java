@@ -21,7 +21,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
@@ -35,6 +34,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.testcontainers.containers.PostgreSQLContainer;
 
 import java.time.ZoneId;
@@ -66,7 +66,7 @@ class BookingConcurrencyTest {
     private static final int THREAD_COUNT = 10;
     private static final ZoneId KYIV = ZoneId.of("Europe/Kyiv");
 
-    // Dedicated container so this class does not share context with @MockBean-free tests
+    // Dedicated container so this class does not share context with @MockitoBean-free tests
     private static final PostgreSQLContainer<?> POSTGRES =
             new PostgreSQLContainer<>(TestPostgresImage.IMAGE);
 
@@ -107,7 +107,7 @@ class BookingConcurrencyTest {
         return LocalityTestLookup.majorCityIdByName(jdbcTemplate, "Вінниця");
     }
 
-    @MockBean
+    @MockitoBean
     private NotificationOutboxService notificationOutboxService;
 
     @BeforeEach

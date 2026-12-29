@@ -90,7 +90,7 @@ class PublicSalonBookingInfoIT extends AbstractIntegrationTest {
     @Autowired private UserService userService;
     @Autowired private TransactionTemplate transactionTemplate;
     @Autowired private org.springframework.context.ApplicationEventPublisher eventPublisher;
-    @org.springframework.boot.test.mock.mockito.MockBean private com.beautica.media.service.R2StorageService r2;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean private com.beautica.media.service.R2StorageService r2;
 
     private ServiceTestFixtures fixtures;
     private PublicBookingPageFixtures pages;

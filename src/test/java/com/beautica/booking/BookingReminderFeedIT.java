@@ -58,9 +58,9 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
  * is its own cached context (FIREBASE_ENABLED differs from every other reminder IT).
  */
 @TestPropertySource(properties = {"FIREBASE_ENABLED=true", "app.booking.reminder-2h.enabled=true"})
-@Import({GuestTwoHourReminderIT.ClockConfig.class, PushTestSupport.class})
+@Import(GuestTwoHourReminderIT.ClockConfig.class)
 @DisplayName("BookingReminderFeedIT — phase 495 BOOKING_REMINDER feed row + push")
-class BookingReminderFeedIT extends AbstractStaffBookingIT {
+class BookingReminderFeedIT extends AbstractStaffBookingIT implements PushTestSupport {
 
     /** 12:00 Kyiv on the real current date — the same instant {@link GuestTwoHourReminderIT.ClockConfig} starts at. */
     private static final Instant NOW = java.time.LocalDate.now(com.beautica.common.TimeZones.KYIV)

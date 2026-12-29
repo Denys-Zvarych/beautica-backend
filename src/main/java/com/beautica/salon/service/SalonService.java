@@ -2238,7 +2238,7 @@ public class SalonService {
 
     /**
      * Seam for {@link #cancelInvite} — isolated into its own method (public, not {@code private})
-     * so a concurrency test can {@code @SpyBean} + spy on it and pause the calling thread here,
+     * so a concurrency test can {@code @MockitoSpyBean} + spy on it and pause the calling thread here,
      * immediately after the row lock is acquired but before the transaction commits (mirrors the
      * lock-seam pattern {@code AppointmentTransitionService} uses, e.g.
      * {@code lockAppointmentHeaderBeforeClientItemCancel}). Delegates to {@link
@@ -2284,7 +2284,7 @@ public class SalonService {
      * three paths lock owner → salon in one order (no 40P01 between update and delete).
      *
      * <p>Isolated into its own (public, not {@code private}) method so a concurrency test can
-     * {@code @SpyBean} it and pause the calling thread here — after the lock is granted, before the
+     * {@code @MockitoSpyBean} it and pause the calling thread here — after the lock is granted, before the
      * transaction commits — the lock-seam pattern already proven by {@link #lockInviteForCancel}
      * and {@code AppointmentTransitionService}. See
      * {@code SalonCreateCapConcurrencyIT#should_rejectBeyondCap_when_createsIssuedConcurrently}.

@@ -59,7 +59,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * </ol>
  *
  * <p>{@code NotificationService} is left REAL (the sinks below it — {@code EmailService} /
- * {@code EmailNotificationService} — are already {@code @MockBean} on
+ * {@code EmailNotificationService} — are already {@code @MockitoBean} on
  * {@link com.beautica.AbstractIntegrationTest}), because point 4 needs the genuine
  * enqueue-then-drain path; a mocked notification service would prove nothing about it.
  */

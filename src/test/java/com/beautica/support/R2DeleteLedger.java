@@ -9,7 +9,7 @@ import java.util.List;
 import static org.mockito.Mockito.mockingDetails;
 
 /**
- * Shared ledger over a {@code @MockBean R2StorageService}: every key handed to R2 for deletion, read back from
+ * Shared ledger over a {@code @MockitoBean R2StorageService}: every key handed to R2 for deletion, read back from
  * the mock's recorded invocations. Used by the R2 blob-purge ITs ({@code AvatarBlobLifecycleIT},
  * {@code R2BlobPurgeEndToEndIT}, {@code StaffRemovalBlobPurgeIT}, ...) — which sit in different packages and do
  * not share a media-specific base, hence a static helper rather than a base-class method.

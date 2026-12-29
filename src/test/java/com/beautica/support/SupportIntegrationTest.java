@@ -41,7 +41,7 @@ import static org.mockito.Mockito.verify;
  *
  * <p>Exercises the full stack — HTTP → security filter chain → {@link com.beautica.support.controller.SupportController}
  * → {@link com.beautica.support.service.SupportService} → {@link com.beautica.notification.EmailService}.
- * The real SMTP send is never performed: {@code EmailService} is a {@code @MockBean}
+ * The real SMTP send is never performed: {@code EmailService} is a {@code @MockitoBean}
  * supplied by {@link AbstractIntegrationTest}, so this test verifies the wiring and the
  * resolved recipient/attachment payload without standing up a mail server.
  *

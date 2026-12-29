@@ -24,7 +24,7 @@ import static org.mockito.Mockito.verify;
  * B520 — shared fixtures for every IT that needs a staff member who joined by a PHONE invite: a fresh UA mobile per
  * call, a redeemable registration ticket seeded straight into {@code phone_registration_tickets} (the B514 OTP round
  * trip is pinned by its own ITs; a fixture does not need to pay for it), the raw invite token captured from a
- * {@code @SpyBean InvitePersistenceService}, and the accept body.
+ * {@code @MockitoSpyBean InvitePersistenceService}, and the accept body.
  */
 public final class StaffInviteFixtures {
 

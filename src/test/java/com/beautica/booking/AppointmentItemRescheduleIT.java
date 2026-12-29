@@ -517,9 +517,9 @@ class AppointmentItemRescheduleIT extends AbstractIntegrationTest {
     // Exercises the NEW three-lock ordering rescheduleAppointmentItem introduced (header → client →
     // master, phase 30.1/30.4) — genuinely new code, not a re-run of an existing regression. Pattern
     // reused from this repo's established concurrency-IT convention: a raw CountDownLatch "go" +
-    // virtual threads racing for the SAME resource (mirrors GuestBookingConcurrencyIT) — no @SpyBean
+    // virtual threads racing for the SAME resource (mirrors GuestBookingConcurrencyIT) — no @MockitoSpyBean
     // rendezvous is needed here since both racers call the IDENTICAL method. The second F8 scenario
-    // (a per-item reschedule racing a WHOLE-VISIT decline) needs a @SpyBean CyclicBarrier rendezvous
+    // (a per-item reschedule racing a WHOLE-VISIT decline) needs a @MockitoSpyBean CyclicBarrier rendezvous
     // on two DIFFERENT package-private lock methods and therefore lives in
     // AppointmentCrossPathTransitionConcurrencyIT (com.beautica.booking.service) instead — see the
     // note further down where that test would otherwise have gone.

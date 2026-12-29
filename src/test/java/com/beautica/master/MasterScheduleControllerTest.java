@@ -27,7 +27,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
@@ -41,6 +40,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
@@ -103,29 +103,29 @@ class MasterScheduleControllerTest {
     @Autowired
     private ObjectMapper objectMapper;
 
-    @MockBean
+    @MockitoBean
     private MasterService masterService;
 
     /** Backs the real {@link ProviderFavoriteDecorator} the controller composes post-cache. */
-    @MockBean
+    @MockitoBean
     private FavoriteRepository favoriteRepository;
 
-    @MockBean
+    @MockitoBean
     private SlotCalculationService slotCalculationService;
 
-    @MockBean
+    @MockitoBean
     private MasterScheduleService masterScheduleService;
 
-    @MockBean
+    @MockitoBean
     private ScheduleOverrideConflictService scheduleOverrideConflictService;
 
-    @MockBean(name = "authz")
+    @MockitoBean(name = "authz")
     private AuthorizationService authz;
 
-    @MockBean
+    @MockitoBean
     private JwtTokenProvider jwtTokenProvider;
 
-    @MockBean
+    @MockitoBean
     private UserService userService;
 
     private static RequestPostProcessor as(UUID userId, Role role) {

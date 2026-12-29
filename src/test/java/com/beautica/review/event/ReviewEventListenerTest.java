@@ -22,10 +22,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.caffeine.CaffeineCache;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.UnexpectedRollbackException;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -393,9 +393,9 @@ class ReviewEventListenerTest {
     @DisplayName("evictMasterReviewPages — per-master isolation with real Caffeine cache")
     class CacheEvictionIsolationTest {
 
-        @MockBean RatingRecalculationService ratingRecalculationService;
-        @MockBean ApplicationEventPublisher  eventPublisher;
-        @MockBean com.beautica.common.cache.MasterProfileCacheEvictor masterProfileCacheEvictor;
+        @MockitoBean RatingRecalculationService ratingRecalculationService;
+        @MockitoBean ApplicationEventPublisher  eventPublisher;
+        @MockitoBean com.beautica.common.cache.MasterProfileCacheEvictor masterProfileCacheEvictor;
 
         @Autowired ReviewEventListener reviewEventListener;
         @Autowired CacheManager        cacheManager;

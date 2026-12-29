@@ -62,7 +62,7 @@ class ServiceCatalogServiceCatalogTest {
     // call, never a silent null, so the sibling files' hazard does not exist. (It is accurate where
     // it still stands: ServiceCatalogServiceTest and ServiceCatalogServiceBulkCreateTest do use
     // @InjectMocks, and ServiceCatalogServiceCacheTest is a @SpringBootTest whose context fails to
-    // start on a missing @MockBean.)
+    // start on a missing @MockitoBean.)
     //
     // What keeps the unused mocks here is therefore a different, weaker reason: the constructor
     // demands a value for every parameter, and an inert mock (which returns a default) is strictly

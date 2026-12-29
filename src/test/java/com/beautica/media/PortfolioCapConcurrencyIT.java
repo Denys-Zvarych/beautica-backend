@@ -11,8 +11,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.stubbing.Answer;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
@@ -31,6 +29,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -72,8 +72,8 @@ class PortfolioCapConcurrencyIT extends AbstractMediaIntegrationTest {
     @Autowired private PasswordEncoder passwordEncoder;
 
     // Same mock/spy set as MediaIntegrationTest so the Spring test context is shared.
-    @MockBean private R2StorageService r2StorageService;
-    @SpyBean private MediaRepository mediaRepository;
+    @MockitoBean private R2StorageService r2StorageService;
+    @MockitoSpyBean private MediaRepository mediaRepository;
 
     @Override protected TestRestTemplate restTemplate() { return restTemplate; }
     @Override protected ObjectMapper objectMapper() { return objectMapper; }
@@ -97,7 +97,7 @@ class PortfolioCapConcurrencyIT extends AbstractMediaIntegrationTest {
         seedPortfolio(ownerId, salonId, MediaService.MAX_PORTFOLIO_PHOTOS - 1);
         String token = loginAndGetToken(ownerEmail);
         CyclicBarrier bothCounted = new CyclicBarrier(2);
-        // A @SpyBean over a Spring Data (JDK-proxy) repository delegates through its default answer —
+        // A @MockitoSpyBean over a Spring Data (JDK-proxy) repository delegates through its default answer —
         // callRealMethod() is unavailable on an interface, so the real save is reached via that answer.
         Answer<?> realRepository = mockingDetails(mediaRepository).getMockCreationSettings().getDefaultAnswer();
         doAnswer(inv -> {

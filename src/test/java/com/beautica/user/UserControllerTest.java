@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -25,6 +24,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
@@ -54,9 +54,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *       {@code app.frontend.base-url} property. Supply the property via
  *       {@code @TestPropertySource}. Replace the two filters with pass-through
  *       {@code @TestConfiguration} overrides so the filter chain stays intact —
- *       if those beans are {@code @MockBean}s they produce no-op mocks that swallow
+ *       if those beans are {@code @MockitoBean}s they produce no-op mocks that swallow
  *       the request and return an empty 200, breaking all assertions.
- *       {@code JwtTokenProvider} IS safe to {@code @MockBean} because
+ *       {@code JwtTokenProvider} IS safe to {@code @MockitoBean} because
  *       {@code JwtAuthenticationFilter} is replaced entirely.</li>
  *   <li>Authenticated requests inject a {@link UsernamePasswordAuthenticationToken}
  *       directly via {@code SecurityMockMvcRequestPostProcessors.authentication()}.
@@ -114,29 +114,29 @@ class UserControllerTest {
     private ObjectMapper objectMapper;
 
     /** Only production collaborator. Stub its responses per test. */
-    @MockBean
+    @MockitoBean
     private UserService userService;
 
     /** Required by {@link UserController}'s constructor for the change-password-otp endpoint. */
-    @MockBean
+    @MockitoBean
     private PasswordResetService passwordResetService;
 
     /** Required by {@link UserController}'s constructor for the {@code DELETE /me} endpoint (Phase 300). */
-    @MockBean
+    @MockitoBean
     private ClientAccountDeletionService clientAccountDeletionService;
 
     /**
      * Required by {@link UserController}'s constructor for the {@code DELETE /me} endpoint's
      * non-CLIENT branch (Phase 301 — SALON_ADMIN/SALON_MASTER/INDEPENDENT_MASTER self-delete).
      */
-    @MockBean
+    @MockitoBean
     private StaffAccountSelfDeletionService staffAccountSelfDeletionService;
 
     /**
      * Required by {@link UserController}'s constructor for the {@code DELETE /me} endpoint's
      * SALON_OWNER branch (Phase 488 — owner self-delete).
      */
-    @MockBean
+    @MockitoBean
     private OwnerAccountSelfDeletionService ownerAccountSelfDeletionService;
 
     /**
@@ -144,7 +144,7 @@ class UserControllerTest {
      * The pass-through filter override above does not call {@code jwtTokenProvider} at all,
      * so this mock never needs to be configured.
      */
-    @MockBean
+    @MockitoBean
     private JwtTokenProvider jwtTokenProvider;
 
     // ── Helper ────────────────────────────────────────────────────────────────
@@ -725,7 +725,7 @@ class UserControllerTest {
 
     // ── DELETE /api/v1/users/me (Phase 300/301/488) ───────────────────────────
     // Isolates the controller's @PreAuthorize gate and role dispatch, independent of each
-    // self-delete service's OWN defence-in-depth role re-check (all three are @MockBean here and
+    // self-delete service's OWN defence-in-depth role re-check (all three are @MockitoBean here and
     // "succeed" unless stubbed otherwise). Since Phase 488 every role is admitted; SALON_OWNER is
     // routed to OwnerAccountSelfDeletionService. Real-DB coverage lives in
     // ClientAccountSelfDeleteAuthorizationIT (SALON_OWNER 409 with an active salon) and

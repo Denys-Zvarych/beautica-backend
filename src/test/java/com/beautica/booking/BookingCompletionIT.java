@@ -11,9 +11,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -62,7 +62,7 @@ class BookingCompletionIT extends AbstractIntegrationTest {
     private PlatformTransactionManager txManager;
 
     // Mocked so the background @Scheduled drain never fires real SMTP/push against seeded rows.
-    @MockBean
+    @MockitoBean
     private NotificationService notificationService;
 
     // ── T1: happy path writes exactly the two expected outbox rows ───────────────

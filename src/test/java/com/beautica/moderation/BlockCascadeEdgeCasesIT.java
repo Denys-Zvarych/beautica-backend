@@ -13,11 +13,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.util.AopTestUtils;
 
 import java.time.OffsetDateTime;
@@ -45,10 +45,10 @@ class BlockCascadeEdgeCasesIT extends AbstractBookingBlockIT {
 
     private static final String GUEST_PHONE = "+380671234521";
 
-    @MockBean
+    @MockitoBean
     private BookingSmsDispatcher bookingSmsDispatcher;
 
-    @SpyBean
+    @MockitoSpyBean
     private InAppNotificationService inAppNotificationService;
 
     @Autowired
@@ -116,7 +116,7 @@ class BlockCascadeEdgeCasesIT extends AbstractBookingBlockIT {
         int blocksBefore = countBlocks();
         int outboxBefore = outboxRowsFor(future);
         // Why AopTestUtils.getTargetObject: InAppNotificationService carries @Transactional(MANDATORY), so the
-        // injected @SpyBean field is the Spring AOP (CGLIB) transaction proxy WRAPPING the Mockito spy, not the spy
+        // injected @MockitoSpyBean field is the Spring AOP (CGLIB) transaction proxy WRAPPING the Mockito spy, not the spy
         // itself. Mockito's doThrow().when(x) must receive the spy instance — the proxy is not a Mockito mock, so
         // stubbing it directly is rejected (NotAMockException) instead of arming the throw.
         // Unwrapping to the target keeps the real transaction advice in the call path, so the throw happens INSIDE

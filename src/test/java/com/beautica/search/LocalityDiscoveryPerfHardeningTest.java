@@ -29,7 +29,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.autoconfigure.orm.jpa.HibernatePropertiesCustomizer;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
@@ -58,6 +57,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -98,7 +98,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *       — asserted only that the indexed {@code masters}/{@code users} join
  *       spine is not seq-scanned (the COALESCE post-join filter itself is
  *       explicitly out of scope here).</li>
- *   <li><b>AC2</b> — a {@code @SpyBean DiscoveryLocationResolver} proves label
+ *   <li><b>AC2</b> — a {@code @MockitoSpyBean DiscoveryLocationResolver} proves label
  *       resolution for an N-row page issues exactly ONE
  *       {@code resolveLabels(..)} batch call (two {@code IN} queries), never
  *       one per row — asserted symmetrically for both the master and the
@@ -283,7 +283,7 @@ class LocalityDiscoveryPerfHardeningTest extends AbstractIntegrationTest {
      * the call <em>count</em> (1 per page, not N) is the N+1 contract — far
      * stronger than re-counting the SQL.
      */
-    @SpyBean
+    @MockitoSpyBean
     private DiscoveryLocationResolver discoveryLocationResolver;
 
     // Per-request unique source IP — same rationale as SearchIntegrationTest:

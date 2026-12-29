@@ -53,7 +53,7 @@ import static org.mockito.Mockito.verify;
  * </ol>
  *
  * <p>Uses the shared singleton Testcontainers Postgres from {@link AbstractIntegrationTest}.
- * {@code EmailNotificationService} is a {@code @MockBean} there — no SMTP connection needed;
+ * {@code EmailNotificationService} is a {@code @MockitoBean} there — no SMTP connection needed;
  * we verify calls on the mock to confirm emails are sent or suppressed.
  */
 @Import(TestSecurityConfig.class)

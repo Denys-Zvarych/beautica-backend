@@ -66,7 +66,7 @@ import static org.mockito.Mockito.when;
 /**
  * Phase 374 — the outbox over the Brevo HTTPS API transport, end to end on real Postgres: the context runs with
  * {@code app.mail.transport=brevo-api}, so the ONLY {@link JavaMailSender} is {@link BrevoApiMailSender}, pointed at
- * WireMock. Real outbox, real drain worker, real Thymeleaf; the base class's {@code @MockBean EmailNotificationService}
+ * WireMock. Real outbox, real drain worker, real Thymeleaf; the base class's {@code @MockitoBean EmailNotificationService}
  * delegates {@code sendRequestDecisionEmail} (B520: was the invite e-mail) to a real instance built on the context's sender and mail properties.
  */
 @ExtendWith(OutputCaptureExtension.class)
@@ -142,7 +142,7 @@ class BrevoApiOutboxIT extends AbstractIntegrationTest {
         return aggregateId;
     }
 
-    @org.springframework.boot.test.mock.mockito.MockBean
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
     private RequestDecisionLoader requestDecisionLoader;
 
     /** Recipient user id (= aggregate id) → address, per test. */

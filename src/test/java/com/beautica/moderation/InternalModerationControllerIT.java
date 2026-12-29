@@ -8,7 +8,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -21,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -31,7 +31,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * Phase 396 D4 — {@code /api/v1/internal/moderation/**} end to end: {@code X-Internal-Key} gate, the queue, and every
- * resolve action against real Postgres. R2 is a {@code @MockBean}; the photo blob purge runs after commit on
+ * resolve action against real Postgres. R2 is a {@code @MockitoBean}; the photo blob purge runs after commit on
  * {@code blobPurgeExecutor}, so it is verified with a Mockito {@code timeout}.
  */
 @Import(TestSecurityConfig.class)
@@ -40,7 +40,7 @@ class InternalModerationControllerIT extends AbstractModerationIT {
 
     private static final String QUEUE_URL = "/api/v1/internal/moderation/reports";
 
-    @MockBean
+    @MockitoBean
     private R2StorageService r2;
 
     @Autowired

@@ -49,7 +49,7 @@ import static org.mockito.Mockito.verify;
  *   <li>After approval, the category is accepted by the service-create validation gate.</li>
  * </ol>
  *
- * <p>{@link com.beautica.notification.EmailService} is a {@code @MockBean} (inherited
+ * <p>{@link com.beautica.notification.EmailService} is a {@code @MockitoBean} (inherited
  * from {@link AbstractIntegrationTest}) so no real SMTP fires.
  */
 @Import(TestSecurityConfig.class)

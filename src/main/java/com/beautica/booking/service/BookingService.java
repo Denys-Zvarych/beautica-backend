@@ -4240,7 +4240,7 @@ public class BookingService {
     }
 
     /**
-     * Thin, package-private, {@code @SpyBean}-able wrapper around
+     * Thin, package-private, {@code @MockitoSpyBean}-able wrapper around
      * {@link BookingRepository#existsConfirmedById} — the freshness re-check
      * {@link #cancelBooking(UUID, Booking, CancelBookingRequest)} and {@link #rescheduleBooking}
      * run immediately before their own terminal save (G2/G4, cycle-7 audit 2026-08-03), and which

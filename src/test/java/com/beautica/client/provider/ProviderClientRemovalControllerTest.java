@@ -21,7 +21,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -34,6 +33,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
@@ -86,10 +86,10 @@ class ProviderClientRemovalControllerTest {
 
     @Autowired private MockMvc mockMvc;
 
-    @MockBean private ProviderClientService providerClientService;
-    @MockBean private ProviderClientScopeResolver scopeResolver;
-    @MockBean(name = "authz") private AuthorizationService authorizationService;
-    @MockBean private JwtTokenProvider jwtTokenProvider;
+    @MockitoBean private ProviderClientService providerClientService;
+    @MockitoBean private ProviderClientScopeResolver scopeResolver;
+    @MockitoBean(name = "authz") private AuthorizationService authorizationService;
+    @MockitoBean private JwtTokenProvider jwtTokenProvider;
 
     private final UUID salonId = UUID.randomUUID();
     private final UUID userId = UUID.randomUUID();

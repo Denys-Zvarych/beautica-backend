@@ -78,7 +78,7 @@ class ServiceCatalogServiceTest {
     //
     // Some of the mocks below are never stubbed and never verified by this file. That is NOT dead
     // weight and they must NOT be deleted: ServiceCatalogService is @RequiredArgsConstructor, so a
-    // missing @Mock makes Mockito inject NULL for that parameter (and a missing @MockBean makes the
+    // missing @Mock makes Mockito inject NULL for that parameter (and a missing @MockitoBean makes the
     // Spring context fail to start). An inert mock returns a default; a null NPEs the moment any
     // future test reaches the collaborator. The audit's own S1 fix proved this the hard way — adding
     // the AuthorizationService guard to the bulk path NPE'd every salon-branch test in

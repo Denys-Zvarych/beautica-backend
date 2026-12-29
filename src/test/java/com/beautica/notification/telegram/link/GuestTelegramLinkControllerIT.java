@@ -18,7 +18,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.client.TestRestTemplate;
@@ -40,6 +39,7 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import static com.beautica.notification.telegram.link.TelegramLinkTestSupport.BOT_USERNAME;
 import static com.beautica.notification.telegram.link.TelegramLinkTestSupport.GUEST_PHONE;
@@ -79,7 +79,7 @@ class GuestTelegramLinkControllerIT extends AbstractIntegrationTest {
     @Autowired private PhoneHasher phoneHasher;
     @Autowired private GuestTokenProvider guestTokenProvider;
     @Autowired private GuestPiiAnonymisationService anonymisationService;
-    @SpyBean private TelegramLinkService linkService;
+    @MockitoSpyBean private TelegramLinkService linkService;
 
     private UUID masterId;
     private UUID masterServiceId;

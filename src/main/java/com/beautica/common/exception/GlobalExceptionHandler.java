@@ -1015,7 +1015,7 @@ public class GlobalExceptionHandler {
      * <p><b>Widened from {@code CannotAcquireLockException} to the common
      * {@link PessimisticLockingFailureException} superclass</b> (cycle-2 audit finding 2) — but with
      * a correction to the finding's premise, made after empirically reproducing a real {@code 40P01}
-     * deadlock (a genuine two-transaction race, forced deterministically via {@code @SpyBean} +
+     * deadlock (a genuine two-transaction race, forced deterministically via {@code @MockitoSpyBean} +
      * {@code CyclicBarrier} against the pre-fix code) and inspecting the actual translation path: in
      * THIS codebase, every write goes through Spring Data JPA / Hibernate, and
      * {@code HibernateJpaDialect#convertHibernateAccessException} maps {@code

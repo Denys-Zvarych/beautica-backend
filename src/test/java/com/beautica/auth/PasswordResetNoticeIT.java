@@ -9,7 +9,6 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.context.annotation.Import;
 import org.springframework.test.context.TestPropertySource;
 
 import java.util.Map;
@@ -31,9 +30,8 @@ import static org.mockito.Mockito.verify;
  * itself. {@code FIREBASE_ENABLED=true}, so this class is its own cached context.
  */
 @TestPropertySource(properties = "FIREBASE_ENABLED=true")
-@Import(PushTestSupport.class)
 @DisplayName("Password reset notice — feed + push + email, never SMS (AUTH-D26 a)")
-class PasswordResetNoticeIT extends AbstractPhoneIdentityIT {
+class PasswordResetNoticeIT extends AbstractPhoneIdentityIT implements PushTestSupport {
 
     private static final String FORGOT_URL = "/api/v1/auth/forgot-password";
     private static final String VERIFY_OTP_URL = "/api/v1/auth/verify-password-reset-otp";
