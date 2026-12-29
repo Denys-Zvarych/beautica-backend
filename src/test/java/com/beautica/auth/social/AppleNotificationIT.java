@@ -317,4 +317,14 @@ class AppleNotificationIT extends AbstractAppleIT {
                         org.mockito.ArgumentMatchers.eq(com.beautica.notification.service.ContactChangeKind.IDENTITY_UNLINKED),
                         org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString());
     }
+
+    @Test
+    @DisplayName("phase 710: an events claim that is not JSON is 400")
+    void should_return400_when_eventsClaimIsBrokenJson() {
+        Account account = passwordAppleAccount(sub(), CLIENT_ID, REFRESH_TOKEN);
+
+        assertBadPayload(notify(notification("consent-revoked", "s").claim("events", "{not json").rs256()));
+
+        assertUntouched(account);
+    }
 }

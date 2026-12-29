@@ -911,4 +911,25 @@ class SmsClubServiceTest {
         }
         return sb.toString();
     }
+
+    @Test
+    @DisplayName("phase 710: nested objects where a text is expected read as empty, the rejection stays")
+    void should_reject_when_infoAndAddInfoHoldObjects() {
+        stub(200, "{\"success_request\":{\"info\":{\"a\":{}},\"add_info\":{\"b\":{}}},\"new\":[1]}");
+
+        assertThatThrownBy(() -> service.send(PHONE, OTP_TEXT))
+                .isInstanceOf(SmsDeliveryException.class)
+                .hasMessageContaining("rejected");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @ValueSource(strings = {"<html>Bad Gateway</html>", "{\"error\":"})
+    @DisplayName("phase 710: an error status with a body that is not JSON is a definite failure")
+    void should_throwDefinite_when_errorBodyIsNotJson(String body) {
+        stub(502, body);
+
+        assertThatThrownBy(() -> service.send(PHONE, OTP_TEXT))
+                .isInstanceOf(SmsDeliveryException.class)
+                .isNotInstanceOf(SmsDeliveryAmbiguousException.class);
+    }
 }

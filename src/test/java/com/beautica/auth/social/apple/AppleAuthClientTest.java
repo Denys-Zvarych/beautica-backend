@@ -157,4 +157,21 @@ class AppleAuthClientTest {
                 .isBetween(Duration.ofMillis(9_500), Duration.ofSeconds(14));
         assertThat(interrupted.await(5, TimeUnit.SECONDS)).as("the calling thread was cancelled").isTrue();
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"{\"id_token\":", "<html><body>Bad Gateway</body></html>"})
+    @DisplayName("phase 710: a body that is not JSON is «unreadable_response»")
+    void should_failAsUnreadable_when_tokenBodyIsNotJson(String body) {
+        serve(body);
+
+        assertFails(ExternalCallFailure.UNREADABLE_RESPONSE);
+    }
+
+    @Test
+    @DisplayName("phase 710: an unknown field in the token answer is ignored")
+    void should_returnTokens_when_answerHasUnknownField() {
+        serve("{\"id_token\":\"a.b.c\",\"refresh_token\":\"r\",\"new_field\":{\"x\":1}}");
+
+        assertThat(client.exchangeCode("client", "code").refreshToken()).isEqualTo("r");
+    }
 }

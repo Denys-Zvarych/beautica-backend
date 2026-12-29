@@ -449,4 +449,25 @@ class CloudflareCachePurgerTest {
             return now;
         }
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"<html>ok</html>", "{\"success\":"})
+    @DisplayName("phase 710: a 200 whose body is not JSON counts as failed")
+    void should_countFailed_when_okBodyIsNotJson(String body) {
+        stubStatus(200, body);
+
+        purger().purgeUrls(List.of(URL_A));
+
+        assertThat(counter(CloudflareCachePurger.FAILED_METRIC)).isEqualTo(1.0);
+    }
+
+    @Test
+    @DisplayName("phase 710: an unknown field in the answer is ignored")
+    void should_countPurged_when_answerHasUnknownField() {
+        stubStatus(200, "{\"success\":true,\"errors\":[],\"new\":{\"x\":1}}");
+
+        purger().purgeUrls(List.of(URL_A));
+
+        assertThat(counter(CloudflareCachePurger.PURGED_METRIC)).isEqualTo(1.0);
+    }
 }

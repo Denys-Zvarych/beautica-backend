@@ -90,4 +90,26 @@ class ExternalCallFailureTest {
                 new ResourceAccessException("io", new java.io.IOException("eof")))).isEqualTo("io");
         assertThat(ExternalCallFailure.transportReason(new IllegalStateException())).isEqualTo("unexpected");
     }
+
+    @Test
+    @DisplayName("phase 710: parse failures of Jackson 3 and of jjwt are «unreadable_response», wrapped reads are not")
+    void should_tellParseFailureFromReadFailure_when_jackson3OrJjwtThrows() {
+        var broken = org.assertj.core.api.Assertions.catchThrowable(
+                () -> tools.jackson.databind.json.JsonMapper.builder().build().readTree("{not json"));
+        var timedOut = tools.jackson.core.exc.JacksonIOException.construct(new java.net.SocketTimeoutException("t"));
+        var eof = tools.jackson.core.exc.JacksonIOException.construct(new java.io.IOException("eof"));
+        var input = new org.springframework.mock.http.MockHttpInputMessage(new byte[0]);
+
+        assertThat(ExternalCallFailure.transportReason(new IllegalStateException(broken)))
+                .isEqualTo("unreadable_response");
+        assertThat(ExternalCallFailure.transportReason(new io.jsonwebtoken.io.DeserializationException("jwks")))
+                .isEqualTo("unreadable_response");
+        assertThat(ExternalCallFailure.transportReason(
+                new org.springframework.http.converter.HttpMessageNotReadableException("x", broken, input)))
+                .isEqualTo("unreadable_response");
+        assertThat(ExternalCallFailure.transportReason(
+                new org.springframework.http.converter.HttpMessageNotReadableException("x", timedOut, input)))
+                .isEqualTo("timeout");
+        assertThat(ExternalCallFailure.transportReason(eof)).isEqualTo("io");
+    }
 }
