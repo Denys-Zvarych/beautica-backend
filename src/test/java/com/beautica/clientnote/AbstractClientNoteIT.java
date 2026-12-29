@@ -16,7 +16,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
@@ -36,12 +35,13 @@ import java.util.UUID;
  * Phase 622 — shared fixture of the client-note ITs (three-plus classes use the same seed / HTTP helpers, so one base
  * instead of copies). Real Postgres, the real controller and service; only the private R2 bucket is the in-memory fake
  * ({@link FakePrivateStorage}). Concrete classes {@code @Import(AbstractClientNoteIT.FakePrivateStorage.class)} (an
- * {@code @Import} on a superclass is not merged into the test context). Rows are seeded with raw SQL because the
+ * {@code @Import} on a superclass is not merged into the test context). The nested class must stay without
+ * {@code @TestConfiguration}: Spring 7.1 (gh-31456) also picks up nested configuration of superclasses, which would
+ * register the fake twice. Rows are seeded with raw SQL because the
  * tests need bookings in every status and months in the past.
  */
 abstract class AbstractClientNoteIT extends AbstractIntegrationTest {
 
-    @TestConfiguration(proxyBeanMethods = false)
     static class FakePrivateStorage {
         @Bean
         @Primary
