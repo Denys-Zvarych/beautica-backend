@@ -739,8 +739,8 @@ class GuestBookingServiceTest {
     }
 
     @Test
-    @DisplayName("multi-service visit: the note lands on the appointment HEADER (where the app path puts it), not on the children")
-    void should_storeNoteOnHeaderOnly_when_visitBooked() {
+    @DisplayName("multi-service visit: the note lands on the appointment header and on every child booking (BOOK-40)")
+    void should_storeNoteOnHeaderAndEveryBooking_when_visitBooked() {
         OffsetDateTime startsAt = OffsetDateTime.parse("2026-06-10T12:00:00+03:00");
         UUID secondServiceId = UUID.randomUUID();
         when(guestTokenProvider.validateClaims(anyString())).thenReturn(GUEST_CLAIMS);
@@ -761,7 +761,8 @@ class GuestBookingServiceTest {
         verify(bookingRepository).saveAll(savedCaptor.capture());
         List<Booking> children = savedCaptor.getValue();
         assertThat(children.get(0).getAppointment().getClientComment()).isEqualTo("Буду з дитиною");
-        assertThat(children).allSatisfy(child -> assertThat(child.getClientComment()).isNull());
+        assertThat(children).hasSize(2)
+                .allSatisfy(child -> assertThat(child.getClientComment()).isEqualTo("Буду з дитиною"));
     }
 
     @Test

@@ -3,6 +3,8 @@ package com.beautica.booking;
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.auth.phoneotp.GuestTokenProvider;
 import com.beautica.booking.GuestPartialCancelSupport.Visit;
+import com.beautica.booking.entity.Booking;
+import com.beautica.notification.ClientReceiptEmailExpectedCopy;
 import com.beautica.notification.service.BookingVisit;
 import com.beautica.notification.service.EmailNotificationService;
 import com.beautica.notification.service.NotificationOutboxDrainWorker;
@@ -96,6 +98,10 @@ class GuestPartialCancelNotificationIT extends AbstractIntegrationTest {
             real.sendClientCancelledEmail(inv.getArgument(0), inv.<BookingVisit>getArgument(1));
             return null;
         }).when(emailNotificationService).sendClientCancelledEmail(anyString(), any(BookingVisit.class));
+        doAnswer(inv -> {
+            real.sendClientCancelledEmail(inv.getArgument(0), inv.<Booking>getArgument(1));
+            return null;
+        }).when(emailNotificationService).sendClientCancelledEmail(anyString(), any(Booking.class));
     }
 
     @Test
@@ -156,9 +162,31 @@ class GuestPartialCancelNotificationIT extends AbstractIntegrationTest {
         drainWorker.drain();
         String second = singleCancelEmailBody();
 
+        assertThat(jdbcTemplate.queryForList("SELECT client_comment FROM bookings WHERE appointment_id = ?",
+                String.class, visit.appointmentId())).containsOnly(GuestPartialCancelSupport.CREATION_NOTE);
+        assertThat(List.of(first, second)).as("phase 770 D6: the e-mail never holds the booking note")
+                .allSatisfy(body -> assertThat(body)
+                        .doesNotContain(GuestPartialCancelSupport.CREATION_NOTE,
+                                ClientReceiptEmailExpectedCopy.REMOVED_BOOKING_NOTE_LABEL));
         assertThat(first).contains(NAMES.get(1)).doesNotContain(NAMES.get(0)).doesNotContain(NAMES.get(2));
         assertThat(second).contains(NAMES.get(0), NAMES.get(2)).doesNotContain(NAMES.get(1));
         assertThat(second.indexOf(NAMES.get(0))).as("visit order").isLessThan(second.indexOf(NAMES.get(2)));
+    }
+
+    @Test
+    @DisplayName("phase 770 D6: a single booking without an Appointment keeps its note out of the provider e-mail")
+    void should_omitBookingNoteInEmail_when_bookingWithoutAppointmentCancelled() throws Exception {
+        String slug = guest.masterSlug("single");
+        Visit single = guest.bookSingle(slug, guest.services(slug, NAMES).get(0), DAYS_AHEAD);
+        assertThat(jdbcTemplate.queryForObject("SELECT client_comment FROM bookings WHERE id = ?", String.class,
+                single.line(0))).isEqualTo(GuestPartialCancelSupport.CREATION_NOTE);
+
+        assertThat(guest.post(single.token()).getStatusCode()).isEqualTo(HttpStatus.OK);
+        drainWorker.drain();
+
+        assertThat(singleCancelEmailBody()).contains(NAMES.get(0))
+                .doesNotContain(GuestPartialCancelSupport.CREATION_NOTE,
+                                ClientReceiptEmailExpectedCopy.REMOVED_BOOKING_NOTE_LABEL);
     }
 
     @Test

@@ -519,9 +519,10 @@ public class GuestBookingService {
         GuestCancelToken cancelToken = GuestCancelToken.generate();
         // ONE consent instance for the header and every child: identical values by construction.
         GuestConsent consent = consentOf(req);
+        // Phase 770 (BOOK-40, GST-21): the note belongs to the header AND to every booking of the visit.
+        String clientComment = BookingComments.normalize(req.clientComment());
         Appointment appointment = Appointment.guestAppointment(
-                master.getSalon(), req.name(), req.surname(), guestPhone, cancelToken, consent,
-                BookingComments.normalize(req.clientComment()));
+                master.getSalon(), req.name(), req.surname(), guestPhone, cancelToken, consent, clientComment);
         if (account != null) {
             // B527 (CLI-62): the header and EVERY row of the visit attach together (one phone, one account).
             clientPhoneAttachService.attachNew(account, appointment);
@@ -532,7 +533,7 @@ public class GuestBookingService {
             Booking child = Booking.guestBooking(
                     master, item.masterService(), master.getSalon(),
                     item.startsAt(), item.endsAt(), item.price(), item.priceMax(),
-                    item.duration(), item.buffer(), req.name(), req.surname(), guestPhone, consent);
+                    item.duration(), item.buffer(), req.name(), req.surname(), guestPhone, consent, clientComment);
             child.setAppointment(appointment);
             if (account != null) {
                 clientPhoneAttachService.attachNew(account, child);

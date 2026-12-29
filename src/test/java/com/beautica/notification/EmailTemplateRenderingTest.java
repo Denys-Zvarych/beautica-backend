@@ -356,10 +356,8 @@ class EmailTemplateRenderingTest {
         assertThat(html).contains("Стрижка").doesNotContain(ServiceLineExpectedCopy.VISIT_HEADER_LABEL);
     }
 
-    // Phase 25.5 (Fix D3): booking-cancelled-provider no longer takes a single `comment`
-    // variable — the cancellation-time note (`cancellationNote`) and the booking-creation note
-    // (`creationNote`) are distinct variables under distinct labels, so they can never swap
-    // slots. See EmailNotificationService.sendClientCancelledEmail.
+    // booking-cancelled-provider shows the cancellation-time note (`cancellationNote`) only; the booking-creation
+    // note is not in this e-mail (phase 770 D6). See EmailNotificationService.sendClientCancelledEmail.
 
     @Test
     @DisplayName("booking-cancelled-provider template renders cancellationNote under «Причина скасування»")
@@ -371,7 +369,6 @@ class EmailTemplateRenderingTest {
         ctx.setVariable("serviceLine", ServiceLineExpectedCopy.line("Стрижка"));
         ctx.setVariable("startsAt", "10:00, 25 травня 2026");
         ctx.setVariable("cancellationNote", "Особисті обставини");
-        ctx.setVariable("creationNote", null);
 
         String html = templateEngine.process("email/booking-cancelled-provider", ctx);
 
@@ -381,8 +378,8 @@ class EmailTemplateRenderingTest {
     }
 
     @Test
-    @DisplayName("booking-cancelled-provider template omits both note rows when both are null")
-    void should_omitBothNoteRows_when_cancelledProviderWithNoNotes() {
+    @DisplayName("booking-cancelled-provider template omits the note row when there is no cancellation note")
+    void should_omitNoteRow_when_cancelledProviderWithoutCancellationNote() {
         var ctx = new Context();
         ctx.setVariable("masterName", "Оксана");
         ctx.setVariable("clientName", "Іван");
@@ -390,7 +387,6 @@ class EmailTemplateRenderingTest {
         ctx.setVariable("serviceLine", ServiceLineExpectedCopy.line("Стрижка"));
         ctx.setVariable("startsAt", "10:00, 25 травня 2026");
         ctx.setVariable("cancellationNote", null);
-        ctx.setVariable("creationNote", null);
 
         String html = templateEngine.process("email/booking-cancelled-provider", ctx);
 
@@ -399,13 +395,11 @@ class EmailTemplateRenderingTest {
     }
 
     @Test
-    @DisplayName("booking-cancelled-provider template renders creationNote under its OWN "
-            + "«Побажання клієнта» label — never under «Причина скасування» (Fix D3 regression guard)")
-    void should_renderCreationNoteUnderItsOwnLabel_never_asCancellationReason() {
+    @DisplayName("Phase 770 D6: booking-cancelled-provider has no booking-note row, whatever the context holds")
+    void should_renderNoBookingNoteRow_when_contextHoldsOne() {
         var ctx = new Context();
         ctx.setVariable("masterName", "Оксана");
         ctx.setVariable("clientName", "Іван");
-        ctx.setVariable("serviceName", "Стрижка");
         ctx.setVariable("serviceLine", ServiceLineExpectedCopy.line("Стрижка"));
         ctx.setVariable("startsAt", "10:00, 25 травня 2026");
         ctx.setVariable("cancellationNote", "Захворів у день візиту");
@@ -413,17 +407,24 @@ class EmailTemplateRenderingTest {
 
         String html = templateEngine.process("email/booking-cancelled-provider", ctx);
 
-        assertThat(html).contains("Причина скасування").contains("Захворів у день візиту");
-        assertThat(html).contains("Побажання клієнта").contains("Будь ласка, без ароматизаторів");
-        // The two notes must never appear swapped — the cancellation-reason row's own text
-        // node must not contain the creation note's text, and vice versa.
-        int cancellationLabelIdx = html.indexOf("Причина скасування");
-        int creationNoteTextIdx = html.indexOf("Будь ласка, без ароматизаторів");
-        int creationLabelIdx = html.indexOf("Побажання клієнта");
-        assertThat(creationNoteTextIdx)
-                .as("the creation note's text must render AFTER its own label, not the cancellation-reason label")
-                .isGreaterThan(creationLabelIdx)
-                .isGreaterThan(cancellationLabelIdx);
+        assertThat(html).contains(ClientReceiptEmailExpectedCopy.MASTER_CANCEL_NOTE_LABEL, "Захворів у день візиту")
+                .doesNotContain(ClientReceiptEmailExpectedCopy.REMOVED_BOOKING_NOTE_LABEL,
+                        "Будь ласка, без ароматизаторів");
+    }
+
+    @Test
+    @DisplayName("a cancellation note with markup comes out escaped in the cancelled-provider e-mail")
+    void should_escapeCancellationNote_when_noteHoldsMarkup() {
+        var ctx = new Context();
+        ctx.setVariable("masterName", "Оксана");
+        ctx.setVariable("clientName", "Іван");
+        ctx.setVariable("serviceLine", ServiceLineExpectedCopy.line("Стрижка"));
+        ctx.setVariable("startsAt", "10:00, 25 травня 2026");
+        ctx.setVariable("cancellationNote", "<a href=\"https://evil.example\">тут</a>");
+
+        String html = templateEngine.process("email/booking-cancelled-provider", ctx);
+
+        assertThat(html).contains("&lt;a href=").doesNotContain("<a href=\"https://evil.example");
     }
 
     // ── reset-password-otp template ───────────────────────────────────────────

@@ -160,6 +160,47 @@ class PublicSalonGuestBookingIT extends AbstractIntegrationTest {
         assertThat(master.getBody()).doesNotContain(guestPhone.substring(4));
     }
 
+    // ── phase 770: the note reaches the performing master ───────────────────────────────────────
+
+    @Test
+    @DisplayName("salon link with ONE and with TWO masterServiceIds: the performing master reads the note on every "
+            + "booking and only his own")
+    void should_showOwnNoteOnEveryBooking_when_bookedThroughSalonLink() throws Exception {
+        UUID secondServiceB = fx.createSalonService(salon.salonId(), masterB);
+        String token = guestTokenProvider.generate(guestPhone);
+        created(book(masterA, List.of(serviceA), LocalTime.of(10, 0), token, "ZQ-NOTE-A"));
+        created(book(masterB, List.of(serviceB, secondServiceB), LocalTime.of(12, 0), token, "ZQ-NOTE-B"));
+        String extraEmail = jdbcTemplate.queryForObject(
+                "SELECT u.email FROM users u JOIN masters m ON m.user_id = u.id WHERE m.id = ?", String.class, masterB);
+
+        assertNoteOnEveryBooking(masterA, fx.tokenFor(salon.masterEmail()), "ZQ-NOTE-A", 1);
+        assertNoteOnEveryBooking(masterB, fx.tokenFor(extraEmail), "ZQ-NOTE-B", 2);
+        assertRefusedWithoutNote(masterB, fx.tokenFor(salon.masterEmail()));
+        assertRefusedWithoutNote(masterA, fx.tokenFor(extraEmail));
+    }
+
+    private void assertRefusedWithoutNote(UUID masterId, String otherMasterToken) throws Exception {
+        for (UUID bookingId : jdbcTemplate.queryForList(
+                "SELECT id FROM bookings WHERE master_id = ?", UUID.class, masterId)) {
+            ResponseEntity<String> refused = detail(bookingId, otherMasterToken);
+            assertThat(refused.getStatusCode()).as(refused.getBody()).isEqualTo(HttpStatus.FORBIDDEN);
+            assertThat(String.valueOf(refused.getBody())).doesNotContain("ZQ-NOTE-");
+        }
+    }
+
+    private void assertNoteOnEveryBooking(UUID masterId, String masterToken, String note, int expected)
+            throws Exception {
+        List<UUID> bookingIds = jdbcTemplate.queryForList(
+                "SELECT id FROM bookings WHERE master_id = ?", UUID.class, masterId);
+        assertThat(bookingIds).hasSize(expected);
+        for (UUID bookingId : bookingIds) {
+            ResponseEntity<String> response = detail(bookingId, masterToken);
+            assertThat(response.getStatusCode()).as(response.getBody()).isEqualTo(HttpStatus.OK);
+            assertThat(objectMapper.readTree(response.getBody()).path("data").path("clientComment").asText())
+                    .isEqualTo(note);
+        }
+    }
+
     // ── refusals: nothing written ───────────────────────────────────────────────────────────────
 
     @Test

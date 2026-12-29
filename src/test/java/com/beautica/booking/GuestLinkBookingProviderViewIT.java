@@ -212,4 +212,27 @@ class GuestLinkBookingProviderViewIT extends AbstractIntegrationTest {
             assertThat(asMaster.getBody()).doesNotContain(GUEST_DIGITS);
         }
     }
+
+    @Test
+    @DisplayName("phase 770, BOOK-40/GST-21: several services over the master link: that master, owner and admin read "
+            + "the note on every booking; another master and a foreign admin get 403")
+    void should_showNoteOnEveryBooking_when_severalServicesBookedOverMasterLink() throws Exception {
+        JsonNode visit = created(guestBook("\"masterServiceIds\":[\"" + firstService + "\",\"" + secondService
+                + "\"]", 5, ",\"clientComment\":\"" + NOTE + "\""));
+        List<UUID> children = jdbcTemplate.queryForList("SELECT id FROM bookings WHERE appointment_id = ?",
+                UUID.class, UUID.fromString(visit.path("appointmentId").asText()));
+        assertThat(children).hasSize(2);
+
+        for (UUID child : children) {
+            for (String token : List.of(performingMasterToken, ownerToken, adminToken)) {
+                assertThat(data(get("/api/v1/bookings/" + child, token)).path("clientComment").asText())
+                        .isEqualTo(NOTE);
+            }
+            for (String token : List.of(otherMasterToken, foreignAdminToken)) {
+                ResponseEntity<String> refused = get("/api/v1/bookings/" + child, token);
+                assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+                assertThat(String.valueOf(refused.getBody())).doesNotContain("ZQ-NOTE-QA-385");
+            }
+        }
+    }
 }
