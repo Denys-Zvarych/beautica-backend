@@ -20,10 +20,13 @@ import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mockito;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.autoconfigure.orm.jpa.HibernatePropertiesCustomizer;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.mock.mockito.SpyBean;
@@ -37,12 +40,28 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.ConnectionCallback;
 
+import java.io.Closeable;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.Statement;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+import javax.sql.DataSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -846,6 +865,170 @@ class LocalityDiscoveryPerfHardeningTest extends AbstractIntegrationTest {
                 .isLessThan(PRE_REWORK_SEQSCAN_BASELINE_MS);
     }
 
+    // ── Phase 768 — the strict assignment id list is read once per place ──────
+
+    /** The production statements that test strict-id membership; each has its own fragments of the SQL. */
+    private enum IdListCase {
+        SALONS_STATIC_PAGE,
+        SALONS_TEXT_QUERY,
+        SALONS_SERVICE_FILTER,
+        MASTERS_BY_CATEGORY,
+        MASTERS_TEXT_QUERY
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(IdListCase.class)
+    @DisplayName("Phase 768 — the search statement reads the strict id list once per place, "
+            + "under a custom AND under a generic plan")
+    void should_readIdListOncePerPlace_when_customOrGenericPlan(IdListCase searchCase) {
+        // Several providers, so a list rebuilt per outer row shows up as loops > 1.
+        UUID kyivCityId = majorCityIdByName("Київ");
+        for (int i = 0; i < 3; i++) {
+            seedActiveSalon("Київ");
+            seedMaster("Київ", "4.0" + i);
+        }
+        jdbcTemplate.update(
+                "UPDATE service_definitions SET category = 'MANICURE' WHERE owner_type = 'INDEPENDENT_MASTER'");
+        clearAllCaches();
+
+        CapturedStatement statement = captureIdListStatement(() -> runIdListSearch(searchCase, kyivCityId));
+
+        for (String planMode : List.of("force_custom_plan", "force_generic_plan")) {
+            assertThat(idListLoops(statement, planMode))
+                    .as("loops of every node producing the id list, %s, %s, SQL=%s",
+                            searchCase, planMode, statement.sql())
+                    .isNotEmpty()
+                    .allMatch(loops -> loops == 1);
+        }
+    }
+
+    /** Every case must list all three seeded providers, so each correlated part runs more than once. */
+    private void runIdListSearch(IdListCase searchCase, UUID cityId) {
+        LocationFilter city = new LocationFilter(cityId, null);
+        PageRequest page = PageRequest.of(0, 20);
+        // "Seeded" is the seeded service name: no provider name contains it and it is no category label.
+        List<?> content = switch (searchCase) {
+            case SALONS_STATIC_PAGE -> searchService.searchSalons(new SalonSearchRequest(
+                    city, null, null, null, null, null, null, null, null, null), page).getContent();
+            case SALONS_TEXT_QUERY -> searchService.searchSalons(new SalonSearchRequest(
+                    city, "Seeded", null, null, null, null, null, null, null, null), page).getContent();
+            case SALONS_SERVICE_FILTER -> searchService.searchSalons(new SalonSearchRequest(
+                    city, null, null, null, null, null, null, null, null,
+                    List.of(seededSalonServiceTypeSlug())), page).getContent();
+            case MASTERS_BY_CATEGORY -> searchService.searchMasters(new MasterSearchRequest(
+                    city, null, "MANICURE", null, null, null, null, null, null, null), page).getContent();
+            case MASTERS_TEXT_QUERY -> searchService.searchMasters(new MasterSearchRequest(
+                    city, "Seeded", null, null, null, null, null, null, null, null), page).getContent();
+        };
+        assertThat(content).as("rows of %s", searchCase).hasSize(3);
+    }
+
+    private String seededSalonServiceTypeSlug() {
+        return jdbcTemplate.queryForObject(
+                "SELECT st.slug FROM service_types st JOIN service_definitions sd ON sd.service_type_id = st.id "
+                        + "WHERE sd.owner_type = 'SALON' LIMIT 1",
+                String.class);
+    }
+
+    /** Runs the production path and returns the one statement that reads the strict assignment ids. */
+    private CapturedStatement captureIdListStatement(Runnable search) {
+        List<CapturedStatement> captured = new ArrayList<>();
+        BIND_CAPTURE.set(captured);
+        try {
+            search.run();
+        } finally {
+            BIND_CAPTURE.remove();
+        }
+        List<CapturedStatement> reading = captured.stream()
+                .filter(statement -> statement.sql().contains("unnest(?)"))
+                .toList();
+        assertThat(reading).as("statements reading the strict id list, of %s captured", captured.size())
+                .hasSize(1);
+        return reading.get(0);
+    }
+
+    /**
+     * {@code PREPARE}s the captured statement with its id arrays as parameters (every other bind
+     * inlined as a literal), runs {@code EXPLAIN ANALYZE} under {@code planMode} and returns the
+     * {@code Actual Loops} of every node that produces an id list. Only {@code PREPARE}/{@code EXECUTE}
+     * reaches a real generic plan, where the array is unknown to the planner.
+     */
+    private List<Integer> idListLoops(CapturedStatement statement, String planMode) {
+        List<String> arrays = new ArrayList<>();
+        StringBuilder prepared = new StringBuilder();
+        int bind = 0;
+        boolean quoted = false;
+        for (char ch : statement.sql().toCharArray()) {
+            quoted ^= ch == '\'';
+            if (ch != '?' || quoted) {
+                prepared.append(ch);
+                continue;
+            }
+            Object value = statement.binds().get(++bind);
+            if (value instanceof Object[] ids) {
+                arrays.add("'{" + Stream.of(ids).map(String::valueOf).collect(Collectors.joining(",")) + "}'::uuid[]");
+                prepared.append('$').append(arrays.size());
+            } else {
+                prepared.append(sqlLiteral(value));
+            }
+        }
+        assertThat(bind).as("every captured bind has its placeholder").isEqualTo(statement.binds().size());
+        String prepare = "PREPARE id_list_probe(" + String.join(",", Collections.nCopies(arrays.size(), "uuid[]"))
+                + ") AS " + prepared;
+        String explainExecute = "EXPLAIN (ANALYZE, FORMAT JSON) EXECUTE id_list_probe("
+                + String.join(",", arrays) + ")";
+        String json = jdbcTemplate.execute((ConnectionCallback<String>) connection -> {
+            try (Statement jdbc = connection.createStatement()) {
+                boolean preparedOnServer = false;
+                try {
+                    jdbc.execute("SET plan_cache_mode = " + planMode);
+                    jdbc.execute(prepare);
+                    preparedOnServer = true;
+                    try (ResultSet plan = jdbc.executeQuery(explainExecute)) {
+                        plan.next();
+                        return plan.getString(1);
+                    }
+                } finally {
+                    // The pooled connection outlives this test: never leave the forced plan mode on it.
+                    jdbc.execute("RESET plan_cache_mode");
+                    if (preparedOnServer) {
+                        jdbc.execute("DEALLOCATE id_list_probe");
+                    }
+                }
+            }
+        });
+        List<Integer> loops = new ArrayList<>();
+        try {
+            collectIdListLoops(objectMapper.readTree(json), loops);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new AssertionError("unreadable EXPLAIN output: " + json, e);
+        }
+        return loops;
+    }
+
+    /** A select-list {@code unnest} is a {@code ProjectSet} node; a FROM-clause one a Function Scan. */
+    private static void collectIdListLoops(JsonNode node, List<Integer> loops) {
+        if ("ProjectSet".equals(node.path("Node Type").asText())
+                || "unnest".equals(node.path("Function Name").asText())) {
+            loops.add(node.path("Actual Loops").asInt());
+        }
+        node.forEach(child -> collectIdListLoops(child, loops));
+    }
+
+    private static String sqlLiteral(Object value) {
+        if (value == null) {
+            return "NULL";
+        }
+        if (value instanceof Number || value instanceof Boolean) {
+            return value.toString();
+        }
+        String text = "'" + value.toString().replace("'", "''") + "'";
+        if (value instanceof UUID) {
+            return text + "::uuid";
+        }
+        return value instanceof LocalDate || value instanceof java.sql.Date ? "DATE " + text : text;
+    }
+
     // ── helpers ───────────────────────────────────────────────────────────────
 
     /**
@@ -1117,6 +1300,62 @@ class LocalityDiscoveryPerfHardeningTest extends AbstractIntegrationTest {
                     props.put("hibernate.session_factory.statement_inspector",
                             new CapturingStatementInspector());
         }
+
+        /** Records SQL AND bind values (Phase 768), only on a thread that armed {@link #BIND_CAPTURE}. */
+        @Bean
+        static BeanPostProcessor bindCapturingDataSource() {
+            return new BeanPostProcessor() {
+                @Override
+                public Object postProcessAfterInitialization(Object bean, String beanName) {
+                    return "dataSource".equals(beanName) && bean instanceof DataSource dataSource
+                            ? capturing(DataSource.class, dataSource, (method, args, result) ->
+                                    result instanceof Connection connection ? capturing(connection) : result)
+                            : bean;
+                }
+            };
+        }
+    }
+
+    /** One prepared statement and its binds by 1-based position; SQL arrays are kept as {@code Object[]}. */
+    private record CapturedStatement(String sql, Map<Integer, Object> binds) {}
+
+    private static final ThreadLocal<List<CapturedStatement>> BIND_CAPTURE = new ThreadLocal<>();
+
+    private interface Observer {
+        Object observe(Method method, Object[] args, Object result) throws Exception;
+    }
+
+    private static Connection capturing(Connection target) {
+        return capturing(Connection.class, target, (method, args, result) -> {
+            List<CapturedStatement> sink = BIND_CAPTURE.get();
+            if (sink == null || !(result instanceof PreparedStatement statement)) {
+                return result;
+            }
+            CapturedStatement captured = new CapturedStatement((String) args[0], new TreeMap<>());
+            sink.add(captured);
+            return capturing(PreparedStatement.class, statement, (setter, values, ignored) -> {
+                if (setter.getName().startsWith("set") && values != null && values.length >= 2
+                        && values[0] instanceof Integer position) {
+                    Object value = setter.getName().equals("setNull") ? null : values[1];
+                    captured.binds().put(position,
+                            value instanceof java.sql.Array array ? array.getArray() : value);
+                }
+                return ignored;
+            });
+        });
+    }
+
+    private static <T> T capturing(Class<T> type, T target, Observer observer) {
+        Class<?>[] interfaces = type == DataSource.class
+                ? new Class<?>[] {DataSource.class, Closeable.class}
+                : new Class<?>[] {type};
+        return type.cast(Proxy.newProxyInstance(type.getClassLoader(), interfaces, (proxy, method, args) -> {
+            try {
+                return observer.observe(method, args, method.invoke(target, args));
+            } catch (InvocationTargetException e) {
+                throw e.getCause();
+            }
+        }));
     }
 
     /**
