@@ -159,6 +159,23 @@ public final class SalonSearchSql {
      */
     public static final String STRICT_ASSIGNMENT_IDS_PARAM = "strictAssignmentIds";
 
+    /**
+     * Tail of the strict assignment membership test, the one definition every search statement uses
+     * (both salon forms here and {@code SearchService}): write {@code (<alias>.id} then this.
+     *
+     * <p>The {@code IS TRUE} is load-bearing (Phase 768). A bare {@code IN (SELECT unnest(...))} in a
+     * {@code WHERE} is pulled up into a semi-join inside every correlated sub-query and lateral, so
+     * the id list is read and hashed again for every outer row (measured: 12 000 ids, 2 000 salons,
+     * 975 ms custom plan / 4 910 ms generic plan). Under {@code IS TRUE} it stays a hashed sub-plan,
+     * read once per textual occurrence per statement, in both plan modes. Not {@code = ANY(:ids)}:
+     * that hashes only when the array is known at planning time, so a generic plan of the
+     * server-side prepared statement scans the list linearly.
+     * {@code LocalityDiscoveryPerfHardeningTest} pins the plan shape. JIT is off on the application pool
+     * (Phase 768 D6, {@code application.yml}), so the custom plan of the static salon page takes 35 ms.</p>
+     */
+    public static final String IN_STRICT_ASSIGNMENTS_IS_TRUE =
+            " IN (SELECT unnest(:" + STRICT_ASSIGNMENT_IDS_PARAM + "))) IS TRUE ";
+
     // ── bookable-master gate (alias-parameterised via constant concatenation) ──
 
     /*
@@ -182,8 +199,8 @@ public final class SalonSearchSql {
     private static final String GATE_TAIL = GATE_TAIL_STRUCTURAL
             // SRCH-31 (2026-11-18): the performing assignment must pass the strict free-slot
             // verdict — a q match is only explained by a service a client can actually book.
-            // Hashed semi-join (one hash of the array per statement), not a per-row `= ANY` scan.
-            + " AND msq.id IN (SELECT unnest(:" + STRICT_ASSIGNMENT_IDS_PARAM + "))) ";
+            // Hashed sub-plan, id list read once per statement (see IN_STRICT_ASSIGNMENTS_IS_TRUE).
+            + " AND (msq.id" + IN_STRICT_ASSIGNMENTS_IS_TRUE + ") ";
 
     /** Bookable gate for the WHERE-clause form: salon {@code s}, definition {@code sdq}. */
     private static final String BOOKABLE_MASTER_GATE = GATE_HEAD + "s" + GATE_MID + "sdq" + GATE_TAIL;
@@ -521,7 +538,8 @@ public final class SalonSearchSql {
      * window, per master, in Java. That walk is still not re-implemented in SQL: {@code SearchService}
      * resolves it up front through {@code StrictBookableResolver} (the catalogue's own
      * {@code filterBookableAssignmentsBatch} verdict, cached per master) and binds the surviving
-     * {@code master_services} ids as {@code :strictAssignmentIds}. {@code ms.id IN (SELECT unnest(...))} then makes
+     * {@code master_services} ids as {@code :strictAssignmentIds}. The {@link #IN_STRICT_ASSIGNMENTS_IS_TRUE}
+     * test (the id list is read once per statement, not once per salon) then makes
      * {@code pr.bookable_rows > 0} a strict membership gate and prices the band from bookable
      * assignments only, so a fully occupied salon leaves search instead of keeping its band
      * ({@code SalonSearchPriceBandIT} pins the new rule; the previous deliberate-divergence pin was
@@ -570,7 +588,7 @@ public final class SalonSearchSql {
                       AND sd.owner_id = s.id
                       AND ms.is_active = true
                       AND """ + MasterBookabilitySql.HAS_SCHEDULE_MAD + """
-                      AND ms.id IN (SELECT unnest(:strictAssignmentIds))
+                      AND (ms.id""" + IN_STRICT_ASSIGNMENTS_IS_TRUE + """
                       AND (CAST(:category AS text) IS NULL OR sd.category = CAST(:category AS text))
                 ) pr ON true
                 WHERE s.is_active = true
@@ -678,7 +696,7 @@ public final class SalonSearchSql {
                                       JOIN masters mm2 ON mm2.id = ms2.master_id AND mm2.is_active = true AND mm2.salon_id = t.id
                                       WHERE ms2.service_def_id = sd2.id AND ms2.is_active = true
                                         AND """ + MasterBookabilitySql.HAS_SCHEDULE_MM2 + """
-                                        AND ms2.id IN (SELECT unnest(:strictAssignmentIds))
+                                        AND (ms2.id""" + IN_STRICT_ASSIGNMENTS_IS_TRUE + """
                                       )
                           AND (CAST(:category AS text) IS NULL OR sd2.category = CAST(:category AS text))
                         ORDER BY sd2.name

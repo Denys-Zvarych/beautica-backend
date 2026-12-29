@@ -1782,7 +1782,7 @@ class SearchServiceTest {
 
     @Test
     @DisplayName("master search binds the strict master ids as an array and gates m.id = ANY(:strictMasterIds); "
-            + "the card previews read the strict assignment ids through a hashed semi-join")
+            + "the card previews read the strict assignment ids through a hashed sub-plan")
     void should_bindStrictMasterIds_when_masterSearchRuns() {
         stubNativeQueries(List.of(), 0L);
 
@@ -1790,7 +1790,7 @@ class SearchServiceTest {
 
         assertThat(sqlCaptor.getAllValues().get(0)).contains("m.id = ANY(:strictMasterIds)")
                 .as("the serviceNames preview lists strictly bookable services only")
-                .contains("ms.id IN (SELECT unnest(:strictAssignmentIds))")
+                .contains("(ms.id IN (SELECT unnest(:strictAssignmentIds))) IS TRUE")
                 .doesNotContain("= ANY(:strictAssignmentIds)");
         ArgumentCaptor<Object> bound = ArgumentCaptor.forClass(Object.class);
         verify(dataQuery).setParameter(eq("strictMasterIds"), bound.capture());
@@ -1810,7 +1810,7 @@ class SearchServiceTest {
         service.searchMasters(request, PageRequest.of(0, 20));
 
         assertThat(sqlCaptor.getAllValues().get(0))
-                .contains("sbm.id IN (SELECT unnest(:strictAssignmentIds))")
+                .contains("(sbm.id IN (SELECT unnest(:strictAssignmentIds))) IS TRUE")
                 .contains("sbd.service_type_id = :stId0");
         ArgumentCaptor<Object> bound = ArgumentCaptor.forClass(Object.class);
         verify(dataQuery).setParameter(eq("strictAssignmentIds"), bound.capture());
@@ -1895,10 +1895,10 @@ class SearchServiceTest {
         service.searchSalons(request, PageRequest.of(0, 20));
 
         assertThat(sqlCaptor.getAllValues().get(0))
-                .contains("ms.id IN (SELECT unnest(:strictAssignmentIds))")
-                .contains("sbm.id IN (SELECT unnest(:strictAssignmentIds))")
+                .contains("(ms.id IN (SELECT unnest(:strictAssignmentIds))) IS TRUE")
+                .contains("(sbm.id IN (SELECT unnest(:strictAssignmentIds))) IS TRUE")
                 .as("name preview and matched names list strictly bookable services only")
-                .contains("mss.id IN (SELECT unnest(:strictAssignmentIds))")
+                .contains("(mss.id IN (SELECT unnest(:strictAssignmentIds))) IS TRUE")
                 .doesNotContain("= ANY(:strictAssignmentIds)")
                 .contains("sbx.salon_id = s.id")
                 .contains("sbd.service_type_id = :stId0")
@@ -1917,7 +1917,7 @@ class SearchServiceTest {
 
         assertThat(sqlCaptor.getAllValues().get(0))
                 .contains("OR EXISTS (SELECT 1 FROM master_services sqm ")
-                .contains("sqm.id IN (SELECT unnest(:strictAssignmentIds))")
+                .contains("(sqm.id IN (SELECT unnest(:strictAssignmentIds))) IS TRUE")
                 .contains("sqd.name ILIKE :q0");
     }
 

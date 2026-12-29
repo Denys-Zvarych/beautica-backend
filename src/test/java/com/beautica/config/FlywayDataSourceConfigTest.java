@@ -195,7 +195,7 @@ class FlywayDataSourceConfigTest {
 
     /** Configured app pool size — application.yml spring.datasource.hikari.maximum-pool-size. */
     private static final int APP_POOL_MAX = 10;
-    private static final String APP_INIT_SQL = "SET statement_timeout = '5s'";
+    private static final String APP_INIT_SQL = "SET statement_timeout = '5s'; SET jit = off";
     private static final long APP_LEAK_DETECTION_MS = 35_000L;
     private static final long APP_CONNECTION_TIMEOUT_MS = 10_000L;
     private static final String FLYWAY_POOL_NAME = "flyway-pool";
