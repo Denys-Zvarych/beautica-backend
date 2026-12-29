@@ -492,4 +492,43 @@ class SentryPiiScrubberTest {
 
         assertThat(scrubber.execute(event, new Hint()).getRequest().getData()).isNull();
     }
+
+    static java.util.stream.Stream<Throwable> wrappedDisconnects() {
+        Throwable async = new org.springframework.web.context.request.async.AsyncRequestNotUsableException("gone");
+        Throwable abort = new org.apache.catalina.connector.ClientAbortException(new java.io.IOException("Broken pipe"));
+        return java.util.stream.Stream.of(
+                new org.springframework.http.converter.HttpMessageNotWritableException("write", async),
+                new org.springframework.http.converter.HttpMessageNotWritableException("write", abort),
+                new org.springframework.http.converter.HttpMessageNotWritableException("write",
+                        tools.jackson.core.exc.JacksonIOException.construct((java.io.IOException) abort)),
+                tools.jackson.core.exc.JacksonIOException.construct((java.io.IOException) abort));
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.MethodSource("wrappedDisconnects")
+    @DisplayName("B710 — a client disconnect anywhere in the cause chain never becomes an event")
+    void should_dropEvent_when_clientDisconnectIsWrapped(Throwable failure) {
+        assertThat(scrubber.execute(new SentryEvent(failure), new Hint())).isNull();
+    }
+
+    static java.util.stream.Stream<Throwable> serverFaults() {
+        Throwable first = new RuntimeException("first");
+        Throwable second = new RuntimeException("second", first);
+        first.initCause(second);
+        return java.util.stream.Stream.of(
+                new org.springframework.http.converter.HttpMessageNotWritableException("write",
+                        new IllegalStateException("no serializer")),
+                new org.springframework.web.client.ResourceAccessException("send",
+                        new java.io.IOException("Broken pipe")),
+                first);
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.MethodSource("serverFaults")
+    @DisplayName("B710 — our own write and outgoing-call failures are still sent, a cyclic chain included")
+    void should_keepEvent_when_failureIsNotAClientDisconnect(Throwable failure) {
+        SentryEvent event = new SentryEvent(failure);
+
+        assertThat(scrubber.execute(event, new Hint())).isSameAs(event);
+    }
 }
