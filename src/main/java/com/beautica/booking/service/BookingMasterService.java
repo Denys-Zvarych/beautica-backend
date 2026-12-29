@@ -3,6 +3,7 @@ package com.beautica.booking.service;
 import com.beautica.config.BookingSmsProperties;
 import com.beautica.booking.dto.BookableMasterResponse;
 import com.beautica.common.BookingWindow;
+import com.beautica.common.DateRange;
 import com.beautica.common.TimeZones;
 import com.beautica.common.exception.NotFoundException;
 import com.beautica.salon.repository.SalonRepository;
@@ -22,8 +23,10 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 
 /**
@@ -78,6 +81,13 @@ public class BookingMasterService {
      * {@code ServiceCatalogService} on assignment writes.
      */
     public static final String BOOKABLE_ASSIGNMENTS_CACHE = "master-bookable-assignments";
+
+    /**
+     * The {@link #BOOKABLE_ASSIGNMENTS_CACHE} verdict limited to a period of days (phase 766), keyed
+     * {@code [masterId, from, to]}. Its own cache so that dated verdicts never push out the normal
+     * ones; the master id comes first, so the same by-master sweeps evict it.
+     */
+    public static final String BOOKABLE_ASSIGNMENTS_WINDOW_CACHE = "master-bookable-assignments-window";
 
     private final SalonRepository salonRepository;
     private final ServiceRepository serviceRepository;
@@ -138,6 +148,11 @@ public class BookingMasterService {
         return List.of(masterId);
     }
 
+    /** The {@value #BOOKABLE_ASSIGNMENTS_WINDOW_CACHE} key; {@code period} must be closed. */
+    public static Object bookableAssignmentsWindowCacheKey(UUID masterId, DateRange period) {
+        return List.of(masterId, period.from(), period.to());
+    }
+
     /**
      * Uncached multi-master form of {@link #getBookableAssignmentIds}: every requested master
      * maps to its strict bookable assignment ids (an empty set when none pass) — ONE candidate
@@ -151,6 +166,24 @@ public class BookingMasterService {
      */
     @Transactional(readOnly = true)
     public Map<UUID, Set<UUID>> computeBookableAssignmentIds(Collection<UUID> masterIds) {
+        return computeAssignmentIds(masterIds, slotCalculationService::filterBookableDurationsBatch);
+    }
+
+    /**
+     * {@link #computeBookableAssignmentIds(Collection)} limited to the days of {@code period} (both
+     * inclusive, {@code to} required): an assignment passes when it has a free time on one of them.
+     * Same candidates, same verdict, same statements.
+     */
+    @Transactional(readOnly = true)
+    public Map<UUID, Set<UUID>> computeBookableAssignmentIds(Collection<UUID> masterIds, DateRange period) {
+        Objects.requireNonNull(period.to(), "period must be closed");
+        return computeAssignmentIds(masterIds,
+                rows -> slotCalculationService.filterBookableDurationsBatch(rows, period.from(), period.to()));
+    }
+
+    private Map<UUID, Set<UUID>> computeAssignmentIds(
+            Collection<UUID> masterIds,
+            UnaryOperator<Map<UUID, List<BookableAssignmentDurationRow>>> gate) {
         Map<UUID, Set<UUID>> result = new LinkedHashMap<>();
         if (masterIds.isEmpty()) {
             return result;
@@ -160,7 +193,7 @@ public class BookingMasterService {
                 .collect(Collectors.groupingBy(BookableAssignmentDurationRow::getMasterId));
         Map<UUID, List<BookableAssignmentDurationRow>> gated = candidatesByMaster.isEmpty()
                 ? Map.of()
-                : slotCalculationService.filterBookableDurationsBatch(candidatesByMaster);
+                : gate.apply(candidatesByMaster);
         for (UUID masterId : masterIds) {
             result.put(masterId, gated.getOrDefault(masterId, List.of()).stream()
                     .map(BookableAssignmentDurationRow::getAssignmentId)

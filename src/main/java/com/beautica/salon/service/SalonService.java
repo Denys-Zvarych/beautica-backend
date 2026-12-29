@@ -849,7 +849,7 @@ public class SalonService {
      * {@code SearchService#searchSalons} returned, scanned for {@link SalonSearchResult#salonId()}. Every
      * other salon's pages survive (§F-6: no thundering herd on a single-salon write). A non-Caffeine backend
      * exposes no entry map and falls back to {@code clear()} — correct, if coarser (same shape as
-     * {@code MasterCachePrefixEvictor#evictOne}). Membership-changing writes (deactivate, locality) keep
+     * {@code MasterCachePrefixEvictor#evictMatching}). Membership-changing writes (deactivate, locality) keep
      * {@link #evictSearchCachesAfterCommit}'s full clear: a page that should newly include/exclude the
      * salon cannot be found by scanning for it.
      */

@@ -1,6 +1,7 @@
 package com.beautica.search.service;
 
 import com.beautica.booking.service.BookingMasterService;
+import com.beautica.common.DateRange;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import jakarta.persistence.Query;
@@ -25,6 +26,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Function;
 
 /**
  * Resolves which masters a client can ACTUALLY book (SRCH-30, SRCH-31, SAL-09): the strict
@@ -42,6 +44,11 @@ import java.util.concurrent.TimeoutException;
  * {@code inFlight}); a join is bounded by {@link #JOIN_TIMEOUT} and never recomputes a master whose
  * owner stalled or failed ({@code awaitJoined}, SRCH-E08).
  *
+ * <p><b>Period (phase 766).</b> With a {@link DateRange} the verdict is "a free time on one of these
+ * days": same computation and same rules, cached apart under {@code [masterId, from, to]} in
+ * {@value BookingMasterService#BOOKABLE_ASSIGNMENTS_WINDOW_CACHE}. Two periods, or a period and none,
+ * never share a result. Without a period nothing differs from the above.
+ *
  * <p><b>Transactions.</b> The resolver opens no transaction around its own work: the candidate query
  * runs in a short read-only transaction ({@code candidateTx}) and each owner compute in
  * {@link BookingMasterService#computeBookableAssignmentIds}'s own {@code @Transactional(readOnly)}
@@ -57,17 +64,29 @@ import java.util.concurrent.TimeoutException;
  * re-checks the slot, so the worst case is a "slot taken" answer (D4).
  *
  * <p><b>Candidate cap.</b> A search with no location (national browse) could hand thousands of
- * candidates to the free-slot walk on a {@code permitAll} endpoint. Callers fetch at most
- * {@link #CANDIDATE_CAP} {@code + 1} ids; above the cap only the first {@value #CANDIDATE_CAP}
- * (caller order) are resolved and a WARN is logged — the rest are treated as not bookable
- * (strict-on-cap: never shows a master that was not verified).
+ * candidates to the free-slot walk on a {@code permitAll} endpoint. The cap is
+ * {@link #CANDIDATE_CAP} without a period and {@link #DATED_CANDIDATE_CAP} with one (a period loads
+ * every candidate's bookings of its days, so it costs more per candidate). Callers fetch at most the
+ * applying cap {@code + 1} ids — a caller with a period queries {@code DATED_CANDIDATE_CAP + 1}.
+ * Above the cap only the first ids (caller order) are resolved and a WARN is logged — the rest are
+ * treated as not bookable (strict-on-cap: never shows a master that was not verified).
  */
 @Slf4j
 @Service
 public class StrictBookableResolver {
 
-    /** Maximum masters resolved per call; callers query {@code CANDIDATE_CAP + 1} to detect overflow. */
+    /**
+     * Maximum masters resolved per call without a period; callers query {@code CANDIDATE_CAP + 1} to
+     * detect overflow.
+     */
     public static final int CANDIDATE_CAP = 2000;
+
+    /**
+     * Maximum masters resolved per call with a period (phase 766 D5: a fully booked 31-day period
+     * missed its time and memory limits at {@link #CANDIDATE_CAP}); callers with a period query
+     * {@code DATED_CANDIDATE_CAP + 1}.
+     */
+    public static final int DATED_CANDIDATE_CAP = 1_000;
 
     /**
      * Field-injected via {@link PersistenceContext} — Spring's transaction-aware shared proxy, the
@@ -101,13 +120,14 @@ public class StrictBookableResolver {
     private final TransactionTemplate candidateTx;
 
     /**
-     * Single-flight registry (B523 fix pass): master → the in-progress verdict of the resolve that
+     * Single-flight registry (B523 fix pass): verdict cache key ({@code [masterId]}, or
+     * {@code [masterId, from, to]} for a period) → the in-progress verdict of the resolve that
      * claimed it. Concurrent cold searches over overlapping candidates (a TTL expiry under load,
      * many filter combinations of one city) share ONE {@code computeBookableAssignmentIds} per
      * master instead of each running the horizon (730-day) walk for the same masters. Entries live only for
      * the duration of one compute.
      */
-    private final ConcurrentHashMap<UUID, CompletableFuture<Set<UUID>>> inFlight = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Object, CompletableFuture<Set<UUID>>> inFlight = new ConcurrentHashMap<>();
 
     @Autowired
     public StrictBookableResolver(CacheManager cacheManager, BookingMasterService bookingMasterService,
@@ -133,12 +153,22 @@ public class StrictBookableResolver {
      * @param surface            short label for the cap WARN (never user data)
      */
     public StrictBookableSet resolve(List<UUID> candidateMasterIds, String surface) {
-        List<UUID> candidates = capped(candidateMasterIds, surface);
+        return resolve(candidateMasterIds, surface, null);
+    }
+
+    /**
+     * {@link #resolve(List, String)} limited to {@code period} (both days inclusive, {@code to}
+     * required); {@code null} = the whole booking horizon. With a period at most
+     * {@link #DATED_CANDIDATE_CAP} candidates are resolved.
+     */
+    public StrictBookableSet resolve(List<UUID> candidateMasterIds, String surface, DateRange period) {
+        List<UUID> candidates = capped(candidateMasterIds, surface,
+                period == null ? CANDIDATE_CAP : DATED_CANDIDATE_CAP);
         if (candidates.isEmpty()) {
             return StrictBookableSet.EMPTY;
         }
         Map<UUID, Set<UUID>> byMaster = new LinkedHashMap<>();
-        boolean incomplete = collectAssignments(candidates, byMaster);
+        boolean incomplete = collectAssignments(candidates, lookupFor(period), byMaster);
         Set<UUID> masterIds = new HashSet<>();
         Set<UUID> assignmentIds = new HashSet<>();
         byMaster.forEach((masterId, ids) -> {
@@ -151,15 +181,22 @@ public class StrictBookableResolver {
     }
 
     /**
-     * Runs a caller-built ids-only candidate query ({@code SELECT m.id … LIMIT CANDIDATE_CAP + 1}),
+     * Runs a caller-built ids-only candidate query ({@code SELECT m.id … LIMIT cap + 1}, where the cap
+     * is {@link #CANDIDATE_CAP}, or {@link #DATED_CANDIDATE_CAP} for a caller with a period),
      * then {@link #resolve}. The SQL is assembled by {@code SearchService} from its own allow-listed
      * fragments — never from caller text — and every value travels as a bound parameter. The query
      * runs in its own short read-only transaction (joining the caller's, if any); the resolve — and
      * any join wait — runs after it ends.
      */
     public StrictBookableSet resolveCandidateQuery(String candidateSql, Map<String, Object> params, String surface) {
+        return resolveCandidateQuery(candidateSql, params, surface, null);
+    }
+
+    /** {@link #resolveCandidateQuery(String, Map, String)} limited to {@code period}; {@code null} = none. */
+    public StrictBookableSet resolveCandidateQuery(String candidateSql, Map<String, Object> params, String surface,
+                                                   DateRange period) {
         List<UUID> ids = candidateTx.execute(status -> candidateIds(candidateSql, params));
-        return resolve(ids == null ? List.of() : ids, surface);
+        return resolve(ids == null ? List.of() : ids, surface, period);
     }
 
     private List<UUID> candidateIds(String candidateSql, Map<String, Object> params) {
@@ -174,35 +211,53 @@ public class StrictBookableResolver {
         return ids;
     }
 
-    private static List<UUID> capped(List<UUID> candidates, String surface) {
-        if (candidates.size() <= CANDIDATE_CAP) {
+    private static List<UUID> capped(List<UUID> candidates, String surface, int cap) {
+        if (candidates.size() <= cap) {
             return candidates;
         }
         log.warn("Strict bookability candidate cap hit on {}: {}+ candidates, resolving the first {}",
-                surface, candidates.size(), CANDIDATE_CAP);
-        return candidates.subList(0, CANDIDATE_CAP);
+                surface, candidates.size(), cap);
+        return candidates.subList(0, cap);
+    }
+
+    /** Where one resolve reads, writes and computes its verdicts: the whole horizon, or one period. */
+    private Lookup lookupFor(DateRange period) {
+        if (period == null) {
+            return new Lookup(
+                    cacheManager.getCache(BookingMasterService.BOOKABLE_ASSIGNMENTS_CACHE),
+                    BookingMasterService::bookableAssignmentsCacheKey,
+                    bookingMasterService::computeBookableAssignmentIds);
+        }
+        return new Lookup(
+                cacheManager.getCache(BookingMasterService.BOOKABLE_ASSIGNMENTS_WINDOW_CACHE),
+                masterId -> BookingMasterService.bookableAssignmentsWindowCacheKey(masterId, period),
+                masterIds -> bookingMasterService.computeBookableAssignmentIds(masterIds, period));
+    }
+
+    /** {@code key} is both the cache key and the single-flight key, so different periods never meet. */
+    private record Lookup(Cache cache, Function<UUID, Object> key,
+                          Function<List<UUID>, Map<UUID, Set<UUID>>> compute) {
     }
 
     /** Fills {@code result} with each master's verdict; true when a join gave up on at least one of them. */
-    private boolean collectAssignments(List<UUID> masterIds, Map<UUID, Set<UUID>> result) {
-        Cache cache = cacheManager.getCache(BookingMasterService.BOOKABLE_ASSIGNMENTS_CACHE);
+    private boolean collectAssignments(List<UUID> masterIds, Lookup lookup, Map<UUID, Set<UUID>> result) {
         Map<UUID, CompletableFuture<Set<UUID>>> owned = new LinkedHashMap<>();
         Map<UUID, CompletableFuture<Set<UUID>>> joined = new LinkedHashMap<>();
         for (UUID masterId : masterIds) {
-            Set<UUID> hit = cached(cache, masterId);
+            Set<UUID> hit = cached(lookup, masterId);
             if (hit != null) {
                 result.put(masterId, hit);
                 continue;
             }
             CompletableFuture<Set<UUID>> mine = new CompletableFuture<>();
-            CompletableFuture<Set<UUID>> running = inFlight.putIfAbsent(masterId, mine);
+            CompletableFuture<Set<UUID>> running = inFlight.putIfAbsent(lookup.key().apply(masterId), mine);
             if (running == null) {
                 owned.put(masterId, mine);
             } else {
                 joined.put(masterId, running);
             }
         }
-        computeOwned(owned, cache, result);
+        computeOwned(owned, lookup, result);
         return awaitJoined(joined, result);
     }
 
@@ -213,7 +268,7 @@ public class StrictBookableResolver {
      * releases the claims. Claims are completed BEFORE this call waits on anyone else's, so two
      * overlapping resolves can never wait on each other.
      */
-    private void computeOwned(Map<UUID, CompletableFuture<Set<UUID>>> owned, Cache cache,
+    private void computeOwned(Map<UUID, CompletableFuture<Set<UUID>>> owned, Lookup lookup,
                               Map<UUID, Set<UUID>> result) {
         if (owned.isEmpty()) {
             return;
@@ -222,7 +277,7 @@ public class StrictBookableResolver {
             List<UUID> misses = new ArrayList<>(owned.size());
             owned.forEach((masterId, claim) -> {
                 // Closes the miss → claim window: a racing owner may have written between the two.
-                Set<UUID> late = cached(cache, masterId);
+                Set<UUID> late = cached(lookup, masterId);
                 if (late == null) {
                     misses.add(masterId);
                 } else {
@@ -232,9 +287,9 @@ public class StrictBookableResolver {
             });
             Map<UUID, Set<UUID>> computed = misses.isEmpty()
                     ? Map.of()
-                    : bookingMasterService.computeBookableAssignmentIds(misses);
+                    : lookup.compute().apply(misses);
             for (UUID masterId : misses) {
-                Set<UUID> stored = store(cache, masterId, computed.getOrDefault(masterId, Set.of()));
+                Set<UUID> stored = store(lookup, masterId, computed.getOrDefault(masterId, Set.of()));
                 result.put(masterId, stored);
                 owned.get(masterId).complete(stored);
             }
@@ -242,7 +297,7 @@ public class StrictBookableResolver {
             owned.values().forEach(claim -> claim.completeExceptionally(ex));
             throw ex;
         } finally {
-            owned.forEach(inFlight::remove);
+            owned.forEach((masterId, claim) -> inFlight.remove(lookup.key().apply(masterId), claim));
         }
     }
 
@@ -307,20 +362,22 @@ public class StrictBookableResolver {
     }
 
     /** {@code putIfAbsent}; returns the entry that is actually cached (an existing one wins). */
-    private static Set<UUID> store(Cache cache, UUID masterId, Set<UUID> computed) {
+    private static Set<UUID> store(Lookup lookup, UUID masterId, Set<UUID> computed) {
+        Cache cache = lookup.cache();
         if (cache == null) {
             return computed;
         }
         Cache.ValueWrapper existing =
-                cache.putIfAbsent(BookingMasterService.bookableAssignmentsCacheKey(masterId), computed);
+                cache.putIfAbsent(lookup.key().apply(masterId), computed);
         return existing != null && existing.get() instanceof Set<?> ids ? asUuidSet(ids) : computed;
     }
 
-    private static Set<UUID> cached(Cache cache, UUID masterId) {
+    private static Set<UUID> cached(Lookup lookup, UUID masterId) {
+        Cache cache = lookup.cache();
         if (cache == null) {
             return null;
         }
-        Cache.ValueWrapper wrapper = cache.get(BookingMasterService.bookableAssignmentsCacheKey(masterId));
+        Cache.ValueWrapper wrapper = cache.get(lookup.key().apply(masterId));
         return wrapper != null && wrapper.get() instanceof Set<?> ids ? asUuidSet(ids) : null;
     }
 

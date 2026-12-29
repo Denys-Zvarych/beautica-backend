@@ -131,6 +131,7 @@ public class CacheConfig {
     private static final int ENTRY_BASE_WEIGHT = 8;
     private static final long AVAILABLE_SLOTS_MAX_WEIGHT = 80_000;
     private static final long BOOKABLE_DAYS_MAX_WEIGHT = 156_000;
+    private static final long BOOKABLE_WINDOW_MAX_WEIGHT = 160_000;
     private static final Weigher<Object, Object> LIST_SIZE_WEIGHER =
             (key, value) -> ENTRY_BASE_WEIGHT + (value instanceof Collection<?> c ? c.size() : 0);
 
@@ -859,6 +860,17 @@ public class CacheConfig {
         registerMetered(manager, meterRegistry, BookingMasterService.BOOKABLE_ASSIGNMENTS_CACHE,
                 Caffeine.newBuilder()
                         .maximumSize(5000)
+                        .expireAfter(new JitteredExpiry(Duration.ofSeconds(60), Duration.ofSeconds(10))));
+        // Phase 766 — the same verdict for a period of days, keyed [masterId, from, to]; evicted by the
+        // same by-master sweeps. Separate so dated verdicts cannot push out the normal ones. Bounded by
+        // WEIGHT (8 + services per entry): about 11 000 entries of a normal menu, an estimated 13 MB at most,
+        // whereas an entry count would let masters with 100 services take over 100 MB of the heap. It bounds
+        // memory, not work: one national period can fill 2 000 entries, and a lost entry only costs a
+        // recomputation.
+        registerMetered(manager, meterRegistry, BookingMasterService.BOOKABLE_ASSIGNMENTS_WINDOW_CACHE,
+                Caffeine.newBuilder()
+                        .maximumWeight(BOOKABLE_WINDOW_MAX_WEIGHT)
+                        .weigher(LIST_SIZE_WEIGHER)
                         .expireAfter(new JitteredExpiry(Duration.ofSeconds(60), Duration.ofSeconds(10))));
         // Phase 13.6 (perf follow-up) — approved+active PlatformCategory ordering backing
         // ServiceCatalogService#buildCategoryOrderAndNames. Mirrors service-categories's config: this

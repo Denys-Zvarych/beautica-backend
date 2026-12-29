@@ -1166,30 +1166,43 @@ public interface BookingRepository extends JpaRepository<Booking, UUID>, Booking
      * the salon catalogue, the wish list and the strict search verdict), which resolves every master
      * in ONE statement instead of one per master.
      *
-     * <p>Same predicate, same index ({@code idx_bookings_master_slot_overlap}, partial on
-     * {@code status = 'CONFIRMED'}), same {@code [windowStart, windowEnd)} semantics as the
-     * single-master finder. {@code ORDER BY master_id, starts_at} keeps each master's rows contiguous
-     * and in the single-master order.
+     * <p>Same predicate and same {@code [windowStart, windowEnd)} semantics as the single-master
+     * finder. Which index serves it is the planner's choice and differs between custom and generic
+     * plans: the phase 766 measurement saw {@code no_overlapping_bookings} and
+     * {@code idx_bookings_master_past_partition_starts_at}.
      *
      * <p><b>B523 perf fix — native {@code unnest}.</b> The ids are JOINED as
      * {@code unnest(CAST(:masterIds AS uuid[]))} — one bind whatever the set size (the strict search
-     * passes up to 2 000 masters), driving the overlap index per master — the
+     * passes up to 2 000 masters), looked up per master — the
      * {@code MasterServiceRepository#findBookableAssignmentDurationsByMasterIds} pattern; it replaced
      * the JPQL {@code IN :masterIds} form, which expanded one bind parameter per id. The ids must be
      * distinct; callers MUST short-circuit an empty array.
+     *
+     * <p><b>One row per master (phase 766 D6).</b> The {@code LATERAL} aggregate returns each
+     * master's starts and ends as two parallel arrays of whole microseconds since the epoch (the
+     * precision of {@code timestamptz}, so nothing is rounded), ordered by start as the single-master
+     * finder is. A projection row per booking cost half of a national period resolve. A master
+     * without a booking in the window has no row. No sort across masters.
      */
     @Query(value = """
-            SELECT b.master_id AS masterId,
-                   b.starts_at AS startsAt,
-                   b.ends_at   AS endsAt
+            SELECT req.master_id AS masterId,
+                   occupied.starts AS starts,
+                   occupied.ends   AS ends
             FROM unnest(CAST(:masterIds AS uuid[])) AS req(master_id)
-            JOIN bookings b ON b.master_id = req.master_id
-            WHERE b.status = 'CONFIRMED'
-              AND b.starts_at < :windowEnd
-              AND b.ends_at   > :windowStart
-            ORDER BY b.master_id, b.starts_at ASC
+            CROSS JOIN LATERAL (
+                SELECT array_agg(CAST(extract(epoch FROM b.starts_at) * 1000000 AS bigint)
+                                 ORDER BY b.starts_at, b.ends_at) AS starts,
+                       array_agg(CAST(extract(epoch FROM b.ends_at) * 1000000 AS bigint)
+                                 ORDER BY b.starts_at, b.ends_at) AS ends
+                FROM bookings b
+                WHERE b.master_id = req.master_id
+                  AND b.status = 'CONFIRMED'
+                  AND b.starts_at < :windowEnd
+                  AND b.ends_at   > :windowStart
+            ) AS occupied
+            WHERE occupied.starts IS NOT NULL
             """, nativeQuery = true)
-    List<BookingMasterTimeRange> findActiveTimeRangesByMasterIdsInRange(
+    List<BookingMasterTimeRanges> findActiveTimeRangesByMasterIdsInRange(
             @Param("masterIds") UUID[] masterIds,
             @Param("windowStart") OffsetDateTime windowStart,
             @Param("windowEnd") OffsetDateTime windowEnd

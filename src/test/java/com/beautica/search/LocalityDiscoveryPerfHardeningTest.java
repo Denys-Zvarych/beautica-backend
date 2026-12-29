@@ -1,6 +1,7 @@
 package com.beautica.search;
 
 import com.beautica.support.BookableMasterSeeder;
+import com.beautica.common.DateRange;
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.location.DiscoveryLocationResolver;
 import com.beautica.search.dto.SalonSearchRequest;
@@ -20,6 +21,7 @@ import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mockito;
@@ -39,6 +41,8 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.jdbc.core.ConnectionCallback;
 
 import java.io.Closeable;
@@ -184,6 +188,9 @@ class LocalityDiscoveryPerfHardeningTest extends AbstractIntegrationTest {
 
     @Autowired
     private SearchService searchService;
+
+    @Autowired
+    private com.beautica.booking.service.BookingMasterService bookingMasterService;
 
     @Autowired
     private StrictBookableResolver strictBookableResolver;
@@ -556,6 +563,418 @@ class LocalityDiscoveryPerfHardeningTest extends AbstractIntegrationTest {
         assertThat(search).as("cold GET /search/masters").hasSize(1 + batch + 1);
         assertThat(statistics.getPrepareStatementCount()).as("inspector and statistics agree")
                 .isEqualTo(search.size());
+    }
+
+    // ── Phase 766 D5 — "free in a period" worst case ─────────────────────────
+
+    /** D5: the period of the worst case, in days, starting tomorrow (so no result depends on the time of day). */
+    private static final int PERIOD_DAYS = 31;
+
+    /**
+     * D5: one cold worst-case period resolve may allocate this much; production runs with a 256 MB heap,
+     * and one projection row per booking took about 1 060 MB.
+     */
+    private static final long PERIOD_RESOLVE_MAX_ALLOCATED_MB = 400;
+
+    /** Four back-to-back bookings: the whole 09:00–17:00 day is taken, so no 30–120 min service fits. */
+    private static final int[][] FULL_DAY_BOOKINGS = {{9, 11}, {11, 13}, {13, 15}, {15, 17}};
+
+    @Test
+    @NotATimedTest(reason = "seeding 1 000 masters and 31 booked days each dominates the wall clock; "
+            + "the resolve carries its own budget assertion (× CI_RUNNER_FACTOR on CI)")
+    @DisplayName("Phase 766 D5 — a cold period resolve over DATED_CANDIDATE_CAP masters whose 31 days are all booked "
+            + "stays within the gate, finds nobody, and issues 7 statements (8 with explicit override times) "
+            + "for 20 or 1 000 candidates")
+    void should_stayWithinGateAndCountStatements_when_periodIsFullyBooked() {
+        int cap = StrictBookableResolver.DATED_CANDIDATE_CAP;
+        DateRange period = worstPeriod();
+        List<UUID> masters = seedBulkIndependentMasters(cap, COMMON_DURATIONS, false);
+        fillPeriod(masters, period, false);
+        Statistics statistics = statistics();
+
+        coldPeriodResolve(masters, period); // warm-up, discarded
+        long worstMs = median(coldPeriodSamples(masters, period));
+        long allocatedMb = allocatedMbOfColdPeriodResolve(masters, period);
+        List<String> small = coldPeriodStatements(statistics, masters.subList(0, 20), period);
+        List<String> capped = coldPeriodStatements(statistics, masters, period);
+        logOccupancyPlans(capped, masters, period);
+
+        log.info("766 D5 cold period resolve @ {} candidates x {} days: {} ms; gate {} ms; allocated {} MB (max {})",
+                cap, PERIOD_DAYS, worstMs, STRICT_RESOLVE_GATE_MS, allocatedMb, PERIOD_RESOLVE_MAX_ALLOCATED_MB);
+        assertThat(small).as("period resolve, 20 candidates").hasSize((int) STRICT_RESOLVE_BATCH_STATEMENTS);
+        assertThat(capped).as("period resolve, DATED_CANDIDATE_CAP candidates (%s)", capped)
+                .hasSize((int) STRICT_RESOLVE_BATCH_STATEMENTS);
+        assertThat(coldPeriodResolve(masters, period).isEmpty()).as("every day of the period is full").isTrue();
+        clearBookableAssignmentsCache();
+        assertThat(strictBookableResolver.resolve(masters, "perf-test").assignmentIds())
+                .as("the same durations fit an empty day: without the period everybody is bookable")
+                .hasSize(cap * COMMON_DURATIONS.length);
+
+        // Exact verdicts: free 15:00–17:00 on the LAST day for every 100th master only.
+        List<UUID> freed = new ArrayList<>();
+        for (int i = 0; i < masters.size(); i += 100) {
+            freed.add(masters.get(i));
+        }
+        freeLastSlot(freed, period);
+        assertThat(coldPeriodResolve(masters, period).masterIds())
+                .containsExactlyInAnyOrderElementsOf(freed);
+
+        // Explicit override times on the first day of the period (times that the bookings cover).
+        addOverrideTimes(masters, period.from());
+        List<String> smallTimes = coldPeriodStatements(statistics, masters.subList(1, 21), period);
+        List<String> cappedTimes = coldPeriodStatements(statistics, masters, period);
+        assertThat(smallTimes).as("with override times, 20 candidates")
+                .hasSize((int) STRICT_RESOLVE_BATCH_STATEMENTS_WITH_OVERRIDE_TIMES);
+        assertThat(cappedTimes).as("with override times, DATED_CANDIDATE_CAP candidates (%s)", cappedTimes)
+                .hasSize((int) STRICT_RESOLVE_BATCH_STATEMENTS_WITH_OVERRIDE_TIMES);
+        assertThat(coldPeriodResolve(masters, period).masterIds())
+                .containsExactlyInAnyOrderElementsOf(freed);
+        jdbcTemplate.execute("TRUNCATE bookings CASCADE");
+        assertThat(allocatedMb).as("memory allocated by one cold period resolve (MB)")
+                .isLessThanOrEqualTo(PERIOD_RESOLVE_MAX_ALLOCATED_MB);
+        // The coarse timing alarm comes last, so a slow runner never hides a count or verdict failure.
+        assertThat(worstMs).as("period worst-case cold resolve (ms)").isLessThanOrEqualTo(STRICT_RESOLVE_GATE_MS);
+    }
+
+    /**
+     * The D5 table (raw medians, no factor). Run on demand on a quiet dev VM:
+     * {@code BEAUTICA_MEASURE_D5=true ./gradlew test --tests '*LocalityDiscoveryPerfHardeningTest.should_measure*'}.
+     */
+    @Test
+    @EnabledIfEnvironmentVariable(named = "BEAUTICA_MEASURE_D5", matches = "true")
+    @NotATimedTest(reason = "a measurement harness, not an assertion on the clock")
+    void should_measureD5Resolves_when_askedFor() {
+        int cap = StrictBookableResolver.CANDIDATE_CAP;
+        DateRange period = worstPeriod();
+        List<UUID> undated = seedBulkIndependentMasters(cap, UNFITTABLE_DURATIONS, true);
+        coldResolve(undated);
+        coldResolve(undated);
+        long[] undatedSamples = new long[STRICT_RESOLVE_SAMPLES];
+        for (int i = 0; i < undatedSamples.length; i++) {
+            clearBookableAssignmentsCache();
+            long start = System.nanoTime();
+            strictBookableResolver.resolve(undated, "perf-test");
+            undatedSamples[i] = (System.nanoTime() - start) / 1_000_000;
+        }
+
+        List<UUID> dated = seedBulkIndependentMasters(cap, COMMON_DURATIONS, false);
+        fillPeriod(dated, period, false);
+        // The resolver caps a period at DATED_CANDIDATE_CAP, so both sizes go to the computation itself.
+        bookingMasterService.computeBookableAssignmentIds(dated, period);
+        bookingMasterService.computeBookableAssignmentIds(dated, period);
+        long[] periodSamples = uncappedPeriodSamples(dated, period);
+        long[] allocatedSamples = new long[STRICT_RESOLVE_SAMPLES];
+        for (int i = 0; i < allocatedSamples.length; i++) {
+            allocatedSamples[i] = allocatedMbOf(() -> bookingMasterService.computeBookableAssignmentIds(dated, period));
+        }
+        log.info("D5-RESULT period allocated MB @ 2000: raw {} median {}",
+                java.util.Arrays.toString(allocatedSamples), median(allocatedSamples));
+        assertThat(bookingMasterService.computeBookableAssignmentIds(dated, period).values())
+                .hasSize(cap).allMatch(java.util.Set::isEmpty);
+        // The cost at the dated cap.
+        long[] smallerCapSamples = uncappedPeriodSamples(
+                dated.subList(0, StrictBookableResolver.DATED_CANDIDATE_CAP), period);
+        log.info("D5-RESULT period worst @ 1000: raw {} median {}",
+                java.util.Arrays.toString(smallerCapSamples), median(smallerCapSamples));
+
+        log.info("D5-RESULT undated worst: raw {} median {}",
+                java.util.Arrays.toString(undatedSamples), median(undatedSamples.clone()));
+        log.info("D5-RESULT period worst: raw {} median {}",
+                java.util.Arrays.toString(periodSamples), median(periodSamples.clone()));
+        jdbcTemplate.execute("TRUNCATE bookings CASCADE");
+    }
+
+    /**
+     * D5 "one client's search": the real {@code searchMasters} then {@code searchSalons} (national, page 0 of
+     * 20), with the resolver call swapped for the period one — real candidate query, real period resolve, real
+     * page query over the strict ids. Every provider is booked solid except the last day's 15:00–17:00, so the
+     * walk covers the whole period AND the page query gets the full strict set.
+     */
+    @Test
+    @EnabledIfEnvironmentVariable(named = "BEAUTICA_MEASURE_D5", matches = "true")
+    @NotATimedTest(reason = "a measurement harness, not an assertion on the clock")
+    void should_measureD5ClientSearch_when_askedFor() {
+        DateRange period = worstPeriod();
+        StrictBookableResolver real = strictBookableResolver;
+        StrictBookableResolver dated = Mockito.mock(StrictBookableResolver.class);
+        Mockito.when(dated.resolveCandidateQuery(Mockito.anyString(), Mockito.anyMap(), Mockito.anyString()))
+                .thenAnswer(call -> real.resolveCandidateQuery(
+                        call.getArgument(0), call.getArgument(1), call.getArgument(2), period));
+        SearchService target = AopTestUtils.getUltimateTargetObject(searchService);
+        ReflectionTestUtils.setField(target, "strictBookableResolver", dated);
+        try {
+            seedClientPopulation(period, 300, 30);
+            measureClientSearch("300 candidates per surface", 300, 30);
+            seedClientPopulation(period, StrictBookableResolver.DATED_CANDIDATE_CAP - 300, 70);
+            measureClientSearch("at the cap", StrictBookableResolver.DATED_CANDIDATE_CAP, 100);
+        } finally {
+            ReflectionTestUtils.setField(target, "strictBookableResolver", real);
+            jdbcTemplate.execute("TRUNCATE bookings CASCADE");
+        }
+    }
+
+    private void seedClientPopulation(DateRange period, int mastersPerSurface, int salons) {
+        List<UUID> independent = seedBulkIndependentMasters(mastersPerSurface, COMMON_DURATIONS, false);
+        fillPeriod(independent, period, true);
+        List<UUID> salonMasters = seedBulkSalonMasters(salons, mastersPerSurface / salons);
+        fillPeriod(salonMasters, period, true);
+        jdbcTemplate.execute("ANALYZE users, salons, masters, service_definitions, master_services, "
+                + "weekly_schedules, working_intervals, bookings");
+    }
+
+    private void measureClientSearch(String label, int masterTotal, int salonTotal) {
+        long[] total = new long[STRICT_RESOLVE_SAMPLES];
+        long[] masters = new long[STRICT_RESOLVE_SAMPLES];
+        long[] salons = new long[STRICT_RESOLVE_SAMPLES];
+        for (int i = -2; i < total.length; i++) { // two discarded warm-ups
+            clearAllCaches();
+            long start = System.nanoTime();
+            var masterPage = searchService.searchMasters(new MasterSearchRequest(
+                    null, null, null, SearchSort.RATING_DESC, null, null, null, 0, 20, null), PageRequest.of(0, 20));
+            long between = System.nanoTime();
+            var salonPage = searchService.searchSalons(new SalonSearchRequest(
+                    null, null, null, null, null, null, null, null, null, null), PageRequest.of(0, 20));
+            long end = System.nanoTime();
+            assertThat(masterPage.getTotalElements()).as("masters found").isEqualTo(masterTotal);
+            assertThat(salonPage.getTotalElements()).as("salons found").isEqualTo(salonTotal);
+            if (i >= 0) {
+                total[i] = (end - start) / 1_000_000;
+                masters[i] = (between - start) / 1_000_000;
+                salons[i] = (end - between) / 1_000_000;
+            }
+        }
+        log.info("D5-RESULT client search, {}: total raw {} median {}; masters raw {}; salons raw {}",
+                label, java.util.Arrays.toString(total), median(total.clone()),
+                java.util.Arrays.toString(masters), java.util.Arrays.toString(salons));
+    }
+
+    private static DateRange worstPeriod() {
+        LocalDate tomorrow = LocalDate.now(java.time.ZoneId.of("Europe/Kyiv")).plusDays(1);
+        return new DateRange(tomorrow, tomorrow.plusDays(PERIOD_DAYS - 1L));
+    }
+
+    private StrictBookableResolver.StrictBookableSet coldPeriodResolve(List<UUID> masterIds, DateRange period) {
+        clearPeriodCache();
+        return strictBookableResolver.resolve(masterIds, "perf-test", period);
+    }
+
+    private long[] coldPeriodSamples(List<UUID> masterIds, DateRange period) {
+        long[] samples = new long[STRICT_RESOLVE_SAMPLES];
+        for (int i = 0; i < samples.length; i++) {
+            clearPeriodCache();
+            long start = System.nanoTime();
+            strictBookableResolver.resolve(masterIds, "perf-test", period);
+            samples[i] = (System.nanoTime() - start) / 1_000_000;
+        }
+        return samples;
+    }
+
+    /**
+     * Logs {@code EXPLAIN (ANALYZE, BUFFERS)} of the bookings occupancy statement the resolve issued, under a
+     * custom and a generic plan. Its binds in SQL order: master ids, window end, window start.
+     */
+    private void logOccupancyPlans(List<String> statements, List<UUID> masterIds, DateRange period) {
+        String sql = statements.stream().filter(q -> q.contains("array_agg")).findFirst().orElseThrow();
+        for (int i = 1; sql.contains("?"); i++) {
+            sql = sql.replaceFirst("\\?", "\\$" + i);
+        }
+        String prepare = "PREPARE occupancy_plan(uuid[], timestamptz, timestamptz) AS " + sql;
+        String ids = masterIds.stream().map(UUID::toString).collect(Collectors.joining(","));
+        String execute = "EXPLAIN (ANALYZE, BUFFERS) EXECUTE occupancy_plan('{" + ids + "}', '"
+                + period.to().plusDays(1) + " 00:00 Europe/Kyiv', '" + period.from() + " 00:00 Europe/Kyiv')";
+        for (String mode : List.of("force_custom_plan", "force_generic_plan")) {
+            List<String> plan = jdbcTemplate.execute((ConnectionCallback<List<String>>) connection -> {
+                List<String> lines = new ArrayList<>();
+                try (Statement statement = connection.createStatement()) {
+                    statement.execute("SET plan_cache_mode = " + mode);
+                    statement.execute(prepare);
+                    try (ResultSet rows = statement.executeQuery(execute)) {
+                        while (rows.next()) {
+                            String line = rows.getString(1);
+                            lines.add(line.length() > 220 ? line.substring(0, 220) + "..." : line);
+                        }
+                    }
+                    statement.execute("DEALLOCATE occupancy_plan");
+                    statement.execute("RESET plan_cache_mode");
+                }
+                return lines;
+            });
+            log.info("D5-PLAN {}:\n{}", mode, String.join("\n", plan));
+        }
+    }
+
+    /** Bytes the calling thread allocates for one cold period resolve (the resolver computes on it). */
+    private long allocatedMbOfColdPeriodResolve(List<UUID> masterIds, DateRange period) {
+        clearPeriodCache();
+        return allocatedMbOf(() -> strictBookableResolver.resolve(masterIds, "perf-test", period));
+    }
+
+    private static long allocatedMbOf(Runnable work) {
+        var threads = (com.sun.management.ThreadMXBean) java.lang.management.ManagementFactory.getThreadMXBean();
+        long thread = Thread.currentThread().threadId();
+        long before = threads.getThreadAllocatedBytes(thread);
+        work.run();
+        return (threads.getThreadAllocatedBytes(thread) - before) / (1024 * 1024);
+    }
+
+    /** {@link #coldPeriodSamples} without the resolver's cap (and so without any cache). */
+    private long[] uncappedPeriodSamples(List<UUID> masterIds, DateRange period) {
+        long[] samples = new long[STRICT_RESOLVE_SAMPLES];
+        for (int i = 0; i < samples.length; i++) {
+            long start = System.nanoTime();
+            bookingMasterService.computeBookableAssignmentIds(masterIds, period);
+            samples[i] = (System.nanoTime() - start) / 1_000_000;
+        }
+        return samples;
+    }
+
+    private static long median(long[] samples) {
+        long[] sorted = samples.clone();
+        java.util.Arrays.sort(sorted);
+        return sorted[sorted.length / 2];
+    }
+
+    private List<String> coldPeriodStatements(Statistics statistics, List<UUID> masterIds, DateRange period) {
+        clearPeriodCache();
+        statistics.clear();
+        CAPTURED_SQL.clear();
+        strictBookableResolver.resolve(masterIds, "perf-test", period);
+        assertThat(statistics.getPrepareStatementCount()).as("inspector and statistics agree")
+                .isEqualTo(CAPTURED_SQL.size());
+        return List.copyOf(CAPTURED_SQL);
+    }
+
+    private void clearPeriodCache() {
+        cacheManager.getCache(com.beautica.booking.service.BookingMasterService.BOOKABLE_ASSIGNMENTS_WINDOW_CACHE)
+                .clear();
+    }
+
+    /**
+     * Books {@link #FULL_DAY_BOOKINGS} on every day of the period for every master, plus the 18:00–19:00 extra
+     * hours {@link #seedBulkIndependentMasters} opens. With {@code freeLastSlot} the last day's last booking
+     * is left out. One insert per day keeps each statement under the pool's {@code statement_timeout}.
+     */
+    private void fillPeriod(List<UUID> masterIds, DateRange period, boolean freeLastSlot) {
+        UUID clientId = UUID.randomUUID();
+        jdbcTemplate.update("INSERT INTO users (id, email, password_hash, role, is_active, email_verified) "
+                + "VALUES (?, ?, ?, 'CLIENT', true, true)", clientId, "perf-client-" + clientId + "@beautica.test",
+                PERF_PASSWORD_HASH);
+        for (LocalDate day = period.from(); !day.isAfter(period.to()); day = day.plusDays(1)) {
+            for (int[] slot : FULL_DAY_BOOKINGS) {
+                if (freeLastSlot && day.equals(period.to()) && slot[1] == 17) {
+                    continue;
+                }
+                book(clientId, masterIds, day, slot[0], slot[1]);
+            }
+        }
+        LocalDate today = period.from().minusDays(1);
+        for (int e = 0; e < EXTRA_ROWS_PER_MASTER; e++) {
+            book(clientId, masterIds, today.plusDays(2L + 2L * e), 18, 19);
+        }
+        jdbcTemplate.execute("ANALYZE bookings");
+    }
+
+    private void book(UUID clientId, List<UUID> masterIds, LocalDate day, int fromHour, int toHour) {
+        jdbcTemplate.update("INSERT INTO bookings (id, client_id, master_id, master_service_id, salon_id, status, "
+                + "starts_at, ends_at, price_at_booking, duration_minutes_at_booking, buffer_minutes_at_booking, "
+                + "booking_source, created_at, updated_at) "
+                + "SELECT gen_random_uuid(), ?, m.id, ms.id, m.salon_id, 'CONFIRMED', "
+                + "(?::date + make_time(?, 0, 0)) AT TIME ZONE 'Europe/Kyiv', "
+                + "(?::date + make_time(?, 0, 0)) AT TIME ZONE 'Europe/Kyiv', 500.00, ?, 0, 'APP', NOW(), NOW() "
+                + "FROM masters m JOIN LATERAL (SELECT id FROM master_services WHERE master_id = m.id LIMIT 1) ms "
+                + "ON TRUE WHERE m.id = ANY(?)",
+                ps -> {
+                    ps.setObject(1, clientId);
+                    ps.setObject(2, day);
+                    ps.setInt(3, fromHour);
+                    ps.setObject(4, day);
+                    ps.setInt(5, toHour);
+                    ps.setInt(6, (toHour - fromHour) * 60);
+                    ps.setArray(7, ps.getConnection().createArrayOf("uuid", masterIds.toArray()));
+                });
+    }
+
+    private void freeLastSlot(List<UUID> masterIds, DateRange period) {
+        for (UUID masterId : masterIds) {
+            assertThat(jdbcTemplate.update("DELETE FROM bookings WHERE master_id = ? "
+                    + "AND starts_at = (?::date + TIME '15:00') AT TIME ZONE 'Europe/Kyiv'",
+                    masterId, period.to())).isEqualTo(1);
+        }
+    }
+
+    private void addOverrideTimes(List<UUID> masterIds, LocalDate day) {
+        List<Object[]> overrides = new ArrayList<>(masterIds.size());
+        List<Object[]> times = new ArrayList<>(masterIds.size() * 2);
+        for (UUID masterId : masterIds) {
+            UUID id = UUID.randomUUID();
+            overrides.add(new Object[] {id, masterId, day});
+            times.add(new Object[] {UUID.randomUUID(), id, java.time.LocalTime.of(9, 0)});
+            times.add(new Object[] {UUID.randomUUID(), id, java.time.LocalTime.of(11, 0)});
+        }
+        jdbcTemplate.batchUpdate("INSERT INTO schedule_exceptions (id, master_id, date, kind, created_at, "
+                + "updated_at) VALUES (?, ?, ?, 'CUSTOM_HOURS', NOW(), NOW())", overrides);
+        jdbcTemplate.batchUpdate("INSERT INTO schedule_exception_times (id, exception_id, slot_time) "
+                + "VALUES (?, ?, ?)", times);
+        jdbcTemplate.execute("ANALYZE schedule_exceptions, schedule_exception_times");
+    }
+
+    /** Salon counterpart of {@link #seedBulkIndependentMasters}: same menu and hours, salon-owned services. */
+    private List<UUID> seedBulkSalonMasters(int salons, int mastersPerSalon) {
+        List<UUID> typeIds = jdbcTemplate.queryForList(
+                "SELECT id FROM service_types WHERE is_active = TRUE ORDER BY slug LIMIT 4", UUID.class);
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("Europe/Kyiv"));
+        UUID cityId = majorCityIdByName("Київ");
+        List<UUID> masterIds = new ArrayList<>(salons * mastersPerSalon);
+        List<Object[]> users = new ArrayList<>();
+        List<Object[]> salonRows = new ArrayList<>();
+        List<Object[]> defs = new ArrayList<>();
+        List<Object[]> masters = new ArrayList<>();
+        List<Object[]> assignments = new ArrayList<>();
+        List<Object[]> schedules = new ArrayList<>();
+        List<Object[]> intervals = new ArrayList<>();
+        for (int s = 0; s < salons; s++) {
+            UUID ownerId = UUID.randomUUID();
+            UUID salonId = UUID.randomUUID();
+            users.add(new Object[] {ownerId, "perf-own-" + ownerId + "@beautica.test", PERF_PASSWORD_HASH,
+                    "SALON_OWNER"});
+            salonRows.add(new Object[] {salonId, ownerId, "PerfSalon-" + salonId, "Київ", cityId});
+            List<UUID> defIds = new ArrayList<>();
+            for (int d = 0; d < COMMON_DURATIONS.length; d++) {
+                UUID defId = UUID.randomUUID();
+                defIds.add(defId);
+                defs.add(new Object[] {defId, salonId, "Perf " + defId, typeIds.get(d), COMMON_DURATIONS[d]});
+            }
+            for (int i = 0; i < mastersPerSalon; i++) {
+                UUID userId = UUID.randomUUID();
+                UUID masterId = UUID.randomUUID();
+                UUID scheduleId = UUID.randomUUID();
+                masterIds.add(masterId);
+                users.add(new Object[] {userId, "perf-sm-" + userId + "@beautica.test", PERF_PASSWORD_HASH,
+                        "SALON_MASTER"});
+                masters.add(new Object[] {masterId, userId, salonId});
+                defIds.forEach(defId -> assignments.add(new Object[] {UUID.randomUUID(), masterId, defId}));
+                schedules.add(new Object[] {scheduleId, masterId, today});
+                for (int dow = 1; dow <= 7; dow++) {
+                    intervals.add(new Object[] {UUID.randomUUID(), scheduleId, dow});
+                }
+            }
+        }
+        jdbcTemplate.batchUpdate("INSERT INTO users (id, email, password_hash, role, is_active, email_verified) "
+                + "VALUES (?, ?, ?, ?, true, true)", users);
+        jdbcTemplate.batchUpdate("INSERT INTO salons (id, owner_id, name, city, city_id, is_active, created_at, "
+                + "updated_at) VALUES (?, ?, ?, ?, ?, true, NOW(), NOW())", salonRows);
+        jdbcTemplate.batchUpdate("INSERT INTO service_definitions (id, owner_type, owner_id, name, service_type_id, "
+                + "base_duration_minutes, price_type, base_price, buffer_minutes_after, is_active, created_at, "
+                + "updated_at) VALUES (?, 'SALON', ?, ?, ?, ?, 'FIXED', 500.00, 0, true, NOW(), NOW())", defs);
+        jdbcTemplate.batchUpdate("INSERT INTO masters (id, user_id, salon_id, master_type, is_active, created_at, "
+                + "updated_at) VALUES (?, ?, ?, 'SALON_MASTER', true, NOW(), NOW())", masters);
+        jdbcTemplate.batchUpdate("INSERT INTO master_services (id, master_id, service_def_id, is_active, "
+                + "created_at, updated_at) VALUES (?, ?, ?, true, NOW(), NOW())", assignments);
+        jdbcTemplate.batchUpdate("INSERT INTO weekly_schedules (id, master_id, valid_from, valid_to, created_at, "
+                + "updated_at) VALUES (?, ?, ?, NULL, NOW(), NOW())", schedules);
+        jdbcTemplate.batchUpdate("INSERT INTO working_intervals (id, schedule_id, day_of_week, start_time, end_time) "
+                + "VALUES (?, ?, ?, TIME '09:00', TIME '17:00')", intervals);
+        return masterIds;
     }
 
     private List<String> coldResolveStatements(Statistics statistics, List<UUID> masterIds) {

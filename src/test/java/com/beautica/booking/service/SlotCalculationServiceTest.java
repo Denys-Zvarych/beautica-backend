@@ -1,5 +1,7 @@
 package com.beautica.booking.service;
 
+import java.time.temporal.ChronoUnit;
+import com.beautica.booking.repository.BookingMasterTimeRanges;
 import com.beautica.TestConstants;
 import com.beautica.booking.dto.AvailableSlotResponse;
 import com.beautica.booking.entity.Booking;
@@ -20,6 +22,7 @@ import com.beautica.master.service.MasterScheduleService;
 import com.beautica.master.service.SpanBoundedDays;
 import com.beautica.service.entity.MasterServiceAssignment;
 import com.beautica.service.entity.ServiceDefinition;
+import com.beautica.service.repository.BookableAssignmentDurationRow;
 import com.beautica.service.repository.MasterServiceRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -697,7 +700,19 @@ class SlotCalculationServiceTest {
 
         verify(cacheEvictor).evictByMasterPrefix(
                 masterId, "available-slots", "master-service-bookable", "master-bookable-days",
-                "master-bookable-assignments");
+                "master-bookable-assignments", "master-bookable-assignments-window");
+    }
+
+    @Test
+    @DisplayName("evictMasterPeriodVerdicts — one sweep over all masters, of the period verdict only")
+    void should_sweepOnlyThePeriodCache_when_evictMasterPeriodVerdictsCalled() {
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+
+        slotCalculationService.evictMasterPeriodVerdicts(List.of(first, second));
+
+        verify(cacheEvictor).evictByMasterPrefixes(Set.of(first, second), "master-bookable-assignments-window");
+        verifyNoMoreInteractions(cacheEvictor);
     }
 
     @Test
@@ -2028,11 +2043,7 @@ class SlotCalculationServiceTest {
         Instant bookingEnd = day32.atTime(2, 0).atZone(kyiv).toInstant();
         Instant noteStart = day30.atTime(22, 0).atZone(kyiv).toInstant();
         Instant noteEnd = day31.atTime(3, 0).atZone(kyiv).toInstant();
-        com.beautica.booking.repository.BookingMasterTimeRange booking =
-                mock(com.beautica.booking.repository.BookingMasterTimeRange.class);
-        when(booking.getMasterId()).thenReturn(masterId);
-        when(booking.getStartsAt()).thenReturn(bookingStart);
-        when(booking.getEndsAt()).thenReturn(bookingEnd);
+        BookingMasterTimeRanges booking = bookingRow(masterId, bookingStart, bookingEnd);
         com.beautica.master.timeblock.repository.TimeBlockMasterRange note =
                 mock(com.beautica.master.timeblock.repository.TimeBlockMasterRange.class);
         when(note.getMasterId()).thenReturn(masterId);
@@ -2072,6 +2083,171 @@ class SlotCalculationServiceTest {
         slotCalculationService.filterBookableAssignmentsBatch(Map.of(masterId, List.of(assignment)));
 
         verify(bookingRepository, times(1)).findActiveTimeRangesByMasterIdsInRange(any(), any(), any());
+    }
+
+    // ── phase 766: the gate over a period of days ──
+
+    private static BookableAssignmentDurationRow durationRow(int minutes) {
+        BookableAssignmentDurationRow row = mock(BookableAssignmentDurationRow.class);
+        when(row.getDurationOverrideMinutes()).thenReturn(null);
+        when(row.getBaseDurationMinutes()).thenReturn(minutes);
+        return row;
+    }
+
+    @Test
+    @DisplayName("filterBookableDurationsBatch(rows, from, to) resolves the schedule and loads bookings for the period only")
+    void should_loadOnlyThePeriod_when_periodGiven() {
+        UUID masterId = UUID.randomUUID();
+        BookableAssignmentDurationRow row = durationRow(30);
+        LocalDate from = FILTER_TODAY.plusDays(10);
+        LocalDate to = FILTER_TODAY.plusDays(14);
+        doAnswer(invocation -> {
+            BiFunction<UUID, List<EffectiveDayResponse>, Object> reducer = invocation.getArgument(4);
+            return Map.of(masterId, reducer.apply(masterId,
+                    List.of(templateDay(to, LocalTime.of(9, 0), LocalTime.of(17, 0)))));
+        }).when(masterScheduleService).reduceEffectiveRangeBatch(any(), eq(from), eq(to), eq(4L), any());
+        when(bookingRepository.findActiveTimeRangesByMasterIdsInRange(any(), any(), any()))
+                .thenReturn(List.of());
+        when(timeSlotCalculator.hasAvailableSlot(any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(true);
+
+        Map<UUID, List<BookableAssignmentDurationRow>> bookable = slotCalculationService
+                .filterBookableDurationsBatch(Map.of(masterId, List.of(row)), from, to);
+
+        assertThat(bookable.get(masterId)).containsExactly(row);
+        ZoneId kyiv = ZoneId.of("Europe/Kyiv");
+        verify(bookingRepository).findActiveTimeRangesByMasterIdsInRange(
+                aryEq(new UUID[] {masterId}),
+                eq(from.atStartOfDay(kyiv).toOffsetDateTime()),
+                eq(to.plusDays(1).atStartOfDay(kyiv).toOffsetDateTime()));
+        verify(bookingRepository, times(1)).findActiveTimeRangesByMasterIdsInRange(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("a booking and a note that began before the period count as taken inside it")
+    void should_countOccupancyBegunBeforeThePeriod_when_periodGiven() {
+        UUID masterId = UUID.randomUUID();
+        BookableAssignmentDurationRow row = durationRow(30);
+        ZoneId kyiv = ZoneId.of("Europe/Kyiv");
+        LocalDate from = FILTER_TODAY.plusDays(10);
+        Instant begun = from.minusDays(3).atTime(12, 0).atZone(kyiv).toInstant();
+        Instant bookingEnd = from.atTime(11, 0).atZone(kyiv).toInstant();
+        Instant noteEnd = from.atTime(13, 0).atZone(kyiv).toInstant();
+        BookingMasterTimeRanges booking = bookingRow(masterId, begun, bookingEnd);
+        com.beautica.master.timeblock.repository.TimeBlockMasterRange note =
+                mock(com.beautica.master.timeblock.repository.TimeBlockMasterRange.class);
+        when(note.getMasterId()).thenReturn(masterId);
+        when(note.getStartsAt()).thenReturn(begun);
+        when(note.getEndsAt()).thenReturn(noteEnd);
+        when(bookingRepository.findActiveTimeRangesByMasterIdsInRange(any(), any(), any()))
+                .thenReturn(List.of(booking));
+        when(timeBlockRepository.findRangesOverlappingForMasters(any(), any(), any()))
+                .thenReturn(List.of(note));
+        doAnswer(invocation -> {
+            BiFunction<UUID, List<EffectiveDayResponse>, Object> reducer = invocation.getArgument(4);
+            return Map.of(masterId, reducer.apply(masterId,
+                    List.of(templateDay(from, LocalTime.of(9, 0), LocalTime.of(17, 0)))));
+        }).when(masterScheduleService).reduceEffectiveRangeBatch(any(), eq(from), eq(from), eq(0L), any());
+        List<com.beautica.common.util.TimeSlotCalculator.TimeRange> seen = new java.util.ArrayList<>();
+        when(timeSlotCalculator.hasAvailableSlot(any(), any(), any(), any(), any(), any(), any()))
+                .thenAnswer(inv -> {
+                    seen.addAll(inv.getArgument(5));
+                    return false;
+                });
+
+        slotCalculationService.filterBookableDurationsBatch(Map.of(masterId, List.of(row)), from, from);
+
+        Instant dayStart = from.atStartOfDay(kyiv).toInstant();
+        assertThat(seen)
+                .as("the booking (whole) and the note (clipped to the period's day)")
+                .containsExactlyInAnyOrder(
+                        new com.beautica.common.util.TimeSlotCalculator.TimeRange(begun, bookingEnd),
+                        new com.beautica.common.util.TimeSlotCalculator.TimeRange(dayStart, noteEnd));
+    }
+
+    // ── phase 766 D7: bounds of the period ──
+
+    private Map<UUID, List<BookableAssignmentDurationRow>> gatePeriod(UUID masterId, LocalDate from, LocalDate to) {
+        return slotCalculationService.filterBookableDurationsBatch(
+                Map.of(masterId, List.of(mock(BookableAssignmentDurationRow.class))), from, to);
+    }
+
+    @Test
+    @DisplayName("a period of 32 days is rejected before any query")
+    void should_reject_when_periodOver31Days() {
+        LocalDate from = FILTER_TODAY.plusDays(1);
+
+        assertThatThrownBy(() -> gatePeriod(UUID.randomUUID(), from, from.plusDays(31)))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        verifyNoInteractions(bookingRepository, timeBlockRepository, masterScheduleService);
+    }
+
+    @Test
+    @DisplayName("a period of exactly 31 days, both ends included, is computed")
+    void should_accept_when_periodIs31Days() {
+        UUID masterId = UUID.randomUUID();
+        LocalDate from = FILTER_TODAY.plusDays(1);
+
+        gatePeriod(masterId, from, from.plusDays(SlotCalculationService.MAX_PERIOD_DAYS - 1L));
+
+        verify(masterScheduleService).reduceEffectiveRangeBatch(
+                eq(List.of(masterId)), eq(from), eq(from.plusDays(30)), eq(30L), any());
+    }
+
+    @Test
+    @DisplayName("a period ending one day after the booking horizon is rejected before any query")
+    void should_reject_when_periodEndsAfterHorizon() {
+        LocalDate to = FILTER_HORIZON.plusDays(1);
+
+        assertThatThrownBy(() -> gatePeriod(UUID.randomUUID(), to.minusDays(5), to))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        verifyNoInteractions(bookingRepository, timeBlockRepository, masterScheduleService);
+    }
+
+    @Test
+    @DisplayName("a period ending exactly on the booking horizon is computed")
+    void should_accept_when_periodEndsOnHorizon() {
+        UUID masterId = UUID.randomUUID();
+
+        gatePeriod(masterId, FILTER_HORIZON.minusDays(5), FILTER_HORIZON);
+
+        verify(masterScheduleService).reduceEffectiveRangeBatch(
+                eq(List.of(masterId)), eq(FILTER_HORIZON.minusDays(5)), eq(FILTER_HORIZON), eq(5L), any());
+    }
+
+    @Test
+    @DisplayName("a period that began yesterday is not rejected (midnight passed between request and computation)")
+    void should_notReject_when_periodBeganYesterday() {
+        UUID masterId = UUID.randomUUID();
+        LocalDate yesterday = FILTER_TODAY.minusDays(1);
+
+        gatePeriod(masterId, yesterday, FILTER_TODAY);
+
+        verify(masterScheduleService).reduceEffectiveRangeBatch(
+                eq(List.of(masterId)), eq(yesterday), eq(FILTER_TODAY), eq(1L), any());
+    }
+
+    @Test
+    @DisplayName("the undated gate walks the whole horizon: the period bound never applies to it")
+    void should_notApplyPeriodBound_when_noPeriodGiven() {
+        UUID masterId = UUID.randomUUID();
+
+        slotCalculationService.filterBookableDurationsBatch(
+                Map.of(masterId, List.of(mock(BookableAssignmentDurationRow.class))));
+
+        verify(masterScheduleService).reduceEffectiveRangeBatch(
+                eq(List.of(masterId)), eq(FILTER_TODAY), eq(FILTER_HORIZON), eq(730L), any());
+    }
+
+    /** One {@link BookingMasterTimeRanges} row holding a single booking, as microseconds since the epoch. */
+    private static BookingMasterTimeRanges bookingRow(UUID masterId, Instant start, Instant end) {
+        BookingMasterTimeRanges row = mock(BookingMasterTimeRanges.class);
+        when(row.getMasterId()).thenReturn(masterId);
+        when(row.getStarts()).thenReturn(new Long[] {ChronoUnit.MICROS.between(Instant.EPOCH, start)});
+        when(row.getEnds()).thenReturn(new Long[] {ChronoUnit.MICROS.between(Instant.EPOCH, end)});
+        return row;
     }
 
     // ── B523 perf fix: exact early exit on the span bound ──

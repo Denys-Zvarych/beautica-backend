@@ -12,7 +12,7 @@ import com.beautica.common.util.TimeSlotCalculator;
 import com.beautica.common.util.TimeSlotCalculator.TimeRange;
 import com.beautica.config.BookingSmsProperties;
 import com.beautica.booking.repository.BookingRepository;
-import com.beautica.booking.repository.BookingMasterTimeRange;
+import com.beautica.booking.repository.BookingMasterTimeRanges;
 import com.beautica.booking.repository.BookingTimeRange;
 import com.beautica.master.dto.EffectiveDayResponse;
 import com.beautica.master.dto.MasterWorkingDayResponse;
@@ -58,6 +58,9 @@ import java.util.stream.Collectors;
 @Service
 public class SlotCalculationService {
 
+    /** Longest period, in days (both ends included), the period gate accepts (phase 766 D7). */
+    public static final int MAX_PERIOD_DAYS = 31;
+
     private static final Duration SLOT_STEP = Duration.ofMinutes(30);
     private static final String SLOTS_CACHE = "available-slots";
     private static final String BOOKABLE_CACHE = "master-service-bookable";
@@ -80,6 +83,8 @@ public class SlotCalculationService {
             // [masterId]): a booking taking a master's last free slot flips it, and with it the
             // GET /masters/{id} bookable flag and the public services tab (audit 2026-10-05, finding 2).
             BookingMasterService.BOOKABLE_ASSIGNMENTS_CACHE,
+            // The same verdict for a period of days (phase 766), keyed [masterId, from, to].
+            BookingMasterService.BOOKABLE_ASSIGNMENTS_WINDOW_CACHE,
     };
 
     /**
@@ -1006,9 +1011,8 @@ public class SlotCalculationService {
      * <p><b>D3 — every requested master gets an entry; absent ≠ empty.</b> The result carries one entry
      * per key of {@code assignmentsByMaster}, in its iteration order — including a master whose
      * assignments loaded but whose gate evaluated every duration to {@code false} (a genuine empty
-     * {@code List.of()}, distinct from "never asked"). Bookings are read via
-     * {@code occupiedByMaster.getOrDefault(masterId, Map.of())}: a master with zero CONFIRMED bookings
-     * in the window resolves to an empty inner map, never a {@code NullPointerException} (the #1 bug
+     * {@code List.of()}, distinct from "never asked"). A master with zero CONFIRMED bookings in the window
+     * has no row and reads as fully free, never a {@code NullPointerException} (the #1 bug
      * this phase's fold identified — see {@link BatchOccupancy}). Schedule days are read via
      * {@code daysByMaster.getOrDefault(masterId, List.of())}, though {@code
      * MasterScheduleService#resolveEffectiveRangeBatch} already guarantees an entry (a full
@@ -1031,7 +1035,8 @@ public class SlotCalculationService {
     @Transactional(readOnly = true)
     public Map<UUID, List<MasterServiceAssignment>> filterBookableAssignmentsBatch(
             Map<UUID, List<MasterServiceAssignment>> assignmentsByMaster) {
-        return filterBookableBatch(assignmentsByMaster, this::effectiveDuration);
+        LocalDate today = LocalDate.now(kyivClock);
+        return filterBookableBatch(assignmentsByMaster, this::effectiveDuration, today, horizonEnd(today));
     }
 
     /**
@@ -1046,16 +1051,53 @@ public class SlotCalculationService {
     @Transactional(readOnly = true)
     public Map<UUID, List<BookableAssignmentDurationRow>> filterBookableDurationsBatch(
             Map<UUID, List<BookableAssignmentDurationRow>> rowsByMaster) {
-        return filterBookableBatch(rowsByMaster, row -> effectiveDuration(
-                row.getDurationOverrideMinutes(), row.getBaseDurationMinutes(), row.getBufferMinutesAfter()));
+        LocalDate today = LocalDate.now(kyivClock);
+        return filterBookableBatch(rowsByMaster, this::effectiveDuration, today, horizonEnd(today));
     }
 
     /**
-     * The body both public overloads share — the pre-B523 {@code filterBookableAssignmentsBatch}
-     * verbatim, generic only over how a candidate yields its effective duration.
+     * The same gate over the days {@code from} … {@code to} (both inclusive, phase 766) instead of the
+     * whole horizon: same occupancy (a booking or note that began before {@code from} is loaded and
+     * clipped into the window), buffer, lead-time cutoff and early stop at the first free day.
+     *
+     * <p>A {@code from} before today is accepted: a request resolved just before midnight may be
+     * computed just after it, and a past day is never free anyway.
+     *
+     * @throws IllegalArgumentException before any query, when the period is longer than
+     *         {@link #MAX_PERIOD_DAYS} or ends after the booking horizon
+     */
+    @Transactional(readOnly = true)
+    public Map<UUID, List<BookableAssignmentDurationRow>> filterBookableDurationsBatch(
+            Map<UUID, List<BookableAssignmentDurationRow>> rowsByMaster, LocalDate from, LocalDate to) {
+        assertPeriodWithinBounds(from, to);
+        return filterBookableBatch(rowsByMaster, this::effectiveDuration, from, to);
+    }
+
+    private void assertPeriodWithinBounds(LocalDate from, LocalDate to) {
+        if (ChronoUnit.DAYS.between(from, to) >= MAX_PERIOD_DAYS) {
+            throw new IllegalArgumentException("Period is longer than " + MAX_PERIOD_DAYS + " days");
+        }
+        if (to.isAfter(horizonEnd(LocalDate.now(kyivClock)))) {
+            throw new IllegalArgumentException("Period ends after the booking horizon");
+        }
+    }
+
+    private Duration effectiveDuration(BookableAssignmentDurationRow row) {
+        return effectiveDuration(
+                row.getDurationOverrideMinutes(), row.getBaseDurationMinutes(), row.getBufferMinutesAfter());
+    }
+
+    private LocalDate horizonEnd(LocalDate today) {
+        return today.plusDays(bookingProperties.getMaxDaysAhead());
+    }
+
+    /**
+     * The body the public overloads share — the pre-B523 {@code filterBookableAssignmentsBatch}
+     * verbatim, generic only over how a candidate yields its effective duration and the days walked.
      */
     private <T> Map<UUID, List<T>> filterBookableBatch(
-            Map<UUID, List<T>> candidatesByMaster, Function<T, Duration> durationOf) {
+            Map<UUID, List<T>> candidatesByMaster, Function<T, Duration> durationOf,
+            LocalDate from, LocalDate to) {
         List<UUID> loadedMasterIds = candidatesByMaster.entrySet().stream()
                 .filter(e -> !e.getValue().isEmpty())
                 .map(Map.Entry::getKey)
@@ -1066,15 +1108,13 @@ public class SlotCalculationService {
         if (loadedMasterIds.isEmpty()) {
             gated = Map.of();
         } else {
-            LocalDate from = LocalDate.now(kyivClock);
-            LocalDate to = from.plusDays(bookingProperties.getMaxDaysAhead());
             BatchOccupancy occupancy = new BatchOccupancy(loadedMasterIds, from, to);
             // The reducer runs INSIDE MasterScheduleService's transaction, once per loaded master,
             // against a day list that folds on access — so `days` costs only the prefix the gate
             // actually walks. Nothing about the gate's rule moved: the body below is the pre-existing
             // per-master loop verbatim, only relocated into the callback.
             gated = masterScheduleService.reduceEffectiveRangeBatch(loadedMasterIds, from, to,
-                    bookingProperties.getMaxDaysAhead(),
+                    ChronoUnit.DAYS.between(from, to),
                     (masterId, days) -> gateByDuration(
                             candidatesByMaster.get(masterId), durationOf, days,
                             occupancy.viewFor(masterId), cutoff));
@@ -1614,25 +1654,21 @@ public class SlotCalculationService {
     /**
      * Phase 315 (D1/D3.1) — the multi-master sibling of {@link #loadOccupiedByDay}: loads EVERY
      * requested master's CONFIRMED bookings across the SAME {@code [from, to]} window in ONE query
-     * (D4's {@link BookingMasterTimeRange} projection carries {@code masterId} so the single result
-     * set can be regrouped), then buckets each master's rows by Kyiv-civil date exactly as the
-     * single-master method does. Used ONLY by {@link #filterBookableAssignmentsBatch}.
+     * (one {@link BookingMasterTimeRanges} row per master, phase 766 D6), keeps them as one
+     * {@code long[]} per master and, only for the master whose view is being read, buckets them by
+     * Kyiv-civil date exactly as the single-master method does. Used ONLY by {@link #filterBookableAssignmentsBatch}.
      *
      * <p><b>D3.1 — the #1 bug this phase's fold identified.</b> A master with zero CONFIRMED bookings
-     * in the window is simply absent from the returned outer map — {@code Collectors.groupingBy}
-     * cannot invent an empty entry for a master it never saw a row for. That is the CORRECT shape:
-     * every caller must read via {@code occupiedByMaster.getOrDefault(masterId, Map.of())}
-     * ({@link #isDayBookable}'s existing {@code occupiedByDay.getOrDefault(day.date(), List.of())}
-     * inner lookup was already null-safe; only the outer lookup needed the same treatment). A bare
-     * {@code occupiedByMaster.get(masterId)} NPEs on the very first fully-free master in a batch —
-     * the mutation this method's design guards against.
+     * in the window has no row and no array. Every read of a per-master map therefore goes through
+     * {@code get}-and-null-check or {@code getOrDefault}; a fully free master in a batch must never
+     * NPE.
      */
     private final class BatchOccupancy {
         private final UUID[] ids;
         /** Fixed windows over {@code [from, to]}: {@link #FIRST_BOOKING_CHUNK_DAYS} days, doubling; each {@code {start, end}}. */
         private final List<LocalDate[]> windows = new ArrayList<>();
-        private final boolean[] loaded;
-        private final Map<UUID, Map<LocalDate, List<TimeRange>>> byMaster = new HashMap<>();
+        /** Per window, {@code null} until loaded. */
+        private final WindowOccupancy[] loaded;
 
         BatchOccupancy(Collection<UUID> masterIds, LocalDate from, LocalDate to) {
             this.ids = masterIds.stream().distinct().toArray(UUID[]::new);
@@ -1641,16 +1677,22 @@ public class SlotCalculationService {
                 LocalDate end = start.plusDays(chunkDays - 1);
                 windows.add(new LocalDate[] {start, end.isAfter(to) ? to : end});
             }
-            this.loaded = new boolean[windows.size()];
+            this.loaded = new WindowOccupancy[windows.size()];
             // First window is loaded eagerly (before the schedule reducer runs), as the one-shot load was.
             if (!windows.isEmpty()) {
                 load(0);
             }
         }
 
-        /** Day view for one master; reading a day in a not-yet-loaded window loads exactly that window. */
+        /**
+         * Day view for one master; reading a day in a not-yet-loaded window loads exactly that window.
+         * The day map belongs to the view and goes away with it, so only one master's is alive.
+         */
         Map<LocalDate, List<TimeRange>> viewFor(UUID masterId) {
             return new AbstractMap<>() {
+                private final Map<LocalDate, List<TimeRange>> byDay = new HashMap<>();
+                private final boolean[] bucketed = new boolean[windows.size()];
+
                 @Override
                 public List<TimeRange> get(Object key) {
                     return getOrDefault(key, null);
@@ -1658,8 +1700,12 @@ public class SlotCalculationService {
 
                 @Override
                 public List<TimeRange> getOrDefault(Object key, List<TimeRange> defaultValue) {
-                    ensureLoaded((LocalDate) key);
-                    return byMaster.getOrDefault(masterId, Map.of()).getOrDefault(key, defaultValue);
+                    int index = windowOf((LocalDate) key);
+                    if (index >= 0 && !bucketed[index]) {
+                        bucketed[index] = true;
+                        bucketInto(byDay, masterId, index);
+                    }
+                    return byDay.getOrDefault(key, defaultValue);
                 }
 
                 @Override
@@ -1669,16 +1715,45 @@ public class SlotCalculationService {
             };
         }
 
-        /** Loads only the window containing {@code day}; windows a walk jumps over are never read. */
-        private void ensureLoaded(LocalDate day) {
+        private int windowOf(LocalDate day) {
             for (int i = 0; i < windows.size(); i++) {
                 LocalDate[] w = windows.get(i);
                 if (!day.isBefore(w[0]) && !day.isAfter(w[1])) {
-                    if (!loaded[i]) {
-                        load(i);
-                    }
-                    return;
+                    return i;
                 }
+            }
+            return -1;
+        }
+
+        /** Loads only the asked window; windows a walk jumps over are never read. */
+        private void bucketInto(Map<LocalDate, List<TimeRange>> byDay, UUID masterId, int index) {
+            if (loaded[index] == null) {
+                load(index);
+            }
+            LocalDate chunkFrom = windows.get(index)[0];
+            LocalDate chunkTo = windows.get(index)[1];
+            long[] bookings = loaded[index].bookings().getOrDefault(masterId, NO_BOOKINGS);
+            for (int i = 0; i < bookings.length; i += 2) {
+                addBooking(byDay, new TimeRange(fromMicros(bookings[i]), fromMicros(bookings[i + 1])),
+                        chunkFrom, chunkTo);
+            }
+            for (TimeRange note : loaded[index].notes().getOrDefault(masterId, List.of())) {
+                addClippedBlock(byDay, note, chunkFrom, chunkTo);
+            }
+        }
+
+        private void addBooking(Map<LocalDate, List<TimeRange>> byDay, TimeRange range,
+                                LocalDate chunkFrom, LocalDate chunkTo) {
+            LocalDate firstDay = LocalDate.ofInstant(range.start(), TimeZones.KYIV);
+            LocalDate lastDay = LocalDate.ofInstant(range.end().minusNanos(1), TimeZones.KYIV);
+            if (firstDay.isBefore(chunkFrom)) {
+                firstDay = chunkFrom;
+            }
+            if (lastDay.isAfter(chunkTo)) {
+                lastDay = chunkTo;
+            }
+            for (LocalDate d = firstDay; !d.isAfter(lastDay); d = d.plusDays(1)) {
+                byDay.computeIfAbsent(d, k -> new ArrayList<>()).add(range);
             }
         }
 
@@ -1688,36 +1763,45 @@ public class SlotCalculationService {
          * day sees a duplicate and every day sees exactly what the whole-horizon load gave it.
          */
         private void load(int index) {
-            loaded[index] = true;
             LocalDate chunkFrom = windows.get(index)[0];
             LocalDate chunkTo = windows.get(index)[1];
             OffsetDateTime windowStart = chunkFrom.atStartOfDay(TimeZones.KYIV).toOffsetDateTime();
             OffsetDateTime windowEnd = chunkTo.plusDays(1).atStartOfDay(TimeZones.KYIV).toOffsetDateTime();
-            for (BookingMasterTimeRange b : bookingRepository
+            Map<UUID, long[]> bookings = new HashMap<>();
+            for (BookingMasterTimeRanges row : bookingRepository
                     .findActiveTimeRangesByMasterIdsInRange(ids, windowStart, windowEnd)) {
-                TimeRange range = new TimeRange(b.getStartsAt(), b.getEndsAt());
-                LocalDate firstDay = LocalDate.ofInstant(range.start(), TimeZones.KYIV);
-                LocalDate lastDay = LocalDate.ofInstant(range.end().minusNanos(1), TimeZones.KYIV);
-                if (firstDay.isBefore(chunkFrom)) {
-                    firstDay = chunkFrom;
-                }
-                if (lastDay.isAfter(chunkTo)) {
-                    lastDay = chunkTo;
-                }
-                Map<LocalDate, List<TimeRange>> byDay = byMaster.computeIfAbsent(b.getMasterId(), k -> new HashMap<>());
-                for (LocalDate d = firstDay; !d.isAfter(lastDay); d = d.plusDays(1)) {
-                    byDay.computeIfAbsent(d, k -> new ArrayList<>()).add(range);
-                }
+                bookings.put(row.getMasterId(), interleave(row.getStarts(), row.getEnds()));
             }
             // Phase 611 (SCH-70): calendar notes for the same masters and window, one statement, clipped per Kyiv day.
+            Map<UUID, List<TimeRange>> notes = new HashMap<>();
             if (ids.length > 0) {
                 for (TimeBlockMasterRange t : timeBlockRepository
                         .findRangesOverlappingForMasters(ids, windowStart.toInstant(), windowEnd.toInstant())) {
-                    addClippedBlock(byMaster.computeIfAbsent(t.getMasterId(), k -> new HashMap<>()),
-                            new TimeRange(t.getStartsAt(), t.getEndsAt()), chunkFrom, chunkTo);
+                    notes.computeIfAbsent(t.getMasterId(), k -> new ArrayList<>())
+                            .add(new TimeRange(t.getStartsAt(), t.getEndsAt()));
                 }
             }
+            loaded[index] = new WindowOccupancy(bookings, notes);
         }
+    }
+
+    /** One loaded window: each master's bookings as {@code start, end} microsecond pairs, and notes. */
+    private record WindowOccupancy(Map<UUID, long[]> bookings, Map<UUID, List<TimeRange>> notes) {
+    }
+
+    private static final long[] NO_BOOKINGS = new long[0];
+
+    private static long[] interleave(Long[] starts, Long[] ends) {
+        long[] pairs = new long[starts.length * 2];
+        for (int i = 0; i < starts.length; i++) {
+            pairs[2 * i] = starts[i];
+            pairs[2 * i + 1] = ends[i];
+        }
+        return pairs;
+    }
+
+    private static Instant fromMicros(long epochMicros) {
+        return Instant.EPOCH.plus(epochMicros, ChronoUnit.MICROS);
     }
 
     /**
@@ -1781,5 +1865,16 @@ public class SlotCalculationService {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void evictMasterAvailabilityCaches(UUID masterId) {
         cacheEvictor.evictByMasterPrefix(masterId, BOOKING_WRITE_CACHES);
+    }
+
+    /**
+     * Drops the period verdicts (phase 766) of several masters in one sweep, for a writer that evicts
+     * the single-key verdict itself on the request thread: the key scan goes to the
+     * {@code cacheEvictionExecutor}. Call after commit.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public void evictMasterPeriodVerdicts(Collection<UUID> masterIds) {
+        cacheEvictor.evictByMasterPrefixes(
+                Set.copyOf(masterIds), BookingMasterService.BOOKABLE_ASSIGNMENTS_WINDOW_CACHE);
     }
 }

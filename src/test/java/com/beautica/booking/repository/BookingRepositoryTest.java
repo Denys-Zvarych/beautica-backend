@@ -1351,6 +1351,81 @@ class BookingRepositoryTest extends AbstractDataJpaTest {
     }
 
 
+    // ── findActiveTimeRangesByMasterIdsInRange — one row per master (phase 766 D6) ─────────────
+
+    private static final long MICROS_PER_SECOND = 1_000_000L;
+
+    private static long micros(OffsetDateTime time) {
+        return time.toEpochSecond() * MICROS_PER_SECOND + time.getNano() / 1_000;
+    }
+
+    private List<BookingMasterTimeRanges> rangesOf(UUID... masterIds) {
+        return bookingRepository.findActiveTimeRangesByMasterIdsInRange(masterIds, WINDOW_START, WINDOW_END);
+    }
+
+    @Test
+    @DisplayName("should_returnOneRowPerMaster_when_severalBookings (ordered by start, microseconds kept)")
+    void should_returnOneRowPerMaster_when_severalBookings() {
+        OffsetDateTime earlyStart = OffsetDateTime.of(2026, 6, 1, 9, 0, 0, 123_456_000, ZoneOffset.UTC);
+        OffsetDateTime earlyEnd = OffsetDateTime.of(2026, 6, 1, 9, 59, 59, 999_999_000, ZoneOffset.UTC);
+        OffsetDateTime lateStart = OffsetDateTime.of(2026, 6, 1, 14, 0, 0, 0, ZoneOffset.UTC);
+        OffsetDateTime lateEnd = OffsetDateTime.of(2026, 6, 1, 15, 0, 0, 1_000, ZoneOffset.UTC);
+        em.persist(buildBooking(BookingStatus.CONFIRMED, lateStart, lateEnd));
+        em.persist(buildBooking(BookingStatus.CONFIRMED, earlyStart, earlyEnd));
+        em.flush();
+
+        List<BookingMasterTimeRanges> result = rangesOf(master.getId());
+
+        assertThat(result).hasSize(1);
+        assertThat(result.get(0).getMasterId()).isEqualTo(master.getId());
+        assertThat(result.get(0).getStarts()).containsExactly(micros(earlyStart), micros(lateStart));
+        assertThat(result.get(0).getEnds()).containsExactly(micros(earlyEnd), micros(lateEnd));
+    }
+
+    @Test
+    @DisplayName("should_omitMaster_when_noConfirmedBooking (also when only a cancelled one exists)")
+    void should_omitMaster_when_noConfirmedBooking() {
+        em.persist(buildBooking(BookingStatus.CANCELLED,
+                OffsetDateTime.of(2026, 6, 1, 9, 0, 0, 0, ZoneOffset.UTC),
+                OffsetDateTime.of(2026, 6, 1, 10, 0, 0, 0, ZoneOffset.UTC)));
+        em.flush();
+
+        assertThat(rangesOf(master.getId(), UUID.randomUUID())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("bookings across either edge are returned whole; abutting and terminal ones are left out")
+    void should_applyHalfOpenWindow_when_bookingsSitOnTheEdges() {
+        OffsetDateTime spillInStart = WINDOW_START.minusMinutes(30);
+        OffsetDateTime spillInEnd = WINDOW_START.plusMinutes(30);
+        OffsetDateTime spillOutStart = WINDOW_END.minusMinutes(30);
+        OffsetDateTime spillOutEnd = WINDOW_END.plusMinutes(30);
+        em.persist(buildBooking(BookingStatus.CONFIRMED, spillInStart, spillInEnd));
+        em.persist(buildBooking(BookingStatus.CONFIRMED, spillOutStart, spillOutEnd));
+        em.persist(buildBooking(BookingStatus.CONFIRMED, WINDOW_START.minusHours(3), WINDOW_START.minusHours(2)));
+        em.persist(buildBooking(BookingStatus.CONFIRMED, WINDOW_END.plusHours(2), WINDOW_END.plusHours(3)));
+        em.persist(buildBooking(BookingStatus.COMPLETED,
+                WINDOW_START.plusHours(10), WINDOW_START.plusHours(11)));
+        em.flush();
+
+        List<BookingMasterTimeRanges> result = rangesOf(master.getId());
+
+        assertThat(result).hasSize(1);
+        assertThat(result.get(0).getStarts()).containsExactly(micros(spillInStart), micros(spillOutStart));
+        assertThat(result.get(0).getEnds()).containsExactly(micros(spillInEnd), micros(spillOutEnd));
+    }
+
+    @Test
+    @DisplayName("a booking ending at windowStart or starting at windowEnd gives no row")
+    void should_omitMaster_when_bookingsOnlyAbutTheWindow() {
+        em.persist(buildBooking(BookingStatus.CONFIRMED, WINDOW_START.minusHours(1), WINDOW_START));
+        em.persist(buildBooking(BookingStatus.CONFIRMED, WINDOW_END, WINDOW_END.plusHours(1)));
+        em.flush();
+
+        assertThat(rangesOf(master.getId())).isEmpty();
+    }
+
+
     // ── findWithVisitForGuestDetails (Telegram booking details after linking) ──────
 
     private Booking walkIn(Appointment appointment, OffsetDateTime startsAt) {
