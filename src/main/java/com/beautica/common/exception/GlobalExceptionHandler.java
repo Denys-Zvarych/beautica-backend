@@ -10,6 +10,7 @@ import com.beautica.auth.social.SocialTokenRejections;
 import com.beautica.booking.dto.BookingElapsedResponse;
 import com.beautica.booking.dto.ClientBookingConflictResponse;
 import com.beautica.common.ApiResponse;
+import com.beautica.common.observability.ExternalCallFailure;
 import com.beautica.booking.dto.RescheduleLimitReachedResponse;
 import com.beautica.master.dto.ExtraModeMismatchResponse;
 import com.beautica.master.dto.ScheduleErrorResponse;
@@ -62,6 +63,7 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -115,6 +117,7 @@ import java.util.stream.Collectors;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    private static final String APPLICATION_PACKAGE = "com.beautica.";
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     private static final String MALFORMED_MULTIPART_CODE = "MALFORMED_MULTIPART";
@@ -1060,20 +1063,61 @@ public class GlobalExceptionHandler {
     }
 
     /**
-     * 503 for a statement the server cancelled at the pool's {@code statement_timeout} (SQLState {@code 57014},
-     * translated by Hibernate/Spring to {@link QueryTimeoutException}). The app pool deliberately sets no session
-     * {@code lock_timeout}, so a lock wait that does not bound itself (every lock query is meant to fuse the
-     * transaction-local {@code set_config('lock_timeout', '3s', true)}) and any runaway statement end here instead
-     * of in {@link #handleGeneric}'s 500. Transient and retryable, hence 503. Same body shape as every other 503:
-     * {@code success=false}, {@code data=null}, the fixed {@link ServiceUnavailableMessages#GENERIC} text. No SQL,
-     * SQLState or timeout value is echoed; only the class name is logged (§I/§N).
+     * 503 for a statement the server cancelled at the pool's {@code statement_timeout} (SQLState {@code 57014}).
+     * The type depends on where the query ran: Spring's {@link QueryTimeoutException} from repositories, commit and
+     * {@code JdbcTemplate}; {@code org.hibernate.QueryTimeoutException} from a lazy load outside a repository.
+     * Neither extends the other, so both are named (the wrapped form a Postgres cancel takes on a direct
+     * {@code EntityManager} query is {@link #handlePersistence}). The app pool deliberately sets no session {@code lock_timeout},
+     * so a lock wait that does not bound itself (every lock query is meant to fuse the transaction-local
+     * {@code set_config('lock_timeout', '3s', true)}) and any runaway statement end here instead of in
+     * {@link #handleGeneric}'s 500. Transient and retryable, hence 503 with the fixed
+     * {@link ServiceUnavailableMessages#GENERIC} text.
+     *
+     * <p>A lock query belongs in a repository: outside one, a lock timeout ({@code 55P03}) or deadlock
+     * ({@code 40P01}) is not translated and answers 500, not 409.
+     *
+     * <p>Each timeout is one ERROR line ({@code service=postgres}, {@code reason=statement_timeout}), so Sentry raises
+     * one issue and {@code ExternalCallSentryThrottle} caps its volume. The detail names the exception class and the
+     * line that ran the query. Never the exception, its message or the SQL (§I/§N).
      */
-    @ExceptionHandler(QueryTimeoutException.class)
-    public ResponseEntity<ApiResponse<Void>> handleQueryTimeout(QueryTimeoutException ex) {
-        log.warn("Statement cancelled by statement_timeout: {}", ex.getClass().getSimpleName());
+    @ExceptionHandler({
+            QueryTimeoutException.class,
+            org.hibernate.QueryTimeoutException.class})
+    public ResponseEntity<ApiResponse<Void>> handleQueryTimeout(RuntimeException ex) {
+        Throwable timeout = ex.getCause() instanceof org.hibernate.QueryTimeoutException cause ? cause : ex;
+        ExternalCallFailure.of("postgres", "query")
+                .reason("statement_timeout")
+                .detail(timeout.getClass().getSimpleName() + " at " + applicationLocation(ex))
+                .log(log);
         return ResponseEntity
                 .status(HttpStatus.SERVICE_UNAVAILABLE)
                 .body(ApiResponse.error(ServiceUnavailableMessages.GENERIC));
+    }
+
+    /**
+     * A direct {@code EntityManager} query cancelled by Postgres arrives as a bare {@code PersistenceException}
+     * (the transaction is marked for rollback) with Hibernate's {@code QueryTimeoutException} as its cause: the same
+     * 503. Every other persistence error keeps the 500 of {@link #handleGeneric}.
+     */
+    @ExceptionHandler(jakarta.persistence.PersistenceException.class)
+    public ResponseEntity<ApiResponse<Void>> handlePersistence(jakarta.persistence.PersistenceException ex) {
+        return ex.getCause() instanceof org.hibernate.QueryTimeoutException
+                ? handleQueryTimeout(ex)
+                : handleGeneric(ex);
+    }
+
+    /**
+     * {@code Class.method(line)} of the first application stack frame, or {@code "unknown"}. Frames without a line
+     * number are generated code (lazy-load and CGLIB proxies), not the place that ran the query. Brackets, not a
+     * colon: {@code PiiRedactor} hides an unbroken run of 32 or more letters, digits and colons.
+     */
+    private static String applicationLocation(Throwable ex) {
+        return Arrays.stream(ex.getStackTrace())
+                .filter(frame -> frame.getClassName().startsWith(APPLICATION_PACKAGE) && frame.getLineNumber() > 0)
+                .findFirst()
+                .map(frame -> frame.getClassName().substring(frame.getClassName().lastIndexOf('.') + 1)
+                        + "." + frame.getMethodName() + "(" + frame.getLineNumber() + ")")
+                .orElse("unknown");
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)
