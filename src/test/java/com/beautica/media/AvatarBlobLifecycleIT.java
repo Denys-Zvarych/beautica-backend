@@ -2,7 +2,7 @@ package com.beautica.media;
 
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.media.service.R2StorageService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;

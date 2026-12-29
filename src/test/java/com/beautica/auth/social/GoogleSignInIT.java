@@ -2,7 +2,7 @@ package com.beautica.auth.social;
 
 import com.beautica.auth.social.support.AbstractSocialAuthIT;
 import com.beautica.auth.social.support.OidcTokenFixture;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.ResponseEntity;

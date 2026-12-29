@@ -5,7 +5,7 @@ import com.beautica.booking.retention.GuestPiiAnonymisationService;
 import com.beautica.clientnote.repository.ClientNoteRepository;
 import com.beautica.media.ImageFixtures;
 import com.beautica.support.ScheduleTestFixtures.Actor;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;

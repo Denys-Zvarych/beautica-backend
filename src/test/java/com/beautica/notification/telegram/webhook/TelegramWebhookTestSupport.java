@@ -1,8 +1,8 @@
 package com.beautica.notification.telegram.webhook;
 
 import com.beautica.support.ClientIpHeaders;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -49,7 +49,7 @@ public final class TelegramWebhookTestSupport {
     }
 
     /** Built with Jackson, not string formatting, so any text or phone is escaped correctly (QA Q16). */
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build();
 
     public static String text(long chatId, String text) {
         return chatMessage(chatId, "private", chatId, text);

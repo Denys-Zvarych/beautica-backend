@@ -8,7 +8,7 @@ import com.beautica.support.ClientIpHeaders;
 import com.beautica.support.HibernateStatistics;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.stat.Statistics;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -63,8 +63,8 @@ class GuestReviewSubmitIT extends AbstractReviewInviteIT {
     private static final String BASE = "/api/v1/public/review-invites/";
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final AtomicInteger IP_SEQ = new AtomicInteger();
-    private static final com.fasterxml.jackson.databind.ObjectMapper ITEM_JSON =
-            new com.fasterxml.jackson.databind.ObjectMapper();
+    private static final tools.jackson.databind.ObjectMapper ITEM_JSON =
+            tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build();
 
     @Autowired
     private TestRestTemplate restTemplate;
@@ -113,7 +113,7 @@ class GuestReviewSubmitIT extends AbstractReviewInviteIT {
         }
         try {
             return ITEM_JSON.writeValueAsString(item);
-        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+        } catch (tools.jackson.core.JacksonException e) {
             throw new IllegalStateException(e);
         }
     }
@@ -160,8 +160,8 @@ class GuestReviewSubmitIT extends AbstractReviewInviteIT {
 
     /** The 404 body minus its per-request correlation id. */
     private JsonNode withoutRequestId(ResponseEntity<String> response) throws Exception {
-        com.fasterxml.jackson.databind.node.ObjectNode node =
-                (com.fasterxml.jackson.databind.node.ObjectNode) objectMapper.readTree(response.getBody());
+        tools.jackson.databind.node.ObjectNode node =
+                (tools.jackson.databind.node.ObjectNode) objectMapper.readTree(response.getBody());
         node.remove("requestId");
         return node;
     }

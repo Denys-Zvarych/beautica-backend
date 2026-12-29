@@ -19,7 +19,7 @@ import com.beautica.booking.job.BookingReminderJob;
 import com.beautica.booking.repository.BookingRepository;
 import com.beautica.notification.sms.SmsService;
 import com.beautica.support.ClientIpHeaders;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;

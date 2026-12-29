@@ -2,8 +2,8 @@ package com.beautica.auth.phoneotp;
 
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.support.SpringDocWarmup;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springdoc.webmvc.api.OpenApiWebMvcResource;
@@ -76,7 +76,7 @@ class PhoneOtpSendApiDocsContractIT extends AbstractIntegrationTest {
         assertThat(texts(schema.path("required"))).as("old website builds send no smsFormat")
                 .doesNotContain("smsFormat");
         List<String> fields = new ArrayList<>();
-        schema.path("properties").fieldNames().forEachRemaining(fields::add);
+        schema.path("properties").propertyNames().iterator().forEachRemaining(fields::add);
         assertThat(fields).as("additions only: the four pre-440 fields stay, smsFormat is the one new field")
                 .containsExactlyInAnyOrder("phone", "privacyAccepted", "privacyPolicyVersion", "turnstileToken",
                         "smsFormat");

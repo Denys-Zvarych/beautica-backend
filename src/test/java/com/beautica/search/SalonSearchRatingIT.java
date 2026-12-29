@@ -5,7 +5,7 @@ import com.beautica.common.security.ReviewAccountRegistry;
 import com.beautica.review.service.RatingRecalculationService;
 import com.beautica.support.ReviewAccountFixtures;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;

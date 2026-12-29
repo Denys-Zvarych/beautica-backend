@@ -6,7 +6,7 @@ import com.beautica.booking.retention.GuestPiiAnonymisationService;
 import com.beautica.client.service.ClientPhoneAttachService;
 import com.beautica.common.security.PhoneHasher;
 import com.beautica.support.ClientIpHeaders;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

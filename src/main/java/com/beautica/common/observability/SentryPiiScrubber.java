@@ -12,15 +12,18 @@ import io.sentry.protocol.Request;
 import io.sentry.protocol.SentryException;
 import io.sentry.protocol.SentrySpan;
 import io.sentry.protocol.SentryTransaction;
+import org.apache.catalina.connector.ClientAbortException;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -32,6 +35,7 @@ import java.util.Set;
  * starter as the {@code beforeSend}, {@code beforeSendTransaction} and {@code beforeBreadcrumb} callback.
  *
  * <ul>
+ *   <li>client disconnects, however deeply wrapped, are dropped</li>
  *   <li>request: method + URL path only, capability-token segments masked ({@link PiiRedactor#redactPath});
  *       headers reduced to {@link #ALLOWED_HEADERS}; no query string, cookies, body, env or other data</li>
  *   <li>event transaction name: {@link PiiRedactor#redactPath}. A transaction (trace) whose name would change
@@ -84,7 +88,7 @@ public class SentryPiiScrubber implements SentryOptions.BeforeSendCallback,
 
     @Override
     public SentryEvent execute(SentryEvent event, Hint hint) {
-        if (externalCallThrottle.apply(event) == null) {
+        if (isClientDisconnect(event.getThrowable()) || externalCallThrottle.apply(event) == null) {
             return null;
         }
         scrubBase(event);
@@ -101,6 +105,21 @@ public class SentryPiiScrubber implements SentryOptions.BeforeSendCallback,
         }
         scrubExceptions(event);
         return event;
+    }
+
+    /**
+     * A client that went away is not a server fault. {@link SentryOptionsConfig} ignores the two types by exact class
+     * only, and Jackson 3 and its Spring converter wrap them. Matched by type, not by message: a "broken pipe" from
+     * one of our own outgoing calls must still be reported.
+     */
+    private static boolean isClientDisconnect(Throwable failure) {
+        Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Throwable t = failure; t != null && seen.add(t); t = t.getCause()) {
+            if (t instanceof ClientAbortException || t instanceof AsyncRequestNotUsableException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override

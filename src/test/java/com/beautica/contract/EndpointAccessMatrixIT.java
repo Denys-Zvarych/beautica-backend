@@ -6,7 +6,7 @@ import com.beautica.auth.Role;
 import com.beautica.booking.BookingTestFixtures;
 import com.beautica.support.ClientIpHeaders;
 import com.beautica.support.NotATimedTest;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;

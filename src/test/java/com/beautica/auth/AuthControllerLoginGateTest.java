@@ -3,7 +3,7 @@ package com.beautica.auth;
 import com.beautica.auth.dto.LoginRequest;
 import com.beautica.common.exception.EmailNotVerifiedException;
 import com.beautica.config.WebMvcTestSupport;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

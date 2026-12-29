@@ -1,8 +1,8 @@
 package com.beautica.auth.registration;
 
 import com.beautica.support.ClientIpHeaders;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpEntity;
@@ -43,7 +43,7 @@ class PhoneOtpSendCapFromPropertiesIT extends AbstractPhoneIdentityIT {
         try {
             return restTemplate.postForEntity(SEND_URL,
                     new HttpEntity<>(objectMapper.writeValueAsString(Map.of("phone", phone)), headers), String.class);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException(e);
         }
     }

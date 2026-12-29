@@ -188,7 +188,7 @@ public abstract class AbstractAppleIT extends AbstractIdentityIT {
         try {
             return OidcTokenFixture.apple(clock.instant()).without("sub").without("email").without("email_verified")
                     .without("is_private_email").claim("events", objectMapper.writeValueAsString(events));
-        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+        } catch (tools.jackson.core.JacksonException e) {
             throw new IllegalStateException(e);
         }
     }

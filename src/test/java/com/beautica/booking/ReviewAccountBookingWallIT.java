@@ -2,9 +2,9 @@ package com.beautica.booking;
 
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.common.TimeZones;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -382,7 +382,7 @@ class ReviewAccountBookingWallIT extends AbstractIntegrationTest {
         if (node instanceof ObjectNode obj) {
             obj.remove("timestamp");
             obj.remove("requestId");
-            obj.elements().forEachRemaining(this::stripTimestamps);
+            obj.values().iterator().forEachRemaining(this::stripTimestamps);
         }
     }
 

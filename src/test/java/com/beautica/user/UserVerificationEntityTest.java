@@ -1,7 +1,7 @@
 package com.beautica.user;
 
 import com.beautica.auth.Role;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -39,7 +39,7 @@ class UserVerificationEntityTest {
         user.setVerificationCodeExpiresAt(Instant.now());
         user.setVerificationAttempts((short) 1);
 
-        var json = new ObjectMapper().writeValueAsString(user);
+        var json = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build().writeValueAsString(user);
 
         assertThat(json).doesNotContain("verificationCodeHash");
         assertThat(json).doesNotContain("verificationCodeExpiresAt");
@@ -68,7 +68,7 @@ class UserVerificationEntityTest {
         user.setVerificationCodeHash("a".repeat(64));
         user.setVerificationCodeExpiresAt(Instant.now());
 
-        var json = new ObjectMapper().writeValueAsString(UserProfileResponse.from(user, null, null, false, null, null));
+        var json = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build().writeValueAsString(UserProfileResponse.from(user, null, null, false, null, null));
 
         assertThat(json).doesNotContain("verificationCodeHash");
         assertThat(json).doesNotContain("verificationCodeExpiresAt");

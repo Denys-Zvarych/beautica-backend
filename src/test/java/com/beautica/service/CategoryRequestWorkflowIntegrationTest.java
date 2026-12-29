@@ -13,7 +13,7 @@ import com.beautica.service.repository.PlatformCategoryRepository;
 import com.beautica.service.service.CategoryRequestService;
 import com.beautica.service.service.CategoryRequestService.DecisionOutcome;
 import com.beautica.service.service.ServiceCatalogService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;

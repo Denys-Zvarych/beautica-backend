@@ -18,7 +18,7 @@ import com.beautica.salon.dto.SalonDeletionBlockedResponse;
 import com.beautica.service.dto.DuplicateServiceResponse;
 import com.beautica.service.dto.ServicePriceShapeMismatchResponse;
 import com.beautica.user.OwnerAccountDeletionBlockedResponse;
-import com.fasterxml.jackson.databind.exc.InvalidFormatException;
+import tools.jackson.databind.exc.InvalidFormatException;
 import io.jsonwebtoken.JwtException;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.servlet.http.HttpServletRequest;
@@ -1120,7 +1120,7 @@ public class GlobalExceptionHandler {
                 && ife.getTargetType() != null
                 && ife.getTargetType().isEnum()) {
             String rawName = ife.getPath().isEmpty() ? null
-                    : ife.getPath().get(ife.getPath().size() - 1).getFieldName();
+                    : ife.getPath().get(ife.getPath().size() - 1).getPropertyName();
             String fieldName = (rawName != null) ? rawName : "a field";
             safeMessage = "Invalid value for field '" + fieldName + "': not a recognised option";
         } else {

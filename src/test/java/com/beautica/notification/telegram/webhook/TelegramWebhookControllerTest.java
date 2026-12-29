@@ -5,7 +5,7 @@ import com.beautica.notification.telegram.link.ClaimResult;
 import com.beautica.notification.telegram.link.TelegramLinkService;
 import com.beautica.notification.telegram.webhook.TelegramBotReplies.Reply;
 import com.beautica.notification.telegram.webhook.TelegramWebhookSecretVerifier.Outcome;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.servlet.ServletInputStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -56,7 +56,7 @@ class TelegramWebhookControllerTest {
     @Mock private TelegramChatAllowList allowList;
     @Mock private LinkedBookingDetailsSender bookingDetailsSender;
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build();
     private TelegramUpdateHandler handler;
 
     @BeforeEach
@@ -298,5 +298,27 @@ class TelegramWebhookControllerTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).isNull();
         assertThat(slots.availablePermits()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("phase 710: a body in a broken encoding is logged as unreadable and answered 200")
+    void should_return200_when_bodyEncodingIsBroken() throws Exception {
+        MockHttpServletRequest broken = new MockHttpServletRequest("POST", "/api/v1/telegram/webhook");
+        broken.setContent(new byte[] {0, 0, (byte) 0xFE, (byte) 0xFF, 0x7F, 0x7F, 0x7F, 0x7F});
+        var logger = (ch.qos.logback.classic.Logger)
+                org.slf4j.LoggerFactory.getLogger(TelegramWebhookController.class);
+        var appender = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            ResponseEntity<Reply> response =
+                    new TelegramWebhookController(verifier, handler, objectMapper, new Semaphore(1)).receive(broken);
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(appender.list).extracting(e -> e.getFormattedMessage())
+                    .contains("event=telegram_update type=ignored result=unreadable");
+        } finally {
+            logger.detachAppender(appender);
+        }
     }
 }

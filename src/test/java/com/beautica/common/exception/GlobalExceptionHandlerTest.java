@@ -19,7 +19,7 @@ import com.beautica.service.entity.MasterServiceAssignment;
 import com.beautica.service.entity.PriceType;
 import com.beautica.service.entity.ServiceDefinition;
 import com.beautica.user.User;
-import com.fasterxml.jackson.databind.exc.InvalidFormatException;
+import tools.jackson.databind.exc.InvalidFormatException;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Path;
@@ -112,6 +112,7 @@ class GlobalExceptionHandlerTest {
         // Arrange — build an InvalidFormatException whose path contains an index-based
         // Reference (getFieldName() == null), simulating an error at e.g. roles[0].
         InvalidFormatException ife = new InvalidFormatException(
+                (tools.jackson.core.JsonParser) null,
                 "Cannot deserialise value",
                 "INVALID_ENUM_VALUE",
                 SelfRegistrationRoleStub.class
@@ -1367,7 +1368,7 @@ class GlobalExceptionHandlerTest {
                 handler.handleRescheduleLimitReached(ex);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(response.getBody()))
+        assertThat(tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build().writeValueAsString(response.getBody()))
                 .as("wire body; data.code is the mobile contract, message is the cap's own copy")
                 .isEqualTo("{\"success\":false,\"data\":{\"code\":\"RESCHEDULE_LIMIT_REACHED\"},"
                         + "\"message\":\"Reschedule limit reached for this booking\"}");
@@ -1384,7 +1385,7 @@ class GlobalExceptionHandlerTest {
                 handler.handleExtraModeMismatch(ex);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-        assertThat(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(response.getBody()))
+        assertThat(tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build().writeValueAsString(response.getBody()))
                 .as("wire body; data.code is the mobile contract, the message is the generic 400 copy")
                 .isEqualTo("{\"success\":false,\"data\":{\"code\":\"EXTRA_MODE_MISMATCH\"},"
                         + "\"message\":\"Invalid request\"}");
@@ -1411,7 +1412,7 @@ class GlobalExceptionHandlerTest {
                 handler.handleScheduleValidation(ex);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-        assertThat(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(response.getBody()))
+        assertThat(tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build().writeValueAsString(response.getBody()))
                 .isEqualTo("{\"success\":false,\"data\":{\"code\":\"" + code.name() + "\"},"
                         + "\"message\":\"Invalid request\"}");
     }
@@ -1503,7 +1504,7 @@ class GlobalExceptionHandlerTest {
         ResponseEntity<ApiResponse<Void>> response = handler.handleQueryTimeout(ex);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-        assertThat(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(response.getBody()))
+        assertThat(tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build().writeValueAsString(response.getBody()))
                 .as("same wire shape as every other 503 (ApiResponse.error), generic text, nothing from the cause")
                 .isEqualTo("{\"success\":false,\"data\":null,\"message\":\"Service temporarily unavailable\"}");
         assertThat(listAppender.list)
@@ -2033,8 +2034,7 @@ class GlobalExceptionHandlerTest {
     @Test
     @DisplayName("B682: rejections for different reasons give byte-identical bodies")
     void should_returnIdenticalBody_when_reasonsDiffer() throws Exception {
-        var mapper = new com.fasterxml.jackson.databind.ObjectMapper()
-                .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule());
+        var mapper = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build();
         var bodies = java.util.stream.Stream.of(
                         com.beautica.auth.social.SocialTokenInvalidException.Reason.EXPIRED,
                         com.beautica.auth.social.SocialTokenInvalidException.Reason.SIGNATURE,
@@ -2044,7 +2044,7 @@ class GlobalExceptionHandlerTest {
                 .map(r -> {
                     try {
                         return r.getStatusCode().value() + mapper.writeValueAsString(r.getBody());
-                    } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+                    } catch (tools.jackson.core.JacksonException e) {
                         throw new IllegalStateException(e);
                     }
                 })

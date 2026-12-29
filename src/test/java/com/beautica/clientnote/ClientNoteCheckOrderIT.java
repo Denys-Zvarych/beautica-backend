@@ -53,7 +53,7 @@ class ClientNoteCheckOrderIT extends AbstractClientNoteIT {
         return booking(master, fixtures.seedUser(Role.CLIENT).userId(), "CONFIRMED", OffsetDateTime.now().plusHours(3));
     }
 
-    private static String code(ResponseEntity<String> response, com.fasterxml.jackson.databind.ObjectMapper mapper) {
+    private static String code(ResponseEntity<String> response, tools.jackson.databind.ObjectMapper mapper) {
         try {
             return mapper.readTree(response.getBody()).path("data").path("code").asText();
         } catch (Exception e) {
@@ -287,7 +287,7 @@ class ClientNoteCheckOrderIT extends AbstractClientNoteIT {
 
     /** Version and the first photo id of a note response. */
     private final class JsonNodeHolder {
-        private final com.fasterxml.jackson.databind.JsonNode note;
+        private final tools.jackson.databind.JsonNode note;
 
         JsonNodeHolder(ResponseEntity<String> response) {
             this.note = data(response);

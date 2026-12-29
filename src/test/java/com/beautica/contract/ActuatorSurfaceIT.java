@@ -3,7 +3,7 @@ package com.beautica.contract;
 import com.beautica.auth.JwtTokenProvider;
 import com.beautica.auth.Role;
 import com.beautica.booking.BookingTestFixtures;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,7 +18,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -97,12 +96,8 @@ class ActuatorSurfaceIT extends AbstractBaselineSurfaceIT {
     }
 
     private List<String> linkNames(String body) {
-        try {
-            List<String> names = new ArrayList<>();
-            objectMapper.readTree(body).path("_links").fieldNames().forEachRemaining(names::add);
-            return names.stream().sorted().toList();
-        } catch (IOException unreadable) {
-            throw new UncheckedIOException(unreadable);
-        }
+        List<String> names = new ArrayList<>();
+        objectMapper.readTree(body).path("_links").propertyNames().iterator().forEachRemaining(names::add);
+        return names.stream().sorted().toList();
     }
 }

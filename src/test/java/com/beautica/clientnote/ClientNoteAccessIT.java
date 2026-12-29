@@ -2,7 +2,7 @@ package com.beautica.clientnote;
 
 import com.beautica.auth.Role;
 import com.beautica.support.ScheduleTestFixtures.Actor;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -321,7 +321,7 @@ class ClientNoteAccessIT extends AbstractClientNoteIT {
 
     private static void collectFieldNames(JsonNode node, List<String> out) {
         if (node.isObject()) {
-            node.fields().forEachRemaining(e -> {
+            node.properties().iterator().forEachRemaining(e -> {
                 out.add(e.getKey());
                 collectFieldNames(e.getValue(), out);
             });

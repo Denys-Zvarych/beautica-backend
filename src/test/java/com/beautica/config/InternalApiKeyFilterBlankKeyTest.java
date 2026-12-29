@@ -1,6 +1,6 @@
 package com.beautica.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockFilterChain;
@@ -24,7 +24,7 @@ class InternalApiKeyFilterBlankKeyTest {
     private static InternalApiKeyFilter filterWithKey(String configured) {
         var props = new InternalApiKeyProperties();
         props.setInternalApiKey(configured);
-        return new InternalApiKeyFilter(props, new ObjectMapper());
+        return new InternalApiKeyFilter(props, tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build());
     }
 
     @Test
@@ -78,7 +78,7 @@ class InternalApiKeyFilterBlankKeyTest {
         var props = new InternalApiKeyProperties();
         props.setInternalApiKey(MASTER_KEY);
         props.setInternalCatalogKey(catalogKey);
-        return new InternalApiKeyFilter(props, new ObjectMapper());
+        return new InternalApiKeyFilter(props, tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build());
     }
 
     @org.junit.jupiter.params.ParameterizedTest

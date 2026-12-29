@@ -7,7 +7,7 @@ import com.beautica.media.repository.MediaRepository;
 import com.beautica.media.service.MediaService;
 import com.beautica.media.service.R2StorageService;
 import com.beautica.support.HibernateStatistics;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;

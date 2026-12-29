@@ -2,7 +2,7 @@ package com.beautica.auth.social;
 
 import com.beautica.notification.inapp.push.PushTestSupport;
 import com.beautica.notification.service.ContactChangeKind;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -49,7 +49,7 @@ class SettingsLinkEmailAdoptionIT extends AbstractAppleIT implements PushTestSup
 
     private static List<String> keys(JsonNode node) {
         List<String> keys = new ArrayList<>();
-        node.fieldNames().forEachRemaining(keys::add);
+        node.propertyNames().iterator().forEachRemaining(keys::add);
         return keys;
     }
 

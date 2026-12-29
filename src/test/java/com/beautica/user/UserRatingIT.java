@@ -5,9 +5,9 @@ import com.beautica.auth.dto.AuthResponse;
 import com.beautica.auth.dto.LoginRequest;
 import com.beautica.common.ApiResponse;
 import com.beautica.config.TestSecurityConfig;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -152,7 +152,7 @@ class UserRatingIT extends AbstractIntegrationTest {
         // a test that only deserializes into UserRatingResponse would silently ignore an
         // accidentally-added extra JSON field (e.g. a leaked "comment").
         Set<String> keys = new java.util.TreeSet<>();
-        Iterator<String> fieldNames = data.fieldNames();
+        Iterator<String> fieldNames = data.propertyNames().iterator();
         fieldNames.forEachRemaining(keys::add);
         assertThat(keys)
                 .as("the response body must expose ONLY avgRating, reviewCount, and ratingDistribution — "

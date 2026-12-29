@@ -3,8 +3,8 @@ package com.beautica.common.logging;
 import ch.qos.logback.classic.LoggerContext;
 import ch.qos.logback.classic.util.ContextInitializer;
 import ch.qos.logback.core.status.Status;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -57,7 +57,7 @@ class ProdLogbackSpringConfigTest {
     private static JsonNode lineContaining(CapturedOutput output, String marker) throws Exception {
         List<String> lines = output.getOut().lines().filter(l -> l.contains(marker)).toList();
         assertThat(lines).as("exactly one output line carries " + marker).hasSize(1);
-        return new ObjectMapper().readTree(lines.get(0));
+        return tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build().readTree(lines.get(0));
     }
 
     @Test

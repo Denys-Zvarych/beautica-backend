@@ -15,10 +15,8 @@ import com.beautica.master.dto.WorkingHoursResponse;
 import com.beautica.master.service.MasterService;
 import com.beautica.user.InviteToken;
 import com.beautica.user.InviteTokenRepository;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -252,8 +250,6 @@ class SalonMasterIntegrationTest extends AbstractIntegrationTest {
     @DisplayName("GET /api/v1/masters/{id} returns workingHours array after PATCH")
     void should_returnMasterDetail_when_workingHoursSet() throws Exception {
         // Arrange: configure PATCH-capable HTTP client (Apache HC supports PATCH)
-        objectMapper.registerModule(new JavaTimeModule());
-        objectMapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
 
         String ownerEmail = uniqueEmail("owner-wh");
         createdEmails.add(ownerEmail);
@@ -359,8 +355,6 @@ class SalonMasterIntegrationTest extends AbstractIntegrationTest {
     @DisplayName("PATCH /api/v1/masters/{id}/working-hours returns 403 when caller owns a different salon")
     void should_return403_when_differentSalonOwnerPatchesWorkingHours() throws Exception {
         // Arrange: configure PATCH-capable client
-        objectMapper.registerModule(new JavaTimeModule());
-        objectMapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
 
         // Owner A with salonA and a master linked to salonA
         String ownerAEmail = uniqueEmail("owner-a-wh");
@@ -413,8 +407,6 @@ class SalonMasterIntegrationTest extends AbstractIntegrationTest {
     @DisplayName("PATCH /api/v1/masters/{id}/working-hours returns 403 when called by a SALON_MASTER")
     void should_return403_when_salonMasterPatchesOwnWorkingHours() throws Exception {
         // Arrange: configure PATCH-capable client
-        objectMapper.registerModule(new JavaTimeModule());
-        objectMapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
 
         // Create a salon so FK constraints are satisfied
         String ownerEmail = uniqueEmail("owner-sm");

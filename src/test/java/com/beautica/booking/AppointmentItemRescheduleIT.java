@@ -4,8 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.config.TestSecurityConfig;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -504,7 +504,7 @@ class AppointmentItemRescheduleIT extends AbstractIntegrationTest {
                 "SELECT payload FROM notification_outbox WHERE aggregate_id = ? AND event_type = 'BOOKING_RESCHEDULED'",
                 String.class, movedLegId);
         JsonNode payloadNode = objectMapper.readTree(payload);
-        assertThat(payloadNode.fieldNames())
+        assertThat(payloadNode.propertyNames().iterator())
                 .as("the payload must carry ONLY initiatedBy — no note/comment/PII ever enters it")
                 .toIterable().containsExactly("initiatedBy");
         assertThat(payloadNode.path("initiatedBy").asText()).isEqualTo("CLIENT");

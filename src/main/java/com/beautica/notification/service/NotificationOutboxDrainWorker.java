@@ -12,9 +12,9 @@ import com.beautica.notification.repository.NotificationOutboxRepository;
 import com.beautica.notification.sms.SmsBackpressureException;
 import com.beautica.notification.sms.SmsDeliveryAmbiguousException;
 import com.beautica.notification.sms.SmsDeliveryException;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -892,7 +892,7 @@ public class NotificationOutboxDrainWorker {
             // includes the full nested representation (Security MEDIUM).
             return objectMapper.readValue(payload,
                     new TypeReference<Map<String, String>>() {});
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Cannot deserialize outbox payload", e);
         }
     }

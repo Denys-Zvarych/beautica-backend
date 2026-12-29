@@ -3,8 +3,8 @@ package com.beautica.search;
 import com.beautica.support.BookableMasterSeeder;
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.search.repository.SearchSuggestionAvailabilityRepository;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -210,7 +210,7 @@ class SearchSuggestionIT extends AbstractIntegrationTest {
 
         JsonNode result = data(get("?q=" + type.slug().substring(0, 3) + "&location.cityId=" + cityId));
 
-        assertThat(result.findValuesAsText("serviceTypeSlug")).doesNotContain(type.slug());
+        assertThat(result.findValuesAsString("serviceTypeSlug")).doesNotContain(type.slug());
     }
 
     @Test
@@ -224,7 +224,7 @@ class SearchSuggestionIT extends AbstractIntegrationTest {
 
         JsonNode result = data(get("?q=" + type.slug().substring(0, 3) + "&location.cityId=" + cityId));
 
-        assertThat(result.findValuesAsText("serviceTypeSlug")).doesNotContain(type.slug());
+        assertThat(result.findValuesAsString("serviceTypeSlug")).doesNotContain(type.slug());
     }
 
     @Test
@@ -238,7 +238,7 @@ class SearchSuggestionIT extends AbstractIntegrationTest {
 
         JsonNode result = data(get("?q=" + queryPrefix(type.nameUk()) + "&location.cityId=" + cityId));
 
-        assertThat(result.findValuesAsText("serviceTypeSlug")).doesNotContain(type.slug());
+        assertThat(result.findValuesAsString("serviceTypeSlug")).doesNotContain(type.slug());
     }
 
     @Test
@@ -269,7 +269,7 @@ class SearchSuggestionIT extends AbstractIntegrationTest {
 
         JsonNode result = data(get("?q=" + queryPrefix(type.nameUk()) + "&location.cityId=" + cityId));
 
-        assertThat(result.findValuesAsText("serviceTypeSlug"))
+        assertThat(result.findValuesAsString("serviceTypeSlug"))
                 .as("an inactive salon must hide every offering it owns, even with an active master "
                         + "actively performing it")
                 .doesNotContain(type.slug());
@@ -287,7 +287,7 @@ class SearchSuggestionIT extends AbstractIntegrationTest {
 
         JsonNode result = data(get("?q=" + queryPrefix(type.nameUk()) + "&location.cityId=" + cityId));
 
-        assertThat(result.findValuesAsText("serviceTypeSlug"))
+        assertThat(result.findValuesAsString("serviceTypeSlug"))
                 .as("sd.is_active = false on the service_definitions row itself must gate the "
                         + "master branch even though the master AND the assignment are both active")
                 .doesNotContain(type.slug());

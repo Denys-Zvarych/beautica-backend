@@ -3,7 +3,7 @@ package com.beautica.booking;
 import com.beautica.common.TimeZones;
 import com.beautica.notification.service.NotificationOutboxDrainWorker;
 import com.beautica.support.ClientIpHeaders;
-import com.fasterxml.jackson.core.JsonProcessingException;
+import tools.jackson.core.JacksonException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -207,7 +207,7 @@ class GuestBookingPageSmsIT extends AbstractWalkInBookingSmsIT {
     }
 
     private ResponseEntity<String> createGuestVisit(OffsetDateTime startsAt, List<UUID> masterServiceIds)
-            throws JsonProcessingException {
+            throws JacksonException {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("masterServiceIds", masterServiceIds);
         body.put("startsAt", startsAt.toString());
@@ -219,7 +219,7 @@ class GuestBookingPageSmsIT extends AbstractWalkInBookingSmsIT {
                 new HttpEntity<>(objectMapper.writeValueAsString(body), guestBookingHeaders()), String.class);
     }
 
-    private ResponseEntity<Void> declineBooking(UUID bookingId) throws JsonProcessingException {
+    private ResponseEntity<Void> declineBooking(UUID bookingId) throws JacksonException {
         String body = objectMapper.writeValueAsString(Map.of("cancellationReason", "PROVIDER_UNAVAILABLE"));
         return restTemplate.exchange("/api/v1/bookings/" + bookingId + "/decline", HttpMethod.PATCH,
                 new HttpEntity<>(body, bearerHeaders(tokenFor(salon.ownerEmail()))), Void.class);

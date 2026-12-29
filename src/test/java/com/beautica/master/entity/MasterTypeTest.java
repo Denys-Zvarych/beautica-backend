@@ -1,6 +1,6 @@
 package com.beautica.master.entity;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -20,7 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("MasterType — enum constants + JSON serialization contract")
 class MasterTypeTest {
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build();
 
     @Test
     @DisplayName("declares exactly SALON_MASTER, INDEPENDENT_MASTER, SALON_OWNER in that order")

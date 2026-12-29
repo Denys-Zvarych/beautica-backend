@@ -12,7 +12,7 @@ import com.beautica.media.service.MediaService;
 import com.beautica.media.service.R2StorageService;
 import com.beautica.salon.service.SalonService;
 import com.beautica.salon.entity.Salon;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManager;
 import org.hibernate.Session;
 import org.junit.jupiter.api.AfterEach;

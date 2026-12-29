@@ -2,7 +2,7 @@ package com.beautica.ops;
 
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.booking.BookingTestFixtures;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;

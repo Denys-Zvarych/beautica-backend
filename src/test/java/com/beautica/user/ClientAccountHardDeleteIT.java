@@ -5,7 +5,7 @@ import com.beautica.booking.BookingTestFixtures;
 import com.beautica.booking.dto.CancelBookingRequest;
 import com.beautica.booking.enums.CancellationReason;
 import com.beautica.booking.service.BookingService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

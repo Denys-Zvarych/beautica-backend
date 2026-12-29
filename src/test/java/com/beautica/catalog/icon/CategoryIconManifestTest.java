@@ -1,7 +1,7 @@
 package com.beautica.catalog.icon;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -42,7 +42,7 @@ class CategoryIconManifestTest {
             "category_body_massage.svg", "7a222e0baa1c38d7d0833a5ed9ab50a932d501caf4c6665885ebcb498c371b18");
 
     private static Map<String, String> manifest() throws IOException {
-        return new ObjectMapper().readValue(FOLDER.resolve("manifest.json").toFile(),
+        return tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build().readValue(FOLDER.resolve("manifest.json").toFile(),
                 new TypeReference<Map<String, String>>() { });
     }
 

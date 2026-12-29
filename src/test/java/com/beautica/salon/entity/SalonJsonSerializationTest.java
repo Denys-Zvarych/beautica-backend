@@ -1,8 +1,8 @@
 package com.beautica.salon.entity;
 
 import com.beautica.config.JsonConfig;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,7 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Phase 343 audit (SEC LOW) — the {@code Salon} entity's R2 object keys are internal storage handles and must
  * never reach a JSON body, even if future code accidentally serialises the entity. Mirrors the
  * {@code @JsonIgnore} on {@code User.avatarR2Key} / {@code MediaFile.r2Key}. Uses the app's Jackson
- * configuration ({@link JsonTest} slice + {@link JsonConfig}), not a hand-built {@code new ObjectMapper()}.
+ * configuration ({@link JsonTest} slice + {@link JsonConfig}), not a hand-built {@code tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build()}.
  */
 @JsonTest
 @Import(JsonConfig.class)

@@ -8,7 +8,7 @@ import com.beautica.salon.service.SalonService;
 import com.beautica.support.HeldDbLock;
 import com.beautica.support.LockWaiters;
 import com.beautica.support.RepositorySpies;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

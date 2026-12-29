@@ -1,7 +1,7 @@
 package com.beautica.client.provider;
 
 import com.beautica.client.provider.ProviderClientFixtures.Independent;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;

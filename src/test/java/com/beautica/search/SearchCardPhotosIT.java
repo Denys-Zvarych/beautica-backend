@@ -9,7 +9,7 @@ import com.beautica.support.BookableMasterSeeder;
 import com.beautica.support.HibernateStatistics;
 import com.beautica.support.LocalityTestLookup;
 import com.beautica.support.ReviewAccountFixtures;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.AfterEach;

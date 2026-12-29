@@ -232,4 +232,21 @@ class SmsClubBalanceClientTest {
                 .withHeader("Authorization", equalTo("Bearer " + TOKEN))
                 .withRequestBody(equalTo("[]")));
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @ValueSource(strings = {"{\"success_request\":{\"info\":{\"money\":1e400}}}", "{\"success_request\":"})
+    @DisplayName("phase 710: a number too large for a double, and broken JSON, are unparseable")
+    void should_returnUnparseable_when_numberOverflowsOrJsonIsBroken(String body) {
+        stub(200, body);
+
+        assertThat(client.fetch()).isEqualTo(new Failed("unparseable", null));
+    }
+
+    @Test
+    @DisplayName("phase 710: a currency that is an object is unexpected_currency, unknown fields ignored")
+    void should_returnUnexpectedCurrency_when_currencyIsObject() {
+        stub(200, "{\"success_request\":{\"info\":{\"money\":\"1\",\"currency\":{}}},\"new\":1}");
+
+        assertThat(client.fetch()).isEqualTo(new Failed("unexpected_currency", null));
+    }
 }

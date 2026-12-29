@@ -2,8 +2,8 @@ package com.beautica.service.contract;
 
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.support.SpringDocWarmup;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -60,7 +60,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ServiceTypeOpenApiContractTest extends AbstractIntegrationTest {
 
     private static final String API_DOCS_PATH = "/api-docs";
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final ObjectMapper MAPPER = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build();
 
     @Autowired
     private TestRestTemplate restTemplate;
@@ -133,8 +133,8 @@ class ServiceTypeOpenApiContractTest extends AbstractIntegrationTest {
                 .path("content");
 
         // Content media type key varies ("*/*" for ApiResponse) — take the first entry.
-        JsonNode responseSchema = schema.elements().hasNext()
-                ? schema.elements().next().path("schema")
+        JsonNode responseSchema = schema.values().iterator().hasNext()
+                ? schema.values().iterator().next().path("schema")
                 : MAPPER.missingNode();
 
         assertThat(responseSchema.has("oneOf"))

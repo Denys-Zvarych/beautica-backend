@@ -8,7 +8,7 @@ import com.beautica.common.security.ReviewAccountRegistry;
 import com.beautica.media.repository.MediaRepository;
 import com.beautica.media.service.ProviderPhotoDecorator;
 import com.beautica.support.ReviewAccountFixtures;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.zaxxer.hikari.HikariDataSource;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.BeforeEach;

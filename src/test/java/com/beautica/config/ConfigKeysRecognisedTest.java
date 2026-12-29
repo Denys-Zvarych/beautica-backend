@@ -1,7 +1,7 @@
 package com.beautica.config;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.env.YamlPropertySourceLoader;
@@ -42,7 +42,7 @@ class ConfigKeysRecognisedTest {
         readMetadata();
         assertThat(known).as("control: metadata was read, a removed key is not counted as known")
                 .contains(canonical("spring.web.error.include-message"),
-                        canonical("spring.http.converters.preferred-json-mapper"))
+                        canonical("spring.jackson.use-jackson2-defaults"))
                 .doesNotContain(canonical("server.error.include-message"));
 
         List<String> ignored = new ArrayList<>();
@@ -66,7 +66,7 @@ class ConfigKeysRecognisedTest {
     }
 
     private void readMetadata() throws IOException {
-        ObjectMapper mapper = new ObjectMapper();
+        ObjectMapper mapper = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build();
         for (URL url : Collections.list(getClass().getClassLoader()
                 .getResources("META-INF/spring-configuration-metadata.json"))) {
             try (InputStream in = url.openStream()) {

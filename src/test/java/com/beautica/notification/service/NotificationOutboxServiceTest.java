@@ -5,9 +5,9 @@ import com.beautica.notification.entity.NotificationOutboxEntry;
 import com.beautica.notification.entity.OutboxEventType;
 import com.beautica.notification.entity.OutboxStatus;
 import com.beautica.notification.repository.NotificationOutboxRepository;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -52,7 +52,7 @@ class NotificationOutboxServiceTest {
     // Real ObjectMapper used by default so JSON serialisation is exercised in the
     // happy-path invite test. Test 5 swaps it for a mock via manual service construction.
     // Static constant avoids 5x ObjectMapper construction overhead per test run (Perf INFO).
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final ObjectMapper MAPPER = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build();
 
     private NotificationOutboxService service;
 
@@ -281,13 +281,13 @@ class NotificationOutboxServiceTest {
 
         // JsonProcessingException has a protected constructor; use an anonymous subclass.
         when(failingMapper.writeValueAsString(any()))
-                .thenThrow(new JsonProcessingException("forced serialisation failure") {});
+                .thenThrow(new JacksonException("forced serialisation failure") {});
 
         assertThatThrownBy(() -> failingService.enqueueStaffInviteSms(
                 UUID.randomUUID(), "+380501234567", VALID_INVITE_URL, "Test Salon"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("Cannot serialize outbox payload")
-                .hasCauseInstanceOf(JsonProcessingException.class);
+                .hasCauseInstanceOf(JacksonException.class);
     }
 
     // -------------------------------------------------------------------------

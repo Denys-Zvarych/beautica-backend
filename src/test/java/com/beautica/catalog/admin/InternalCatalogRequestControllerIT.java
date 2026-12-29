@@ -7,8 +7,8 @@ import com.beautica.common.exception.CatalogRequestConflictException;
 import com.beautica.service.service.CategoryRequestService;
 import com.beautica.service.service.ServiceTypeSuggestionService;
 import com.beautica.service.ServiceTestFixtures;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -150,7 +150,7 @@ class InternalCatalogRequestControllerIT extends AbstractIntegrationTest {
 
     private static List<String> keys(JsonNode node) {
         List<String> names = new ArrayList<>();
-        node.fieldNames().forEachRemaining(names::add);
+        node.propertyNames().iterator().forEachRemaining(names::add);
         return names;
     }
 

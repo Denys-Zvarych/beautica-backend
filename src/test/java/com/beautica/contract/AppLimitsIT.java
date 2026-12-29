@@ -2,7 +2,7 @@ package com.beautica.contract;
 
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.booking.BookingTestFixtures;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -45,14 +45,14 @@ class AppLimitsIT extends AbstractIntegrationTest {
     @Autowired
     private RequestMappingHandlerAdapter requestMappingHandlerAdapter;
 
-    /** The reader limits below sit on the Jackson 2 mapper only; Boot 4 picks Jackson 3 unless it is told not to. */
+    /** The reader limits below sit on the Jackson 3 factory only; a Jackson 2 converter would not have them. */
     @Test
-    @DisplayName("should read and write the API JSON with Jackson 2")
-    void should_useJackson2Converter_when_apiHandlesJson() {
+    @DisplayName("should read and write the API JSON with Jackson 3")
+    void should_useJackson3Converter_when_apiHandlesJson() {
         assertThat(requestMappingHandlerAdapter.getMessageConverters())
-                .hasAtLeastOneElementOfType(MappingJackson2HttpMessageConverter.class)
                 // By exact class: Spring Data's projection converter extends it and reads @ProjectedPayload only.
-                .noneMatch(converter -> converter.getClass() == JacksonJsonHttpMessageConverter.class);
+                .anyMatch(converter -> converter.getClass() == JacksonJsonHttpMessageConverter.class)
+                .noneMatch(MappingJackson2HttpMessageConverter.class::isInstance);
     }
 
     @Test

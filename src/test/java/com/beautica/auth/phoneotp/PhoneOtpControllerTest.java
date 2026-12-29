@@ -168,7 +168,7 @@ class PhoneOtpControllerTest {
     }
 
     @Autowired
-    private com.fasterxml.jackson.databind.ObjectMapper objectMapper;
+    private tools.jackson.databind.ObjectMapper objectMapper;
 
     /** Phase 440 — the send body via Jackson (Q16); {@code smsFormat == null} leaves the key out entirely. */
     private String sendBody(String smsFormat) throws Exception {

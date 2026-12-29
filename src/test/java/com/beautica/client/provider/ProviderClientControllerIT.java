@@ -4,8 +4,8 @@ import com.beautica.AbstractIntegrationTest;
 import com.beautica.common.security.PhoneHasher;
 import com.beautica.review.repository.ClientReviewRepository;
 import com.beautica.support.HibernateStatistics;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.stat.Statistics;
 import com.beautica.client.provider.ProviderClientFixtures.Independent;
@@ -92,7 +92,7 @@ class ProviderClientControllerIT extends AbstractIntegrationTest {
      * timestamp such as {@code 11:41:44.55135Z} is not a rating.
      */
     static void assertNoRatingValue(JsonNode node, String rating) {
-        if (node.isContainerNode()) {
+        if (node.isContainer()) {
             node.forEach(child -> assertNoRatingValue(child, rating));
         } else if (node.isNumber()) {
             assertThat(node.decimalValue()).isNotEqualByComparingTo(rating);

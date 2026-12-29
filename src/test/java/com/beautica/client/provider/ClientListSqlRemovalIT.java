@@ -5,7 +5,7 @@ import com.beautica.client.provider.ProviderClientFixtures.Salon;
 import com.beautica.client.provider.repository.ClientListRowProjection;
 import com.beautica.client.provider.repository.ProviderClientRepository;
 import com.beautica.common.security.PhoneHasher;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

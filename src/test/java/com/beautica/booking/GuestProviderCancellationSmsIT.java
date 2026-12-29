@@ -585,7 +585,7 @@ class GuestProviderCancellationSmsIT extends AbstractWalkInBookingSmsIT {
         String body;
         try {
             body = objectMapper.writeValueAsString(fields);
-        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+        } catch (tools.jackson.core.JacksonException e) {
             throw new IllegalStateException(e);
         }
         return restTemplate.exchange("/api/v1/bookings/" + bookingId + "/decline", HttpMethod.PATCH,

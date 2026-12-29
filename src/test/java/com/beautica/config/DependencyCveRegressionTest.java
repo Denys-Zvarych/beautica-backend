@@ -7,7 +7,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.http.converter.autoconfigure.HttpMessageConvertersAutoConfiguration;
-import org.springframework.boot.jackson2.autoconfigure.Jackson2AutoConfiguration;
+import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.boot.validation.autoconfigure.ValidationAutoConfiguration;
 import org.springframework.boot.tomcat.autoconfigure.servlet.TomcatServletWebServerAutoConfiguration;
 import org.springframework.boot.webmvc.autoconfigure.DispatcherServletAutoConfiguration;
@@ -72,7 +72,7 @@ class DependencyCveRegressionTest {
             DispatcherServletAutoConfiguration.class,
             WebMvcAutoConfiguration.class,
             MultipartAutoConfiguration.class,
-            Jackson2AutoConfiguration.class,
+            JacksonAutoConfiguration.class,
             HttpMessageConvertersAutoConfiguration.class,
             ValidationAutoConfiguration.class
     })
@@ -296,11 +296,13 @@ class DependencyCveRegressionTest {
 
     /** The line Boot 4 brings beside Jackson 2 (phase 709). Floor: the version in the bootJar. */
     @Test
-    @DisplayName("Jackson 3 core and databind on the classpath are at least 3.1.9")
+    @DisplayName("Jackson 3 core, databind and YAML on the classpath are at least 3.1.9")
     void should_havePatchedJackson3_when_classpathRead() throws IOException {
         for (String artifact : List.of("jackson-core", "jackson-databind")) {
             assertAtLeast(artifact, pomVersion("tools.jackson.core", artifact), "3.1.9");
         }
+        assertAtLeast("jackson-dataformat-yaml",
+                pomVersion("tools.jackson.dataformat", "jackson-dataformat-yaml"), "3.1.9");
     }
 
     @Test

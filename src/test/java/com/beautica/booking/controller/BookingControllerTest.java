@@ -25,7 +25,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import com.beautica.auth.JwtTokenProvider;
 import com.beautica.auth.Role;
 import com.beautica.common.security.AuthorizationService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import java.util.UUID;
 import java.util.List;
 import java.time.ZonedDateTime;

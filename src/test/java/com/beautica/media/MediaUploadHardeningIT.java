@@ -9,9 +9,9 @@ import com.beautica.config.TestSecurityConfig;
 import com.beautica.media.validation.ImageRejection;
 import com.beautica.media.service.R2StorageService;
 import com.beautica.service.ServiceTestFixtures;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -381,7 +381,7 @@ class MediaUploadHardeningIT extends AbstractMediaIntegrationTest {
             assertThat(body.path("success").asBoolean()).isFalse();
             assertThat(body.path("data").path("code").asText()).isEqualTo(ImageDimensionsTooLargeException.ERROR_CODE);
             // requestId is a random UUID that can legitimately contain "4096"/"4097"; strip it before the check
-            ObjectNode withoutRequestId = body.deepCopy();
+            ObjectNode withoutRequestId = (ObjectNode) body.deepCopy();
             withoutRequestId.remove("requestId");
             assertThat(withoutRequestId.toString()).as("no dimensions echoed").doesNotContain("4097").doesNotContain("4096");
         }
@@ -396,8 +396,8 @@ class MediaUploadHardeningIT extends AbstractMediaIntegrationTest {
         ResponseEntity<String> gif = post("avatar", u8("GIF89a\u0001\u0000\u0001\u0000\u0000\u0000\u0000;"), "a.jpg", "image/jpeg");
 
         assertThat(trailing.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-        com.fasterxml.jackson.databind.node.ObjectNode a = (com.fasterxml.jackson.databind.node.ObjectNode) objectMapper.readTree(trailing.getBody());
-        com.fasterxml.jackson.databind.node.ObjectNode b = (com.fasterxml.jackson.databind.node.ObjectNode) objectMapper.readTree(gif.getBody());
+        tools.jackson.databind.node.ObjectNode a = (tools.jackson.databind.node.ObjectNode) objectMapper.readTree(trailing.getBody());
+        tools.jackson.databind.node.ObjectNode b = (tools.jackson.databind.node.ObjectNode) objectMapper.readTree(gif.getBody());
         assertThat(a.without("requestId").toString()).isEqualTo(b.without("requestId").toString());
         assertThat(objectMapper.readTree(trailing.getBody()).path("data").path("code").isMissingNode()).isTrue();
         assertThat(trailing.getBody()).doesNotContain(ImageRejection.UNSUPPORTED_MESSAGE.substring(0, 20));

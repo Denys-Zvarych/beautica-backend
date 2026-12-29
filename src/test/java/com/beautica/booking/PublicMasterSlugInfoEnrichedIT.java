@@ -14,9 +14,9 @@ import com.beautica.service.ServiceTestFixtures;
 import com.beautica.support.BookableMasterSeeder;
 import com.beautica.support.ClientIpHeaders;
 import com.beautica.support.HibernateStatistics;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;
@@ -129,14 +129,14 @@ class PublicMasterSlugInfoEnrichedIT extends AbstractIntegrationTest {
 
     private static Set<String> keys(JsonNode node) {
         Set<String> out = new HashSet<>();
-        Iterator<String> it = node.fieldNames();
+        Iterator<String> it = node.propertyNames().iterator();
         it.forEachRemaining(out::add);
         return out;
     }
 
     private static void collectKeys(JsonNode node, List<String> sink) {
         if (node.isObject()) {
-            node.fieldNames().forEachRemaining(name -> {
+            node.propertyNames().iterator().forEachRemaining(name -> {
                 sink.add(name);
                 collectKeys(node.get(name), sink);
             });

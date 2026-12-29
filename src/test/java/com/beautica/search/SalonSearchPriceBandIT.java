@@ -1,8 +1,8 @@
 package com.beautica.search;
 
 import com.beautica.AbstractIntegrationTest;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -389,7 +389,7 @@ class SalonSearchPriceBandIT extends AbstractIntegrationTest {
                 SALONS_URL + "?location.cityId=" + testCityId()
                         + "&category=MANICURE&minPrice=100&page=0&size=20",
                 HttpMethod.GET, anonymous(), String.class));
-        assertThat(filtered.path("data").findValuesAsText("salonId"))
+        assertThat(filtered.path("data").findValuesAsString("salonId"))
                 .as("B1a — a price-filtered search must still return the salon; on NULL semantics "
                         + "it is silently omitted")
                 .contains(salonId.toString());
@@ -458,7 +458,7 @@ class SalonSearchPriceBandIT extends AbstractIntegrationTest {
         ResponseEntity<String> catalogueResp = restTemplate.getForEntity(
                 "/api/v1/salons/" + salonId + "/services", String.class);
 
-        assertThat(data.path("data").findValuesAsText("salonId"))
+        assertThat(data.path("data").findValuesAsString("salonId"))
                 .as("the strict verdict drops the only (fully day-offed) master, so the salon is gone")
                 .doesNotContain(salonId.toString());
         assertThat(catalogueServiceCount(catalogueResp)).as("the catalogue agrees: nothing bookable").isZero();
@@ -484,7 +484,7 @@ class SalonSearchPriceBandIT extends AbstractIntegrationTest {
                     SALONS_URL + "?location.cityId=" + testCityId() + query + "&page=0&size=20",
                     HttpMethod.GET, anonymous(), String.class));
 
-            assertThat(data.path("data").findValuesAsText("salonId"))
+            assertThat(data.path("data").findValuesAsString("salonId"))
                     .as("query <%s>: the former three-gate asymmetry (listed, previewed, NULL band) "
                             + "is gone — the salon has no bookable master", query)
                     .doesNotContain(salonId.toString());
@@ -508,7 +508,7 @@ class SalonSearchPriceBandIT extends AbstractIntegrationTest {
                 "/api/v1/salons/" + salonId + "/services", String.class);
 
         assertThat(catalogueServiceCount(catalogueResp)).isZero();
-        assertThat(data.path("data").findValuesAsText("salonId"))
+        assertThat(data.path("data").findValuesAsString("salonId"))
                 .as("an hour-less template is not a schedule (MasterBookabilitySql template arm)")
                 .doesNotContain(salonId.toString());
     }

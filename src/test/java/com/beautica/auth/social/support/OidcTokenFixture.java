@@ -1,6 +1,6 @@
 package com.beautica.auth.social.support;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import io.jsonwebtoken.security.Jwks;
 import io.jsonwebtoken.security.PublicJwk;
 
@@ -32,7 +32,7 @@ public final class OidcTokenFixture {
     public static final String GOOGLE_ISSUER = "https://accounts.google.com";
     public static final String APPLE_ISSUER = "https://appleid.apple.com";
 
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build();
     private static final KeyPair KEY = newKeyPair();
     private static final KeyPair FOREIGN_KEY = newKeyPair();
 
@@ -172,7 +172,7 @@ public final class OidcTokenFixture {
     private static byte[] toJson(Map<String, Object> map) {
         try {
             return JSON.writeValueAsBytes(map);
-        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+        } catch (tools.jackson.core.JacksonException e) {
             throw new IllegalStateException(e);
         }
     }

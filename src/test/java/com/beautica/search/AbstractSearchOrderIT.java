@@ -2,7 +2,7 @@ package com.beautica.search;
 
 import com.beautica.support.BookableMasterSeeder;
 import com.beautica.support.ClientIpHeaders;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.CacheManager;
 import org.springframework.http.HttpEntity;
@@ -220,7 +220,7 @@ abstract class AbstractSearchOrderIT extends AbstractSearchCardPhotosIT {
     protected JsonNode page(String base, String query) {
         try {
             return objectMapper.readTree(get(base + "?" + query, null).getBody()).path("data");
-        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+        } catch (tools.jackson.core.JacksonException e) {
             throw new AssertionError(e);
         }
     }

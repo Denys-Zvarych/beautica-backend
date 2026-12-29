@@ -50,7 +50,7 @@ class AppointmentItemCompleteIT extends AbstractIntegrationTest {
     private TestRestTemplate restTemplate;
 
     @Autowired
-    private com.fasterxml.jackson.databind.ObjectMapper objectMapper;
+    private tools.jackson.databind.ObjectMapper objectMapper;
 
     @Autowired
     private PasswordEncoder passwordEncoder;

@@ -9,7 +9,7 @@ import com.beautica.common.exception.InviteTokenException;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.salon.service.SalonService;
 import com.beautica.support.LockWaiters;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
@@ -233,7 +233,7 @@ class PendingInviteCancelAcceptRaceIT extends AbstractIntegrationTest {
 
         var acceptBody = objectMapper.readValue(
                 respAccept.get().getBody(),
-                new com.fasterxml.jackson.core.type.TypeReference<ApiResponse<InviteErrorResponse>>() {});
+                new tools.jackson.core.type.TypeReference<ApiResponse<InviteErrorResponse>>() {});
         assertThat(acceptBody.success()).isFalse();
         // The row accept observes was cancelled by the winning cancel thread — phase 285 must
         // report INVITE_REVOKED here, not INVITE_USED (see InviteService#acceptInvite's
@@ -319,7 +319,7 @@ class PendingInviteCancelAcceptRaceIT extends AbstractIntegrationTest {
                 new com.beautica.auth.dto.LoginRequest(email, TEST_PASSWORD), String.class);
         assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.OK);
         var body = objectMapper.readValue(resp.getBody(),
-                new com.fasterxml.jackson.core.type.TypeReference<ApiResponse<com.beautica.auth.dto.AuthResponse>>() {});
+                new tools.jackson.core.type.TypeReference<ApiResponse<com.beautica.auth.dto.AuthResponse>>() {});
         return body.data().accessToken();
     }
 

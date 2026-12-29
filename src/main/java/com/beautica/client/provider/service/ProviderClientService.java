@@ -26,9 +26,9 @@ import com.beautica.common.security.PhoneHasher;
 import com.beautica.common.security.PhoneHasher.HashedPhone;
 import com.beautica.moderation.service.ClientBlockService;
 import com.beautica.moderation.service.ClientBlockService.BlockedAmong;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -542,7 +542,7 @@ public class ProviderClientService {
                     .map(m -> new ClientCardResponse.ServedMaster(m.masterId(),
                             joinName(m.firstName(), m.lastName()), m.avatarUrl()))
                     .toList();
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             // The payload carries staff names: name the failure type only.
             throw new IllegalStateException("Malformed servedByMasters column: " + e.getClass().getSimpleName());
         }

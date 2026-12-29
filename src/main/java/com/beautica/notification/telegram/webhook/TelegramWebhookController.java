@@ -2,8 +2,9 @@ package com.beautica.notification.telegram.webhook;
 
 import com.beautica.config.TelegramEnabledCondition;
 import com.beautica.notification.telegram.webhook.TelegramBotReplies.Reply;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.exc.JacksonIOException;
+import tools.jackson.databind.ObjectMapper;
 import io.swagger.v3.oas.annotations.Hidden;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
@@ -120,12 +121,13 @@ public class TelegramWebhookController {
     private Optional<TelegramUpdate> parse(byte[] body) {
         try {
             return Optional.ofNullable(objectMapper.readValue(body, TelegramUpdate.class));
-        } catch (JsonProcessingException malformed) {
+        } catch (JacksonIOException unreadable) {
+            // First: it is a JacksonException too (a body in a broken encoding).
+            log.info("event=telegram_update type=ignored result=unreadable");
+            return Optional.empty();
+        } catch (JacksonException malformed) {
             // Never Telegram's own output; 200 so a broken update cannot be redelivered forever.
             log.info("event=telegram_update type=ignored result=malformed");
-            return Optional.empty();
-        } catch (IOException unreadable) {
-            log.info("event=telegram_update type=ignored result=unreadable");
             return Optional.empty();
         }
     }

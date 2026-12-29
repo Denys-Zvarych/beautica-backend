@@ -5,7 +5,7 @@ import com.beautica.booking.domain.CancelTokenHasher;
 import com.beautica.common.TimeZones;
 import com.beautica.notification.sms.SmsService;
 import com.beautica.notification.sms.TurbosmsService;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Value;

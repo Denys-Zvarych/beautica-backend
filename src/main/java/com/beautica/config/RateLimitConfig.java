@@ -3,7 +3,7 @@ package com.beautica.config;
 import com.beautica.auth.filter.ClientIpResolver;
 import com.beautica.booking.filter.BookingRateLimitFilter;
 import com.beautica.booking.service.ScheduleOverrideConflictService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.LoadingCache;
 import io.github.bucket4j.Bandwidth;

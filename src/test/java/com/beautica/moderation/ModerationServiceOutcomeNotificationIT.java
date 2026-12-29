@@ -4,7 +4,7 @@ import com.beautica.config.TestSecurityConfig;
 import com.beautica.moderation.dto.ModerationAction;
 import com.beautica.moderation.entity.ReportTargetType;
 import com.beautica.moderation.service.ModerationActionTokenService;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;

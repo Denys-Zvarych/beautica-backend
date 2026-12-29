@@ -759,7 +759,7 @@ class ScheduleOverrideDeclineNotificationIT extends AbstractWalkInBookingSmsIT {
             return restTemplate.exchange("/api/v1/masters/" + masterId + "/overrides/" + request.date(),
                     HttpMethod.PUT, new HttpEntity<>(objectMapper.writeValueAsString(request), bearerHeaders(token)),
                     String.class);
-        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+        } catch (tools.jackson.core.JacksonException e) {
             throw new IllegalStateException(e);
         }
     }
