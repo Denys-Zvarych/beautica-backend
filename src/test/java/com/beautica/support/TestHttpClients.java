@@ -4,6 +4,10 @@ import org.apache.hc.client5.http.config.ConnectionConfig;
 import org.apache.hc.client5.http.impl.DefaultHttpRequestRetryStrategy;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
+import org.apache.hc.core5.http.ClassicHttpResponse;
+import org.apache.hc.core5.http.Header;
+import org.apache.hc.core5.http.HttpHeaders;
+import org.apache.hc.core5.http.io.entity.HttpEntityWrapper;
 import org.apache.hc.core5.util.TimeValue;
 import org.apache.hc.core5.util.Timeout;
 import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
@@ -51,6 +55,21 @@ public final class TestHttpClients {
                                 .build())
                         .build())
                 .setRetryStrategy(new DefaultHttpRequestRetryStrategy(0, TimeValue.ZERO_MILLISECONDS))
+                // Spring 7 (gh-36100) hides Content-Encoding once HttpClient has decoded the body; tests that
+                // assert how the server answered still need it, so report it on the decoded entity again.
+                .addExecInterceptorFirst("keep-content-encoding", (request, scope, chain) -> {
+                    ClassicHttpResponse response = chain.proceed(request, scope);
+                    Header encoding = response.getFirstHeader(HttpHeaders.CONTENT_ENCODING);
+                    if (encoding != null && response.getEntity() != null) {
+                        response.setEntity(new HttpEntityWrapper(response.getEntity()) {
+                            @Override
+                            public String getContentEncoding() {
+                                return encoding.getValue();
+                            }
+                        });
+                    }
+                    return response;
+                })
                 .build();
         var factory = new HttpComponentsClientHttpRequestFactory(httpClient);
         factory.setConnectionRequestTimeout(TIMEOUT_MILLIS);
