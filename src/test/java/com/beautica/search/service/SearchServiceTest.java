@@ -206,7 +206,7 @@ class SearchServiceTest {
     private static final UUID STRICT_MASTER_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
     private static final UUID STRICT_ASSIGNMENT_ID = UUID.fromString("44444444-4444-4444-4444-444444444444");
     private static final StrictBookableResolver.StrictBookableSet STRICT_SET =
-            new StrictBookableResolver.StrictBookableSet(Set.of(STRICT_MASTER_ID), Set.of(STRICT_ASSIGNMENT_ID));
+            new StrictBookableResolver.StrictBookableSet(Set.of(STRICT_MASTER_ID), Set.of(STRICT_ASSIGNMENT_ID), false);
 
     private static final UUID CITY_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
     private static final UUID DISTRICT_ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
