@@ -501,7 +501,7 @@ class RegisterTermsConsentIT extends AbstractIntegrationTest {
             collectFieldNames(entry.getValue(), names);
         });
         node.values().iterator().forEachRemaining(child -> {
-            if (child.isContainerNode() && !node.isObject()) {
+            if (child.isContainer() && !node.isObject()) {
                 collectFieldNames(child, names);
             }
         });

@@ -822,7 +822,7 @@ class BookingReminderFeedIT extends AbstractStaffBookingIT implements PushTestSu
     private JsonNode read(String body) {
         try {
             return objectMapper.readTree(body);
-        } catch (java.io.IOException e) {
+        } catch (tools.jackson.core.JacksonException e) {
             throw new IllegalStateException(e);
         }
     }

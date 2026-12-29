@@ -26,7 +26,7 @@ import com.beautica.common.security.PhoneHasher;
 import com.beautica.common.security.PhoneHasher.HashedPhone;
 import com.beautica.moderation.service.ClientBlockService;
 import com.beautica.moderation.service.ClientBlockService.BlockedAmong;
-import tools.jackson.core.JsonProcessingException;
+import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -542,7 +542,7 @@ public class ProviderClientService {
                     .map(m -> new ClientCardResponse.ServedMaster(m.masterId(),
                             joinName(m.firstName(), m.lastName()), m.avatarUrl()))
                     .toList();
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             // The payload carries staff names: name the failure type only.
             throw new IllegalStateException("Malformed servedByMasters column: " + e.getClass().getSimpleName());
         }

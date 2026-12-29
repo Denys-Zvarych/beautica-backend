@@ -18,7 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class EffectiveDayResponseJsonTest {
 
     private static final ObjectMapper MAPPER = JsonMapper.builder().findAndAddModules()
-            .disable(tools.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).build();
+            .disable(tools.jackson.databind.cfg.DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS).build();
     private static final LocalDate DATE = LocalDate.of(2027, 3, 10);
 
     private static WorkIntervalDto w(int fromH, int toH) {

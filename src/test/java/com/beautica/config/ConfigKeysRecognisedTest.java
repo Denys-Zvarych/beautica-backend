@@ -42,7 +42,7 @@ class ConfigKeysRecognisedTest {
         readMetadata();
         assertThat(known).as("control: metadata was read, a removed key is not counted as known")
                 .contains(canonical("spring.web.error.include-message"),
-                        canonical("spring.http.converters.preferred-json-mapper"))
+                        canonical("spring.jackson.use-jackson2-defaults"))
                 .doesNotContain(canonical("server.error.include-message"));
 
         List<String> ignored = new ArrayList<>();

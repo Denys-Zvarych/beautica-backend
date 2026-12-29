@@ -1120,7 +1120,7 @@ public class GlobalExceptionHandler {
                 && ife.getTargetType() != null
                 && ife.getTargetType().isEnum()) {
             String rawName = ife.getPath().isEmpty() ? null
-                    : ife.getPath().get(ife.getPath().size() - 1).getFieldName();
+                    : ife.getPath().get(ife.getPath().size() - 1).getPropertyName();
             String fieldName = (rawName != null) ? rawName : "a field";
             safeMessage = "Invalid value for field '" + fieldName + "': not a recognised option";
         } else {

@@ -381,7 +381,7 @@ class MediaUploadHardeningIT extends AbstractMediaIntegrationTest {
             assertThat(body.path("success").asBoolean()).isFalse();
             assertThat(body.path("data").path("code").asText()).isEqualTo(ImageDimensionsTooLargeException.ERROR_CODE);
             // requestId is a random UUID that can legitimately contain "4096"/"4097"; strip it before the check
-            ObjectNode withoutRequestId = body.deepCopy();
+            ObjectNode withoutRequestId = (ObjectNode) body.deepCopy();
             withoutRequestId.remove("requestId");
             assertThat(withoutRequestId.toString()).as("no dimensions echoed").doesNotContain("4097").doesNotContain("4096");
         }

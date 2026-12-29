@@ -259,7 +259,7 @@ public class BrevoApiMailSender implements JavaMailSender {
             if (message == null || message.isNull()) {
                 return null;
             }
-            return message.isValueNode() ? message.asText() : "unparsed(len=" + message.toString().length() + ")";
+            return message.isValueNode() ? message.asString() : "unparsed(len=" + message.toString().length() + ")";
         }
     }
 

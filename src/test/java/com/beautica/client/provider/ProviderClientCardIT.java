@@ -342,9 +342,9 @@ class ProviderClientCardIT extends AbstractIntegrationTest {
         assertThat(visitsA).hasSize(1);
         assertThat(visitsA.get(0).path("visitKey").asText()).isEqualTo(visitA.toString());
         assertThat(visitsA.get(0).path("items")).hasSize(2);
-        assertThat(visitsA.get(0).path("items").findValuesAsText("bookingId"))
+        assertThat(visitsA.get(0).path("items").findValuesAsString("bookingId"))
                 .containsExactlyInAnyOrder(rowA1.toString(), rowA2.toString());
-        assertThat(visitsA.get(0).path("items").findValuesAsText("masterId")).containsOnly(s.masterId().toString());
+        assertThat(visitsA.get(0).path("items").findValuesAsString("masterId")).containsOnly(s.masterId().toString());
         assertThat(visitsA.toString()).doesNotContain(rowB1.toString()).doesNotContain(singleB.toString());
         assertThat(asOwner.path("stats").path("totalVisits").asInt()).isEqualTo(3);
         assertThat(visitsOwner).hasSize(3);
@@ -1146,7 +1146,7 @@ class ProviderClientCardIT extends AbstractIntegrationTest {
 
         assertThat(visits).hasSize(1);
         assertThat(visits.get(0).path("visitKey").asText()).isEqualTo(visit.toString());
-        assertThat(visits.get(0).path("items").findValuesAsText("bookingId")).containsExactly(inScope.toString());
+        assertThat(visits.get(0).path("items").findValuesAsString("bookingId")).containsExactly(inScope.toString());
         assertThat(visits.toString()).doesNotContain(anonymised.toString());
     }
 
@@ -1308,7 +1308,7 @@ class ProviderClientCardIT extends AbstractIntegrationTest {
 
     /** The card's {@code nextVisit} item booking ids, in response order. */
     private static List<String> nextItemIds(JsonNode card) {
-        return card.path("nextVisit").path("items").findValuesAsText("bookingId");
+        return card.path("nextVisit").path("items").findValuesAsString("bookingId");
     }
 
     @Test
@@ -1369,7 +1369,7 @@ class ProviderClientCardIT extends AbstractIntegrationTest {
         // Assert
         assertThat(salonWide.path("nextVisit").path("visitKey").asText()).isEqualTo(withB.toString());
         assertThat(onlyA.path("nextVisit").path("visitKey").asText()).isEqualTo(withA.toString());
-        assertThat(onlyA.path("nextVisit").path("items").findValuesAsText("masterId"))
+        assertThat(onlyA.path("nextVisit").path("items").findValuesAsString("masterId"))
                 .containsOnly(s.masterId().toString());
         assertThat(guestOnlyA.path("nextVisit").path("visitKey").asText()).isEqualTo(guestA.toString());
         assertThat(nextItemIds(guestOnlyA)).containsExactly(guestA.toString());

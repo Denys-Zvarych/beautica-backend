@@ -7,7 +7,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.http.converter.autoconfigure.HttpMessageConvertersAutoConfiguration;
-import org.springframework.boot.jackson2.autoconfigure.Jackson2AutoConfiguration;
+import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.boot.validation.autoconfigure.ValidationAutoConfiguration;
 import org.springframework.boot.tomcat.autoconfigure.servlet.TomcatServletWebServerAutoConfiguration;
 import org.springframework.boot.webmvc.autoconfigure.DispatcherServletAutoConfiguration;
@@ -72,7 +72,7 @@ class DependencyCveRegressionTest {
             DispatcherServletAutoConfiguration.class,
             WebMvcAutoConfiguration.class,
             MultipartAutoConfiguration.class,
-            Jackson2AutoConfiguration.class,
+            JacksonAutoConfiguration.class,
             HttpMessageConvertersAutoConfiguration.class,
             ValidationAutoConfiguration.class
     })

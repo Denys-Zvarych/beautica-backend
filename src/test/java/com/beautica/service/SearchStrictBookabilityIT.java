@@ -454,7 +454,7 @@ class SearchStrictBookabilityIT extends AbstractIntegrationTest {
                 .as("favourites (and the home rail) keep the structural rule").containsExactly(master.toString());
         assertThat(ids(http.get("/api/v1/favorites/salons", clientToken), "salonId"))
                 .as("favourite salons keep the structural rule").containsExactly(salon.toString());
-        assertThat(http.get(SUGGESTIONS_URL + "?limit=8&q=" + typeName).findValuesAsText("serviceTypeSlug"))
+        assertThat(http.get(SUGGESTIONS_URL + "?limit=8&q=" + typeName).findValuesAsString("serviceTypeSlug"))
                 .as("suggestions keep the structural rule").contains(slugOf(def));
     }
 

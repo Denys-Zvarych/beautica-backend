@@ -188,7 +188,7 @@ public class TurbosmsService implements SmsService {
                 return "";
             }
             JsonNode status = JSON.readTree(new String(bytes, StandardCharsets.UTF_8)).path("response_status");
-            return status.isValueNode() ? status.asText("") : "";
+            return status.isValueNode() ? status.asString("") : "";
         } catch (IOException | RuntimeException e) {
             return "";
         }

@@ -679,7 +679,7 @@ class InternalCatalogControllerIT extends AbstractIntegrationTest {
         ResponseEntity<String> response = restTemplate.getForEntity(
                 "/api/v1/search/salons?serviceTypeSlugs={slug}&page=0&size=20", String.class, slug);
         assertOk(response);
-        return json(response).path("data").findValuesAsText("salonId");
+        return json(response).path("data").findValuesAsString("salonId");
     }
 
     // ── D4 end to end: hide blocks only NEW use; unhide restores ──────────────

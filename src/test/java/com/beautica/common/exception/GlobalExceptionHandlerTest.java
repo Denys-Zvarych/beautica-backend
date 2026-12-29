@@ -112,6 +112,7 @@ class GlobalExceptionHandlerTest {
         // Arrange — build an InvalidFormatException whose path contains an index-based
         // Reference (getFieldName() == null), simulating an error at e.g. roles[0].
         InvalidFormatException ife = new InvalidFormatException(
+                (tools.jackson.core.JsonParser) null,
                 "Cannot deserialise value",
                 "INVALID_ENUM_VALUE",
                 SelfRegistrationRoleStub.class

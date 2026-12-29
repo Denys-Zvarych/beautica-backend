@@ -1,5 +1,6 @@
 package com.beautica.catalog.icon;
 
+import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.core.io.ClassPathResource;
@@ -28,6 +29,7 @@ public class BundledCategoryIcons {
 
     static final String FOLDER = "catalog/category-icons/";
     static final String MANIFEST = FOLDER + "manifest.json";
+    private static final String MANIFEST_UNREADABLE = "Cannot load the bundled category icon manifest";
     private static final Pattern FILE_NAME = Pattern.compile("^category_[a-z_]+\\.svg$");
 
     private final Map<String, String> svgByWireName;
@@ -55,7 +57,9 @@ public class BundledCategoryIcons {
             }
             return Collections.unmodifiableMap(svgs);
         } catch (IOException ex) {
-            throw new UncheckedIOException("Cannot load the bundled category icon manifest", ex);
+            throw new UncheckedIOException(MANIFEST_UNREADABLE, ex);
+        } catch (JacksonException ex) {
+            throw new IllegalStateException(MANIFEST_UNREADABLE, ex);
         }
     }
 

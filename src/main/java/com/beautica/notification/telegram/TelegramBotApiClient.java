@@ -3,6 +3,7 @@ package com.beautica.notification.telegram;
 import com.beautica.common.observability.ExternalCallFailure;
 import com.beautica.config.TelegramProperties;
 import com.beautica.notification.mail.BrevoRestClients;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -165,7 +166,7 @@ public class TelegramBotApiClient implements TelegramMessenger {
             // Per chat (audit cycle 2): Telegram also 429s one chat's own flood limit. Only an integral JSON number
             // counts — "5", 1.5 or garbage is ignored rather than coerced.
             JsonNode retryAfter = json.path("parameters").path("retry_after");
-            gate.backOff(chatId, retryAfter.isIntegralNumber() ? retryAfter.asLong() : 0);
+            gate.backOff(chatId, retryAfter.isIntegralNumber() ? retryAfter.bigIntegerValue().longValue() : 0);
         }
         failure().http(status).reason(failureReason(status, json)).detail(description).log(log);
         log.warn("event=telegram_send outcome=transient status={}", status);
@@ -188,7 +189,7 @@ public class TelegramBotApiClient implements TelegramMessenger {
         }
         try {
             return JSON.readTree(bytes);
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             return null;
         }
     }
@@ -210,7 +211,7 @@ public class TelegramBotApiClient implements TelegramMessenger {
 
     /** Telegram's {@code description}, single-line and capped; {@code "no description"} when absent. */
     private static String description(JsonNode json) {
-        String raw = json == null ? "" : json.path("description").asText("");
+        String raw = json == null ? "" : json.path("description").asString("");
         String flat = CONTROL_CHARS.matcher(raw).replaceAll(" ").strip();
         if (flat.isEmpty()) {
             return "no description";

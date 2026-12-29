@@ -189,8 +189,8 @@ class SearchBookabilityVisibilityIT extends AbstractIntegrationTest {
         JsonNode configured = http.get(SUGGESTIONS_URL + "?limit=8&q=" + fx.configuredType().query());
         JsonNode unscheduled = http.get(SUGGESTIONS_URL + "?limit=8&q=" + fx.unscheduledType().query());
 
-        assertThat(configured.findValuesAsText("serviceTypeSlug")).contains(fx.configuredType().slug());
-        assertThat(unscheduled.findValuesAsText("serviceTypeSlug")).doesNotContain(fx.unscheduledType().slug());
+        assertThat(configured.findValuesAsString("serviceTypeSlug")).contains(fx.configuredType().slug());
+        assertThat(unscheduled.findValuesAsString("serviceTypeSlug")).doesNotContain(fx.unscheduledType().slug());
     }
 
     // ── membership changes reach the cached search ──────────────────────────────────────────

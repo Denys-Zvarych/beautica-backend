@@ -92,7 +92,7 @@ class ProviderClientControllerIT extends AbstractIntegrationTest {
      * timestamp such as {@code 11:41:44.55135Z} is not a rating.
      */
     static void assertNoRatingValue(JsonNode node, String rating) {
-        if (node.isContainerNode()) {
+        if (node.isContainer()) {
             node.forEach(child -> assertNoRatingValue(child, rating));
         } else if (node.isNumber()) {
             assertThat(node.decimalValue()).isNotEqualByComparingTo(rating);

@@ -19,8 +19,8 @@ class PendingEmailTest {
         PendingEmail row = PendingEmail.forUser(UUID.randomUUID());
         Instant now = Instant.parse("2026-11-20T10:00:00Z");
         row.issue("olena@beautica.test", "c".repeat(64), now, now.plusSeconds(900));
-        ObjectMapper mapper = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build()
-                .disable(SerializationFeature.FAIL_ON_EMPTY_BEANS);
+        ObjectMapper mapper = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults()
+                .disable(SerializationFeature.FAIL_ON_EMPTY_BEANS).build();
 
         String json = mapper.writeValueAsString(row);
 

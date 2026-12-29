@@ -2,7 +2,7 @@ package com.beautica.notification.sms;
 
 import com.beautica.common.observability.ExternalCallFailure;
 import com.beautica.config.SmsClubProperties;
-import tools.jackson.core.JsonProcessingException;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -108,7 +108,7 @@ public class SmsClubBalanceClient {
         JsonNode root;
         try {
             root = JSON.readTree(body);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             return new Failed(CAUSE_UNPARSEABLE, null);
         }
         JsonNode success = root == null ? null : root.get("success_request");
@@ -119,7 +119,7 @@ public class SmsClubBalanceClient {
         }
         JsonNode currency = success.findValue("currency");
         if (currency != null && !currency.isNull()
-                && !EXPECTED_CURRENCY.equals(currency.asText().strip().toUpperCase(Locale.ROOT))) {
+                && !EXPECTED_CURRENCY.equals(currency.asString("").strip().toUpperCase(Locale.ROOT))) {
             return new Failed(CAUSE_UNEXPECTED_CURRENCY, null);
         }
         return new Ok(amount);
@@ -131,11 +131,12 @@ public class SmsClubBalanceClient {
         if (money.isNumber()) {
             try {
                 value = money.decimalValue();
-            } catch (NumberFormatException e) {
+            } catch (JacksonException e) {
+                // A number too large for a double (1e400) has no decimal value.
                 return null;
             }
-        } else if (money.isTextual()) {
-            String text = money.asText().strip();
+        } else if (money.isString()) {
+            String text = money.asString().strip();
             if (text.length() > MAX_MONEY_TEXT_CHARS) {
                 return null;
             }

@@ -150,7 +150,7 @@ class IndependentMasterPublicSurfaceAfterSelfDeleteIT extends AbstractIntegratio
         assertThat(objectMapper.readTree(restTemplate.exchange(
                         "/api/v1/favorites/masters", HttpMethod.GET,
                         new HttpEntity<>(fixtures.bearerHeaders(clientToken)), String.class).getBody())
-                .path("data").path("data").findValuesAsText("masterId"))
+                .path("data").path("data").findValuesAsString("masterId"))
                 .as("precondition: the favourite is listed while the master is active and bookable")
                 .contains(masterId.toString());
 
