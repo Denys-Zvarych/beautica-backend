@@ -87,9 +87,9 @@ class CategoryIconSanitizerTest {
     @Test
     @DisplayName("expected.json (the table the B540 Python check reads) is exactly this sanitiser's verdict per fixture")
     void should_matchSharedVerdictTable_when_everyFixtureSanitised() throws IOException {
-        java.util.Map<String, String> expected = new com.fasterxml.jackson.databind.ObjectMapper().readValue(
+        java.util.Map<String, String> expected = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build().readValue(
                 FIXTURES.resolve("expected.json").toFile(),
-                new com.fasterxml.jackson.core.type.TypeReference<java.util.Map<String, String>>() { });
+                new tools.jackson.core.type.TypeReference<java.util.Map<String, String>>() { });
 
         java.util.Map<String, String> actual = new java.util.TreeMap<>();
         for (String folder : java.util.List.of("accept", "reject")) {

@@ -16,7 +16,7 @@ import com.beautica.notification.telegram.link.TelegramLinkTestSupport;
 import com.beautica.notification.telegram.webhook.TelegramWebhookTestSupport;
 import com.beautica.support.ClientIpHeaders;
 import com.beautica.support.MutableTestClock;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import org.awaitility.Awaitility;

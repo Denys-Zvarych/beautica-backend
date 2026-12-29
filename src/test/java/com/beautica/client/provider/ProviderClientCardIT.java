@@ -5,8 +5,8 @@ import com.beautica.common.security.PhoneHasher;
 import com.beautica.review.repository.ClientReviewRepository;
 import com.beautica.support.HibernateStatistics;
 import com.beautica.support.SpringDocWarmup;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.stat.Statistics;
 import com.beautica.client.provider.ProviderClientFixtures.Independent;
@@ -119,7 +119,7 @@ class ProviderClientCardIT extends AbstractIntegrationTest {
 
     /** The error body minus its per-request correlation id (the only field that legitimately differs). */
     private String withoutRequestId(ResponseEntity<String> resp) throws Exception {
-        com.fasterxml.jackson.databind.node.ObjectNode body = (com.fasterxml.jackson.databind.node.ObjectNode)
+        tools.jackson.databind.node.ObjectNode body = (tools.jackson.databind.node.ObjectNode)
                 objectMapper.readTree(resp.getBody());
         body.remove("requestId");
         return body.toString();
@@ -163,7 +163,7 @@ class ProviderClientCardIT extends AbstractIntegrationTest {
         assertThat(stats.path("completedVisits").asInt()).isEqualTo(2);
         assertThat(stats.path("upcomingVisits").asInt()).isEqualTo(1);
         List<String> keys = new ArrayList<>();
-        stats.fieldNames().forEachRemaining(keys::add);
+        stats.propertyNames().iterator().forEachRemaining(keys::add);
         assertThat(keys).containsExactlyInAnyOrder("totalVisits", "completedVisits", "upcomingVisits");
         assertThat(data.path("kind").asText()).isEqualTo("REGISTERED");
         assertThat(data.path("userId").asText()).isEqualTo(c.toString());

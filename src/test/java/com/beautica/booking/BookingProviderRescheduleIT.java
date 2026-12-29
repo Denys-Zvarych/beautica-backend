@@ -4,7 +4,7 @@ import com.beautica.AbstractIntegrationTest;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.notification.entity.NotificationOutboxEntry;
 import com.beautica.notification.repository.NotificationOutboxRepository;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

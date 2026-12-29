@@ -3,7 +3,7 @@ package com.beautica.contract;
 import com.beautica.booking.BookingTestFixtures;
 import com.beautica.booking.dto.BookingLinkKind;
 import com.beautica.booking.service.RetiredSlugHasher;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;

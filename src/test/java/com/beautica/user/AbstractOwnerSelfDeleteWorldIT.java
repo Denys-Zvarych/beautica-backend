@@ -10,8 +10,8 @@ import com.beautica.booking.BookingTestFixtures;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.media.service.R2StorageService;
 import com.beautica.salon.repository.StaffClientReferenceAuditRepository;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.TestRestTemplate;
@@ -136,7 +136,7 @@ abstract class AbstractOwnerSelfDeleteWorldIT extends AbstractIntegrationTest {
             String json = body == null ? null : objectMapper.writeValueAsString(body);
             return restTemplate.exchange(path, method, new HttpEntity<>(json, fixtures.bearerHeaders(token)),
                     String.class);
-        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+        } catch (tools.jackson.core.JacksonException e) {
             throw new IllegalStateException(e);
         }
     }

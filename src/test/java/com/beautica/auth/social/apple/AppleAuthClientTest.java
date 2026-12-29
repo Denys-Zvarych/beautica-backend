@@ -12,7 +12,7 @@ import static org.mockito.Mockito.when;
 
 import com.beautica.common.observability.ExternalCallFailure;
 import com.beautica.config.SocialAuthProperties;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import java.io.IOException;
 import java.time.Duration;
@@ -44,7 +44,7 @@ class AppleAuthClientTest {
         properties = mock(SocialAuthProperties.class);
         when(properties.apple()).thenReturn(new SocialAuthProperties.Apple(false, List.of(), "", "", "",
                 SocialAuthProperties.APPLE_JWKS_URL, server.baseUrl() + PATH, server.baseUrl() + "/revoke"));
-        client = new AppleAuthClient(RestClient.builder(), properties, secrets, new ObjectMapper());
+        client = new AppleAuthClient(RestClient.builder(), properties, secrets, tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build());
     }
 
     @AfterEach
@@ -145,7 +145,7 @@ class AppleAuthClientTest {
                 throw new IOException("interrupted");
             }
             return next.execute(request, bytes);
-        }), properties, secrets, new ObjectMapper());
+        }), properties, secrets, tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build());
         serve("{\"id_token\":\"a.b.c\",\"refresh_token\":\"r\"}");
         Instant start = Instant.now();
 

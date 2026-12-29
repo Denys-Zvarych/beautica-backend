@@ -3,7 +3,7 @@ package com.beautica.media;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.media.service.CloudflareCachePurger;
 import com.beautica.media.service.R2StorageService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;

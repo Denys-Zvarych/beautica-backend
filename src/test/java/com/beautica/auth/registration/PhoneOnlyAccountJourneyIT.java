@@ -1,7 +1,7 @@
 package com.beautica.auth.registration;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpEntity;
@@ -60,7 +60,7 @@ class PhoneOnlyAccountJourneyIT extends AbstractPhoneIdentityIT {
         try {
             form.add("request", new HttpEntity<>(objectMapper.writeValueAsString(Map.of("message", SUPPORT_MESSAGE))
                     .getBytes(StandardCharsets.UTF_8), jsonPart));
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException(e);
         }
         return restTemplate.exchange(SUPPORT_URL, HttpMethod.POST, new HttpEntity<>(form, headers), String.class);

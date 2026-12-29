@@ -1,6 +1,6 @@
 package com.beautica.common.observability;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
+import tools.jackson.core.JsonProcessingException;
 import org.slf4j.Logger;
 import org.slf4j.MDC;
 import org.springframework.http.converter.HttpMessageNotReadableException;

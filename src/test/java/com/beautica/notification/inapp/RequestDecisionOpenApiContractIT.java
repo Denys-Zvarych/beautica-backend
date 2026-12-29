@@ -2,8 +2,8 @@ package com.beautica.notification.inapp;
 
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.support.SpringDocWarmup;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springdoc.webmvc.api.OpenApiWebMvcResource;
@@ -91,7 +91,7 @@ class RequestDecisionOpenApiContractIT extends AbstractIntegrationTest {
         JsonNode properties = schemas().path("NotificationParams").path("properties");
 
         List<String> names = new ArrayList<>();
-        properties.fieldNames().forEachRemaining(names::add);
+        properties.propertyNames().iterator().forEachRemaining(names::add);
 
         assertThat(names).contains("counterpartName", "serviceName", "serviceCount", "startsAt", "salonName",
                 "masterName", "subjectName", "subjectRole", "categoryName", "decisionReason");

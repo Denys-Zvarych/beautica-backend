@@ -4,7 +4,7 @@ import com.beautica.booking.enums.BookingStatus;
 import com.beautica.common.ApiResponse;
 import com.beautica.common.PageResponse;
 import com.beautica.config.JsonConfig;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;

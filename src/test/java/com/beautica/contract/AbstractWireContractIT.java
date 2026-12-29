@@ -3,7 +3,7 @@ package com.beautica.contract;
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.auth.TokensValidAfterCache;
 import com.beautica.config.TestSecurityConfig;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.Filter;
 import jakarta.servlet.RequestDispatcher;

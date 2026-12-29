@@ -4,8 +4,8 @@ import com.beautica.AbstractIntegrationTest;
 import com.beautica.booking.PublicBookingPageFixtures.IndependentMaster;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.support.ClientIpHeaders;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -166,7 +166,7 @@ class PublicMasterSlugReviewsIT extends AbstractIntegrationTest {
         JsonNode item = data(response).path("data").get(0);
 
         Set<String> keys = new HashSet<>();
-        Iterator<String> names = item.fieldNames();
+        Iterator<String> names = item.propertyNames().iterator();
         names.forEachRemaining(keys::add);
         // Phase 395 added authoredByViewer (a boolean, no PII) - always false on the anonymous slug page.
         // Phase 399 D2 added source (APP | GUEST_LINK, no PII) - additive.

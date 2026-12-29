@@ -8,7 +8,7 @@ import com.beautica.config.WebMvcTestSupport;
 import com.beautica.support.dto.ContactSupportRequest;
 import com.beautica.support.dto.ContactSupportResponse;
 import com.beautica.support.service.SupportService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

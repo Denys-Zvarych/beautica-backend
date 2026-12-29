@@ -1,7 +1,7 @@
 package com.beautica.config;
 
 import com.beautica.auth.phoneotp.OtpSmsExpectedCopy;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.mail.Message;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;

@@ -1,6 +1,6 @@
 package com.beautica.config;
 
-import com.fasterxml.jackson.core.StreamReadConstraints;
+import tools.jackson.core.StreamReadConstraints;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.http.converter.autoconfigure.ServerHttpMessageConvertersCustomizer;
 import org.springframework.boot.jackson2.autoconfigure.Jackson2ObjectMapperBuilderCustomizer;

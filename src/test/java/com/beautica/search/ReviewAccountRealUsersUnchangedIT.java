@@ -4,9 +4,9 @@ import com.beautica.AbstractIntegrationTest;
 import com.beautica.booking.BookingTestFixtures;
 import com.beautica.common.security.ReviewAccountRegistry;
 import com.beautica.support.HibernateStatistics;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.AfterEach;
@@ -194,9 +194,9 @@ class ReviewAccountRealUsersUnchangedIT extends AbstractIntegrationTest {
                     }
                 });
             }
-            obj.elements().forEachRemaining(this::strip);
-        } else if (node instanceof com.fasterxml.jackson.databind.node.ArrayNode array) {
-            array.elements().forEachRemaining(this::strip);
+            obj.values().iterator().forEachRemaining(this::strip);
+        } else if (node instanceof tools.jackson.databind.node.ArrayNode array) {
+            array.values().iterator().forEachRemaining(this::strip);
         }
     }
 

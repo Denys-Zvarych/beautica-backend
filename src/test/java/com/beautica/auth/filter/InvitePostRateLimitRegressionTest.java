@@ -2,7 +2,7 @@ package com.beautica.auth.filter;
 
 import com.beautica.config.ClientIpProperties;
 import com.beautica.config.RateLimitConfig;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.LoadingCache;
 import io.github.bucket4j.Bandwidth;

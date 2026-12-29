@@ -12,7 +12,7 @@ import com.beautica.service.dto.CreatePlatformCategoryRequest;
 import com.beautica.service.dto.PlatformCategoryResponse;
 import com.beautica.service.dto.PlatformCategoryUsageResponse;
 import com.beautica.service.service.InternalCategoryService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.github.benmanes.caffeine.cache.LoadingCache;
 import io.github.bucket4j.Bucket;
 import jakarta.servlet.FilterChain;

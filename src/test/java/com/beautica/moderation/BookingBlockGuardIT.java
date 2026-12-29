@@ -2,7 +2,7 @@ package com.beautica.moderation;
 
 import com.beautica.common.exception.BookingUnavailableException;
 import com.beautica.support.BookableMasterSeeder;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpEntity;

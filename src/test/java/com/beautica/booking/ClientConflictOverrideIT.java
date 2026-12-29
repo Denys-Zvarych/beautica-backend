@@ -9,8 +9,8 @@ import com.beautica.booking.dto.RescheduleBookingRequest;
 import com.beautica.common.TimeZones;
 import com.beautica.common.exception.ClientBookingConflictException;
 import com.beautica.config.TestSecurityConfig;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import java.time.OffsetDateTime;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
@@ -608,7 +608,7 @@ class ClientConflictOverrideIT extends AbstractIntegrationTest {
         JsonNode data = body.path("data");
         assertThat(data.path("code").asText()).isEqualTo(ClientBookingConflictException.ERROR_CODE);
         List<String> keys = new ArrayList<>();
-        data.fieldNames().forEachRemaining(keys::add);
+        data.propertyNames().iterator().forEachRemaining(keys::add);
         assertThat(keys).as("redacted body carries exactly code + window: %s", data)
                 .containsExactlyInAnyOrder("code", "startsAt", "endsAt");
         assertProviderRedactedBody(body, s.slotT1());

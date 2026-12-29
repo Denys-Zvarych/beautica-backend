@@ -16,8 +16,8 @@ import com.beautica.service.dto.BulkCreateServicesRequest;
 import com.beautica.service.dto.BulkServiceItemRequest;
 import com.beautica.service.dto.UpdateMasterServiceBandRequest;
 import com.beautica.service.entity.PriceType;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -757,7 +757,7 @@ class OwnerMasterSelfServiceIT extends AbstractIntegrationTest {
     private JsonNode readBody(ResponseEntity<String> response) {
         try {
             return objectMapper.readTree(response.getBody());
-        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+        } catch (tools.jackson.core.JacksonException e) {
             throw new AssertionError("403 body is not JSON: " + response.getBody(), e);
         }
     }

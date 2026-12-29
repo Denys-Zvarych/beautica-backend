@@ -11,7 +11,7 @@ import com.beautica.master.timeblock.repository.MasterTimeBlockRepository;
 import com.beautica.support.MasterTimeBlockTestFixtures;
 import com.beautica.service.entity.MasterServiceAssignment;
 import com.beautica.service.repository.MasterServiceRepository;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;

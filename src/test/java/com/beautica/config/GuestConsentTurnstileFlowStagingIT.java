@@ -4,7 +4,7 @@ import com.beautica.auth.phoneotp.PhoneOtpVerifyRequest;
 import com.beautica.booking.retention.GuestPiiAnonymisationService;
 import com.beautica.support.BookableMasterSeeder;
 import com.beautica.support.ClientIpHeaders;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;

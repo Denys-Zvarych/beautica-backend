@@ -3,7 +3,7 @@ package com.beautica.service;
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.media.service.R2StorageService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.mockito.invocation.Invocation;
 import org.springframework.beans.factory.annotation.Autowired;

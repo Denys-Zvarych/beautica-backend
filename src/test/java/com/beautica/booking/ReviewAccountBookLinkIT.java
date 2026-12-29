@@ -5,7 +5,7 @@ import com.beautica.auth.phoneotp.GuestTokenProvider;
 import com.beautica.common.security.ReviewAccountRegistry;
 import com.beautica.support.ClientIpHeaders;
 import com.beautica.support.ReviewAccountFixtures;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;

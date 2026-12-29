@@ -2,8 +2,8 @@ package com.beautica.notification.telegram.webhook;
 
 import com.beautica.config.TelegramEnabledCondition;
 import com.beautica.notification.telegram.webhook.TelegramBotReplies.Reply;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JsonProcessingException;
+import tools.jackson.databind.ObjectMapper;
 import io.swagger.v3.oas.annotations.Hidden;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;

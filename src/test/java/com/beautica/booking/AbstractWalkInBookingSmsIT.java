@@ -10,7 +10,7 @@ import com.beautica.config.TestSecurityConfig;
 import com.beautica.notification.service.NotificationOutboxDrainWorker;
 import com.beautica.notification.sms.SmsService;
 import com.beautica.support.ClientIpHeaders;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import org.junit.jupiter.api.AfterEach;

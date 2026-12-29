@@ -5,7 +5,7 @@ import com.beautica.notification.telegram.link.ClaimResult;
 import com.beautica.notification.telegram.link.TelegramLinkService;
 import com.beautica.notification.telegram.webhook.TelegramBotReplies.Reply;
 import com.beautica.notification.telegram.webhook.TelegramWebhookSecretVerifier.Outcome;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.servlet.ServletInputStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -56,7 +56,7 @@ class TelegramWebhookControllerTest {
     @Mock private TelegramChatAllowList allowList;
     @Mock private LinkedBookingDetailsSender bookingDetailsSender;
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build();
     private TelegramUpdateHandler handler;
 
     @BeforeEach

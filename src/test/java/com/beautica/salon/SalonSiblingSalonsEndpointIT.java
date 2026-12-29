@@ -4,8 +4,8 @@ import com.beautica.AbstractIntegrationTest;
 import com.beautica.common.ApiResponse;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.salon.dto.SiblingSalonOption;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -212,7 +212,7 @@ class SalonSiblingSalonsEndpointIT extends AbstractIntegrationTest {
         // Assert
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         var row = objectMapper.readTree(response.getBody()).get("data").get(0);
-        assertThat(row.fieldNames())
+        assertThat(row.propertyNames().iterator())
                 .toIterable()
                 .as("the picker row is exactly id + name + short address + logo URL — any other "
                         + "key means the response widened back towards SalonResponse")
@@ -507,7 +507,7 @@ class SalonSiblingSalonsEndpointIT extends AbstractIntegrationTest {
         assertThat(rows).as("premise — the logo sibling must be in the response").isNotEmpty();
         for (var row : rows) {
             List<String> fieldNames = new ArrayList<>();
-            row.fieldNames().forEachRemaining(fieldNames::add);
+            row.propertyNames().iterator().forEachRemaining(fieldNames::add);
             assertThat(fieldNames)
                     .as("sibling row fields must not include any R2 key field")
                     .doesNotContain("avatarR2Key")

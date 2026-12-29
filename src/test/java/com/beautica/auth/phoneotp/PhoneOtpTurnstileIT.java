@@ -5,7 +5,7 @@ import com.beautica.common.exception.ServiceUnavailableMessages;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.notification.sms.OtpSmsSender;
 import com.beautica.support.ClientIpHeaders;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import com.github.tomakehurst.wiremock.http.Fault;

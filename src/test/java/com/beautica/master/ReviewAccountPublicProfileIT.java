@@ -5,7 +5,7 @@ import com.beautica.booking.BookingTestFixtures;
 import com.beautica.common.security.ReviewAccountRegistry;
 import com.beautica.support.HibernateStatistics;
 import com.beautica.support.ReviewAccountFixtures;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.AfterEach;

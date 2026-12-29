@@ -7,8 +7,8 @@ import com.beautica.auth.TokensValidAfterCache;
 import com.beautica.review.repository.ClientReviewRepository;
 import com.beautica.common.security.PhoneHasher;
 import com.beautica.support.HibernateStatistics;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;
@@ -97,7 +97,7 @@ class ProviderClientRatingIT extends AbstractIntegrationTest {
 
     private static List<String> fieldNames(JsonNode node) {
         List<String> out = new ArrayList<>();
-        Iterator<String> it = node.fieldNames();
+        Iterator<String> it = node.propertyNames().iterator();
         it.forEachRemaining(out::add);
         return out;
     }
@@ -109,8 +109,8 @@ class ProviderClientRatingIT extends AbstractIntegrationTest {
     }
 
     private String withoutRequestId(ResponseEntity<String> resp) throws Exception {
-        com.fasterxml.jackson.databind.node.ObjectNode body =
-                (com.fasterxml.jackson.databind.node.ObjectNode) objectMapper.readTree(resp.getBody());
+        tools.jackson.databind.node.ObjectNode body =
+                (tools.jackson.databind.node.ObjectNode) objectMapper.readTree(resp.getBody());
         body.remove("requestId");
         return body.toString();
     }

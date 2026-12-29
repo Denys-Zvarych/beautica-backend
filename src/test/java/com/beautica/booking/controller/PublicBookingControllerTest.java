@@ -17,7 +17,7 @@ import com.beautica.booking.service.GuestBookingService;
 import com.beautica.booking.service.SalonBookingSlugService;
 import com.beautica.common.exception.BusinessException;
 import com.beautica.common.exception.NotFoundException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.beautica.config.WebMvcTestSupport;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.DisplayName;

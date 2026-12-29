@@ -11,7 +11,7 @@ import com.beautica.notification.inapp.push.BookingReminderPushExpectedCopy;
 import com.beautica.notification.inapp.push.PushTestSupport;
 import com.beautica.notification.service.NotificationOutboxDrainWorker;
 import com.beautica.support.MutableTestClock;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.google.firebase.messaging.Message;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;

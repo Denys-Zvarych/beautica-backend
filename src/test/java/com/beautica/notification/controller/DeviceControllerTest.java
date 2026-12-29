@@ -5,7 +5,7 @@ import com.beautica.auth.JwtTokenProvider;
 import com.beautica.auth.Role;
 import com.beautica.config.WebMvcTestSupport;
 import com.beautica.notification.repository.DeviceTokenRepository;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

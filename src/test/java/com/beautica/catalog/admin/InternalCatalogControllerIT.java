@@ -9,9 +9,9 @@ import com.beautica.service.ServiceTestFixtures;
 import com.beautica.service.dto.CreateServiceDefinitionRequest;
 import com.beautica.service.entity.PriceType;
 import com.beautica.support.BookableMasterSeeder;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -161,7 +161,7 @@ class InternalCatalogControllerIT extends AbstractIntegrationTest {
         assertThat(response.getStatusCode()).as("body: %s", response.getBody()).isEqualTo(HttpStatus.CONFLICT);
         JsonNode body = json(response);
         List<String> dataFields = new ArrayList<>();
-        body.path("data").fieldNames().forEachRemaining(dataFields::add);
+        body.path("data").propertyNames().iterator().forEachRemaining(dataFields::add);
         assertThat(body.path("success").isBoolean() && !body.path("success").asBoolean())
                 .as("success:false, body=%s", response.getBody()).isTrue();
         assertThat(dataFields).as("data carries only the stable code, body=%s", response.getBody())

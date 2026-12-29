@@ -700,7 +700,7 @@ class SmsClubServiceTest {
         service.send(PHONE, text);
 
         String sent = wireMock.findAll(postRequestedFor(urlEqualTo(PATH))).get(0).getBodyAsString();
-        assertThat(new com.fasterxml.jackson.databind.ObjectMapper().readTree(sent).path("message").asText())
+        assertThat(tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build().readTree(sent).path("message").asText())
                 .as("no truncation, transliteration or escaping drift").isEqualTo(text);
     }
 

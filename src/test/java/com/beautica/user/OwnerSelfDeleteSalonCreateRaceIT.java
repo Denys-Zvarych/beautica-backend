@@ -6,7 +6,7 @@ import com.beautica.auth.Role;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.salon.service.SalonService;
 import com.beautica.support.LockWaiters;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -181,7 +181,7 @@ class OwnerSelfDeleteSalonCreateRaceIT extends AbstractIntegrationTest {
                     "name", "Race Salon", "cityId", testCityId(), "street", "Shevchenka St", "buildingNo", "7"));
             return restTemplate.exchange("/api/v1/salons", HttpMethod.POST,
                     new HttpEntity<>(body, headers(token)), String.class);
-        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+        } catch (tools.jackson.core.JacksonException e) {
             throw new IllegalStateException(e);
         }
     }

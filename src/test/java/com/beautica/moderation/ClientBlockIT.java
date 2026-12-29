@@ -2,7 +2,7 @@ package com.beautica.moderation;
 
 import com.beautica.common.security.PhoneHasher;
 import com.beautica.support.HibernateStatistics;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.DisplayName;

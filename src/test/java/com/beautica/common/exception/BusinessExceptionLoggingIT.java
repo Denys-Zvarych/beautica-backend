@@ -7,7 +7,7 @@ import com.beautica.booking.BookingTestFixtures;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.service.ServiceTestFixtures;
 import com.beautica.service.dto.SuggestServiceTypeRequest;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;

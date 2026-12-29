@@ -7,9 +7,9 @@ import com.beautica.booking.dto.BookingDetailResponse;
 import com.beautica.common.ApiResponse;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.review.repository.ClientReviewRepository;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -798,7 +798,7 @@ class BookingDetailContractIT extends AbstractIntegrationTest {
 
     private static void collectFieldNames(JsonNode node, Set<String> sink) {
         if (node.isObject()) {
-            node.fields().forEachRemaining(e -> {
+            node.properties().iterator().forEachRemaining(e -> {
                 sink.add(e.getKey());
                 collectFieldNames(e.getValue(), sink);
             });

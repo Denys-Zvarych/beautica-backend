@@ -8,8 +8,8 @@ import com.beautica.master.entity.Master;
 import com.beautica.service.entity.MasterServiceAssignment;
 import com.beautica.service.entity.ServiceDefinition;
 import com.beautica.user.User;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.beautica.notification.mail.BrevoApiMailSender;
 import com.beautica.notification.mail.MailTransportProperties;
 import com.beautica.notification.service.EmailNotificationService;
@@ -108,7 +108,7 @@ class BrevoApiOutboxIT extends AbstractIntegrationTest {
     @Autowired
     private MeterRegistry meterRegistry;
 
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final ObjectMapper JSON = tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build();
     private static final String LOGO_URL = "https://beautica.app/email/logo.png";
 
     @BeforeEach

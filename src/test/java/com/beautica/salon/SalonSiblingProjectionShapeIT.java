@@ -4,7 +4,7 @@ import com.beautica.AbstractIntegrationTest;
 import com.beautica.salon.dto.SiblingSalonOption;
 import com.beautica.salon.service.SalonService;
 import com.beautica.support.HibernateStatistics;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManagerFactory;
 import org.assertj.core.api.SoftAssertions;
 import org.hibernate.resource.jdbc.spi.StatementInspector;

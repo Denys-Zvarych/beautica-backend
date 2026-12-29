@@ -1,9 +1,9 @@
 package com.beautica.master.dto;
 
 import com.beautica.master.entity.WeekdayMode;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.beautica.master.service.ExtraHoursMerger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,7 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class EffectiveDayResponseJsonTest {
 
     private static final ObjectMapper MAPPER = JsonMapper.builder().findAndAddModules()
-            .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).build();
+            .disable(tools.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).build();
     private static final LocalDate DATE = LocalDate.of(2027, 3, 10);
 
     private static WorkIntervalDto w(int fromH, int toH) {

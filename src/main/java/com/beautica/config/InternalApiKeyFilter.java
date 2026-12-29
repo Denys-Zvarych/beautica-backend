@@ -2,7 +2,7 @@ package com.beautica.config;
 
 import com.beautica.common.ApiResponse;
 import com.beautica.common.security.ConstantTimeSecrets;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;

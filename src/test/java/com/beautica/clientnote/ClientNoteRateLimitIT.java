@@ -2,7 +2,7 @@ package com.beautica.clientnote;
 
 import com.beautica.auth.Role;
 import com.beautica.support.ScheduleTestFixtures.Actor;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.beautica.config.RateLimitConfig;
 import io.github.bucket4j.TimeMeter;
 import org.junit.jupiter.api.DisplayName;

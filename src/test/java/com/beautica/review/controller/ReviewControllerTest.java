@@ -15,7 +15,7 @@ import com.beautica.review.entity.ReviewSource;
 import com.beautica.review.repository.ReviewRepository;
 import com.beautica.review.service.ReviewService;
 import com.beautica.review.service.ReviewViewerService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

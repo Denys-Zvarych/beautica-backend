@@ -5,7 +5,7 @@ import com.beautica.booking.BookingTestFixtures;
 import com.beautica.common.TimeZones;
 import com.beautica.config.FirebaseConfig;
 import com.beautica.config.TestSecurityConfig;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.google.firebase.messaging.FirebaseMessagingException;
 import com.google.firebase.messaging.Message;
 import org.junit.jupiter.api.BeforeEach;
