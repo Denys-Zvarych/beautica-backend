@@ -27,6 +27,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 /**
  * Phase 702 — how the application's {@code ObjectMapper} writes each value type. Serialised to BYTES, as the HTTP
  * converter does: Jackson's byte and char writers treat an emoji differently.
@@ -84,6 +86,24 @@ class WireValueFormatTest {
                 "ok", ApiResponse.ok(List.of()),
                 "error", ApiResponse.error("Resource not found"),
                 "page", PageResponse.of(List.of(1), 0, 20, 1L, 1));
+    }
+
+    /**
+     * Phase 710 (D1). Records keep their declared order under any setting, so only a plain bean shows that the
+     * application mapper does not sort fields by name (the Jackson 3 default).
+     */
+    @Test
+    @DisplayName("fields are written in declared order, not sorted by name")
+    void should_keepDeclaredFieldOrder_when_answerIsNotARecord() {
+        String written = new String(objectMapper.writeValueAsBytes(new DeclaredOrder()), StandardCharsets.UTF_8);
+
+        assertThat(written).isEqualTo("{\"zeta\":1,\"alpha\":2,\"middle\":3}");
+    }
+
+    private static final class DeclaredOrder {
+        public final int zeta = 1;
+        public final int alpha = 2;
+        public final int middle = 3;
     }
 
     private void assertValues(String name, Object... pairs) throws IOException {
