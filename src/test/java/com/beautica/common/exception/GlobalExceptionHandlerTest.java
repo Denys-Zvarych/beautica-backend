@@ -561,6 +561,17 @@ class GlobalExceptionHandlerTest {
                 .isEqualTo("Скасування недоступне — менше ніж 2 год до запису");
     }
 
+    @Test
+    @DisplayName("Should return 422 and SURFACE the message when UNPROCESSABLE_CONTENT BusinessException (B709 D22)")
+    void should_return422_with_message_when_unprocessableContentBusinessException() {
+        var ex = new BusinessException(HttpStatus.UNPROCESSABLE_CONTENT, "Скасування недоступне");
+
+        ResponseEntity<ApiResponse<Void>> response = handler.handleBusiness(ex);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(422);
+        assertThat(response.getBody().message()).isEqualTo("Скасування недоступне");
+    }
+
     @ParameterizedTest(name = "503 echoes allow-listed message: {0}")
     @MethodSource("allowListedServiceUnavailableMessages")
     @DisplayName("503 echoes every allow-listed fixed message unchanged")
