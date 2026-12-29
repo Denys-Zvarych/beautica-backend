@@ -1512,6 +1512,152 @@ class GlobalExceptionHandlerTest {
                 .noneMatch(m -> m.contains("SELECT") || m.contains("57014") || m.contains("salons"));
     }
 
+    private static final String TIMEOUT_LINE =
+            "External call failed service=postgres op=query http=- reason=statement_timeout to=- detail=";
+
+    @Test
+    @DisplayName("repeated query timeouts are ERROR lines that open one capped Sentry issue, without SQL")
+    void should_openOneCappedSentryIssue_when_queryTimeoutsRepeat() {
+        String sql = "SELECT s.* FROM salons s";
+        var cause = new java.sql.SQLException("canceling statement due to statement timeout", "57014");
+        var spring = new org.springframework.dao.QueryTimeoutException("could not execute [" + sql + "]", cause);
+        var hibernate = new org.hibernate.QueryTimeoutException("could not execute [" + sql + "]", cause, sql);
+        listAppender.list.clear();
+
+        try (var sentry = com.beautica.common.observability.SentryEventCapture.attach(
+                (Logger) LoggerFactory.getLogger(GlobalExceptionHandler.class))) {
+            for (int i = 0; i < 5; i++) {
+                handler.handleQueryTimeout(spring);
+                handler.handleQueryTimeout(hibernate);
+            }
+
+            assertThat(listAppender.list).hasSize(10).allMatch(event -> event.getLevel() == Level.ERROR);
+            assertThat(sentry.forwarded()).hasSize(5).allSatisfy(event -> {
+                assertThat(event.getFingerprints()).containsExactly("external-call", "postgres", "statement_timeout");
+                assertThat(event.getThrowable()).isNull();
+                assertThat(event.getExceptions()).isNullOrEmpty();
+                assertThat(event.getMessage().getFormatted()).doesNotContain("SELECT", "salons", "57014");
+                assertThat(event.getMessage().getParams()).noneMatch(p -> p.contains("SELECT"));
+            });
+        }
+    }
+
+    static List<RuntimeException> untranslatedQueryTimeouts() {
+        String sql = "SELECT s.* FROM salons s";
+        var cause = new java.sql.SQLException("canceling statement due to statement timeout", "57014");
+        String message = "could not execute [" + cause.getMessage() + " 57014] [" + sql + "]";
+        return List.of(new org.hibernate.QueryTimeoutException(message, cause, sql));
+    }
+
+    @ParameterizedTest
+    @MethodSource("untranslatedQueryTimeouts")
+    @DisplayName("an untranslated query timeout is the same 503, with one ERROR naming class and line, never the SQL")
+    void should_return503WithGenericBody_when_untranslatedQueryTimeout(RuntimeException ex) throws Exception {
+        listAppender.list.clear();
+
+        ResponseEntity<ApiResponse<Void>> response = handler.handleQueryTimeout(ex);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(tools.jackson.databind.json.JsonMapper.builderWithJackson2Defaults().build().writeValueAsString(response.getBody()))
+                .isEqualTo("{\"success\":false,\"data\":null,\"message\":\"" + ServiceUnavailableMessages.GENERIC + "\"}");
+        assertThat(listAppender.list).singleElement().satisfies(event -> {
+            assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+            assertThat(event.getFormattedMessage())
+                    .matches(java.util.regex.Pattern.quote(TIMEOUT_LINE)
+                            + "QueryTimeoutException at GlobalExceptionHandlerTest\\.untranslatedQueryTimeouts\\(\\d+\\)")
+                    .doesNotContain("SELECT", "57014", "salons");
+            assertThat(event.getThrowableProxy()).isNull();
+        });
+    }
+
+    @Test
+    @DisplayName("a bare PersistenceException caused by a query timeout is 503; any other cause stays 500")
+    void should_return503Only_when_persistenceExceptionIsCausedByQueryTimeout() {
+        var sqlCause = new java.sql.SQLException("canceling statement due to statement timeout", "57014");
+        var timeout = new jakarta.persistence.PersistenceException("wrapped",
+                new org.hibernate.QueryTimeoutException("timeout", sqlCause, "SELECT 1"));
+        var other = new jakarta.persistence.PersistenceException("wrapped", sqlCause);
+
+        listAppender.list.clear();
+        assertThat(handler.handlePersistence(timeout).getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(listAppender.list).singleElement().extracting(ILoggingEvent::getFormattedMessage).asString()
+                .startsWith(TIMEOUT_LINE + "QueryTimeoutException at ");
+        assertThat(handler.handlePersistence(other).getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+
+    static List<RuntimeException> dispatchedQueryTimeouts() {
+        var sqlCause = new java.sql.SQLException("canceling statement due to statement timeout", "57014");
+        var hibernate = new org.hibernate.QueryTimeoutException("timeout", sqlCause, "SELECT 1");
+        return List.of(
+                new org.springframework.dao.QueryTimeoutException("timeout"),
+                hibernate,
+                new jakarta.persistence.QueryTimeoutException("timeout", hibernate),
+                new jakarta.persistence.PersistenceException("wrapped", hibernate));
+    }
+
+    @ParameterizedTest
+    @MethodSource("dispatchedQueryTimeouts")
+    @DisplayName("the @ExceptionHandler annotations send every query timeout form to the 503 answer")
+    void should_dispatchTo503_when_anyQueryTimeoutForm(RuntimeException ex) throws Exception {
+        ResponseEntity<?> response = dispatch(ex);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(((ApiResponse<?>) response.getBody()).message()).isEqualTo(ServiceUnavailableMessages.GENERIC);
+    }
+
+    @Test
+    @DisplayName("a PersistenceException that is no timeout is dispatched to a 500 with an ERROR log and its trace")
+    void should_dispatchTo500WithErrorLog_when_persistenceExceptionIsNotATimeout() throws Exception {
+        var ex = new jakarta.persistence.PersistenceException("wrapped",
+                new java.sql.SQLException("syntax error", "42601"));
+        listAppender.list.clear();
+
+        ResponseEntity<?> response = dispatch(ex);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+        assertThat(listAppender.list).singleElement().satisfies(event -> {
+            assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+            assertThat(event.getThrowableProxy()).isNotNull();
+        });
+    }
+
+    /** Picks the handler method as Spring MVC does, from the annotations, then calls it. */
+    private ResponseEntity<?> dispatch(RuntimeException ex) throws Exception {
+        var method = new org.springframework.web.method.annotation.ExceptionHandlerMethodResolver(
+                GlobalExceptionHandler.class).resolveMethodByThrowable(ex);
+        assertThat(method).isNotNull();
+        return (ResponseEntity<?>) method.invoke(handler, ex);
+    }
+
+    @Test
+    @DisplayName("the timeout line skips generated frames and its place survives redaction")
+    void should_logFirstSourceFrame_when_generatedProxyFrameComesFirst() {
+        var ex = new jakarta.persistence.QueryTimeoutException("timeout");
+        ex.setStackTrace(new StackTraceElement[] {
+                new StackTraceElement("com.beautica.booking.entity.Booking$HibernateProxy", "getStatus", null, -1),
+                new StackTraceElement("com.beautica.search.service.SearchService", "searchSalonsWithServiceFilter",
+                        "SearchService.java", 658)});
+        listAppender.list.clear();
+
+        handler.handleQueryTimeout(ex);
+
+        assertThat(listAppender.list).extracting(ILoggingEvent::getFormattedMessage).containsExactly(
+                TIMEOUT_LINE + "QueryTimeoutException at SearchService.searchSalonsWithServiceFilter(658)");
+    }
+
+    @Test
+    @DisplayName("the timeout line says «unknown» without an application frame")
+    void should_logUnknownLocation_when_noApplicationFrame() {
+        var ex = new jakarta.persistence.QueryTimeoutException("timeout");
+        ex.setStackTrace(new StackTraceElement[0]);
+        listAppender.list.clear();
+
+        handler.handleQueryTimeout(ex);
+
+        assertThat(listAppender.list).extracting(ILoggingEvent::getFormattedMessage)
+                .containsExactly(TIMEOUT_LINE + "QueryTimeoutException at unknown");
+    }
+
     @Test
     @DisplayName("F6a scope: the GLOBAL 55P03 mapping is unchanged — a lock failure outside the portfolio path is "
             + "still 409")

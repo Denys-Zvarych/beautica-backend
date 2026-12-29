@@ -86,6 +86,16 @@ public final class HeldDbLock implements AutoCloseable {
         return new HeldDbLock(dataSource, "LOCK TABLE client_notes IN ACCESS EXCLUSIVE MODE", null);
     }
 
+    /** Holds an {@code ACCESS EXCLUSIVE} lock on {@code master_services}: even a plain read of the table waits. */
+    public static HeldDbLock masterServicesTable(DataSource dataSource) throws Exception {
+        return new HeldDbLock(dataSource, "LOCK TABLE master_services IN ACCESS EXCLUSIVE MODE", null);
+    }
+
+    /** Holds an {@code ACCESS EXCLUSIVE} lock on {@code bookings}: even a plain read of the table waits. */
+    public static HeldDbLock bookingsTable(DataSource dataSource) throws Exception {
+        return new HeldDbLock(dataSource, "LOCK TABLE bookings IN ACCESS EXCLUSIVE MODE", null);
+    }
+
     /** Holds a {@code FOR UPDATE} row lock on one {@code users} row. */
     public static HeldDbLock userRow(DataSource dataSource, UUID userId) throws Exception {
         return new HeldDbLock(dataSource, "SELECT id FROM users WHERE id = ? FOR UPDATE", userId);
