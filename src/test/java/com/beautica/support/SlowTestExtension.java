@@ -12,6 +12,11 @@ public class SlowTestExtension implements BeforeEachCallback, AfterEachCallback 
             ExtensionContext.Namespace.create(SlowTestExtension.class);
     private static final String START_KEY = "startMs";
 
+    /** Drops the time spent so far from the budget, for a deliberate wait such as {@link KyivMidnightGuard}'s. */
+    static void restartClock(ExtensionContext context) {
+        context.getStore(NS).put(START_KEY, System.currentTimeMillis());
+    }
+
     @Override
     public void beforeEach(ExtensionContext context) {
         context.getStore(NS).put(START_KEY, System.currentTimeMillis());

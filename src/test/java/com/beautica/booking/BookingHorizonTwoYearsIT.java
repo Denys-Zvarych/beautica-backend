@@ -6,11 +6,11 @@ import com.beautica.booking.service.SlotCalculationService;
 import com.beautica.notification.sms.SmsService;
 import com.beautica.support.BookableMasterSeeder;
 import com.beautica.support.ClientIpHeaders;
+import com.beautica.support.KyivMidnightGuard;
 import com.fasterxml.jackson.databind.JsonNode;
-import org.junit.jupiter.api.Assumptions;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.HttpEntity;
@@ -22,7 +22,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.LocalDate;
-import java.time.Duration;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZonedDateTime;
@@ -46,10 +45,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * validator compares INSTANTS ({@code gap.toDays() > 730}) while the slot layer compares DATES, and for a 10:00 start
  * +730 is accepted and +731 rejected whatever the time of day (the slot layer's date check closes +731 even when the
  * instant gap is a few hours short of 731 days). The only way to flake is the Kyiv date rolling over between the test
- * computing its offsets and the server reading its clock, which {@link #notNearKyivMidnight()} rules out by skipping
- * (assumption) inside the last/first two minutes of a Kyiv day.
+ * computing its offsets and the server reading its clock, which {@link KyivMidnightGuard} rules out: a test that would
+ * start in the last minute of a Kyiv day waits until just after midnight and then runs. Nothing is skipped.
  */
 @DisplayName("Booking horizon 730 days (BOOK-11 / BOOK-D15 / GST-14) — every create path + reschedule, Testcontainers")
+@ExtendWith(KyivMidnightGuard.class)
 class BookingHorizonTwoYearsIT extends AbstractStaffBookingIT {
 
     private static final int INSIDE_HORIZON_DAYS = 700;
@@ -65,15 +65,6 @@ class BookingHorizonTwoYearsIT extends AbstractStaffBookingIT {
 
     @Autowired
     private PasswordEncoder passwordEncoder;
-
-    @BeforeEach
-    void notNearKyivMidnight() {
-        ZonedDateTime now = ZonedDateTime.now(TimeZones.KYIV);
-        Duration sinceMidnight = Duration.between(now.toLocalDate().atStartOfDay(TimeZones.KYIV), now);
-        Assumptions.assumeTrue(sinceMidnight.compareTo(Duration.ofMinutes(2)) > 0
-                        && sinceMidnight.compareTo(Duration.ofHours(24).minusMinutes(2)) < 0,
-                "Kyiv date may roll over between computing the offsets and the server reading its clock");
-    }
 
     @MockBean
     private SmsService smsService;
