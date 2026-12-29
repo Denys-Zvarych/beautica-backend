@@ -124,6 +124,16 @@ class RailwayConfigTest {
     }
 
     @Test
+    @DisplayName("Gradle wrapper pins the distribution by SHA-256")
+    void should_pinDistributionChecksum_when_wrapperPropertiesParsed() throws Exception {
+        String wrapperProps = Files.readString(Path.of(WRAPPER_PROPERTIES));
+
+        assertThat(wrapperProps)
+                .as("%s must set distributionSha256Sum to the checksum of distributionUrl", WRAPPER_PROPERTIES)
+                .containsPattern("(?m)^distributionSha256Sum=[0-9a-f]{64}$");
+    }
+
+    @Test
     @DisplayName("Dockerfile builder stage never RUNs anything that downloads a Gradle distribution and builds with plain gradle")
     void should_notDownloadGradleDistribution_when_builderStageRunsParsed() throws Exception {
         List<String> builder = dockerStages().get("builder");
@@ -156,6 +166,17 @@ class RailwayConfigTest {
         assertThat(userIdx).as("USER beautica must come before ENTRYPOINT").isBetween(0, entrypointIdx);
         assertThat(copies).as("runtime stage must COPY only the boot jar from the builder")
                 .containsExactly("COPY --from=builder /app/build/libs/*.jar app.jar");
+    }
+
+    @Test
+    @DisplayName("Dockerfile runtime stage pins the JRE image by digest")
+    void should_pinRuntimeImageByDigest_when_runtimeStageParsed() throws Exception {
+        List<String> runtime = dockerStages().get("runtime");
+        assertThat(runtime).as("Dockerfile must have a stage named 'runtime'").isNotNull();
+
+        assertThat(instructions(runtime, "FROM"))
+                .singleElement().asString()
+                .matches("(?i)FROM eclipse-temurin:21-jre-alpine@sha256:[0-9a-f]{64} AS runtime");
     }
 
     @Test

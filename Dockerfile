@@ -4,7 +4,7 @@
 # blew the wrapper's networkTimeout=10000 and failed Railway deploys. The tag's Gradle version
 # MUST match distributionUrl in gradle/wrapper/gradle-wrapper.properties (guarded by RailwayConfigTest).
 # Digest pinned on purpose (multi-arch index, so linux/amd64 resolves): update it TOGETHER with the wrapper version.
-FROM gradle:8.10-jdk21-alpine@sha256:8721f7ba7260103b5157925e2666c6fd611e7741905fb032dfa8dbd8d12f4b2e AS builder
+FROM gradle:8.14.9-jdk21-alpine@sha256:86055155d352a434da0de8dd7705536fc7c56a27929a11ffbf70f257f1a3af61 AS builder
 
 WORKDIR /app
 
@@ -19,7 +19,8 @@ COPY src ./src
 RUN gradle bootJar --no-daemon -x test
 
 # ─── Stage 2: runtime ─────────────────────────────────────────────────────────
-FROM eclipse-temurin:21-jre-alpine AS runtime
+# Digest (multi-arch index) is compared with the tag at every backend release (phase 707 D3).
+FROM eclipse-temurin:21-jre-alpine@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70 AS runtime
 
 WORKDIR /app
 
