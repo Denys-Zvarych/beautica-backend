@@ -25,6 +25,9 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.mockito.stubbing.Answer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.TestRestTemplate;
@@ -56,6 +59,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
  * {@code AppointmentEntityIT}.
  */
 @Import(TestSecurityConfig.class)
+@ExtendWith(OutputCaptureExtension.class)
 @DisplayName("POST /appointments — multi-service single-visit create over real Postgres")
 class AppointmentCreateIT extends AbstractIntegrationTest {
 
@@ -191,8 +195,10 @@ class AppointmentCreateIT extends AbstractIntegrationTest {
                 .plusDays(3).withHour(9).withMinute(0).withSecond(0).withNano(0);
         String key = "visit-idem-" + Long.toString(System.nanoTime(), 36);
 
-        ResponseEntity<String> first = postVisit(clientToken, key, masterId, startsAt, serviceA, serviceB);
-        ResponseEntity<String> second = postVisit(clientToken, key, masterId, startsAt, serviceA, serviceB);
+        ResponseEntity<String> first = postVisitWithNote(
+                clientToken, key, masterId, startsAt, "ZQ-NOTE-770 перша", serviceA, serviceB);
+        ResponseEntity<String> second = postVisitWithNote(
+                clientToken, key, masterId, startsAt, "ZQ-NOTE-770 друга", serviceA, serviceB);
 
         assertThat(first.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         assertThat(second.getStatusCode())
@@ -211,6 +217,13 @@ class AppointmentCreateIT extends AbstractIntegrationTest {
         assertThat(chainedBookings)
                 .as("the replay must not double the chained bookings")
                 .isEqualTo(2L);
+        assertThat(jdbcTemplate.queryForList(
+                "SELECT client_comment FROM bookings WHERE appointment_id = ? "
+                        + "UNION ALL SELECT client_comment FROM appointments WHERE id = ?",
+                String.class, firstId, firstId))
+                .as("the first note stays everywhere, the replay's note is nowhere")
+                .hasSize(3)
+                .containsOnly("ZQ-NOTE-770 перша");
     }
 
     // ════════════════════════════════════════════════════════════════════════
@@ -925,5 +938,104 @@ class AppointmentCreateIT extends AbstractIntegrationTest {
                         + "VALUES (?, ?, ?, ?, 'CONFIRMED', 'APP', ?, ?, 500.00, ?, 0, NOW(), NOW())",
                 bookingId, clientUserId, masterId, masterServiceId, start, end, durationMinutes);
         return bookingId;
+    }
+
+    // ── Phase 770: the client's note ────────────────────────────────────────
+
+    @Test
+    @DisplayName("a note of 1000 characters passes; 1001 characters or a control character is 400, nothing saved")
+    void should_reject400AndSaveNothing_when_noteTooLongOrHasControlCharacters() throws Exception {
+        String masterEmail = "appt-note-master-" + System.nanoTime() + "@beautica.test";
+        UUID masterId = fixtures.createIndependentMaster(masterEmail);
+        String clientEmail = "appt-note-client-" + System.nanoTime() + "@beautica.test";
+        fixtures.createUser(clientEmail, "CLIENT", null);
+        UUID serviceA = fixtures.createIndependentMasterService(masterId);
+        addWorkingHoursForEveryDay(masterId);
+        String clientToken = fixtures.tokenFor(clientEmail);
+        ZonedDateTime startsAt = ZonedDateTime.now(TimeZones.KYIV)
+                .plusDays(3).withHour(9).withMinute(0).withSecond(0).withNano(0);
+
+        ResponseEntity<String> tooLong = postVisitWithNote(
+                clientToken, null, masterId, startsAt, "а".repeat(1001), serviceA);
+        ResponseEntity<String> control = postVisitWithNote(
+                clientToken, null, masterId, startsAt, "до\u0007бре", serviceA);
+
+        assertThat(tooLong.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(control.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM appointments", Long.class)).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM bookings", Long.class)).isZero();
+
+        ResponseEntity<String> atLimit = postVisitWithNote(
+                clientToken, null, masterId, startsAt, "а".repeat(1000), serviceA);
+        assertThat(atLimit.getStatusCode()).as(atLimit.getBody()).isEqualTo(HttpStatus.CREATED);
+        UUID bookingId = jdbcTemplate.queryForObject(
+                "SELECT id FROM bookings WHERE master_id = ?", UUID.class, masterId);
+        ResponseEntity<String> detail = restTemplate.exchange("/api/v1/bookings/" + bookingId, HttpMethod.GET,
+                new HttpEntity<>(fixtures.bearerHeaders(fixtures.tokenFor(masterEmail))), String.class);
+        assertThat(objectMapper.readTree(detail.getBody()).path("data").path("clientComment").asText())
+                .isEqualTo("а".repeat(1000));
+    }
+
+    @Test
+    @DisplayName("the note appears in no log line, outbox payload or in-app notification row, also after a cancel")
+    void should_leakNoteNowhere_when_visitPostedAndCancelled(CapturedOutput output) throws Exception {
+        String masterEmail = "appt-leak-master-" + System.nanoTime() + "@beautica.test";
+        UUID masterId = fixtures.createIndependentMaster(masterEmail);
+        String clientEmail = "appt-leak-client-" + System.nanoTime() + "@beautica.test";
+        fixtures.createUser(clientEmail, "CLIENT", null);
+        UUID serviceA = fixtures.createIndependentMasterService(masterId);
+        UUID serviceB = fixtures.createIndependentMasterService(masterId);
+        addWorkingHoursForEveryDay(masterId);
+        String clientToken = fixtures.tokenFor(clientEmail);
+        ZonedDateTime startsAt = ZonedDateTime.now(TimeZones.KYIV)
+                .plusDays(3).withHour(9).withMinute(0).withSecond(0).withNano(0);
+        String marker = "ZQ-NOTE-770-LEAK";
+
+        ResponseEntity<String> created = postVisitWithNote(
+                clientToken, null, masterId, startsAt, marker, serviceA, serviceB);
+        assertThat(created.getStatusCode()).as(created.getBody()).isEqualTo(HttpStatus.CREATED);
+        UUID appointmentId = UUID.fromString(objectMapper.readTree(created.getBody()).path("data").path("id").asText());
+        List<UUID> bookingIds = jdbcTemplate.queryForList(
+                "SELECT id FROM bookings WHERE appointment_id = ?", UUID.class, appointmentId);
+        // Positive control: the owning master reads it on the booking.
+        ResponseEntity<String> detail = restTemplate.exchange("/api/v1/bookings/" + bookingIds.get(0), HttpMethod.GET,
+                new HttpEntity<>(fixtures.bearerHeaders(fixtures.tokenFor(masterEmail))), String.class);
+        assertThat(objectMapper.readTree(detail.getBody()).path("data").path("clientComment").asText())
+                .isEqualTo(marker);
+        HttpHeaders headers = fixtures.bearerHeaders(clientToken);
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        for (UUID bookingId : bookingIds) {
+            ResponseEntity<String> cancel = restTemplate.exchange(
+                    APPOINTMENTS_URL + "/" + appointmentId + "/services/" + bookingId + "/cancel", HttpMethod.PATCH,
+                    new HttpEntity<>("{\"cancellationReason\":\"CLIENT_CANCELLED\"}", headers), String.class);
+            assertThat(cancel.getStatusCode()).as(cancel.getBody()).isEqualTo(HttpStatus.NO_CONTENT);
+        }
+
+        assertThat(output.getAll()).doesNotContain(marker);
+        List<String> outbox = jdbcTemplate.queryForList(
+                "SELECT row_to_json(o)::text FROM notification_outbox o", String.class);
+        List<String> feed = jdbcTemplate.queryForList(
+                "SELECT row_to_json(n)::text FROM in_app_notification n", String.class);
+        assertThat(outbox).isNotEmpty().noneMatch(row -> row.contains(marker));
+        assertThat(feed).isNotEmpty().noneMatch(row -> row.contains(marker));
+        assertThat(jdbcTemplate.queryForList("SELECT payload FROM notification_outbox", String.class))
+                .noneMatch(payload -> payload != null && payload.contains(marker));
+    }
+
+    private ResponseEntity<String> postVisitWithNote(
+            String clientToken, String idempotencyKey, UUID masterId, ZonedDateTime startsAt, String note,
+            UUID... serviceIds) throws Exception {
+        java.util.Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("masterId", masterId.toString());
+        body.put("masterServiceIds", java.util.Arrays.stream(serviceIds).map(UUID::toString).toList());
+        body.put("startsAt", startsAt.toOffsetDateTime().toString());
+        body.put("clientComment", note);
+        if (idempotencyKey != null) {
+            body.put("idempotencyKey", idempotencyKey);
+        }
+        HttpHeaders headers = fixtures.bearerHeaders(clientToken);
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        return restTemplate.exchange(APPOINTMENTS_URL, HttpMethod.POST,
+                new HttpEntity<>(objectMapper.writeValueAsString(body), headers), String.class);
     }
 }

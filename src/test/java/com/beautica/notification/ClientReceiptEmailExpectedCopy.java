@@ -23,6 +23,10 @@ public final class ClientReceiptEmailExpectedCopy {
     public static final String CANCEL_LEAD = "Ваш запис скасовано:";
     /** The performing master's e-mail on a client cancel (unchanged). */
     public static final String MASTER_CANCEL_SUBJECT = "Клієнт скасував бронювання";
+    /** Row label of the cancellation-time note in the performing master's cancel e-mail. */
+    public static final String MASTER_CANCEL_NOTE_LABEL = "Причина скасування";
+    /** Row label of the booking note that phase 770 D6 removed from that e-mail; asserted absent only. */
+    public static final String REMOVED_BOOKING_NOTE_LABEL = "Побажання клієнта";
     /** The client's booking-confirmed e-mail (unchanged). */
     public static final String CONFIRMED_SUBJECT = "Бронювання підтверджено";
     /** The client's decline e-mail (unchanged). */

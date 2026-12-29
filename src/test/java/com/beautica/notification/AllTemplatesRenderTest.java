@@ -199,10 +199,10 @@ class AllTemplatesRenderTest {
         Sample visit = data("clientName", CLIENT, "masterName", MASTER, "serviceLines", two,
                 "serviceLabel", "sample-label", "startsAt", STARTS_AT, "visitHeader", header, "independent", false,
                 "comment", "sample-comment", "cancellationNote", "sample-cancel-note",
-                "creationNote", "sample-creation-note", "logoSrc", null);
+                "logoSrc", null);
         Sample bare = data("clientName", CLIENT, "masterName", MASTER, "serviceLines", one,
                 "serviceLabel", "sample-label", "startsAt", STARTS_AT, "visitHeader", null, "independent", true,
-                "comment", null, "cancellationNote", "", "creationNote", null);
+                "comment", null, "cancellationNote", "");
 
         for (String name : List.of("booking-confirmed", "booking-declined-by-salon-provider", "new-booking",
                 "salon-closed")) {
@@ -214,8 +214,7 @@ class AllTemplatesRenderTest {
                 visit.expecting(CLIENT, firstText, secondText, header, "sample-comment"),
                 bare.expecting(CLIENT, firstText, STARTS_AT)));
         samples.put("email/booking-cancelled-provider", List.of(
-                visit.expecting(MASTER, CLIENT, firstText, secondText, "sample-cancel-note",
-                        "sample-creation-note"),
+                visit.expecting(MASTER, CLIENT, firstText, secondText, "sample-cancel-note"),
                 bare.expecting(MASTER, CLIENT, firstText, STARTS_AT)));
         samples.put("email/master-removed", List.of(
                 visit.expecting(EmailContentExpectedCopy.SALON_MASTER_REMOVED_TITLE,

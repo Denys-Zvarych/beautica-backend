@@ -671,9 +671,8 @@ public class EmailNotificationService {
      * provider to see their creation note mislabeled as the cancellation reason, while the
      * client's ACTUAL cancellation note ({@code clientCancellationNote}, persisted by
      * {@code BookingService.cancelBooking} since the D2 fix) was silently dropped. Now
-     * {@code cancellationNote} carries the real cancellation-time note under its own label, and
-     * {@code creationNote} carries the booking-creation note under a separate, distinctly-labeled
-     * row — the two can never swap slots again.
+     * {@code cancellationNote} carries the real cancellation-time note under its own label. The booking-creation note
+     * is not in this e-mail at all (phase 770 D6): the master reads it in the app, where it can be erased.
      */
     public void sendClientCancelledEmail(String to, Booking booking) {
         if (lacksRecipient(to, "sendClientCancelledEmail")) {
@@ -685,7 +684,7 @@ public class EmailNotificationService {
     /**
      * Phase 436 — the client-cancelled provider e-mail for one or more services: {@code serviceLines} gets one row
      * per cancelled service (visit order) under «Послуга»/«Послуги»; {@code startsAt} is the first one's start. The
-     * notes are the lead booking's, exactly as the single-booking e-mail had them.
+     * cancellation note is the lead booking's, exactly as the single-booking e-mail had it.
      */
     public void sendClientCancelledEmail(String to, BookingVisit visit) {
         if (lacksRecipient(to, "sendClientCancelledEmail")) {
@@ -700,7 +699,6 @@ public class EmailNotificationService {
         ctx.setVariable("visitHeader", ServiceLines.visitHeader(visit));
         ctx.setVariable("startsAt", formatStartsAt(visit.startsAt()));
         ctx.setVariable("cancellationNote", booking.getClientCancellationNote());
-        ctx.setVariable("creationNote", booking.getClientComment());
         send(to, "Клієнт скасував бронювання", "email/booking-cancelled-provider", ctx);
     }
 

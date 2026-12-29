@@ -66,6 +66,7 @@ class ClientPhoneAttachCreateIT extends AbstractIntegrationTest {
     @Autowired private ObjectMapper objectMapper;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private GuestTokenProvider guestTokenProvider;
+    @Autowired private com.beautica.booking.retention.GuestPiiAnonymisationService anonymisationService;
     @Autowired private PhoneHasher phoneHasher;
     @Autowired private TransactionTemplate transactionTemplate;
     @Autowired private ClientPhoneAttachService attachService;
@@ -416,7 +417,8 @@ class ClientPhoneAttachCreateIT extends AbstractIntegrationTest {
         UUID second = secondService(master);
         String ids = "\"masterServiceIds\":[\"" + masterServiceOf(master) + "\",\"" + second + "\"]";
 
-        JsonNode body = created(linkBook(master, PHONE, slot(3, 12), ids));
+        JsonNode body = created(linkBook(master, PHONE, slot(3, 12),
+                ids + ",\"clientComment\":\"ZQ-NOTE-770\""));
 
         UUID appointmentId = UUID.fromString(body.path("appointmentId").asText());
         assertThat(jdbcTemplate.queryForObject("SELECT client_id FROM appointments WHERE id = ?", UUID.class,
@@ -430,6 +432,12 @@ class ClientPhoneAttachCreateIT extends AbstractIntegrationTest {
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM bookings WHERE appointment_id = ? "
                 + "AND client_link_reason = 'BOOKING' AND guest_phone IS NULL", Integer.class, appointmentId))
                 .isEqualTo(2);
+        assertThat(jdbcTemplate.queryForList("SELECT client_comment FROM bookings WHERE appointment_id = ?",
+                String.class, appointmentId)).hasSize(2).containsOnly("ZQ-NOTE-770");
+        // D4: an attached booking belongs to the account; erase-by-phone does not touch its note.
+        anonymisationService.eraseByPhone(PHONE, null);
+        assertThat(jdbcTemplate.queryForList("SELECT client_comment FROM bookings WHERE appointment_id = ?",
+                String.class, appointmentId)).hasSize(2).containsOnly("ZQ-NOTE-770");
     }
 
     private UUID secondService(IndependentMaster master) {
