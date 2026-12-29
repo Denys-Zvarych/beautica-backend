@@ -189,6 +189,16 @@ class RailwayConfigTest {
     }
 
     @Test
+    @DisplayName("Dockerfile runtime entrypoint starts with 512 MB heap and allows 512 MB (phase 757 D13)")
+    void should_startAt512mAndAllow512mHeap_when_runtimeEntrypointParsed() throws Exception {
+        List<String> runtime = dockerStages().get("runtime");
+
+        List<String> entrypoint = instructions(runtime, "ENTRYPOINT");
+
+        assertThat(entrypoint).singleElement().asString().contains("-Xms512m", "-Xmx512m");
+    }
+
+    @Test
     @DisplayName("RAILWAY_DEPLOYMENT_DRAINING_SECONDS covers 2x lifecycle phase (executor stop + web) + every executor grace + margin")
     void should_coverShutdownBudget_when_drainingSecondsCompared() throws Exception {
         int draining = RailwayDeploySettings.DRAINING_SECONDS;
