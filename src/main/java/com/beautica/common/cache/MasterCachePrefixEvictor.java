@@ -5,7 +5,10 @@ import org.springframework.cache.CacheManager;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 
@@ -63,6 +66,22 @@ public class MasterCachePrefixEvictor {
     }
 
     /**
+     * {@link #evictByMasterPrefix} for several masters at once: ONE task and one pass over each cache's
+     * keys with a set lookup, instead of one task and one pass per master. Must be called from an
+     * {@code afterCommit} hook.
+     */
+    @Async("cacheEvictionExecutor")
+    public void evictByMasterPrefixes(Collection<UUID> masterIds, String... cacheNames) {
+        if (masterIds.isEmpty()) {
+            return;
+        }
+        Set<UUID> prefixes = new HashSet<>(masterIds);
+        for (String cacheName : cacheNames) {
+            evictMatching(cacheName, prefixes::contains);
+        }
+    }
+
+    /**
      * Synchronous variant of {@link #evictByMasterPrefix}, for callers that must observe the eviction
      * before returning.
      *
@@ -83,7 +102,7 @@ public class MasterCachePrefixEvictor {
      */
     public void evictByKeyPrefixNow(UUID keyPrefix, String... cacheNames) {
         for (String cacheName : cacheNames) {
-            evictOne(cacheName, keyPrefix);
+            evictMatching(cacheName, keyPrefix::equals);
         }
     }
 
@@ -103,7 +122,7 @@ public class MasterCachePrefixEvictor {
      * thread. For caches whose keys cannot identify the entity (e.g. salon search pages keyed by filter
      * tuple, where a salon is found only by scanning each cached page's rows). Lives here so native
      * cache scans keep a single owner ({@code CacheKeyScanOwnershipTest}). A non-Caffeine {@link Cache}
-     * falls back to {@link Cache#clear()}, same as {@link #evictOne}.
+     * falls back to {@link Cache#clear()}, same as {@link #evictMatching}.
      */
     public void evictByValueNow(Predicate<Object> valueMatch, Iterable<String> cacheNames) {
         for (String cacheName : cacheNames) {
@@ -131,7 +150,7 @@ public class MasterCachePrefixEvictor {
      * <p>A non-Caffeine {@link Cache} implementation exposes no keyset, so it falls back to
      * {@link Cache#clear()} — correct, if coarser.
      */
-    private void evictOne(String cacheName, UUID keyPrefix) {
+    private void evictMatching(String cacheName, Predicate<Object> firstKeyPartMatch) {
         Cache springCache = cacheManager.getCache(cacheName);
         if (springCache == null) {
             return;
@@ -141,7 +160,7 @@ public class MasterCachePrefixEvictor {
             caffeineCache.asMap().keySet().removeIf(k ->
                     k instanceof List<?> keyParts
                             && !keyParts.isEmpty()
-                            && keyPrefix.equals(keyParts.get(0)));
+                            && firstKeyPartMatch.test(keyParts.get(0)));
         } else {
             springCache.clear();
         }

@@ -2225,7 +2225,8 @@ public class ServiceCatalogService {
     }
 
     /**
-     * Evicts the given master IDs from the "masterServices" cache and from
+     * Evicts the given master IDs from the "masterServices" cache, from
+     * {@code master-bookable-assignments-window} (async, by master prefix) and from
      * {@code master-bookable-assignments} (the strict per-master verdict behind the public services
      * tab, keyed {@code [masterId]}) — an assignment
      * write can add or remove a bookable service.
@@ -2271,6 +2272,8 @@ public class ServiceCatalogService {
         var bookable = cacheManager.getCache(
                 com.beautica.booking.service.BookingMasterService.BOOKABLE_ASSIGNMENTS_CACHE);
         if (bookable != null) masterIds.forEach(id -> bookable.evict(List.of(id)));
+        // Period verdicts are keyed [masterId, from, to], so they need a key scan: off this thread.
+        slotCalculationService.evictMasterPeriodVerdicts(masterIds);
     }
 
     /**

@@ -2,8 +2,10 @@ package com.beautica.common.cache;
 
 import com.beautica.auth.Role;
 import com.beautica.booking.repository.BookingRepository;
+import com.beautica.booking.service.BookingMasterService;
 import com.beautica.booking.service.BookingSlugService;
 import com.beautica.booking.service.SlotCalculationService;
+import com.beautica.common.DateRange;
 import com.beautica.common.security.AuthorizationService;
 import com.beautica.config.CacheConfig;
 import com.beautica.dashboard.service.DashboardService;
@@ -267,6 +269,50 @@ class CachePrefixEvictionKeyShapeTest {
                             + "over with cache.clear() (Anti-Bug §F-6)")
                     .containsExactly(CacheKeyFixtures.spelKey(bystanderId, SLOT_DATE, serviceId));
         }
+    }
+
+    @Test
+    @DisplayName("the period verdict key [masterId, from, to] is removed by the same by-master scan")
+    void should_evictOnlyTargetMastersPeriodVerdicts_when_evictByKeyPrefixNow() {
+        Cache cache = cacheManager.getCache(BookingMasterService.BOOKABLE_ASSIGNMENTS_WINDOW_CACHE);
+        DateRange period = new DateRange(SLOT_DATE, SLOT_DATE.plusDays(6));
+        Object bystander = BookingMasterService.bookableAssignmentsWindowCacheKey(bystanderId, period);
+        cache.put(BookingMasterService.bookableAssignmentsWindowCacheKey(targetId, period), Set.of());
+        cache.put(bystander, Set.of());
+
+        evictor.evictByKeyPrefixNow(targetId, BookingMasterService.BOOKABLE_ASSIGNMENTS_WINDOW_CACHE);
+
+        assertThat(nativeKeys(cache)).containsExactly(bystander);
+    }
+
+    @Test
+    @DisplayName("the set form removes every given master's period verdicts")
+    void should_evictGivenMastersPeriodVerdicts_when_evictByMasterPrefixes() {
+        Cache cache = cacheManager.getCache(BookingMasterService.BOOKABLE_ASSIGNMENTS_WINDOW_CACHE);
+        cache.clear();
+        DateRange period = new DateRange(SLOT_DATE, SLOT_DATE.plusDays(6));
+        UUID secondTarget = UUID.randomUUID();
+        Object bystander = BookingMasterService.bookableAssignmentsWindowCacheKey(bystanderId, period);
+        cache.put(BookingMasterService.bookableAssignmentsWindowCacheKey(targetId, period), Set.of());
+        cache.put(BookingMasterService.bookableAssignmentsWindowCacheKey(secondTarget, period), Set.of());
+        cache.put(bystander, Set.of());
+
+        evictor.evictByMasterPrefixes(List.of(targetId, secondTarget),
+                BookingMasterService.BOOKABLE_ASSIGNMENTS_WINDOW_CACHE);
+
+        assertThat(nativeKeys(cache)).containsExactly(bystander);
+    }
+
+    @Test
+    @DisplayName("the live period verdict cache is bounded by weight 160 000, not by entry count")
+    void should_boundPeriodVerdictCacheByWeight_when_built() {
+        Cache cache = cacheManager.getCache(BookingMasterService.BOOKABLE_ASSIGNMENTS_WINDOW_CACHE);
+
+        var nativeCache = (com.github.benmanes.caffeine.cache.Cache<?, ?>) cache.getNativeCache();
+
+        var eviction = nativeCache.policy().eviction().orElseThrow();
+        assertThat(eviction.isWeighted()).isTrue();
+        assertThat(eviction.getMaximum()).isEqualTo(160_000);
     }
 
     // ════════════════════════════════════════════════════════════════════════

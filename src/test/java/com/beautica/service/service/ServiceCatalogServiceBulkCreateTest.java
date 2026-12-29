@@ -143,6 +143,8 @@ class ServiceCatalogServiceBulkCreateTest {
     // Flush-time V233 race: looks the committed winner up (REQUIRES_NEW). Unstubbed it answers an
     // empty list, i.e. the pre-lookup payload — mocked so the race tests never NPE.
     @Mock private DuplicateServiceCopyLookup duplicateServiceCopyLookup;
+    // Phase 766: assignment writes also drop the period verdicts (evictMasterPeriodVerdicts).
+    @Mock private com.beautica.booking.service.SlotCalculationService slotCalculationService;
 
     @InjectMocks private ServiceCatalogService serviceCatalogService;
 
@@ -228,6 +230,18 @@ class ServiceCatalogServiceBulkCreateTest {
     }
 
     // ── Happy path (self endpoint) ─────────────────────────────────────────────
+
+    @Test
+    @DisplayName("Phase 766: a write touching several masters drops their period verdicts in ONE sweep call")
+    void should_sweepPeriodVerdictsOnce_when_definitionWriteTouchesSeveralMasters() {
+        UUID serviceDefId = UUID.randomUUID();
+        List<UUID> masterIds = List.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+        when(masterServiceRepository.findMasterIdsByServiceDefinitionId(serviceDefId)).thenReturn(masterIds);
+
+        serviceCatalogService.evictServicePhotoCaches(serviceDefId, OwnerType.SALON, UUID.randomUUID());
+
+        verify(slotCalculationService).evictMasterPeriodVerdicts(masterIds);
+    }
 
     @Test
     @DisplayName("independent master — mixed FIXED + RANGE batch creates 2 services, derives name + category, base_price=priceMin for RANGE")

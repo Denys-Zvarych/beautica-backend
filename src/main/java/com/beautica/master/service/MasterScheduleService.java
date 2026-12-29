@@ -121,6 +121,8 @@ public class MasterScheduleService {
             // Strict per-master verdict behind the public services tab — keyed [masterId], so the
             // same by-master sweep evicts it.
             BookingMasterService.BOOKABLE_ASSIGNMENTS_CACHE,
+            // The same verdict for a period of days, keyed [masterId, from, to].
+            BookingMasterService.BOOKABLE_ASSIGNMENTS_WINDOW_CACHE,
     };
 
     private final WeeklyScheduleRepository weeklyScheduleRepository;
