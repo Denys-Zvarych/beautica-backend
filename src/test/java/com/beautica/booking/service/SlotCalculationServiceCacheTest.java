@@ -17,7 +17,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.cache.CacheManager;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
@@ -31,6 +30,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -62,11 +62,11 @@ class SlotCalculationServiceCacheTest {
         }
     }
 
-    @MockBean BookingRepository bookingRepository;
-    @MockBean MasterServiceRepository masterServiceRepository;
-    @MockBean MasterScheduleService masterScheduleService;
-    @MockBean TimeSlotCalculator timeSlotCalculator;
-    @MockBean MasterTimeBlockRepository timeBlockRepository;
+    @MockitoBean BookingRepository bookingRepository;
+    @MockitoBean MasterServiceRepository masterServiceRepository;
+    @MockitoBean MasterScheduleService masterScheduleService;
+    @MockitoBean TimeSlotCalculator timeSlotCalculator;
+    @MockitoBean MasterTimeBlockRepository timeBlockRepository;
 
     @Autowired SlotCalculationService slotCalculationService;
     @Autowired CacheManager cacheManager;

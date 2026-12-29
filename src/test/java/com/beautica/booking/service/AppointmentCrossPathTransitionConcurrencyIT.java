@@ -28,7 +28,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
@@ -38,6 +37,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 /**
  * <p><b>Phase 475.</b> The whole-visit {@code cancel}/{@code decline}/{@code reschedule} routes were
@@ -58,7 +58,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
  * ({@code AppointmentTransitionService#lockHeaderIfConfirmed}, then a {@code BookingService
  * #cancelBooking}) locked the header, and did so AFTER already having written its own child row.
  * Racing this exact pairing (whole-visit decline vs. per-leg client cancel) via the SAME
- * {@code @SpyBean} + {@code CyclicBarrier} technique as
+ * {@code @MockitoSpyBean} + {@code CyclicBarrier} technique as
  * {@link AppointmentClientLegCancelConcurrencyIT}, over 135 forced-concurrent trials: ONE trial
  * produced a genuine Postgres {@code ERROR: deadlock detected} (40P01) — CONFIRMING the HIGH was
  * real, not merely plausible, though rare under this exact interleaving (consistent with a
@@ -157,7 +157,7 @@ class AppointmentCrossPathTransitionConcurrencyIT extends AbstractIntegrationTes
     @Autowired
     private PasswordEncoder passwordEncoder;
 
-    @SpyBean
+    @MockitoSpyBean
     private AppointmentTransitionService appointmentTransitionService;
 
     private BookingTestFixtures fixtures;

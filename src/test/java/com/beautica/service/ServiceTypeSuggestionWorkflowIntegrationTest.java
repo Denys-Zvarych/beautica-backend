@@ -46,7 +46,7 @@ import static org.mockito.Mockito.verify;
  *   <li>An identical re-suggest while PENDING is rejected with a 409.</li>
  * </ol>
  *
- * <p>{@link com.beautica.notification.EmailService} is a {@code @MockBean} (inherited
+ * <p>{@link com.beautica.notification.EmailService} is a {@code @MockitoBean} (inherited
  * from {@link AbstractIntegrationTest}) so no real SMTP fires.
  */
 @Import(TestSecurityConfig.class)

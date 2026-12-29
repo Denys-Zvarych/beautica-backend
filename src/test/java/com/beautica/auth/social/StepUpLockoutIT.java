@@ -13,7 +13,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.context.annotation.Import;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -40,9 +39,8 @@ import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 
 @TestPropertySource(properties = "FIREBASE_ENABLED=true")
-@Import(PushTestSupport.class)
 @DisplayName("Ten wrong step-up passwords from any network end every session (B689 D16)")
-class StepUpLockoutIT extends AbstractAppleIT {
+class StepUpLockoutIT extends AbstractAppleIT implements PushTestSupport {
 
     private static final String WRONG = "Wr0ng!Passw0rd#";
     private static final String REFRESH_URL = "/api/v1/auth/refresh";

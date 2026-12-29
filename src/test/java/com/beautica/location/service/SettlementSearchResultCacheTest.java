@@ -9,11 +9,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.cache.CacheManager;
 
 import java.util.List;
 import java.util.UUID;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyDouble;
@@ -45,7 +45,7 @@ class SettlementSearchResultCacheTest {
     /** The documented bound. Restated, not read off CacheConfig, so a silent resize fails here. */
     private static final long EXPECTED_MAXIMUM_SIZE = 1024L;
 
-    @MockBean
+    @MockitoBean
     private CityRepository cityRepository;
 
     @Autowired

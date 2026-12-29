@@ -26,7 +26,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.EnableCaching;
@@ -36,6 +35,7 @@ import org.springframework.cache.caffeine.CaffeineCache;
 import org.springframework.cache.support.SimpleCacheManager;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
@@ -60,7 +60,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 @SpringBootTest(
-        // The REAL prefix evictor, never a @MockBean: it owns the cache-key-shape predicate whose
+        // The REAL prefix evictor, never a @MockitoBean: it owns the cache-key-shape predicate whose
         // silent mismatch made five evictions no-ops, so these tests must execute it.
         classes = {BookingService.class, com.beautica.common.cache.MasterCachePrefixEvictor.class},
         webEnvironment = SpringBootTest.WebEnvironment.NONE
@@ -124,52 +124,52 @@ class BookingServiceCacheTest {
         }
     }
 
-    @MockBean BookingRepository bookingRepository;
-    @MockBean MasterRepository masterRepository;
-    @MockBean MasterServiceRepository masterServiceRepository;
-    @MockBean UserRepository userRepository;
-    @MockBean SalonRepository salonRepository;
-    @MockBean AuthorizationService authz;
-    @MockBean NotificationOutboxService outboxService;
+    @MockitoBean BookingRepository bookingRepository;
+    @MockitoBean MasterRepository masterRepository;
+    @MockitoBean MasterServiceRepository masterServiceRepository;
+    @MockitoBean UserRepository userRepository;
+    @MockitoBean SalonRepository salonRepository;
+    @MockitoBean AuthorizationService authz;
+    @MockitoBean NotificationOutboxService outboxService;
     // Phase 333: every BookingService transition writes its in-app feed row through this collaborator.
-    @MockBean com.beautica.notification.inapp.service.InAppNotificationService inAppNotificationService;
+    @MockitoBean com.beautica.notification.inapp.service.InAppNotificationService inAppNotificationService;
     // Phase 301: the master self-delete cascade deletes the outbox rows whose aggregate (the
     // booking) it is about to hard-delete, so BookingService now constructor-depends on the
     // repository directly (parameter 7), not only on NotificationOutboxService above. WITHOUT
     // this bean the whole context fails to load with "No qualifying bean of type
     // NotificationOutboxRepository", taking all 4 tests in this file red.
-    @MockBean com.beautica.notification.repository.NotificationOutboxRepository notificationOutboxRepository;
-    @MockBean SlotCalculationService slotCalculationService;
-    @MockBean ReviewRepository reviewRepository;
-    @MockBean ClientReviewRepository clientReviewRepository;
-    @MockBean DiscoveryLocationResolver discoveryLocationResolver;
+    @MockitoBean com.beautica.notification.repository.NotificationOutboxRepository notificationOutboxRepository;
+    @MockitoBean SlotCalculationService slotCalculationService;
+    @MockitoBean ReviewRepository reviewRepository;
+    @MockitoBean ClientReviewRepository clientReviewRepository;
+    @MockitoBean DiscoveryLocationResolver discoveryLocationResolver;
     // B504 (track D18): BookingService resolves categoryDisplayName through this seam; unused by the evict paths.
-    @MockBean com.beautica.service.service.PlatformCategoryLabelResolver categoryLabelResolver;
+    @MockitoBean com.beautica.service.service.PlatformCategoryLabelResolver categoryLabelResolver;
     // Phase 23.x (perf/security #2): BookingService evicts the salon-service-catalog cache via this
     // collaborator after commit. Not on the @SpringBootTest classes list, so mock it for wiring.
-    @MockBean com.beautica.service.service.SalonCatalogCacheEvictor salonCatalogCacheEvictor;
+    @MockitoBean com.beautica.service.service.SalonCatalogCacheEvictor salonCatalogCacheEvictor;
     // Phase 26.2: BookingService now validates the optional date-range filter via this
     // collaborator's span-only guard. Not on the @SpringBootTest classes list, so mock it here.
-    @MockBean ScheduleDateMath dateMath;
+    @MockitoBean ScheduleDateMath dateMath;
     // Track 27.x: BookingService locks/collapses the appointment header when a client cancels one
     // leg of a multi-service visit. The eviction tests below all use single, appointment-less
     // bookings, so that branch short-circuits — this mock exists purely to satisfy the wiring.
-    @MockBean AppointmentTransitionService appointmentTransitionService;
+    @MockitoBean AppointmentTransitionService appointmentTransitionService;
     // Phase 30.6: AppointmentRepository entered the BookingService constructor (per-item
     // reschedule). This sliced @SpringBootTest lists only BookingService + the prefix evictor as
     // real beans, so every other constructor parameter must be supplied here — omitting it failed
     // all four tests below at context load with NoSuchBeanDefinitionException, not on an assertion.
     // The eviction paths exercised here use appointment-less bookings, so the mock is never called.
-    @MockBean com.beautica.booking.repository.AppointmentRepository appointmentRepository;
+    @MockitoBean com.beautica.booking.repository.AppointmentRepository appointmentRepository;
     // B589: void no-op seam (requireSameSideOrGuest) on decline/complete/cancel; never short-circuits eviction.
-    @MockBean com.beautica.common.security.ReviewAccountWall reviewAccountWall;
+    @MockitoBean com.beautica.common.security.ReviewAccountWall reviewAccountWall;
     // Phases 397/398: ClientBlockService (provider detail block state) and BookingBlockGuard (create-time block
     // refusal) entered the BookingService constructor. Same slice rule as above — supply them as mocks; the
     // eviction paths exercised here never reach either.
-    @MockBean com.beautica.moderation.service.ClientBlockService clientBlockService;
-    @MockBean com.beautica.moderation.service.BookingBlockGuard bookingBlockGuard;
+    @MockitoBean com.beautica.moderation.service.ClientBlockService clientBlockService;
+    @MockitoBean com.beautica.moderation.service.BookingBlockGuard bookingBlockGuard;
     // B547: ClientRatingEligibility entered the BookingService constructor — same slice rule, mocked.
-    @MockBean com.beautica.review.service.ClientRatingEligibility clientRatingEligibility;
+    @MockitoBean com.beautica.review.service.ClientRatingEligibility clientRatingEligibility;
 
     /** Fixed so a test can seed a master-calendar key that really belongs to the booking's master. */
     private static final UUID MASTER_ID = UUID.randomUUID();

@@ -14,7 +14,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
@@ -24,6 +23,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -105,10 +105,10 @@ class SalonStaffHardDeleteIT extends AbstractIntegrationTest {
     /**
      * Phase 290 finding #2 is still live under phase 295: {@code MasterService#deactivateMasters}
      * still runs, still ahead of the delete, and must still publish ONE
-     * {@code SalonStaffChangedEvent} for the whole batch. SpyBean wraps the REAL bean, so the
+     * {@code SalonStaffChangedEvent} for the whole batch. @MockitoSpyBean wraps the REAL bean, so the
      * end-state assertions elsewhere in this class stay meaningful.
      */
-    @SpyBean
+    @MockitoSpyBean
     private RatingRecalculationService ratingRecalculationService;
 
     private BookingTestFixtures fixtures;

@@ -20,7 +20,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
@@ -30,6 +29,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 /**
  * Deterministic reproduction of the pre-existing (NOT introduced by track 27.x, but newly
@@ -46,7 +46,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
  * child outright. The widening in {@code BookingService#cancelBooking} makes it reachable for the
  * first time — hence this dedicated regression test, separate from
  * {@link com.beautica.booking.BookingAppointmentChildTransitionGuardIT} (which stays free of the
- * {@code @SpyBean} machinery below so its whole class does not need its own dirtied Spring context).
+ * {@code @MockitoSpyBean} machinery below so its whole class does not need its own dirtied Spring context).
  *
  * <p><b>Why a bare {@code CountDownLatch}-gated HTTP race is not enough.</b> {@code READ COMMITTED}
  * means each transaction only ever sees the OTHER transaction's data once it has committed — the
@@ -58,7 +58,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
  * reason (no race actually occurred) — exactly the "hoping threads interleave a certain way"
  * flakiness this suite avoids elsewhere (no {@code Thread.sleep}, no assumed scheduler behaviour).
  *
- * <p><b>How this test forces the race deterministically instead.</b> A {@code @SpyBean} on
+ * <p><b>How this test forces the race deterministically instead.</b> A {@code @MockitoSpyBean} on
  * {@link AppointmentTransitionService} intercepts
  * {@code lockAppointmentHeaderBeforeClientItemCancel} — the exact method that acquires the header's
  * {@code SELECT ... FOR UPDATE} lock, the actual serialization point — and makes BOTH racing calls
@@ -102,7 +102,7 @@ class AppointmentClientLegCancelConcurrencyIT extends AbstractIntegrationTest {
     @Autowired
     private PasswordEncoder passwordEncoder;
 
-    @SpyBean
+    @MockitoSpyBean
     private AppointmentTransitionService appointmentTransitionService;
 
     private BookingTestFixtures fixtures;

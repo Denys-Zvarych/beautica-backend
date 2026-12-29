@@ -9,7 +9,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
@@ -23,6 +22,7 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -59,7 +59,7 @@ class BookingProviderRescheduleIT extends AbstractIntegrationTest {
 
     // Mocked so a background outbox drain never performs real SMTP/push against seeded rows —
     // no test here calls drainWorker.drain() directly, so this is a defensive precaution only.
-    @MockBean
+    @MockitoBean
     private com.beautica.notification.service.NotificationService notificationService;
 
     @BeforeEach

@@ -7,12 +7,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
 import java.util.List;
 import java.util.UUID;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -31,7 +31,7 @@ import static org.mockito.Mockito.verify;
  * gets the same in-app {@code BOOKING_DECLINED} an ordinary provider decline sends them, unless they are the actor;
  * an idempotent repeat cancels nothing; {@code cancelledBookings} counts VISITS (orchestrator decision 2026-10-28).
  *
- * <p>{@link BookingSmsDispatcher} is a {@code @MockBean} — the assertion is "the provider-cancel SMS was handed to
+ * <p>{@link BookingSmsDispatcher} is a {@code @MockitoBean} — the assertion is "the provider-cancel SMS was handed to
  * the dispatcher for this phone", not the Turbosms wire (covered by {@code GuestProviderCancellationSmsIT}).
  */
 @DisplayName("A new block cancels the client's future bookings in scope (phase 398 IT)")
@@ -40,7 +40,7 @@ class BlockCancelsFutureBookingsIT extends AbstractBookingBlockIT {
     private static final String GUEST_PHONE = "+380671234511";
     private static final String OTHER_PHONE = "+380671234512";
 
-    @MockBean
+    @MockitoBean
     private BookingSmsDispatcher bookingSmsDispatcher;
 
     @Autowired

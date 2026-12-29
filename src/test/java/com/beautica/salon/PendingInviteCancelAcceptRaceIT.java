@@ -15,7 +15,6 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
@@ -38,6 +37,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
@@ -69,7 +69,7 @@ import static org.mockito.Mockito.doAnswer;
  *
  * <p><b>Test technique.</b> One-sided gate (the same pattern proven in {@code
  * AppointmentCrossPathTransitionConcurrencyIT} / {@code BookingCancelRescheduleConcurrencyIT}):
- * {@code @SpyBean} on {@link SalonService#lockInviteForCancel}, pausing the CANCEL thread
+ * {@code @MockitoSpyBean} on {@link SalonService#lockInviteForCancel}, pausing the CANCEL thread
  * immediately AFTER its real (locked, in the fixed code) read but BEFORE {@code cancelInvite}
  * checks {@code isUsed()}/commits. While cancel is paused (holding the row lock in the fixed code),
  * the ACCEPT call is fired on a second thread; only once BOTH have been dispatched is cancel
@@ -113,7 +113,7 @@ class PendingInviteCancelAcceptRaceIT extends AbstractIntegrationTest {
     @Autowired
     private PasswordEncoder passwordEncoder;
 
-    @SpyBean
+    @MockitoSpyBean
     private SalonService salonService;
 
     @Test

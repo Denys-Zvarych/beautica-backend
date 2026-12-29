@@ -15,12 +15,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -81,15 +81,15 @@ class SalonDeactivationCascadeIT extends AbstractIntegrationTest {
     private PhoneHasher phoneHasher;
 
     /**
-     * {@code @SpyBean}, not plain {@code @Autowired} (perf MEDIUM, phase 337 cycle-2 audit): this
+     * {@code @MockitoSpyBean}, not plain {@code @Autowired} (perf MEDIUM, phase 337 cycle-2 audit): this
      * class's own direct {@code declineConfirmedBulk}/{@code findAllCompletionAccessByAppointmentId(s)}
      * calls (cases 19/20 and the two statement-count cases below) still go through the REAL
-     * repository — Spring's {@code @SpyBean} wraps rather than replaces it — but spying lets the
+     * repository — Spring's {@code @MockitoSpyBean} wraps rather than replaces it — but spying lets the
      * statement-count cases below {@code verify(...)} exactly which projection method {@code
      * SalonService#deactivateSalon}'s cascade calls, and how many times, without adding a second
      * bean of the same type.
      */
-    @SpyBean
+    @MockitoSpyBean
     private BookingRepository bookingRepository;
 
     @Autowired
@@ -102,7 +102,7 @@ class SalonDeactivationCascadeIT extends AbstractIntegrationTest {
      * {@code MediaService} actually asked to have deleted — the only way to distinguish "the row
      * was captured by the pre-read" from "the row was already gone by the time the sweep ran".
      */
-    @SpyBean
+    @MockitoSpyBean
     private R2StorageService r2StorageService;
 
     @BeforeEach

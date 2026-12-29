@@ -9,7 +9,6 @@ import com.beautica.user.User;
 import com.beautica.user.UserRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.context.annotation.Import;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -28,9 +27,8 @@ import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 
 @TestPropertySource(properties = "FIREBASE_ENABLED=true")
-@Import(PushTestSupport.class)
 @DisplayName("Apple-managed accounts reset by SMS on the phone paths (B689 D20)")
-class ApplePasswordResetRoutingIT extends AbstractAppleIT {
+class ApplePasswordResetRoutingIT extends AbstractAppleIT implements PushTestSupport {
 
     @MockitoSpyBean
     private AppCheckGuard appCheckGuard;

@@ -17,7 +17,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
@@ -28,6 +27,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
@@ -70,9 +70,9 @@ class ClientPhoneAttachCreateIT extends AbstractIntegrationTest {
     @Autowired private TransactionTemplate transactionTemplate;
     @Autowired private ClientPhoneAttachService attachService;
     @Autowired private jakarta.persistence.EntityManagerFactory emf;
-    @MockBean private SmsService smsService;
+    @MockitoBean private SmsService smsService;
     /** The one external edge of the push chain; FIREBASE_ENABLED=true so the feed write also enqueues INAPP_PUSH. */
-    @MockBean private com.beautica.config.FirebaseConfig.FirebaseSender firebaseSender;
+    @MockitoBean private com.beautica.config.FirebaseConfig.FirebaseSender firebaseSender;
 
     private PublicBookingPageFixtures pages;
     private final Map<UUID, String> providerTokens = new java.util.concurrent.ConcurrentHashMap<>();

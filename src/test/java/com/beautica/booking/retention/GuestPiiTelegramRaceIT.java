@@ -9,7 +9,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.SpyBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -43,7 +43,7 @@ class GuestPiiTelegramRaceIT extends AbstractIntegrationTest {
     @Autowired private PhoneHasher phoneHasher;
     @Autowired private PlatformTransactionManager transactionManager;
 
-    @SpyBean private TelegramLinkRetentionService telegramLinkRetentionService;
+    @MockitoSpyBean private TelegramLinkRetentionService telegramLinkRetentionService;
 
     private final ExecutorService pool = Executors.newFixedThreadPool(2);
 

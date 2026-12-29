@@ -23,7 +23,6 @@ import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -35,6 +34,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.mockito.ArgumentCaptor;
@@ -101,20 +101,20 @@ class StaffBookingControllerTest {
     @Autowired
     private MockMvc mockMvc;
 
-    @MockBean
+    @MockitoBean
     private StaffBookingService staffBookingService;
 
-    @MockBean
+    @MockitoBean
     private StaffBookingScopeResolver staffBookingScopeResolver;
 
-    @MockBean(name = "authz")
+    @MockitoBean(name = "authz")
     private AuthorizationService authz;
 
-    @MockBean
+    @MockitoBean
     private JwtTokenProvider jwtTokenProvider;
 
     /**
-     * The three collaborators are {@code @MockBean}s on a context shared by every {@code @Nested}
+     * The three collaborators are {@code @MockitoBean}s on a context shared by every {@code @Nested}
      * class here, and several assertions in this suite are {@code verify(..., never())} /
      * exact-count claims. Without an explicit reset those claims see invocations from earlier test
      * methods and fail (or, worse, pass for the wrong reason once the order changes). Reset here

@@ -29,7 +29,7 @@ class AuthReplayGuardIT extends AbstractIntegrationTest {
     @Autowired
     private MutableTestClock clock;
 
-    @org.springframework.boot.test.mock.mockito.MockBean
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
     private ProviderRevocationQueue revocationHook; // the real hook bean (B674); a mock keeps the batches observable
 
     private Instant inOneHour() {

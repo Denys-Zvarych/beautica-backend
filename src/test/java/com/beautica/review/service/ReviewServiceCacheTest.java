@@ -21,7 +21,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.context.ApplicationEventPublisher;
@@ -41,6 +40,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -61,15 +61,15 @@ import static org.mockito.Mockito.when;
 @DisplayName("ReviewService — @Cacheable cache-hit behaviour")
 class ReviewServiceCacheTest {
 
-    @MockBean ReviewRepository reviewRepository;
-    @MockBean BookingRepository bookingRepository;
-    @MockBean com.beautica.booking.repository.AppointmentRepository appointmentRepository;
-    @MockBean SalonRepository salonRepository;
-    @MockBean MasterRepository masterRepository;
-    @MockBean ApplicationEventPublisher eventPublisher;
-    @MockBean InAppNotificationService inAppNotificationService;
+    @MockitoBean ReviewRepository reviewRepository;
+    @MockitoBean BookingRepository bookingRepository;
+    @MockitoBean com.beautica.booking.repository.AppointmentRepository appointmentRepository;
+    @MockitoBean SalonRepository salonRepository;
+    @MockitoBean MasterRepository masterRepository;
+    @MockitoBean ApplicationEventPublisher eventPublisher;
+    @MockitoBean InAppNotificationService inAppNotificationService;
     // B589: createReview-only seam (void no-op); the @Cacheable read paths under test never call it.
-    @MockBean com.beautica.common.security.ReviewAccountWall reviewAccountWall;
+    @MockitoBean com.beautica.common.security.ReviewAccountWall reviewAccountWall;
 
     @Autowired ReviewService reviewService;
     @Autowired CacheManager cacheManager;

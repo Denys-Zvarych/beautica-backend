@@ -10,8 +10,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
@@ -21,6 +19,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.UUID;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -40,7 +40,7 @@ import static org.mockito.Mockito.when;
  * MASTER rows only (a salon row → 404), authorized by owning entity (another master's row → 404 since audit H3, 2026-10-12: a uniform 404
  * avoids an existence oracle).
  *
- * <p>Same context as {@link MediaIntegrationTest} ({@code @MockBean R2StorageService} + {@code @SpyBean MediaRepository}) — no new context.
+ * <p>Same context as {@link MediaIntegrationTest} ({@code @MockitoBean R2StorageService} + {@code @MockitoSpyBean MediaRepository}) — no new context.
  */
 @Import(TestSecurityConfig.class)
 @DisplayName("Master portfolio — 30-photo cap and MASTER-row-only delete on /media/portfolio (Phase 362)")
@@ -52,10 +52,10 @@ class MasterPortfolioIT extends AbstractMediaIntegrationTest {
     @Autowired private ObjectMapper objectMapper;
     @Autowired private PasswordEncoder passwordEncoder;
 
-    @MockBean private R2StorageService r2;
+    @MockitoBean private R2StorageService r2;
     // G4: spied so the 503 path can assert the reference probe is skipped. Same mock/spy set as
     // MediaIntegrationTest, so this joins that cached context rather than creating a new one.
-    @SpyBean private MediaRepository mediaRepository;
+    @MockitoSpyBean private MediaRepository mediaRepository;
 
     @Override protected TestRestTemplate restTemplate() { return restTemplate; }
     @Override protected ObjectMapper objectMapper() { return objectMapper; }

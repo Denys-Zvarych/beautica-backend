@@ -12,13 +12,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.caffeine.CaffeineCache;
 
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -54,13 +54,13 @@ import static org.mockito.Mockito.when;
 @DisplayName("LocationQueryService — @Cacheable behaviour (Q7/Q19)")
 class LocationQueryServiceCacheTest {
 
-    @MockBean
+    @MockitoBean
     private OblastRepository oblastRepository;
 
-    @MockBean
+    @MockitoBean
     private CityRepository cityRepository;
 
-    @MockBean
+    @MockitoBean
     private CityDistrictRepository cityDistrictRepository;
 
     @Autowired

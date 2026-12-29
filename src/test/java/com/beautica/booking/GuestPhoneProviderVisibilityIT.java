@@ -49,7 +49,7 @@ class GuestPhoneProviderVisibilityIT extends AbstractIntegrationTest {
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private com.beautica.auth.phoneotp.GuestTokenProvider guestTokenProvider;
     @Autowired private com.beautica.notification.repository.NotificationOutboxRepository outboxRepository;
-    @org.springframework.boot.test.mock.mockito.MockBean private com.beautica.notification.sms.SmsService smsService;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean private com.beautica.notification.sms.SmsService smsService;
 
     private BookingTestFixtures fx;
     private BookingTestFixtures.SalonFixture salon;

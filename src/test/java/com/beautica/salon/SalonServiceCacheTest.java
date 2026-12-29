@@ -23,11 +23,11 @@ import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.cache.CacheManager;
 import org.springframework.context.annotation.Bean;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionException;
@@ -103,59 +103,59 @@ class SalonServiceCacheTest {
         }
     }
 
-    @MockBean SalonRepository salonRepository;
-    @MockBean UserRepository userRepository;
-    @MockBean InviteService inviteService;
-    @MockBean MasterRepository masterRepository;
+    @MockitoBean SalonRepository salonRepository;
+    @MockitoBean UserRepository userRepository;
+    @MockitoBean InviteService inviteService;
+    @MockitoBean MasterRepository masterRepository;
     // Phase 21.5: SalonService now constructor-depends on MasterServiceRepository
     // (getSalonStaff's batch service-count query). This slice does not exercise that path,
     // so a mock satisfies the wiring only.
-    @MockBean com.beautica.service.repository.MasterServiceRepository masterServiceRepository;
-    @MockBean LocalityWriteValidator localityWriteValidator;
-    @MockBean MasterService masterService;
+    @MockitoBean com.beautica.service.repository.MasterServiceRepository masterServiceRepository;
+    @MockitoBean LocalityWriteValidator localityWriteValidator;
+    @MockitoBean MasterService masterService;
     // Phase 21.3: SalonService now constructor-depends on AuthorizationService (rotateAdmin).
     // This slice does not exercise that path, so a mock satisfies the wiring.
-    @MockBean AuthorizationService authorizationService;
+    @MockitoBean AuthorizationService authorizationService;
     // oblastId surfacing on SalonResponse: SalonService now constructor-depends on
     // CityRepository (batch resolveOblastIdsByCityIds, used only by getOwnerSalons) and
     // LocationQueryService (single-row resolveOblastId — Phase 240 perf MEDIUM fix). This
     // slice's Salon mocks return a null cityId by default, so resolveOblastId short-circuits
     // and neither mock is exercised beyond satisfying Spring's bean graph.
-    @MockBean CityRepository cityRepository;
-    @MockBean com.beautica.location.SettlementDisplayNameResolver settlementDisplayNameResolver;
-    @MockBean com.beautica.location.service.LocationQueryService locationQueryService;
+    @MockitoBean CityRepository cityRepository;
+    @MockitoBean com.beautica.location.SettlementDisplayNameResolver settlementDisplayNameResolver;
+    @MockitoBean com.beautica.location.service.LocationQueryService locationQueryService;
     // Phase 23.1: SalonService now constructor-depends on InviteTokenRepository
     // (listSalonInvites/cancelInvite) and Clock (§G — no bare Instant.now()). This slice does
     // not exercise those paths, so a mock/fixed-clock bean satisfies the wiring only.
-    @MockBean com.beautica.user.InviteTokenRepository inviteTokenRepository;
+    @MockitoBean com.beautica.user.InviteTokenRepository inviteTokenRepository;
     // Phase 376: SalonService constructor-depends on BookingSlugService (createSalon issues the new
     // salon's booking slug). WITHOUT this bean the context fails to load, taking every test red.
-    @MockBean com.beautica.booking.service.BookingSlugService bookingSlugService;
+    @MockitoBean com.beautica.booking.service.BookingSlugService bookingSlugService;
     // Phase 379 D7 — deactivateSalon tombstones the salon slug.
-    @MockBean com.beautica.booking.service.DeletedBookingSlugTombstoner deletedBookingSlugTombstoner;
+    @MockitoBean com.beautica.booking.service.DeletedBookingSlugTombstoner deletedBookingSlugTombstoner;
     // Phase 624 D8 — deactivateSalon deletes the salon's client notes.
-    @MockBean com.beautica.clientnote.service.ClientNoteService clientNoteService;
+    @MockitoBean com.beautica.clientnote.service.ClientNoteService clientNoteService;
     // SalonService constructor-depends on UserProfileCacheEvictor: createSalon (owner locality
     // sync + auto-created owner-master row), removeAdmin and rotateAdmin all write a `users` row
     // and must stale the user-profile cache. This slice asserts the ownerSalons/salon-detail
     // caches only, so a mock satisfies the bean graph without changing any assertion below.
     // WITHOUT this bean the whole context fails to load with "No qualifying bean of type
     // UserProfileCacheEvictor ... constructor parameter 13", taking all 8 tests red.
-    @MockBean com.beautica.common.cache.UserProfileCacheEvictor userProfileCacheEvictor;
+    @MockitoBean com.beautica.common.cache.UserProfileCacheEvictor userProfileCacheEvictor;
     // Phase 290: SalonService now constructor-depends on the salon-deletion staff-deactivation
     // cascade's five collaborators. WITHOUT these the whole context fails to load with
     // "No qualifying bean of type ..." — the same failure mode userProfileCacheEvictor's own
     // comment above documents — taking every test in this file red, not just the three that
     // exercise deactivateSalon.
-    @MockBean com.beautica.salon.service.StaffClientReferenceAuditService staffClientReferenceAuditService;
-    @MockBean com.beautica.auth.TokensValidAfterCache tokensValidAfterCache;
+    @MockitoBean com.beautica.salon.service.StaffClientReferenceAuditService staffClientReferenceAuditService;
+    @MockitoBean com.beautica.auth.TokensValidAfterCache tokensValidAfterCache;
     // Phase 301: the staff hard-delete cascade that phase 290 inlined in SalonService was
     // promoted verbatim to StaffAccountDisposalService so salon deletion, owner-initiated staff
     // removal and staff SELF-DELETE share one implementation. SalonService now constructor-
     // depends on it (parameter 22). WITHOUT this bean the whole context fails to load with
     // "No qualifying bean of type StaffAccountDisposalService" — the same failure mode the
     // phase 290/293 comments above document — taking all 8 tests red, not just the deletion ones.
-    @MockBean com.beautica.salon.service.StaffAccountDisposalService staffAccountDisposalService;
+    @MockitoBean com.beautica.salon.service.StaffAccountDisposalService staffAccountDisposalService;
     // Phase 293: SalonService now constructor-depends on BookingService for the salon-closure
     // booking cascade (deactivateSalon calls declineFutureConfirmedBookingsForSalonClosure).
     // WITHOUT this bean the whole context fails to load with "required a bean of type
@@ -165,20 +165,20 @@ class SalonServiceCacheTest {
     // booking cascade (declineFutureConfirmedBookingsForMasterRemoval). Phase 297's dedicated
     // BookingRepository bean/field for a since-superseded 409-only guard was removed as dead code
     // by Phase 298, so no separate mock is needed here any more.
-    @MockBean com.beautica.booking.service.BookingService bookingService;
+    @MockitoBean com.beautica.booking.service.BookingService bookingService;
     // Phase 268: SalonService now constructor-depends on the salon-deletion
     // catalogue/favourites/media cascade's five collaborators. WITHOUT these the whole context
     // fails to load with "No qualifying bean of type ..." — the same failure mode documented
     // above for the phase 290/293 additions. transactionManager itself is NOT mocked here — the
     // real synchronization-enabling bean from TxConfig above satisfies that constructor slot, so
     // purgeSalonMediaAfterCommit's afterCommit registration is exercised for real.
-    @MockBean com.beautica.service.repository.ServiceRepository serviceRepository;
-    @MockBean com.beautica.favorite.repository.FavoriteRepository favoriteRepository;
-    @MockBean com.beautica.media.repository.MediaRepository mediaRepository;
-    @MockBean com.beautica.media.service.MediaService mediaService;
+    @MockitoBean com.beautica.service.repository.ServiceRepository serviceRepository;
+    @MockitoBean com.beautica.favorite.repository.FavoriteRepository favoriteRepository;
+    @MockitoBean com.beautica.media.repository.MediaRepository mediaRepository;
+    @MockitoBean com.beautica.media.service.MediaService mediaService;
     // Phase 342: deactivateSalon purges uploaded service-photo blobs via the shared purger.
-    @MockBean com.beautica.service.service.ServicePhotoBlobPurger servicePhotoBlobPurger;
-    @MockBean com.beautica.media.service.AfterCommitBlobPurger afterCommitBlobPurger;
+    @MockitoBean com.beautica.service.service.ServicePhotoBlobPurger servicePhotoBlobPurger;
+    @MockitoBean com.beautica.media.service.AfterCommitBlobPurger afterCommitBlobPurger;
     // Commit ac0a19e: SalonService now constructor-depends on MasterScheduleService (parameter 8)
     // and ScheduleDateMath (parameter 9) for the salon-staff schedule read-through. WITHOUT BOTH
     // the whole context fails to load with "No qualifying bean of type ..." — and supplying only
@@ -187,8 +187,8 @@ class SalonServiceCacheTest {
     // Mocks, not real beans: the 8 tests below assert @Cacheable/@CacheEvict on the salon-read
     // path only, so neither collaborator is reached, and a real ScheduleDateMath would drag in
     // the Clock this slice already fakes in TxConfig above.
-    @MockBean com.beautica.master.service.MasterScheduleService masterScheduleService;
-    @MockBean com.beautica.master.service.ScheduleDateMath scheduleDateMath;
+    @MockitoBean com.beautica.master.service.MasterScheduleService masterScheduleService;
+    @MockitoBean com.beautica.master.service.ScheduleDateMath scheduleDateMath;
     @Autowired SalonService salonService;
     @Autowired CacheManager cacheManager;
 

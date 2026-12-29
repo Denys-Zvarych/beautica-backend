@@ -10,7 +10,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
@@ -26,6 +25,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -35,7 +35,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * B540 (SVC-E12) — {@code POST /api/v1/internal/catalog/category-icons/backfill} on Postgres with the R2 fake. Same
- * context as {@code InternalCategoryIconIT} (same key property, same {@code @MockBean}). The backfill touches every
+ * context as {@code InternalCategoryIconIT} (same key property, same {@code @MockitoBean}). The backfill touches every
  * seeded category, so {@link #cleanUp()} clears the icon columns of ALL rows (no sibling class sees an icon).
  */
 @DisplayName("Category icon backfill (IT) — set / skipped / missing, idempotent (B540)")
@@ -56,7 +56,7 @@ class CategoryIconBackfillIT extends AbstractIntegrationTest {
     @Autowired private CatalogCacheEvictor cacheEvictor;
     @Autowired private CacheManager cacheManager;
 
-    @MockBean private R2StorageService r2;
+    @MockitoBean private R2StorageService r2;
 
     private CatalogRequestFixture fixture;
 

@@ -18,8 +18,6 @@ import org.mockito.ArgumentCaptor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
@@ -33,6 +31,8 @@ import java.util.List;
 import java.util.UUID;
 
 import org.springframework.data.domain.Pageable;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -77,16 +77,16 @@ class MediaIntegrationTest extends AbstractMediaIntegrationTest {
     @Autowired
     private PasswordEncoder passwordEncoder;
 
-    @MockBean
+    @MockitoBean
     private R2StorageService r2StorageService;
 
     /**
      * Phase 7.7 — spied so the cache-hit IT can assert the underlying repository was
-     * touched exactly once across two GETs. {@code @SpyBean} keeps the real bean
+     * touched exactly once across two GETs. {@code @MockitoSpyBean} keeps the real bean
      * wired into the application context, so cache-aside semantics on
      * {@code MediaService.getPortfolio} are exercised end-to-end.
      */
-    @SpyBean
+    @MockitoSpyBean
     private MediaRepository mediaRepository;
 
     @Override

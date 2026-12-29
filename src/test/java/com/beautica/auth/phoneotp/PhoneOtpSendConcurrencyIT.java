@@ -10,11 +10,11 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -62,7 +62,7 @@ class PhoneOtpSendConcurrencyIT extends AbstractIntegrationTest {
     @Autowired
     private PlatformTransactionManager txManager;
 
-    @MockBean
+    @MockitoBean
     private OtpSmsSender otpSmsSender;
 
     private static String sha256Hex(String value) throws Exception {

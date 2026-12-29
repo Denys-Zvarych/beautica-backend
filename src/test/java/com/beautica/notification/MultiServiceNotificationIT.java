@@ -77,7 +77,7 @@ import static org.mockito.Mockito.when;
  * {@link JavaMailSender} and the context's real {@link SpringTemplateEngine}: rendering, context
  * assembly and MIME construction all run for real, only the socket write is stubbed. The base mock
  * is left in place (rather than overridden as a bean) deliberately — declaring no extra
- * {@code @MockBean} keeps this class on the SAME cached Spring context as
+ * {@code @MockitoBean} keeps this class on the SAME cached Spring context as
  * {@code AppointmentCreateIT}, so it costs no additional container and no additional context boot.
  *
  * <p>Booking notes are never asserted or rendered here — the locked track-25 rule keeps them out of

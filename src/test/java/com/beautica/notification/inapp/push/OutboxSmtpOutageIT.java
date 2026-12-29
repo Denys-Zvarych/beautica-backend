@@ -45,7 +45,7 @@ import static org.mockito.Mockito.when;
  * real {@link NotificationOutboxDrainWorker}, real {@code NotificationService}, and a REAL
  * {@link EmailNotificationService} (real Thymeleaf engine) whose only fake is the SMTP edge: a
  * {@link JavaMailSender} that throws {@link MailSendException} on every send (a Brevo outage / {@code PENDING}
- * creds). The base class's {@code @MockBean EmailNotificationService} delegates {@code sendRequestDecisionEmail} (B520: was the invite e-mail) to
+ * creds). The base class's {@code @MockitoBean EmailNotificationService} delegates {@code sendRequestDecisionEmail} (B520: was the invite e-mail) to
  * that real instance, so the {@code MailException -> EmailDeliveryException(transient)} translation runs for
  * real. Push goes through the real dispatcher to the mocked FCM edge ({@code FirebaseSender}).
  *
@@ -103,7 +103,7 @@ class OutboxSmtpOutageIT extends AbstractInAppPushFlowIT {
         return aggregateId;
     }
 
-    @org.springframework.boot.test.mock.mockito.MockBean
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
     private RequestDecisionLoader requestDecisionLoader;
 
     /** Recipient user id (= aggregate id) → address, per test. */

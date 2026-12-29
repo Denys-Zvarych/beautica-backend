@@ -14,7 +14,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
@@ -35,6 +34,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static com.beautica.support.R2DeleteLedger.purgedKeys;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
@@ -57,7 +57,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * End-to-end (real HTTP -> controller -> service -> Postgres) proof that removing or replacing a photo
- * removes exactly the right R2 object, and never a foreign one. R2 is a {@code @MockBean} whose invocations
+ * removes exactly the right R2 object, and never a foreign one. R2 is a {@code @MockitoBean} whose invocations
  * are the ledger of every upload/delete; the test profile runs {@code blobPurgeExecutor} synchronously, so
  * after-commit purges are visible as soon as the HTTP response returns.
  */
@@ -103,7 +103,7 @@ class R2BlobPurgeEndToEndIT extends AbstractMediaIntegrationTest {
     @Autowired private ObjectMapper objectMapper;
     @Autowired private PasswordEncoder passwordEncoder;
 
-    @MockBean private R2StorageService r2;
+    @MockitoBean private R2StorageService r2;
 
     @Override protected TestRestTemplate restTemplate() { return restTemplate; }
     @Override protected ObjectMapper objectMapper() { return objectMapper; }
@@ -412,7 +412,7 @@ class R2BlobPurgeEndToEndIT extends AbstractMediaIntegrationTest {
     /**
      * Resets the Cloudflare stand-in to answer every purge with success and returns a REAL R2StorageService (S3
      * mocked) wired to the Spring-configured purger, so its deleteFiles runs the phase-417 purge hook. Tests route
-     * the @MockBean's after-commit deleteFiles into it, keeping the mock's ledger intact.
+     * the @MockitoBean's after-commit deleteFiles into it, keeping the mock's ledger intact.
      */
     private R2StorageService realR2WithCloudflareOk() {
         cloudflare.resetAll();
