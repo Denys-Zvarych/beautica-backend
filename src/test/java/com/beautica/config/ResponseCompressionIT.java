@@ -30,7 +30,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * size would leave the whole setting silently doing nothing, and no other test would notice.
  *
  * <p><b>Why a bespoke HTTP client.</b> Every other integration test drives the app through
- * {@link org.springframework.boot.test.web.client.TestRestTemplate} over Apache HttpClient 5's
+ * {@link org.springframework.boot.resttestclient.TestRestTemplate} over Apache HttpClient 5's
  * default exec chain, which includes {@code ContentCompressionExec} — it negotiates
  * {@code Accept-Encoding: gzip} and transparently decodes, then STRIPS the
  * {@code Content-Encoding} response header. That transparency is exactly what makes enabling

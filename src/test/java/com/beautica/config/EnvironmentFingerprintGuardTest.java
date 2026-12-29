@@ -1371,8 +1371,8 @@ class EnvironmentFingerprintGuardTest {
                 org.springframework.core.io.support.SpringFactoriesLoader.forDefaultResourceLocation(
                         getClass().getClassLoader());
 
-        List<org.springframework.boot.env.EnvironmentPostProcessor> processors = loader.load(
-                org.springframework.boot.env.EnvironmentPostProcessor.class,
+        List<org.springframework.boot.EnvironmentPostProcessor> processors = loader.load(
+                org.springframework.boot.EnvironmentPostProcessor.class,
                 org.springframework.core.io.support.SpringFactoriesLoader.ArgumentResolver.of(
                         org.springframework.boot.logging.DeferredLogFactory.class, factory));
 

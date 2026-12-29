@@ -7,7 +7,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
-import org.springframework.boot.autoconfigure.mail.MailSenderAutoConfiguration;
+import org.springframework.boot.mail.autoconfigure.MailSenderAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -101,9 +101,9 @@ class MailTransportSelectionTest {
     void should_ignoreRestClientCustomizers_when_buildingBrevoApiSender() {
         new ApplicationContextRunner()
                 .withConfiguration(AutoConfigurations.of(MailSenderAutoConfiguration.class,
-                        org.springframework.boot.autoconfigure.web.client.RestClientAutoConfiguration.class))
+                        org.springframework.boot.restclient.autoconfigure.RestClientAutoConfiguration.class))
                 .withUserConfiguration(Wiring.class)
-                .withBean(org.springframework.boot.web.client.RestClientCustomizer.class,
+                .withBean(org.springframework.boot.restclient.RestClientCustomizer.class,
                         () -> builder -> builder.requestInterceptor((req, body, exec) -> {
                             throw new IllegalStateException("customizer interceptor ran");
                         }))
