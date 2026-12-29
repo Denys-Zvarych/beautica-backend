@@ -1,6 +1,7 @@
 package com.beautica.search.service;
 
 import com.beautica.booking.dto.BookingDetailResponse;
+import com.beautica.common.cache.IncompletePage;
 import com.beautica.common.exception.BusinessException;
 import com.beautica.common.security.ReviewViewerSide;
 import com.beautica.review.repository.ReviewSideSql;
@@ -406,8 +407,7 @@ public class SearchService {
         // set is an empty page with no main query.
         StrictBookableResolver.StrictBookableSet strict = resolveStrictMasters(filters);
         if (strict.isEmpty()) {
-            writeMemoizedTotal(SearchCacheNames.MASTERS_TOTAL, totalKey, 0L);
-            return new PageImpl<>(List.of(), pageable, 0L);
+            return strictPage(strict, SearchCacheNames.MASTERS_TOTAL, totalKey, List.of(), pageable, 0L);
         }
 
         // PERF-M1: single query — COUNT(*) OVER() is column index 10.
@@ -434,12 +434,10 @@ public class SearchService {
             long recovered = pageable.getOffset() == 0 ? 0L
                     : probeTotalForEmptyPage(
                             buildMasterSearchSql(filters, strict, TOTAL_PROBE_PAGE), TOTAL_COUNT_IDX);
-            writeMemoizedTotal(SearchCacheNames.MASTERS_TOTAL, totalKey, recovered);
-            return new PageImpl<>(List.of(), pageable, recovered);
+            return strictPage(strict, SearchCacheNames.MASTERS_TOTAL, totalKey, List.of(), pageable, recovered);
         }
 
         long total = ((Number) rawRows.get(0)[TOTAL_COUNT_IDX]).longValue();
-        writeMemoizedTotal(SearchCacheNames.MASTERS_TOTAL, totalKey, total);
 
         DiscoveryLabels labels = resolveLabelsForRows(rawRows, 6, 7);
         List<MasterSearchResult> results = new ArrayList<>(rawRows.size());
@@ -447,7 +445,7 @@ public class SearchService {
             results.add(mapMasterRow(row, labels));
         }
 
-        return new PageImpl<>(results, pageable, total);
+        return strictPage(strict, SearchCacheNames.MASTERS_TOTAL, totalKey, results, pageable, total);
     }
 
     /**
@@ -574,8 +572,7 @@ public class SearchService {
                 cityId, districtId, category, query.tokens(), List.of(), minPrice, maxPrice, null, sort,
                 List.of(), reviewSide));
         if (strict.isEmpty()) {
-            writeMemoizedTotal(SearchCacheNames.SALONS_TOTAL, totalKey, 0L);
-            return new PageImpl<>(List.of(), pageable, 0L);
+            return strictPage(strict, SearchCacheNames.SALONS_TOTAL, totalKey, List.of(), pageable, 0L);
         }
         UUID[] strictAssignmentIds = strict.assignmentIdArray();
 
@@ -595,8 +592,7 @@ public class SearchService {
                         minPrice, maxPrice, sort, TOTAL_PROBE_PAGE, strictAssignmentIds);
                 recovered = probe.isEmpty() ? 0L : probe.get(0).getTotalCount();
             }
-            writeMemoizedTotal(SearchCacheNames.SALONS_TOTAL, totalKey, recovered);
-            return new PageImpl<>(List.of(), pageable, recovered);
+            return strictPage(strict, SearchCacheNames.SALONS_TOTAL, totalKey, List.of(), pageable, recovered);
         }
 
         // Single-query pagination: COUNT(*) OVER() rides along on every paged row, so
@@ -604,7 +600,6 @@ public class SearchService {
         // statement that re-ran the whole correlated group EXISTS. Mirrors the master
         // path and searchSalonsWithServiceFilter.
         long total = projections.get(0).getTotalCount();
-        writeMemoizedTotal(SearchCacheNames.SALONS_TOTAL, totalKey, total);
 
         DiscoveryLabels labels = discoveryLocationResolver.resolveLabels(
                 distinct(projections, SalonSearchProjection::getCityId),
@@ -614,7 +609,7 @@ public class SearchService {
         for (SalonSearchProjection projection : projections) {
             results.add(toSalonSearchResult(projection, labels));
         }
-        return new PageImpl<>(results, pageable, total);
+        return strictPage(strict, SearchCacheNames.SALONS_TOTAL, totalKey, results, pageable, total);
     }
 
     /**
@@ -650,8 +645,7 @@ public class SearchService {
                 cityId, districtId, category, qTokens, qCategories, minPrice, maxPrice, minRating, sort,
                 serviceTypes, reviewSide));
         if (strict.isEmpty()) {
-            writeMemoizedTotal(SearchCacheNames.SALONS_TOTAL, totalKey, 0L);
-            return new PageImpl<>(List.of(), pageable, 0L);
+            return strictPage(strict, SearchCacheNames.SALONS_TOTAL, totalKey, List.of(), pageable, 0L);
         }
 
         SqlAndParams dataSql = buildSalonSearchSql(
@@ -671,18 +665,16 @@ public class SearchService {
                             buildSalonSearchSql(cityId, districtId, category, qTokens, qCategories,
                                     minPrice, maxPrice, minRating, sort, serviceTypes, strict, TOTAL_PROBE_PAGE),
                             SALON_TOTAL_COUNT_IDX);
-            writeMemoizedTotal(SearchCacheNames.SALONS_TOTAL, totalKey, recovered);
-            return new PageImpl<>(List.of(), pageable, recovered);
+            return strictPage(strict, SearchCacheNames.SALONS_TOTAL, totalKey, List.of(), pageable, recovered);
         }
 
         long total = ((Number) rawRows.get(0)[SALON_TOTAL_COUNT_IDX]).longValue();
-        writeMemoizedTotal(SearchCacheNames.SALONS_TOTAL, totalKey, total);
         DiscoveryLabels labels = resolveLabelsForRows(rawRows, SALON_CITY_ID_IDX, SALON_DISTRICT_ID_IDX);
         List<SalonSearchResult> results = new ArrayList<>(rawRows.size());
         for (Object[] row : rawRows) {
             results.add(mapSalonRow(row, labels));
         }
-        return new PageImpl<>(results, pageable, total);
+        return strictPage(strict, SearchCacheNames.SALONS_TOTAL, totalKey, results, pageable, total);
     }
 
     /**
@@ -1071,6 +1063,19 @@ public class SearchService {
                     ? new RawLocationIds(cityId, districtId)
                     : NONE;
         }
+    }
+
+    /**
+     * The one exit for a page built from a strict set: a complete set memoizes its total; an incomplete one
+     * (SRCH-E08) memoizes nothing and is marked so the page cache forgets it after 1 s.
+     */
+    private <T> Page<T> strictPage(StrictBookableResolver.StrictBookableSet strict, String totalCacheName,
+                                   Object totalKey, List<T> content, Pageable pageable, long total) {
+        if (strict.incomplete()) {
+            return new IncompletePage<>(content, pageable, total);
+        }
+        writeMemoizedTotal(totalCacheName, totalKey, total);
+        return new PageImpl<>(content, pageable, total);
     }
 
     /**
