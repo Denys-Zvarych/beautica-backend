@@ -22,6 +22,7 @@ import com.beautica.notification.sms.SmsDeliveryAmbiguousException;
 import com.beautica.notification.sms.SmsService;
 import com.beautica.notification.telegram.TelegramDeliveryException;
 import com.beautica.notification.telegram.TelegramMessenger;
+import com.beautica.support.MutableTestClock;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.matching.RequestPatternBuilder;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -37,6 +38,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpStatus;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -50,6 +54,7 @@ import org.springframework.web.client.RestClient;
 import java.math.BigDecimal;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -102,6 +107,7 @@ import static org.mockito.Mockito.when;
         "app.turnstile.expected-hostnames=beautica.app",
         "app.turnstile.expected-action=otp_send"})
 @Timeout(60)
+@Import(ProviderWireBaselineIT.StandingClockConfig.class)
 @DisplayName("Phase 704 — provider calls as the provider sees them")
 class ProviderWireBaselineIT extends AbstractIntegrationTest {
 
@@ -139,6 +145,15 @@ class ProviderWireBaselineIT extends AbstractIntegrationTest {
         Bad(String contentType, String body) {
             this.contentType = contentType;
             this.body = body;
+        }
+    }
+
+    /** Phase 771: the clock stands still, so the second edge-cache clearing never falls into a {@code verify(1, …)}. */
+    @TestConfiguration
+    static class StandingClockConfig {
+        @Bean
+        MutableTestClock systemClock() {
+            return new MutableTestClock(Instant.now());
         }
     }
 

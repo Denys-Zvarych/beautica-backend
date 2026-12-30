@@ -82,7 +82,8 @@ import org.springframework.security.task.DelegatingSecurityContextTaskExecutor;
  *                                    rest is counted as lost.
  * cacheEvictionExecutor        10 s  in-memory Caffeine scans; the cache dies with the JVM -> irrelevant.
  * blobPurgeExecutor            20 s  after-commit R2 deletes of already-dereferenced blobs + the phase-417
- *                                    Cloudflare edge purge; cut = accepted orphan blob / edge copy (never a
+ *                                    Cloudflare edge purge and the phase-771 second clearing (no new request
+ *                                    10 s into shutdown); cut = accepted orphan blob / edge copy (never a
  *                                    dangling pointer), same policy as a failed delete; reported at WARN with
  *                                    task + key counts. 20 s covers one worst-case purge chunk (~15 s:
  *                                    2 s connect + 5 s read, 1 s pause, again).
