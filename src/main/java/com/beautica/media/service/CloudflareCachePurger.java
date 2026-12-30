@@ -25,8 +25,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 /**
  * Phase 417 — purges deleted media URLs from the Cloudflare edge cache ({@code POST /zones/{zone}/purge_cache}).
@@ -36,7 +40,7 @@ import java.util.List;
  * choke point for deleting once-served blobs — hands the public URLs of the keys it actually deleted here.
  *
  * <p><b>Disabled mode:</b> blank {@code app.cloudflare-cdn.zone-id} or {@code purge-token}. Never throws, never
- * fails boot; one startup line (WARN when R2 is enabled, since deleted media then stays edge-cached up to 7 d,
+ * fails boot; one startup line (ERROR when R2 is enabled, since deleted media then stays edge-cached up to 7 d,
  * otherwise INFO) and {@link #purgeUrls} becomes a DEBUG-logged no-op.
  *
  * <p><b>Best effort, never throws.</b> At most {@value #MAX_URLS_PER_REQUEST} URLs per request. Success is HTTP 200
@@ -49,6 +53,10 @@ import java.util.List;
  * 429 failure, purges are skipped for 60 s — no HTTP, {@value #FAILED_METRIC} incremented by the skipped URL
  * count, at most one WARN per open window — so a Cloudflare outage cannot pin the 2-thread blob-purge pool. The
  * first chunk after the window (the trial) is sent once, without the retry; a failed trial re-opens the circuit.
+ *
+ * <p><b>Second clearing</b> (phase 771): {@link #purgeUrls} remembers every address it sent (or skipped) in a
+ * {@link SecondPurgeQueue}; {@link SecondEdgePurgeJob} clears them again through {@link #purgeAgain}, which has its own
+ * circuit breaker so that its failures never hold up a first clearing.
  *
  * <p><b>Transport</b> ({@link BrevoRestClients}): Boot's customizers are bypassed (no logging/Sentry interceptor
  * can see the {@code Authorization} header), JDK client, HTTP/1.1, redirects never followed (a 3xx must not
@@ -81,6 +89,8 @@ public class CloudflareCachePurger {
     private final Counter purgedUrls;
     private final Counter failedUrls;
     private final PurgeCircuitBreaker breaker;
+    private final PurgeCircuitBreaker secondBreaker;
+    private final SecondPurgeQueue secondPurges;
 
     @Autowired
     public CloudflareCachePurger(CloudflareCdnProperties props,
@@ -100,6 +110,8 @@ public class CloudflareCachePurger {
         this.bearerHeader = "Bearer " + props.purgeToken();
         this.retryDelay = retryDelay;
         this.breaker = new PurgeCircuitBreaker(clock);
+        this.secondBreaker = new PurgeCircuitBreaker(clock);
+        this.secondPurges = new SecondPurgeQueue(clock);
         this.restClient = enabled
                 ? BrevoRestClients.build(builder, props.apiBaseUrl(),
                         BrevoRestClients.httpClient(CONNECT_PROPERTY, props.connectTimeout()),
@@ -110,7 +122,7 @@ public class CloudflareCachePurger {
                 .baseUnit("urls")
                 .register(meterRegistry);
         this.failedUrls = Counter.builder(FAILED_METRIC)
-                .description("Media URLs the Cloudflare edge-cache purge failed for (stay cached up to 7 d)")
+                .description("Media URLs in failed Cloudflare edge-cache clearing tries, first and second")
                 .baseUnit("urls")
                 .register(meterRegistry);
         logMode(r2Enabled);
@@ -122,8 +134,8 @@ public class CloudflareCachePurger {
     }
 
     /**
-     * Purges {@code urls} from the edge cache, in chunks of {@value #MAX_URLS_PER_REQUEST}. No-op for an empty
-     * input or in disabled mode. Never throws.
+     * Purges {@code urls} from the edge cache, in chunks of {@value #MAX_URLS_PER_REQUEST}, then queues them for the
+     * second clearing. No-op for an empty input or in disabled mode. Never throws.
      */
     public void purgeUrls(Collection<String> urls) {
         if (urls == null || urls.isEmpty()) {
@@ -134,38 +146,78 @@ public class CloudflareCachePurger {
             return;
         }
         List<String> distinct = urls.stream().distinct().toList();
-        for (int i = 0; i < distinct.size(); i += MAX_URLS_PER_REQUEST) {
-            purgeChunk(distinct.subList(i, Math.min(i + MAX_URLS_PER_REQUEST, distinct.size())));
+        Set<String> notConfirmed = new HashSet<>(send(distinct, breaker, true, () -> true));
+        queueSecondClearing(distinct, notConfirmed);
+    }
+
+    /**
+     * The second clearing of addresses taken from {@link #secondPurges()}; queues nothing.
+     *
+     * @param retry whether a retryable failure is sent once more
+     * @param goOn  asked before each request; {@code false} stops the sending
+     * @return the addresses Cloudflare did not confirm, skipped and unsent ones included
+     */
+    List<String> purgeAgain(List<String> urls, boolean retry, BooleanSupplier goOn) {
+        return send(urls, secondBreaker, retry, goOn);
+    }
+
+    SecondPurgeQueue secondPurges() {
+        return secondPurges;
+    }
+
+    private void queueSecondClearing(List<String> urls, Set<String> notConfirmed) {
+        int lost = secondPurges.add(urls.stream().filter(url -> !notConfirmed.contains(url)).toList(), true)
+                + secondPurges.add(urls.stream().filter(notConfirmed::contains).toList(), false);
+        if (lost > 0) {
+            log.warn("event=cdn_second_purge_lost urls={} reason={}", lost,
+                    secondPurges.isClosed() ? "shutdown" : "queue_full");
         }
     }
 
-    private void purgeChunk(List<String> chunk) {
-        if (breaker.isOpen()) {
-            skipWhileOpen(chunk.size());
-            return;
+    private List<String> send(List<String> urls, PurgeCircuitBreaker circuit, boolean retry, BooleanSupplier goOn) {
+        List<String> notConfirmed = new ArrayList<>();
+        for (int i = 0; i < urls.size(); i += MAX_URLS_PER_REQUEST) {
+            if (!goOn.getAsBoolean()) {
+                notConfirmed.addAll(urls.subList(i, urls.size()));
+                break;
+            }
+            List<String> chunk = urls.subList(i, Math.min(i + MAX_URLS_PER_REQUEST, urls.size()));
+            if (!purgeChunk(chunk, circuit, retry)) {
+                notConfirmed.addAll(chunk);
+            }
         }
-        boolean trial = breaker.isTrial();
+        return notConfirmed;
+    }
+
+    /** @return {@code true} when Cloudflare confirmed the chunk. */
+    private boolean purgeChunk(List<String> chunk, PurgeCircuitBreaker circuit, boolean retry) {
+        if (circuit.isOpen()) {
+            skipWhileOpen(circuit, chunk.size());
+            return false;
+        }
+        boolean trial = circuit.isTrial();
         Outcome outcome = sendOnce(chunk);
-        if (outcome.retryable() && !trial && pauseBeforeRetry()) {
+        if (retry && outcome.retryable() && !trial && pauseBeforeRetry()) {
             outcome = sendOnce(chunk);
         }
         if (outcome.success()) {
-            breaker.recordSuccess();
+            circuit.recordSuccess();
             purgedUrls.increment(chunk.size());
-            return;
+            return true;
         }
         if (outcome.retryable()) {
-            breaker.recordOutageFailure();
+            circuit.recordOutageFailure();
         }
         failedUrls.increment(chunk.size());
         // Summary after the retry; each failed attempt already logged its own ERROR (phase 441).
         log.warn("Cloudflare cache purge failed (urlCount={}, errorCode={}, urls=[omitted])",
                 chunk.size(), outcome.errorCode());
+        return false;
     }
 
-    private void skipWhileOpen(int urlCount) {
+    private void skipWhileOpen(PurgeCircuitBreaker circuit, int urlCount) {
         failedUrls.increment(urlCount);
-        if (breaker.claimWarningForCurrentWindow()) {
+        if (circuit.claimWarningForCurrentWindow()) {
             log.warn("Cloudflare cache purge circuit open after {} consecutive failures — skipping purges for up to "
                     + "{} s (urlCount={}, urls=[omitted])", PurgeCircuitBreaker.FAILURE_THRESHOLD,
                     PurgeCircuitBreaker.OPEN_DURATION.toSeconds(), urlCount);
@@ -253,7 +305,7 @@ public class CloudflareCachePurger {
         if (enabled) {
             log.info("CloudflareCachePurger enabled — deleted media URLs are purged from the edge cache");
         } else if (r2Enabled) {
-            log.warn("CloudflareCachePurger disabled (app.cloudflare-cdn.zone-id / purge-token blank) while R2 is "
+            log.error("CloudflareCachePurger disabled (app.cloudflare-cdn.zone-id / purge-token blank) while R2 is "
                     + "enabled — deleted media stays edge-cached up to 7 d");
         } else {
             log.info("CloudflareCachePurger disabled — no zone-id / purge-token configured");

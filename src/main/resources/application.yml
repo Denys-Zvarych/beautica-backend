@@ -390,7 +390,7 @@ app:
     access-key-id: ${CLOUDFLARE_R2_PRIVATE_ACCESS_KEY_ID:}
     secret-access-key: ${CLOUDFLARE_R2_PRIVATE_SECRET_ACCESS_KEY:}
   # Phase 417 — Cloudflare edge-cache purge of deleted media (R2StorageService#deleteFiles). Blank zone-id or
-  # purge-token = purge disabled (WARN at boot when R2 is enabled): a deleted object then stays edge-cached for
+  # purge-token = purge disabled (ERROR at boot when R2 is enabled): a deleted object then stays edge-cached for
   # up to the 7-day s-maxage. The token is a Cache-Purge-only API token for zone beautica.app.
   cloudflare-cdn:
     zone-id: ${CLOUDFLARE_CDN_ZONE_ID:}

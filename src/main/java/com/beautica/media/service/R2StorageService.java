@@ -268,7 +268,9 @@ public class R2StorageService {
      *
      * <p><b>Edge-cache purge (phase 417):</b> after the deletes, the public URLs of the keys that were
      * actually deleted (requested minus returned-failed) go to {@link CloudflareCachePurger#purgeUrls},
-     * which never throws. This is the single purge choke point: every once-served blob is deleted through
+     * which never throws. Phase 771 (D7): when the {@code DeleteObjects} call itself throws, nobody knows whether the
+     * objects are gone, so their URLs are purged as well (they are still returned as failed); only a per-key refusal in
+     * R2's answer purges nothing. This is the single purge choke point: every once-served blob is deleted through
      * here. {@link #deleteFile(String)} deliberately does NOT purge — its only caller discards a freshly
      * uploaded, never-referenced (so never-served) blob on the request thread.
      *
@@ -289,25 +291,28 @@ public class R2StorageService {
 
         List<String> distinctKeys = keys.stream().distinct().toList();
         Set<String> failedKeys = new HashSet<>();
+        Set<String> refusedKeys = new HashSet<>();
         for (int i = 0; i < distinctKeys.size(); i += MAX_BATCH_DELETE_KEYS) {
             List<String> chunk = distinctKeys.subList(i, Math.min(i + MAX_BATCH_DELETE_KEYS, distinctKeys.size()));
-            failedKeys.addAll(deleteChunk(chunk));
+            ChunkResult result = deleteChunk(chunk);
+            failedKeys.addAll(result.failed());
+            refusedKeys.addAll(result.refused());
         }
-        purgeEdgeCache(distinctKeys, failedKeys);
+        purgeEdgeCache(distinctKeys, refusedKeys);
         return failedKeys;
     }
 
-    /** Purges the public URLs of {@code requested} minus {@code failed}; the purger never throws. */
-    private void purgeEdgeCache(List<String> requested, Set<String> failed) {
+    /** Purges the public URLs of {@code requested} minus {@code refused}; the purger never throws. */
+    private void purgeEdgeCache(List<String> requested, Set<String> refused) {
         List<String> urls = requested.stream()
-                .filter(key -> !failed.contains(key))
+                .filter(key -> !refused.contains(key))
                 .map(this::buildPublicUrl)
                 .toList();
         cachePurger.purgeUrls(urls);
     }
 
     /** Deletes a single chunk (at most {@value #MAX_BATCH_DELETE_KEYS} keys) via one {@code DeleteObjects} call. */
-    private Set<String> deleteChunk(List<String> chunk) {
+    private ChunkResult deleteChunk(List<String> chunk) {
         List<ObjectIdentifier> objectIds = new ArrayList<>(chunk.size());
         for (String key : chunk) {
             objectIds.add(ObjectIdentifier.builder().key(key).build());
@@ -320,21 +325,26 @@ public class R2StorageService {
         try {
             DeleteObjectsResponse response = s3Client.get().deleteObjects(request);
             if (response.errors() == null || response.errors().isEmpty()) {
-                return Set.of();
+                return new ChunkResult(Set.of(), Set.of());
             }
             // Phase 441: a per-key rejection inside a 2xx is a provider-reported failure → ERROR (code only, no key).
             ExternalCallFailure.of(SERVICE, "batch_delete").http(HttpStatus.OK.value())
                     .reason(response.errors().get(0).code())
                     .detail(response.errors().size() + " of " + chunk.size() + " keys failed").log(log);
-            return response.errors().stream()
+            Set<String> refused = response.errors().stream()
                     .map(S3Error::key)
                     .collect(Collectors.toSet());
+            return new ChunkResult(refused, refused);
         } catch (S3Exception | SdkClientException ex) {
             // Chunk keys may encode entity UUIDs — never logged (phase 441 template: no key field).
             r2Failure("batch_delete", ex);
-            return new HashSet<>(chunk);
+            // Outcome unknown: failed for the caller, but not refused, so still purged.
+            return new ChunkResult(new HashSet<>(chunk), Set.of());
         }
     }
+
+    /** {@code failed}: not confirmed deleted. {@code refused}: R2 answered that the object is still there. */
+    private record ChunkResult(Set<String> failed, Set<String> refused) {}
 
     /**
      * Builds a public read URL for the given R2 key.

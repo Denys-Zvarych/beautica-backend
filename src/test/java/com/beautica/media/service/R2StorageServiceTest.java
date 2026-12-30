@@ -9,6 +9,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
@@ -917,6 +919,25 @@ class R2StorageServiceTest {
 
         verify(purger).purgeUrls(urls.capture());
         assertThat(urls.getValue()).containsExactlyInAnyOrder(PUBLIC_URL + "/k-a", PUBLIC_URL + "/k-c");
+    }
+
+    @ParameterizedTest
+    @ValueSource(classes = {S3Exception.class, SdkClientException.class})
+    @DisplayName("deleteFiles: outcome unknown (the call throws) purges every URL and returns every key as failed")
+    @SuppressWarnings("unchecked")
+    void should_purgeAllAndReturnAllFailed_when_deleteOutcomeUnknown(Class<? extends RuntimeException> type) {
+        R2StorageService service = new R2StorageService(Optional.of(s3Client), BUCKET, PUBLIC_URL, purger);
+        RuntimeException failure = type == S3Exception.class
+                ? (S3Exception) S3Exception.builder().message("fail").build()
+                : SdkClientException.builder().message("down").build();
+        when(s3Client.deleteObjects(any(DeleteObjectsRequest.class))).thenThrow(failure);
+        ArgumentCaptor<Collection<String>> urls = ArgumentCaptor.forClass(Collection.class);
+
+        Set<String> failed = service.deleteFiles(List.of("k-a", "k-b"));
+
+        assertThat(failed).containsExactlyInAnyOrder("k-a", "k-b");
+        verify(purger).purgeUrls(urls.capture());
+        assertThat(urls.getValue()).containsExactlyInAnyOrder(PUBLIC_URL + "/k-a", PUBLIC_URL + "/k-b");
     }
 
     @Test

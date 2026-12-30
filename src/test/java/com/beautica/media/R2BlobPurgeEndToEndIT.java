@@ -3,6 +3,8 @@ package com.beautica.media;
 import com.beautica.config.TestSecurityConfig;
 import com.beautica.media.service.CloudflareCachePurger;
 import com.beautica.media.service.R2StorageService;
+import com.beautica.media.service.SecondEdgePurgeJob;
+import com.beautica.support.MutableTestClock;
 import tools.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
@@ -15,19 +17,27 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.TestRestTemplate;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.scheduling.config.FixedDelayTask;
+import org.springframework.scheduling.config.ScheduledTask;
+import org.springframework.scheduling.config.ScheduledTaskHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectsResponse;
+import software.amazon.awssdk.services.s3.model.S3Error;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -44,6 +54,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -61,7 +72,7 @@ import static org.mockito.Mockito.when;
  * are the ledger of every upload/delete; the test profile runs {@code blobPurgeExecutor} synchronously, so
  * after-commit purges are visible as soon as the HTTP response returns.
  */
-@Import(TestSecurityConfig.class)
+@Import({TestSecurityConfig.class, R2BlobPurgeEndToEndIT.ClockConfig.class})
 @DisplayName("R2 blob purge — end-to-end HTTP (portfolio delete, avatar lifecycle, salon delete)")
 class R2BlobPurgeEndToEndIT extends AbstractMediaIntegrationTest {
 
@@ -77,6 +88,15 @@ class R2BlobPurgeEndToEndIT extends AbstractMediaIntegrationTest {
     private static final String CF_TOKEN = "it-purge-token";
     private static final String CF_PURGE_PATH = "/client/v4/zones/" + CF_ZONE + "/purge_cache";
     private static WireMockServer cloudflare;
+
+    /** Phase 771: a clock the test moves, under the name of the application's clock bean. */
+    @TestConfiguration
+    static class ClockConfig {
+        @Bean
+        MutableTestClock systemClock() {
+            return new MutableTestClock(Instant.now());
+        }
+    }
 
     @BeforeAll
     static void startCloudflare() {
@@ -98,6 +118,12 @@ class R2BlobPurgeEndToEndIT extends AbstractMediaIntegrationTest {
     }
 
     @Autowired private CloudflareCachePurger cloudflareCachePurger;
+    @Autowired private SecondEdgePurgeJob secondEdgePurgeJob;
+    @Autowired private List<ScheduledTaskHolder> scheduledTaskHolders;
+    @Autowired private MutableTestClock clock;
+
+    /** Cloudflare requests a test expects once everything it queued was cleared a second time. */
+    private int requestsAfterDrain;
 
     @Autowired private TestRestTemplate restTemplate;
     @Autowired private ObjectMapper objectMapper;
@@ -111,6 +137,7 @@ class R2BlobPurgeEndToEndIT extends AbstractMediaIntegrationTest {
 
     @BeforeEach
     void setUpR2() {
+        requestsAfterDrain = 0;
         reset(r2);
         when(r2.isEnabled()).thenReturn(true);
         when(r2.buildPublicUrl(anyString())).thenAnswer(inv -> CDN + inv.getArgument(0));
@@ -121,6 +148,17 @@ class R2BlobPurgeEndToEndIT extends AbstractMediaIntegrationTest {
         doNothing().when(r2).uploadFile(anyString(), any(byte[].class), org.mockito.ArgumentMatchers.anyInt(), anyString());
         doNothing().when(r2).deleteFile(anyString());
         when(r2.deleteFiles(any())).thenReturn(Set.of());
+    }
+
+    /** Phase 771: nothing a test queued may leak into the next one. */
+    @AfterEach
+    void drainSecondClearings() {
+        try {
+            look(90);
+            awaitRequests(requestsAfterDrain);
+        } finally {
+            cloudflare.resetAll();
+        }
     }
 
     @AfterEach
@@ -245,6 +283,122 @@ class R2BlobPurgeEndToEndIT extends AbstractMediaIntegrationTest {
         cloudflare.verify(1, postRequestedFor(urlEqualTo(CF_PURGE_PATH))
                 .withHeader("Authorization", equalTo("Bearer " + CF_TOKEN))
                 .withRequestBody(equalToJson("{\"files\":[\"" + CDN + key + "\"]}")));
+        requestsAfterDrain = 2;
+    }
+
+    // ── phase 771: second clearing ──────────────────────────────────────────────
+
+    @Test
+    @DisplayName("a deleted portfolio photo is cleared again 90 seconds later, once")
+    void should_purgeSameUrlTwice_when_portfolioPhotoDeleted() throws Exception {
+        Owner o = owner("pf-twice");
+        String key = "portfolio/salons/" + o.salonId() + "/twice.jpg";
+        UUID mediaId = insertPortfolioRow(o.ownerId(), o.salonId(), key);
+        routeToRealR2();
+
+        deletePortfolio(o.salonId(), mediaId, o.token());
+
+        assertPurgedAgainAfter90Seconds(List.of(CDN + key));
+    }
+
+    @Test
+    @DisplayName("a deleted salon has its own photos cleared again 90 seconds later")
+    void should_purgeSameUrlsTwice_when_salonDeleted() throws Exception {
+        Owner o = owner("salon-twice");
+        Owner other = owner("salon-twice-other");
+        String logoKey = "salons/" + o.salonId() + "/logo/l.jpg";
+        String foreignCoverKey = "salons/" + other.salonId() + "/cover/c.jpg";
+        jdbcTemplate.update("UPDATE salons SET avatar_url = ?, cover_image_url = ? WHERE id = ?",
+                CDN + logoKey, CDN + foreignCoverKey, o.salonId());
+        String portfolioKey = "portfolio/salons/" + o.salonId() + "/p.jpg";
+        insertPortfolioRow(o.ownerId(), o.salonId(), portfolioKey);
+        routeToRealR2();
+
+        restTemplate.exchange("/api/v1/salons/" + o.salonId(), HttpMethod.DELETE,
+                new HttpEntity<>(bearer(o.token())), Void.class);
+
+        assertPurgedAgainAfter90Seconds(List.of(CDN + logoKey, CDN + portfolioKey));
+    }
+
+    @Test
+    @DisplayName("a deleted account has its avatar cleared again 90 seconds later")
+    void should_purgeSameUrlTwice_when_accountDeleted() throws Exception {
+        String email = "cdn-twice-" + System.nanoTime() + "@beautica.test";
+        UUID userId = insertClient(email);
+        String token = loginAndGetToken(email);
+        assertThat(postAvatar(token).getStatusCode()).isEqualTo(HttpStatus.OK);
+        String key = avatarKey(userId);
+        routeToRealR2();
+
+        restTemplate.exchange("/api/v1/users/me", HttpMethod.DELETE, new HttpEntity<>(bearer(token)), Void.class);
+
+        assertPurgedAgainAfter90Seconds(List.of(CDN + key));
+    }
+
+    @Test
+    @DisplayName("a file that R2 refuses to delete is never cleared")
+    void should_notPurge_when_r2RefusesTheFile() throws Exception {
+        Owner o = owner("pf-refused");
+        String key = "portfolio/salons/" + o.salonId() + "/refused.jpg";
+        UUID mediaId = insertPortfolioRow(o.ownerId(), o.salonId(), key);
+        R2StorageService realR2 = realR2WithCloudflareOk(DeleteObjectsResponse.builder()
+                .errors(S3Error.builder().key(key).code("AccessDenied").build()).build());
+        doAnswer(inv -> realR2.deleteFiles(inv.getArgument(0))).when(r2).deleteFiles(any());
+
+        deletePortfolio(o.salonId(), mediaId, o.token());
+        look(90);
+
+        assertThat(purgedKeys(r2)).as("the delete reached R2, so the empty list is not vacuous").containsExactly(key);
+        assertThat(edgePurgedUrls()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("the second clearing is scheduled every 10 seconds, first after 10")
+    void should_registerSecondClearingEvery10Seconds() {
+        assertThat(scheduledTaskHolders.stream()
+                .flatMap(holder -> holder.getScheduledTasks().stream())
+                .map(ScheduledTask::getTask)
+                .filter(task -> task.toString().contains("SecondEdgePurgeJob.run")))
+                .singleElement()
+                .isInstanceOfSatisfying(FixedDelayTask.class, task -> {
+                    assertThat(task.getInitialDelayDuration()).isEqualTo(Duration.ofSeconds(10));
+                    assertThat(task.getIntervalDuration()).isEqualTo(Duration.ofSeconds(10));
+                });
+    }
+
+    private void routeToRealR2() {
+        R2StorageService realR2 = realR2WithCloudflareOk();
+        doAnswer(inv -> realR2.deleteFiles(inv.getArgument(0))).when(r2).deleteFiles(any());
+    }
+
+    private void assertPurgedAgainAfter90Seconds(List<String> urls) throws Exception {
+        List<String> first = edgePurgedUrls();
+        assertThat(first).containsExactlyInAnyOrderElementsOf(urls);
+        int sent = requestCount();
+        requestsAfterDrain = sent + 1;
+
+        look(89);
+        assertThat(requestCount()).isEqualTo(sent);
+        look(1);
+        awaitRequests(sent + 1);
+        List<String> all = edgePurgedUrls();
+        assertThat(all.subList(first.size(), all.size())).containsExactlyElementsOf(first);
+        look(90);
+        assertThat(requestCount()).isEqualTo(sent + 1);
+    }
+
+    private void look(int secondsLater) {
+        clock.advance(Duration.ofSeconds(secondsLater));
+        secondEdgePurgeJob.run();
+    }
+
+    /** The application's own scheduler may win the look; then the request is on its thread. */
+    private void awaitRequests(int expected) {
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(requestCount()).isEqualTo(expected));
+    }
+
+    private int requestCount() {
+        return cloudflare.findAll(postRequestedFor(urlEqualTo(CF_PURGE_PATH))).size();
     }
 
     // ── avatar ──────────────────────────────────────────────────────────────────
@@ -381,6 +535,7 @@ class R2BlobPurgeEndToEndIT extends AbstractMediaIntegrationTest {
         assertThat(key).as("fixture: the upload stored a keyed avatar").isNotNull();
         assertThat(edgePurgedUrls()).as("Cloudflare purge_cache files across all calls")
                 .containsExactly(CDN + key);
+        requestsAfterDrain = requestCount() + 1;
     }
 
     @Test
@@ -405,6 +560,7 @@ class R2BlobPurgeEndToEndIT extends AbstractMediaIntegrationTest {
         assertThat(edgePurgedUrls()).as("Cloudflare purge_cache files across all calls")
                 .containsExactlyInAnyOrder(CDN + logoKey, CDN + portfolioKey)
                 .doesNotContain(CDN + foreignCoverKey);
+        requestsAfterDrain = requestCount() + 1;
     }
 
     // ── helpers ─────────────────────────────────────────────────────────────────
@@ -415,11 +571,15 @@ class R2BlobPurgeEndToEndIT extends AbstractMediaIntegrationTest {
      * the @MockitoBean's after-commit deleteFiles into it, keeping the mock's ledger intact.
      */
     private R2StorageService realR2WithCloudflareOk() {
+        return realR2WithCloudflareOk(DeleteObjectsResponse.builder().build());
+    }
+
+    private R2StorageService realR2WithCloudflareOk(DeleteObjectsResponse answer) {
         cloudflare.resetAll();
         cloudflare.stubFor(post(urlEqualTo(CF_PURGE_PATH)).willReturn(aResponse().withStatus(200)
                 .withHeader("Content-Type", "application/json").withBody("{\"success\":true,\"errors\":[]}")));
         S3Client s3 = mock(S3Client.class);
-        when(s3.deleteObjects(any(DeleteObjectsRequest.class))).thenReturn(DeleteObjectsResponse.builder().build());
+        when(s3.deleteObjects(any(DeleteObjectsRequest.class))).thenReturn(answer);
         return new R2StorageService(Optional.of(s3), "test-bucket", CDN, cloudflareCachePurger);
     }
 
