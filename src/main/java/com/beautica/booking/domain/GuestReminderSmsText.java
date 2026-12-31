@@ -20,7 +20,7 @@ import java.util.stream.Stream;
  * Beautica: завтра у Вас запис о {time}       (2h: «сьогодні»)
  * {provider}                                  (salon: «{salonName}, {masterName}», else the master)
  * {address}
- * Скасувати: {cancelUrl}
+ * Скасувати: {cancelUrl}                      (24h only; the 2h template has no link, GST-35)
  * </pre>
  *
  * Every provider value goes through {@link GuestSmsProviderText}; an absent or URL-like one is left out, and its line
@@ -44,10 +44,16 @@ public final class GuestReminderSmsText {
     private GuestReminderSmsText() {
     }
 
+    /** Whether {@code template} shows the guest's own page, i.e. whether building that link is worth anything. */
+    public static boolean showsCancelLink(String template) {
+        return template.contains("{" + CANCEL_URL + "}");
+    }
+
     /**
      * @param template  the 24h or 2h reminder template
      * @param booking   the booking, or the visit's item the reminder is sent for
-     * @param cancelUrl the guest's own page, or {@code null} to drop the link line
+     * @param cancelUrl the guest's own page, or {@code null} to drop the link line; ignored by a template without
+     *                  {@code {cancelUrl}}
      */
     public static String render(String template, Booking booking, String cancelUrl) {
         Map<String, String> values = new HashMap<>();

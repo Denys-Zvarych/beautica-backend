@@ -96,7 +96,7 @@ class GuestMessageTelegramOffIT extends AbstractWalkInBookingSmsIT {
         assertThat(reminder24h).isEqualTo(
                 GuestMessageExpectedCopy.reminder24h(in24h, salonProviderLine(), null, null));
         assertThat(sentText()).isEqualTo(
-                GuestMessageExpectedCopy.reminder2h(in2h, salonProviderLine(), null, null));
+                GuestMessageExpectedCopy.reminder2h(in2h, salonProviderLine(), null));
         assertThat(telegramRequests()).isEmpty();
         assertThat(jdbcTemplate.queryForObject("SELECT status || '/' || (last_sent_at IS NULL) FROM telegram_links",
                 String.class)).isEqualTo("ACTIVE/true");

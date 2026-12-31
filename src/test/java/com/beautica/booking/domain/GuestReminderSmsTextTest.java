@@ -41,11 +41,13 @@ class GuestReminderSmsTextTest {
     }
 
     @Test
-    @DisplayName("approved 2h, independent master: exact text, 129 chars")
-    void should_renderTwoHourText_when_independentMaster() {
+    @DisplayName("2h, independent master with a page link available: no cancel line, no URL, 78 chars")
+    void should_renderTwoHourTextWithoutLink_when_independentMaster() {
         String text = twoHour(independent(), LINK);
 
-        assertThat(text).isEqualTo(GuestMessageExpectedCopy.reminder2h(START, MASTER, ADDRESS, LINK)).hasSize(129);
+        assertThat(text).isEqualTo(GuestMessageExpectedCopy.reminder2h(START, MASTER, ADDRESS))
+                .doesNotContain("Скасувати", "/c/")
+                .hasSize(78);
     }
 
     @Test
@@ -59,32 +61,20 @@ class GuestReminderSmsTextTest {
     }
 
     @Test
-    @DisplayName("approved 2h, salon: «salon, master», exact text, 134 chars")
-    void should_renderTwoHourText_when_salon() {
-        String text = twoHour(atSalon("Лад"), LINK);
-
-        assertThat(text)
-                .isEqualTo(GuestMessageExpectedCopy.reminder2h(START, "Лад, " + MASTER, ADDRESS, LINK))
-                .hasSize(134);
+    @DisplayName("2h, salon with a page link available: «salon, master», no cancel line, no URL")
+    void should_renderTwoHourTextWithoutLink_when_salon() {
+        assertThat(twoHour(atSalon(SALON), LINK))
+                .isEqualTo(GuestMessageExpectedCopy.reminder2h(START, SALON + ", " + MASTER, ADDRESS))
+                .doesNotContain("Скасувати", "/c/")
+                .hasSize(91);
     }
 
     @Test
-    @DisplayName("«Салон Краса» would make 140 / 142 chars → dropped, 127 / 129 sent")
+    @DisplayName("24h: «Салон Краса» would make 140 chars → dropped, 127 sent")
     void should_dropSalon_when_salonNameDoesNotFit() {
         assertThat(dayBefore(atSalon(SALON), LINK))
                 .isEqualTo(GuestMessageExpectedCopy.reminder24h(START, MASTER, ADDRESS, LINK))
                 .hasSize(127);
-        assertThat(twoHour(atSalon(SALON), LINK))
-                .isEqualTo(GuestMessageExpectedCopy.reminder2h(START, MASTER, ADDRESS, LINK))
-                .hasSize(129);
-    }
-
-    @Test
-    @DisplayName("«Лілія»: kept at 24h (134), dropped at 2h (136)")
-    void should_keepSalonAtDayBeforeOnly_when_twoHourTextIs136() {
-        assertThat(dayBefore(atSalon("Лілія"), LINK)).contains("\nЛілія, " + MASTER + "\n");
-        assertThat(twoHour(atSalon("Лілія"), LINK))
-                .isEqualTo(GuestMessageExpectedCopy.reminder2h(START, MASTER, ADDRESS, LINK));
     }
 
     @Test
@@ -107,22 +97,25 @@ class GuestReminderSmsTextTest {
     @Test
     @DisplayName("2h: exactly 134 chars keeps the salon name")
     void should_keepSalon_when_twoHourTextIs134() {
-        String salon = "С".repeat(3);
+        String salon = "С".repeat(20);
+        String street = "В".repeat(60);
 
-        assertThat(twoHour(atSalon(salon), LINK))
-                .isEqualTo(GuestMessageExpectedCopy.reminder2h(START, salon + ", " + MASTER, ADDRESS, LINK))
+        assertThat(twoHour(booking(user("Олена", "Коваль", null, null), salon(salon, street, null)), LINK))
+                .isEqualTo(GuestMessageExpectedCopy.reminder2h(START, salon + ", " + MASTER, street))
                 .hasSize(134);
     }
 
     @Test
     @DisplayName("2h: 135 chars drops the salon name")
     void should_dropSalon_when_twoHourTextIs135() {
-        assertThat(twoHour(atSalon("С".repeat(4)), LINK))
-                .isEqualTo(GuestMessageExpectedCopy.reminder2h(START, MASTER, ADDRESS, LINK));
+        String street = "В".repeat(60);
+
+        assertThat(twoHour(booking(user("Олена", "Коваль", null, null), salon("С".repeat(21), street, null)), LINK))
+                .isEqualTo(GuestMessageExpectedCopy.reminder2h(START, MASTER, street));
     }
 
     @Test
-    @DisplayName("master 40 + address 60 chars: both kept (189 / 191), salon gone")
+    @DisplayName("master 40 + address 60 chars: both kept (189 / 140), salon gone")
     void should_keepMasterAndAddress_when_bothAtCaps() {
         String first = "А".repeat(20);
         String last = "Б".repeat(19);
@@ -134,12 +127,12 @@ class GuestReminderSmsTextTest {
                 .isEqualTo(GuestMessageExpectedCopy.reminder24h(START, master, street, LINK))
                 .hasSize(189);
         assertThat(twoHour(booking, LINK))
-                .isEqualTo(GuestMessageExpectedCopy.reminder2h(START, master, street, LINK))
-                .hasSize(191);
+                .isEqualTo(GuestMessageExpectedCopy.reminder2h(START, master, street))
+                .hasSize(140);
     }
 
     @Test
-    @DisplayName("master over 40 and address over 60 are cut with «…», both stay, at most 191 chars")
+    @DisplayName("master over 40 and address over 60 are cut with «…», both stay, at most 189 chars")
     void should_cutMasterAndAddress_when_bothOverCaps() {
         Booking booking = booking(user("А".repeat(30), "Б".repeat(30), null, null),
                 salon(SALON, "В".repeat(80), null));
@@ -150,8 +143,8 @@ class GuestReminderSmsTextTest {
                 .isEqualTo(GuestMessageExpectedCopy.reminder24h(START, master, street, LINK))
                 .hasSize(189);
         assertThat(twoHour(booking, LINK))
-                .isEqualTo(GuestMessageExpectedCopy.reminder2h(START, master, street, LINK))
-                .hasSize(191);
+                .isEqualTo(GuestMessageExpectedCopy.reminder2h(START, master, street))
+                .hasSize(140);
     }
 
     @Test

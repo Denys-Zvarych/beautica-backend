@@ -394,8 +394,12 @@ public class BookingReminderJob {
             return;
         }
         try {
-            reminders.add(new GuestReminderSms(booking.getGuestPhone(), GuestReminderSmsText.render(
-                    template, booking, pageLinks.forBooking(booking).orElse(null))));
+            // The 2h template has no link: skip the header probe and token decrypt nobody would see.
+            String cancelUrl = GuestReminderSmsText.showsCancelLink(template)
+                    ? pageLinks.forBooking(booking).orElse(null)
+                    : null;
+            reminders.add(new GuestReminderSms(booking.getGuestPhone(),
+                    GuestReminderSmsText.render(template, booking, cancelUrl)));
         } catch (RuntimeException e) {
             log.warn("Guest reminder SMS could not be rendered: {}", e.getClass().getSimpleName());
         }
