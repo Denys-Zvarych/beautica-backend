@@ -125,6 +125,7 @@ public class AccountBookingDetailsSender {
     }
 
     private void deliver(long chatId, String text) {
+        // D30: not marked; an attached booking has no guest phone, so no guest link can be made from its page.
         messenger.sendWaiting(chatId, text);
         logResult("SENT");
     }

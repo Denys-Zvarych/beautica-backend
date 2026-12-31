@@ -9,6 +9,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @DisplayName("GuestCancelUrlBuilder — the guest page addresses of a rendered message (phase 772 D30)")
 class GuestCancelUrlBuilderTest {
@@ -34,6 +35,17 @@ class GuestCancelUrlBuilderTest {
     void should_findBoth_when_twoAddresses() {
         assertThat(GuestCancelUrlBuilder.tokensIn(builder.build(SHORT) + "\n" + builder.build(LEGACY)))
                 .containsExactly(SHORT, LEGACY);
+    }
+
+    @Test
+    @DisplayName("an address whose token cannot be read: throws, with neither the text nor the token in the message")
+    void should_throwWithoutEchoing_when_tokenUnreadable() {
+        String token = "abcdefghijklmnopqrst";
+
+        assertThatThrownBy(() -> GuestCancelUrlBuilder.tokensIn("Деталі: https://beautica.app/c/" + token))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Unreadable guest page address")
+                .hasNoCause();
     }
 
     @ParameterizedTest

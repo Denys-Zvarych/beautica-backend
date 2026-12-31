@@ -2,6 +2,7 @@ package com.beautica.notification.channel;
 
 import com.beautica.booking.GuestMessageExpectedCopy;
 import com.beautica.booking.event.GuestReminderDispatcher;
+import com.beautica.booking.repository.BookingRepository;
 import com.beautica.booking.service.BookingSmsDispatcher;
 import com.beautica.booking.service.GuestPageExposure;
 import com.beautica.config.TelegramConfig;
@@ -32,6 +33,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -42,6 +44,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -441,7 +444,7 @@ class GuestMessageRouterTest {
     @DisplayName("phase 772: gone or transient Telegram failure → the SMS gets the raw text")
     void should_sendRawSms_when_telegramFailsAndNamesAreHostile(Class<? extends RuntimeException> failure) {
         linked();
-        doThrow(org.mockito.Mockito.mock(failure)).when(telegramMessenger).sendWaiting(CHAT_ID, HOSTILE_DEFUSED);
+        doThrow(mock(failure)).when(telegramMessenger).sendWaiting(CHAT_ID, HOSTILE_DEFUSED);
 
         router.deliver(KIND, PHONE, HOSTILE_TEXT);
 
@@ -485,6 +488,24 @@ class GuestMessageRouterTest {
 
         assertThat(sent).isFalse();
         verifyNoInteractions(telegramMessenger, smsService);
+    }
+
+    @Test
+    @DisplayName("phase 772 ruling 31: an unreadable page address → exactly one SMS, no Telegram, details dropped")
+    void should_keepOffTelegram_when_pageAddressUnreadable() {
+        linked();
+        String text = "Деталі: https://beautica.app/c/abcdefghijklmnopqrst";
+        GuestMessageRouter real = new GuestMessageRouter(smsService, telegramMessenger, linkService,
+                GuestMessageRouters.telegramProperties(true), GuestMessageRouters.bookingSms(true),
+                new GuestPageExposure(mock(BookingRepository.class), mock(PlatformTransactionManager.class)), meters);
+
+        real.deliver(KIND, PHONE, text);
+        boolean detailsSent = real.deliverTelegramOnly(CHAT_ID, text);
+
+        assertThat(detailsSent).isFalse();
+        verify(smsService).send(PHONE, text);
+        verifyNoInteractions(telegramMessenger);
+        assertThat(count("sms", "transient_fallback")).isEqualTo(1.0);
     }
 
     private static JavaClasses production() {

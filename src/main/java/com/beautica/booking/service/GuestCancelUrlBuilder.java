@@ -5,7 +5,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
-import java.util.Optional;
 import java.util.regex.Pattern;
 
 /**
@@ -37,11 +36,15 @@ public class GuestCancelUrlBuilder {
         return frontendBaseUrl + CANCEL_PATH + cancelToken.value();
     }
 
-    /** Phase 772 (D30) — the tokens of every guest page address in a rendered message; empty when it has none. */
+    /**
+     * Phase 772 (D30) — the tokens of every guest page address in a rendered message; empty when it has none.
+     *
+     * @throws IllegalStateException when an address is there but its token cannot be read (never echoes either)
+     */
     static List<GuestCancelToken> tokensIn(String text) {
         return LINK.matcher(text).results()
-                .map(match -> GuestCancelToken.parse(match.group(1)))
-                .flatMap(Optional::stream)
+                .map(match -> GuestCancelToken.parse(match.group(1))
+                        .orElseThrow(() -> new IllegalStateException("Unreadable guest page address")))
                 .toList();
     }
 }

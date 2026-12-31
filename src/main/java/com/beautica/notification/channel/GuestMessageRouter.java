@@ -50,7 +50,7 @@ import java.util.Optional;
  * Never call from a request thread or inside a write transaction: the Telegram work blocks up to
  * {@code ReviewInviteProperties.TELEGRAM_LEG_WORST_CASE} (10 s: bounded gate wait + connect + read, plus the
  * post-SMS {@code markBlocked} lock wait on a 403); a message that names a guest page first writes its mark (phase 772:
- * up to 1 s on a held row, see {@code AsyncConfig}; a review invite names none). Production callers
+ * it never waits on a held row, see {@code AsyncConfig}; a review invite names none). Production callers
  * run on pool or scheduler threads with no transaction bound
  * (reminder fan-out pool, {@code smsSendExecutor}, the review-invite send loop). {@link #deliver} checks this:
  * a bound transaction is logged ({@code event=guest_message warning=inside_transaction}) and the message still

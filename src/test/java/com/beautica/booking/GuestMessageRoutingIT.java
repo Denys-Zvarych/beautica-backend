@@ -871,7 +871,7 @@ class GuestMessageRoutingIT extends AbstractWalkInBookingSmsIT {
     }
 
     @Test
-    @DisplayName("phase 772 D30: the booking row is held → SMS after about 1 s, nothing to Telegram")
+    @DisplayName("phase 772 D30: the booking row is held → SMS at once, nothing to Telegram")
     void should_sendSms_when_bookingRowHeld() throws Exception {
         SettledGuest guest = bookedBySmsThenLinked();
         String text = "Деталі: " + guest.cancelUrl();
@@ -879,10 +879,49 @@ class GuestMessageRoutingIT extends AbstractWalkInBookingSmsIT {
         Duration took = whileRowHeld("SELECT id FROM bookings FOR UPDATE", () -> router.deliver(
                 com.beautica.notification.channel.GuestMessageKind.GUEST_CONFIRMATION, LINK_PHONE, text));
 
-        assertThat(took).isBetween(Duration.ofMillis(900), Duration.ofSeconds(8));
+        assertThat(took).as("NOWAIT: no lock wait").isLessThan(Duration.ofMillis(900));
         assertThat(sentText()).isEqualTo(text);
         assertThat(telegramRequests()).isEmpty();
         assertThat(pageFlags()).containsExactly(true);
+    }
+
+    @Test
+    @DisplayName("phase 772 ruling 30: another transaction holds the visit's second booking, then changes the first: "
+            + "the mark fails at once, the other transaction commits, no deadlock")
+    void should_failAtOnce_when_visitIsChangedByAnotherTransaction() throws Exception {
+        UUID second = insertService(salon.masterId(), "SALON", salon.salonId());
+        SettledGuest visit = createGuestVisitSettled(tomorrowKyivAt(12), List.of(salon.masterServiceId(), second));
+        link(LINK_PHONE, ALLOWED_CHAT);
+        String text = "Деталі: " + visit.cancelUrl();
+        // Physical order is the order the mark's scan takes the rows in.
+        List<UUID> rows = jdbcTemplate.queryForList("SELECT id FROM bookings ORDER BY ctid", UUID.class);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            java.util.concurrent.Future<?> send = new TransactionTemplate(transactionManager).execute(status -> {
+                jdbcTemplate.queryForList("SELECT id FROM bookings WHERE id = ? FOR UPDATE", rows.get(1));
+                java.util.concurrent.Future<?> running = pool.submit(() -> router.deliver(
+                        com.beautica.notification.channel.GuestMessageKind.GUEST_CONFIRMATION, LINK_PHONE, text));
+                Awaitility.await().atMost(AWAIT_LIMIT).until(() -> running.isDone() || aBackendWaitsForALock());
+                boolean failedAtOnce = running.isDone();
+                jdbcTemplate.update("UPDATE bookings SET updated_at = now() WHERE id = ?", rows.get(0));
+                assertThat(failedAtOnce).as("the mark does not wait for the held row").isTrue();
+                return running;
+            });
+            send.get(AWAIT_LIMIT.toSeconds(), TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(sentText()).isEqualTo(text);
+        assertThat(telegramRequests()).isEmpty();
+        assertThat(pageFlags()).containsExactly(true, true);
+    }
+
+    private boolean aBackendWaitsForALock() {
+        // Own autocommit connection: inside the holding transaction pg_stat_activity is one cached snapshot.
+        return java.util.concurrent.CompletableFuture.supplyAsync(() -> jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+                Integer.class)).join() > 0;
     }
 
     @ParameterizedTest(name = "question row held: {0}")

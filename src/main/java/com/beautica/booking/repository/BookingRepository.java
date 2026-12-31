@@ -2366,16 +2366,19 @@ public interface BookingRepository extends JpaRepository<Booking, UUID>, Booking
     /**
      * Phase 772 (D30) — the guest page of {@code tokenHash} is about to go to a Telegram chat: it stops counting as
      * proof of the number. A visit has its token on the appointment (every booking of it), a single booking on itself.
-     * The fused 1 s {@code lock_timeout} makes a held row an SMS; once marked no row matches, so nothing is locked. No
-     * {@code updated_at}, no version: nothing about the booking itself changed.
+     * Never waits ({@code NOWAIT}, so it can join no deadlock): a held row fails at once and the guest gets an SMS.
+     * Once marked no row matches, so nothing is locked. No {@code updated_at}, no version: nothing about the booking
+     * itself changed.
      */
     @Modifying(flushAutomatically = true)
     @Query(value = """
-            UPDATE bookings b SET guest_page_sms_only = false
-              FROM (SELECT set_config('lock_timeout', '1s', true)) lock_cfg
-             WHERE b.guest_page_sms_only
-               AND (b.cancel_token_hash = :tokenHash
-                    OR b.appointment_id = (SELECT a.id FROM appointments a WHERE a.cancel_token_hash = :tokenHash))
+            WITH page AS MATERIALIZED (
+                SELECT b.id FROM bookings b
+                 WHERE b.guest_page_sms_only
+                   AND (b.cancel_token_hash = :tokenHash
+                        OR b.appointment_id = (SELECT a.id FROM appointments a WHERE a.cancel_token_hash = :tokenHash))
+                   FOR NO KEY UPDATE OF b NOWAIT)
+            UPDATE bookings SET guest_page_sms_only = false FROM page WHERE bookings.id = page.id
             """, nativeQuery = true)
     int markGuestPageSentToTelegram(@Param("tokenHash") String tokenHash);
 
