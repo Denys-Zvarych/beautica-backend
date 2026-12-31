@@ -52,10 +52,11 @@ import java.util.regex.Pattern;
  * <h3>Apostrophe folding (defect A)</h3>
  * Ukrainian names carry an apostrophe (В'ячеслав, Мар'яна, Юр'ївна) that
  * keyboards emit as either U+0027 or the curly U+2019 / U+02BC / U+2018. Stored
- * names use the straight U+0027, so every curly variant is folded onto it and
- * both keyboard forms match the same rows. This is deliberately a
- * <em>query-side</em> fold: folding the stored column would need an expression
- * index, and the data is already normalised on the write side.
+ * names are <b>not</b> normalised on write (seeded type names carry U+02BC, phones
+ * often type U+2019), so the query side does both halves: {@link #tokens()} are folded
+ * onto U+0027, and {@link #patternVariants(String)} searches a token with an apostrophe
+ * in every form (SRCH-60). The stored column is not folded: that would need an
+ * expression index.
  *
  * @param tokens              the executable search terms, already
  *                            apostrophe-folded and trimmed; empty when the
@@ -100,15 +101,24 @@ public record NormalizedSearchQuery(List<String> tokens, boolean belowMinimumLen
     /** Unicode-aware so a non-breaking space separates tokens like a plain space does. */
     private static final Pattern WHITESPACE = Pattern.compile("\\s+", Pattern.UNICODE_CHARACTER_CLASS);
 
-    /**
-     * Apostrophe variants folded onto U+0027: U+2019 RIGHT SINGLE QUOTATION
-     * MARK (the iOS/Android default), U+02BC MODIFIER LETTER APOSTROPHE (the
-     * typographically "correct" Ukrainian form), U+2018 LEFT SINGLE QUOTATION
-     * MARK, U+00B4 ACUTE ACCENT.
-     */
-    private static final Pattern CURLY_APOSTROPHES = Pattern.compile("[’ʼ‘´]");
-
     private static final String STRAIGHT_APOSTROPHE = "'";
+
+    /**
+     * The apostrophe forms folded onto U+0027, one character each: U+2019 RIGHT SINGLE QUOTATION
+     * MARK (the iOS/Android default), U+02BC MODIFIER LETTER APOSTROPHE (the typographically
+     * "correct" Ukrainian form), U+2018 LEFT SINGLE QUOTATION MARK, U+00B4 ACUTE ACCENT. A
+     * compile-time constant because {@code ClientListSql} splices it into {@code @Query} text.
+     */
+    public static final String FOLDABLE_APOSTROPHES = "’ʼ‘´";
+
+    /**
+     * Every apostrophe form a name may carry, U+0027 first — the one list behind both the fold and
+     * {@link #patternVariants(String)}.
+     */
+    private static final List<String> APOSTROPHE_FORMS =
+            (STRAIGHT_APOSTROPHE + FOLDABLE_APOSTROPHES).codePoints().mapToObj(Character::toString).toList();
+
+    private static final Pattern CURLY_APOSTROPHES = Pattern.compile("[" + FOLDABLE_APOSTROPHES + "]");
 
     /**
      * One character that {@code pg_trgm} will actually extract a trigram from.
@@ -202,6 +212,24 @@ public record NormalizedSearchQuery(List<String> tokens, boolean belowMinimumLen
         return CURLY_APOSTROPHES.matcher(value).replaceAll(STRAIGHT_APOSTROPHE);
     }
 
+    /** Whether a folded token carries an apostrophe, so it must be searched in every form. */
+    public static boolean hasApostrophe(String token) {
+        return token.contains(STRAIGHT_APOSTROPHE);
+    }
+
+    /**
+     * The spellings of a folded token to search for: one per apostrophe form, the same form for
+     * every apostrophe in the word; a token without an apostrophe is returned alone.
+     */
+    public static List<String> patternVariants(String token) {
+        if (!hasApostrophe(token)) {
+            return List.of(token);
+        }
+        return APOSTROPHE_FORMS.stream()
+                .map(form -> token.replace(STRAIGHT_APOSTROPHE, form))
+                .toList();
+    }
+
     /**
      * Whether {@code pg_trgm} can extract at least one trigram from {@code term} — i.e. whether a
      * GIN {@code gin_trgm_ops} index can serve a predicate built from it at all.
@@ -223,7 +251,9 @@ public record NormalizedSearchQuery(List<String> tokens, boolean belowMinimumLen
 
     /**
      * Whether ONE whitespace-delimited token can drive a {@code gin_trgm_ops} index scan on its own
-     * — long enough to yield a full 3-gram AND carrying an alphanumeric run for pg_trgm to tokenise.
+     * — long enough to yield a full 3-gram AND carrying a letter or digit <b>after its first
+     * character</b> (phase 781 D8). A single letter that stands first with only signs after it
+     * ({@code а''}, {@code а--}) gives the index nothing, so every row would be rechecked.
      *
      * <p>Both halves, together, in one place. {@link #of(String)} applied them as an inline
      * conjunction and {@code SettlementSearchService} applied them as two separate statements over
@@ -234,7 +264,8 @@ public record NormalizedSearchQuery(List<String> tokens, boolean belowMinimumLen
      * @return {@code true} when a GIN trigram index can serve a predicate built from this token
      */
     public static boolean isServableToken(String token) {
-        return token.length() >= MIN_QUERY_LENGTH && bearsTrigrams(token);
+        return token.codePointCount(0, token.length()) >= MIN_QUERY_LENGTH
+                && bearsTrigrams(token.substring(token.offsetByCodePoints(0, 1)));
     }
 
     /**

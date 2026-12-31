@@ -1,5 +1,7 @@
 package com.beautica.salon.repository;
 
+import java.util.List;
+import com.beautica.search.service.NormalizedSearchQuery;
 import com.beautica.master.repository.MasterBookabilitySql;
 
 /**
@@ -12,8 +14,8 @@ import com.beautica.master.repository.MasterBookabilitySql;
  *       {@code STATIC_*} fragments below around a one-line location predicate;</li>
  *   <li>the <b>dynamic</b> per-service-filtered builder in
  *       {@code SearchService.buildSalonSearchSql}, which appends
- *       {@link #dynamicQGroupPredicate(int)} and
- *       {@link #dynamicMatchedNamesPredicate(String, int)}.</li>
+ *       {@link #dynamicQGroupPredicate(List, int)} and
+ *       {@link #dynamicMatchedNamesPredicate(String, List, int)}.</li>
  * </ol>
  *
  * <h3>Single-query pagination (perf audit 2026-07-29)</h3>
@@ -122,7 +124,7 @@ import com.beautica.master.repository.MasterBookabilitySql;
  * static form is only ever reached with an empty category set — where the disjunct is
  * the empty string and the two forms are byte-identical again. The whole safety of
  * this arrangement rests on that dispatch condition; see
- * {@link #dynamicQGroupPredicate(int, int)}.
+ * {@link #dynamicQGroupPredicate(List, int)}.
  *
  * <h3>Alias contract</h3>
  * The predicate forms assume the salon row is aliased {@code s}. That holds in
@@ -380,6 +382,7 @@ public final class SalonSearchSql {
                   AND sd4.is_active = true
                   """ + BOOKABLE_MASTER_GATE_MATCHED + """
 
+                  AND (CAST(:category AS text) IS NULL OR sd4.category = CAST(:category AS text))
                   AND (sd4.name ILIKE CAST(:q0 AS text)
                     OR sd4.name ILIKE CAST(:q1 AS text)
                     OR sd4.name ILIKE CAST(:q2 AS text)
@@ -762,6 +765,19 @@ public final class SalonSearchSql {
     }
 
     /**
+     * The one name condition of both dynamic builders (salon and master, SRCH-60):
+     * {@code column ILIKE :qN}, or {@code column ILIKE ANY (:qN)} when the token carries an
+     * apostrophe. In the second case {@code :qN} is bound to a {@code String[]} holding the
+     * pattern in every apostrophe form; without an apostrophe the SQL text is unchanged.
+     */
+    public static String nameMatches(String column, int index, String token) {
+        String param = ":q" + index;
+        return NormalizedSearchQuery.hasApostrophe(token)
+                ? column + " ILIKE ANY (" + param + ")"
+                : column + " ILIKE " + param;
+    }
+
+    /**
      * The group-scoped {@code q} predicate for the dynamic builder: no
      * {@code CAST(:p …)} wrapper and no null gate, because the builder emits this
      * only when at least one token exists and binds each pattern as a plain
@@ -801,12 +817,12 @@ public final class SalonSearchSql {
      * set. <b>If that dispatch condition is ever narrowed, salon category search
      * silently returns to zero results</b>; it is pinned by an integration test.
      *
-     * @param tokenCount    number of bound {@code :q0}…{@code :q{n-1}} slots, {@code >= 1}
+     * @param tokens        the query tokens, one per bound {@code :q{n}} slot
      * @param categoryCount number of bound {@code :qcat0}…{@code :qcat{n-1}} slots, {@code >= 0}
-     * @return the {@code AND (…)} predicate, or the empty string when {@code tokenCount == 0}
+     * @return the {@code AND (…)} predicate, or the empty string when there is no token
      */
-    public static String dynamicQGroupPredicate(int tokenCount, int categoryCount) {
-        return qGroupPredicate(BOOKABLE_SERVICE_MATCH_HEAD, tokenCount, categoryCount);
+    public static String dynamicQGroupPredicate(List<String> tokens, int categoryCount) {
+        return qGroupPredicate(BOOKABLE_SERVICE_MATCH_HEAD, tokens, categoryCount);
     }
 
     /**
@@ -815,12 +831,13 @@ public final class SalonSearchSql {
      * before the strict set is known. It matches a superset of the strict form; the main query then
      * applies the strict form.
      */
-    public static String structuralQGroupPredicate(int tokenCount, int categoryCount) {
-        return qGroupPredicate(STRUCTURAL_SERVICE_MATCH_HEAD, tokenCount, categoryCount);
+    public static String structuralQGroupPredicate(List<String> tokens, int categoryCount) {
+        return qGroupPredicate(STRUCTURAL_SERVICE_MATCH_HEAD, tokens, categoryCount);
     }
 
-    private static String qGroupPredicate(String serviceMatchHead, int tokenCount, int categoryCount) {
-        if (tokenCount <= 0) {
+    private static String qGroupPredicate(String serviceMatchHead, List<String> tokens, int categoryCount) {
+        int tokenCount = tokens.size();
+        if (tokenCount == 0) {
             return "";
         }
         boolean multiToken = tokenCount > 1;
@@ -830,7 +847,7 @@ public final class SalonSearchSql {
             if (i > 0) {
                 sb.append(" AND ");
             }
-            sb.append("s.name ILIKE :q").append(i);
+            sb.append(nameMatches("s.name", i, tokens.get(i)));
         }
         sb.append(") OR ").append(serviceMatchHead);
         for (int i = 0; i < tokenCount; i++) {
@@ -839,9 +856,9 @@ public final class SalonSearchSql {
             }
             sb.append("(");
             if (multiToken) {
-                sb.append("s.name ILIKE :q").append(i).append(" OR ");
+                sb.append(nameMatches("s.name", i, tokens.get(i))).append(" OR ");
             }
-            sb.append("sdq.name ILIKE :q").append(i).append(categories).append(")");
+            sb.append(nameMatches("sdq.name", i, tokens.get(i))).append(categories).append(")");
         }
         return sb.append(")) ").toString();
     }
@@ -881,12 +898,13 @@ public final class SalonSearchSql {
      *
      * @param defAlias      alias of the {@code service_definitions} row in the caller's
      *                      lateral, already gated to bookable services by the caller
-     * @param tokenCount    number of bound {@code :q0}…{@code :q{n-1}} slots, {@code >= 1}
+     * @param tokens        the query tokens, one per bound {@code :q{n}} slot
      * @param categoryCount number of bound {@code :qcat0}…{@code :qcat{n-1}} slots, {@code >= 0}
-     * @return the {@code AND …} conditions, or the empty string when {@code tokenCount == 0}
+     * @return the {@code AND …} conditions, or the empty string when there is no token
      */
-    public static String dynamicMatchedNamesPredicate(String defAlias, int tokenCount, int categoryCount) {
-        if (tokenCount <= 0) {
+    public static String dynamicMatchedNamesPredicate(String defAlias, List<String> tokens, int categoryCount) {
+        int tokenCount = tokens.size();
+        if (tokenCount == 0) {
             return "";
         }
         String categories = categoryDisjunct(defAlias, categoryCount);
@@ -895,12 +913,12 @@ public final class SalonSearchSql {
             if (i > 0) {
                 sb.append(" OR ");
             }
-            sb.append(defAlias).append(".name ILIKE :q").append(i);
+            sb.append(nameMatches(defAlias + ".name", i, tokens.get(i)));
         }
         sb.append(categories).append(") ");
         for (int i = 0; i < tokenCount; i++) {
-            sb.append("AND (t.name ILIKE :q").append(i)
-                    .append(" OR ").append(defAlias).append(".name ILIKE :q").append(i)
+            sb.append("AND (").append(nameMatches("t.name", i, tokens.get(i)))
+                    .append(" OR ").append(nameMatches(defAlias + ".name", i, tokens.get(i)))
                     .append(categories).append(") ");
         }
         return sb.toString();

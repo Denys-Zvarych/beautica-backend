@@ -1,5 +1,6 @@
 package com.beautica.client.provider.repository;
 
+import com.beautica.search.service.NormalizedSearchQuery;
 import com.beautica.review.repository.GuestRatingSql;
 import com.beautica.review.repository.ReviewSideSql;
 
@@ -166,10 +167,18 @@ final class ClientListSql {
                AND p.client_id IS NULL AND cr.subject_guest_phone = p.guest_phone
             """ + ReviewSideSql.AUTHOR_ON_PAGE_ANCHOR_SIDE + "   ) gr ON TRUE\n";
 
+    private static final String APOSTROPHES_LITERAL = "'" + NormalizedSearchQuery.FOLDABLE_APOSTROPHES + "'";
+
+    /** {@code translate}'s from/to (SRCH-60): every foldable form to U+0027, the count taken from the same list. */
+    private static final String FOLD_APOSTROPHES_ARGS =
+            APOSTROPHES_LITERAL + ", repeat('''', length(" + APOSTROPHES_LITERAL + "))";
+
     private static final String FILTERED_TAIL = """
                  AND (CAST(:q AS text) IS NULL
-                      OR CASE WHEN g.client_id IS NOT NULL THEN concat_ws(' ', u.first_name, u.last_name)
-                              ELSE concat_ws(' ', g.guest_name, g.guest_surname) END
+                      OR translate(CASE WHEN g.client_id IS NOT NULL THEN concat_ws(' ', u.first_name, u.last_name)
+                                        ELSE concat_ws(' ', g.guest_name, g.guest_surname) END,
+            """ + FOLD_APOSTROPHES_ARGS + """
+                                   )
                          ILIKE '%' || CAST(:q AS text) || '%' ESCAPE '\\'
                       OR (CAST(:digits AS text) IS NOT NULL
                           AND regexp_replace(CASE WHEN g.client_id IS NOT NULL

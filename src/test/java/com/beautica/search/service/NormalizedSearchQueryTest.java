@@ -1,5 +1,7 @@
 package com.beautica.search.service;
 
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -120,5 +122,62 @@ class NormalizedSearchQueryTest {
             assertThat(query.hasTokens()).isTrue();
             assertThat(query.tokens()).containsExactly("в'ячеслав");
         }
+    }
+
+    @Nested
+    @DisplayName("apostrophe variants (SRCH-60)")
+    class ApostropheVariants {
+
+        @Test
+        @DisplayName("a token with an apostrophe is searched in all five forms")
+        void should_returnFiveForms_when_tokenHasApostrophe() {
+            assertThat(NormalizedSearchQuery.patternVariants("об'єм"))
+                    .containsExactly("об'єм", "об\u2019єм", "об\u02BCєм", "об\u2018єм", "об\u00B4єм");
+        }
+
+        @Test
+        @DisplayName("two apostrophes in one word take the same form in each variant")
+        void should_useOneFormPerVariant_when_tokenHasTwoApostrophes() {
+            assertThat(NormalizedSearchQuery.patternVariants("п'ят'ух"))
+                    .hasSize(5)
+                    .contains("п\u2019ят\u2019ух", "п\u02BCят\u02BCух")
+                    .doesNotContain("п\u2019ят\u02BCух");
+        }
+
+        @Test
+        @DisplayName("a token without an apostrophe is its own single variant")
+        void should_returnTokenAlone_when_noApostrophe() {
+            assertThat(NormalizedSearchQuery.patternVariants("кератин")).containsExactly("кератин");
+            assertThat(NormalizedSearchQuery.hasApostrophe("кератин")).isFalse();
+        }
+
+        @Test
+        @DisplayName("cache key and tokens are the same for every typed form")
+        void should_shareCacheKey_when_apostropheFormsDiffer() {
+            for (String typed : new String[]{"об\u2019єм", "об\u02BCєм", "об\u2018єм", "об\u00B4єм"}) {
+                assertThat(NormalizedSearchQuery.cacheKey(typed))
+                        .isEqualTo(NormalizedSearchQuery.cacheKey("об'єм"));
+                assertThat(NormalizedSearchQuery.of(typed).tokens()).containsExactly("об'єм");
+            }
+        }
+    }
+
+    @ParameterizedTest(name = "«{0}» runs no search")
+    @ValueSource(strings = {"а''", "а--", "\u0027\u0027\u0027"})
+    void should_beBelowMinimum_when_onlySignsFollowTheFirstCharacter(String typed) {
+        assertThat(NormalizedSearchQuery.of(typed).belowMinimumLength()).isTrue();
+    }
+
+    @Test
+    @DisplayName("two characters outside the basic plane are two characters, not four: too short")
+    void should_beBelowMinimum_when_twoSupplementaryCharacters() {
+        assertThat(NormalizedSearchQuery.of("\uD835\uDC00\uD835\uDC01").belowMinimumLength()).isTrue();
+    }
+
+    @ParameterizedTest(name = "«{0}» is searched")
+    @ValueSource(strings = {"п'ю", "3-D", "''м", "об'єм", "п'ять", "манікюр а''"})
+    void should_beSearched_when_aWordHasALetterOrDigitAfterItsFirstCharacter(String typed) {
+        assertThat(NormalizedSearchQuery.of(typed).belowMinimumLength()).isFalse();
+        assertThat(NormalizedSearchQuery.of(typed).hasTokens()).isTrue();
     }
 }
