@@ -1606,13 +1606,15 @@ class InAppNotificationRepositoryIT extends AbstractDataJpaTest {
     }
 
     @Test
-    @DisplayName("insertProviderSetBulkWithPush: one push per inserted provider row; a re-run adds none")
-    void should_writeOnePushRowPerProvider_when_insertProviderSetBulkWithPush() {
+    @DisplayName("insertProviderSetBulkWithFanOut: one push per inserted provider row; a re-run adds none")
+    void should_writeOnePushRowPerProvider_when_insertProviderSetBulkWithFanOut() {
         giveEveryUserAToken();
         String type = InAppNotificationType.BOOKING_CANCELLED_BY_CLIENT.name();
 
-        int first = repository.insertProviderSetBulkWithPush(type, List.of(booking.getId()), client.getId());
-        int rerun = repository.insertProviderSetBulkWithPush(type, List.of(booking.getId()), client.getId());
+        int first = repository.insertProviderSetBulkWithFanOut(
+                type, List.of(booking.getId()), client.getId(), true, false);
+        int rerun = repository.insertProviderSetBulkWithFanOut(
+                type, List.of(booking.getId()), client.getId(), true, false);
 
         assertThat(first).isPositive();
         assertThat(rerun).isZero();
@@ -1656,8 +1658,9 @@ class InAppNotificationRepositoryIT extends AbstractDataJpaTest {
     void should_enqueueNoPush_when_bulkTwinsHaveNoTokens() {
         repository.insertClientOnlyBulkWithFanOut(
                 InAppNotificationType.BOOKING_CANCELLED_SALON_CLOSED.name(), List.of(booking.getId()), null, true, false);
-        repository.insertProviderSetBulkWithPush(
-                InAppNotificationType.BOOKING_CANCELLED_BY_CLIENT.name(), List.of(booking.getId()), client.getId());
+        repository.insertProviderSetBulkWithFanOut(
+                InAppNotificationType.BOOKING_CANCELLED_BY_CLIENT.name(), List.of(booking.getId()), client.getId(),
+                true, false);
 
         assertThat(countRows()).isPositive();
         assertThat(countPushRows()).isZero();
@@ -1690,6 +1693,76 @@ class InAppNotificationRepositoryIT extends AbstractDataJpaTest {
                         List.of(booking.getId()), null);
 
         assertThat(countPushRows()).isEqualTo(1);
+    }
+
+    private void giveAccountLink(UUID userId, long chatId, String status) {
+        jdbcTemplate.update("INSERT INTO telegram_account_links "
+                + "(user_id, phone_hash, chat_id, status, linked_at, status_changed_at) "
+                + "VALUES (?, decode(repeat('ab', 32), 'hex'), ?, ?, NOW(), NOW())", userId, chatId, status);
+    }
+
+    private List<UUID> telegramRecipients() {
+        return jdbcTemplate.queryForList(
+                "SELECT n.recipient_user_id FROM notification_outbox o "
+                        + "JOIN in_app_notification n ON n.id = o.aggregate_id "
+                        + "WHERE o.event_type = 'INAPP_TELEGRAM'", UUID.class);
+    }
+
+    private UUID performingMasterUserId() {
+        return jdbcTemplate.queryForObject("SELECT m.user_id FROM masters m JOIN bookings b ON b.master_id = m.id "
+                + "WHERE b.id = ?", UUID.class, booking.getId());
+    }
+
+    @ParameterizedTest(name = "push {0}, telegram {1}")
+    @org.junit.jupiter.params.provider.CsvSource({"false, false", "false, true", "true, false", "true, true"})
+    @DisplayName("phase 772 — provider set: each flag writes only its own outbox rows; no device needed for Telegram")
+    void should_writeOutboxRowsByFlag_when_providerSetFansOut(boolean push, boolean telegram) {
+        UUID provider = performingMasterUserId();
+        giveAccountLink(provider, 7_727_000_001L, "ACTIVE");
+
+        repository.insertProviderSetBulkWithFanOut(InAppNotificationType.BOOKING_CANCELLED_BY_CLIENT.name(),
+                List.of(booking.getId()), client.getId(), push, telegram);
+
+        assertThat(countRows()).isEqualTo(1);
+        assertThat(countPushRows()).as("no device").isZero();
+        assertThat(telegramRecipients()).isEqualTo(telegram ? List.of(provider) : List.of());
+    }
+
+    @Test
+    @DisplayName("phase 772 — provider set: a re-run adds no second Telegram row")
+    void should_addNoSecondTelegramRow_when_providerSetRerun() {
+        giveAccountLink(performingMasterUserId(), 7_727_000_001L, "ACTIVE");
+        String type = InAppNotificationType.BOOKING_CANCELLED_BY_CLIENT.name();
+        repository.insertProviderSetBulkWithFanOut(type, List.of(booking.getId()), client.getId(), false, true);
+
+        repository.insertProviderSetBulkWithFanOut(type, List.of(booking.getId()), client.getId(), false, true);
+
+        assertThat(telegramRecipients()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("phase 772 — provider set: a blocked link gets the feed row and no Telegram row")
+    void should_writeNoTelegramRow_when_providerLinkBlocked() {
+        giveAccountLink(performingMasterUserId(), 7_727_000_001L, "BLOCKED");
+
+        repository.insertProviderSetBulkWithFanOut(InAppNotificationType.BOOKING_CANCELLED_BY_CLIENT.name(),
+                List.of(booking.getId()), client.getId(), false, true);
+
+        assertThat(countRows()).isEqualTo(1);
+        assertThat(telegramRecipients()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("phase 772 — provider set: the actor gets neither a feed row nor a Telegram row")
+    void should_leaveOutActor_when_providerSetFansOut() {
+        UUID provider = performingMasterUserId();
+        giveAccountLink(provider, 7_727_000_001L, "ACTIVE");
+
+        repository.insertProviderSetBulkWithFanOut(InAppNotificationType.BOOKING_CANCELLED_BY_CLIENT.name(),
+                List.of(booking.getId()), provider, false, true);
+
+        assertThat(countRows()).isZero();
+        assertThat(telegramRecipients()).isEmpty();
     }
 
     /** Inserts a row with an explicit {@code created_at}, bypassing the column's {@code DEFAULT now()}. */

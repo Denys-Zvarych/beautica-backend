@@ -561,7 +561,7 @@ public interface InAppNotificationRepository extends Repository<InAppNotificatio
             @Param("push") boolean push,
             @Param("telegram") boolean telegram);
 
-    /** Push twin of {@link #insertProviderSetBulk}. */
+    /** Fan-out twin of {@link #insertProviderSetBulk}; see {@link #insertForRecipientsWithFanOut}. */
     @Modifying
     @Query(value = """
             WITH ins AS (
@@ -584,13 +584,19 @@ public interface InAppNotificationRepository extends Repository<InAppNotificatio
             )
             INSERT INTO notification_outbox (event_type, aggregate_id)
             SELECT 'INAPP_PUSH', ins.id FROM ins
-             WHERE EXISTS (SELECT 1 FROM device_tokens dt
+             WHERE :push AND EXISTS (SELECT 1 FROM device_tokens dt
                             WHERE dt.user_id = ins.recipient_user_id AND dt.is_active)
+            UNION ALL
+            SELECT 'INAPP_TELEGRAM', ins.id FROM ins
+             WHERE :telegram AND EXISTS (SELECT 1 FROM telegram_account_links tl
+                            WHERE tl.user_id = ins.recipient_user_id AND tl.status = 'ACTIVE')
             """, nativeQuery = true)
-    int insertProviderSetBulkWithPush(
+    int insertProviderSetBulkWithFanOut(
             @Param("type") String type,
             @Param("bookingIds") Collection<UUID> bookingIds,
-            @Param("actorUserId") UUID actorUserId);
+            @Param("actorUserId") UUID actorUserId,
+            @Param("push") boolean push,
+            @Param("telegram") boolean telegram);
 
     /**
      * Phase 339 — the push dispatcher's batch load by the feed rows' own ids (the outbox

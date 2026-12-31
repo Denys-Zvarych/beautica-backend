@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.core.task.SyncTaskExecutor;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -76,7 +77,8 @@ class TelegramAccountDispatcherTest {
         when(account.allows(Role.CLIENT)).thenReturn(true);
         dispatcher = new TelegramAccountDispatcher(links,
                 new TelegramAccountSendRules(links, telegram, account, hasher), linkService, feed, assembler,
-                messenger, new SyncTaskExecutor(), meters, Clock.fixed(NOW, ZoneOffset.UTC), BASE);
+                messenger, new SyncTaskExecutor(),
+                mock(PlatformTransactionManager.class), meters, Clock.fixed(NOW, ZoneOffset.UTC), BASE);
     }
 
     /** One eligible row; each test changes one field. */
@@ -90,6 +92,7 @@ class TelegramAccountDispatcherTest {
         private String type = InAppNotificationType.BOOKING_CREATED.name();
         private String linkStatus = "ACTIVE";
         private String bookingStatus = "CONFIRMED";
+        private String role = "CLIENT";
         private Instant startsAt = NOW.plus(Duration.ofDays(1));
 
         @Override public UUID getNotificationId() { return notificationId; }
@@ -103,7 +106,7 @@ class TelegramAccountDispatcherTest {
         @Override public String getLinkStatus() { return linkStatus; }
         @Override public Instant getLinkedAt() { return linkedAt; }
         @Override public byte[] getPhoneHash() { return hasher.hash(PHONE).hash(); }
-        @Override public String getRole() { return "CLIENT"; }
+        @Override public String getRole() { return role; }
         @Override public boolean getActive() { return true; }
         @Override public String getVerifiedPhone() { return PHONE; }
     }
@@ -382,5 +385,136 @@ class TelegramAccountDispatcherTest {
         assertThat(prepare(facts).get(facts.notificationId).text())
                 .contains("Манікюр/педикюр, ", "— Салон 24/7")
                 .doesNotContain("\u2060");
+    }
+
+    private Facts providerFacts(Role role) {
+        when(account.allows(role)).thenReturn(true);
+        Facts facts = new Facts();
+        facts.role = role.name();
+        return facts;
+    }
+
+    /** The assembler's answer for one provider row, with the params of {@link NotificationViewAssembler}. */
+    private void providerView(Facts facts, NotificationParams params) {
+        world("Манікюр", facts);
+        answerView(facts, params);
+    }
+
+    private void answerView(Facts facts, NotificationParams params) {
+        when(assembler.assembleForRecipients(any(), any())).thenReturn(Map.of(facts.notificationId,
+                new NotificationResponse(facts.notificationId, InAppNotificationType.valueOf(facts.type),
+                        facts.createdAt, false,
+                        new NotificationTarget(TargetKind.BOOKING, facts.bookingId, null, null), params)));
+    }
+
+    private static NotificationParams providerParams(String client, String service, String master) {
+        return new NotificationParams(
+                client, service, 1, NOW.plus(Duration.ofDays(1)), null, master, null, null, null, null, null, null);
+    }
+
+    @Test
+    @DisplayName("D26: a provider gets title, service, time and master; no client name and no link, one service too")
+    void should_sendLineWithoutClientAndLink_when_recipientIsProvider() {
+        Facts facts = providerFacts(Role.SALON_ADMIN);
+        providerView(facts, providerParams("Зореслава Унікаленко", "Манікюр", "Олена К."));
+
+        String text = prepare(facts).get(facts.notificationId).text();
+
+        assertThat(text).isEqualTo("Новий запис\nМанікюр, пт, 2 жовтня, 12:00 · майстер Олена К.");
+    }
+
+    @Test
+    @DisplayName("D26: a booking without a client name is still sent")
+    void should_send_when_providerRowHasNoClientName() {
+        Facts facts = providerFacts(Role.INDEPENDENT_MASTER);
+        providerView(facts, providerParams(null, "Манікюр", null));
+
+        assertThat(prepare(facts).get(facts.notificationId).text())
+                .isEqualTo("Новий запис\nМанікюр, пт, 2 жовтня, 12:00");
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.NullAndEmptySource
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"evil.com", "\u200B"})
+    @DisplayName("D26: a master name that is missing or empty after cleaning only leaves the line without the master")
+    void should_dropOnlyMaster_when_masterNameEmpty(String master) {
+        Facts facts = providerFacts(Role.SALON_OWNER);
+        providerView(facts, providerParams("Ірина", "Манікюр", master));
+
+        assertThat(prepare(facts).get(facts.notificationId).text())
+                .isEqualTo("Новий запис\nМанікюр, пт, 2 жовтня, 12:00");
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.NullAndEmptySource
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"evil.com", "\u200B"})
+    @DisplayName("D26: a service that is missing or empty after cleaning is stale")
+    void should_skipStale_when_providerServiceEmpty(String service) {
+        Facts facts = providerFacts(Role.SALON_MASTER);
+        providerView(facts, providerParams("Ірина", service, null));
+
+        assertThat(prepare(facts)).isEmpty();
+        assertThat(counted("skipped_stale")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("D26: a provider row without a time is stale")
+    void should_skipStale_when_providerTimeMissing() {
+        Facts facts = providerFacts(Role.SALON_MASTER);
+        providerView(facts, new NotificationParams(
+                "Ірина", "Манікюр", 1, null, null, null, null, null, null, null, null, null));
+
+        assertThat(prepare(facts)).isEmpty();
+        assertThat(counted("skipped_stale")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("D26: no params at prepare = the provider lost access")
+    void should_skipAccess_when_providerParamsMissingAtPrepare() {
+        Facts facts = providerFacts(Role.SALON_ADMIN);
+        providerView(facts, null);
+
+        assertThat(prepare(facts)).isEmpty();
+        assertThat(counted("skipped_access")).isEqualTo(1);
+        assertThat(counted("skipped_stale")).isZero();
+    }
+
+    @Test
+    @DisplayName("D26: access lost between prepare and send is not sent and counted as skipped_access")
+    void should_skipAccess_when_accessLostBeforeSend() {
+        Facts facts = providerFacts(Role.SALON_ADMIN);
+        providerView(facts, providerParams("Ірина", "Манікюр", null));
+        TelegramAccountDispatcher.Plan plan = prepare(facts).get(facts.notificationId);
+        answerView(facts, null);
+
+        dispatcher.dispatch(plan);
+
+        verify(messenger, never()).sendWaiting(anyLong(), anyString());
+        assertThat(counted("skipped_access")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("D26: a provider's feed row gone at the access check is skipped_link")
+    void should_skipLink_when_providerRowGoneAtAccessCheck() {
+        Facts facts = providerFacts(Role.SALON_ADMIN);
+        providerView(facts, providerParams("Ірина", "Манікюр", null));
+        TelegramAccountDispatcher.Plan plan = prepare(facts).get(facts.notificationId);
+        when(feed.findAllForPushDispatch(anyCollection())).thenReturn(List.of());
+
+        dispatcher.dispatch(plan);
+
+        verify(messenger, never()).sendWaiting(anyLong(), anyString());
+        assertThat(counted("skipped_link")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("D26: service and master names cannot plant a tappable entity")
+    void should_defuseEntities_when_providerNamesCarryThem() {
+        Facts facts = providerFacts(Role.SALON_OWNER);
+        providerView(facts, providerParams("Ірина", "/stop #sale", "@beautica_help"));
+
+        String text = prepare(facts).get(facts.notificationId).text();
+
+        assertThat(text).contains("/\u2060stop #\u2060sale", "@\u2060beautica_help");
     }
 }

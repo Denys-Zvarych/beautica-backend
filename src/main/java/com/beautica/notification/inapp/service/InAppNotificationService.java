@@ -436,7 +436,7 @@ public class InAppNotificationService {
 
     /**
      * Phase 495 (NTF-48) — the registered 24 h reminder's feed item: ONE row for the booking's client, booking-keyed
-     * (never the visit — NTF-D11), pushed through the same {@code *WithPush} fan-out as every other row (NTF-12; the
+     * (never the visit — NTF-D11), pushed through the same {@code *WithFanOut} fan-out as every other row (NTF-12; the
      * B494 outbox e-mail row never pushes, NTF-S10). Providers never get it; a guest / walk-in / detached booking has
      * no client and writes nothing (NTF-08).
      *
@@ -717,8 +717,9 @@ public class InAppNotificationService {
         }
         int written = 0;
         for (List<UUID> chunk : chunked(bookingIds)) {
-            written += pushEnabled
-                    ? repository.insertProviderSetBulkWithPush(type.name(), chunk, actorUserId)
+            written += fansOut()
+                    ? repository.insertProviderSetBulkWithFanOut(
+                            type.name(), chunk, actorUserId, pushEnabled, telegramFanOut.enqueues(type))
                     : repository.insertProviderSetBulk(type.name(), chunk, actorUserId);
         }
         log.debug("in-app notify(bulk) type={} visits={} rowsWritten={}", type, bookingIds.size(), written);

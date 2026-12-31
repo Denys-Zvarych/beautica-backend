@@ -143,11 +143,40 @@ class InAppNotificationServiceTest {
 
         org.mockito.Mockito.verify(repository).insertClientOnlyBulkWithFanOut(
                 eq("BOOKING_CANCELLED_SALON_CLOSED"), any(), any(), eq(true), eq(false));
-        org.mockito.Mockito.verify(repository).insertProviderSetBulkWithPush(
-                eq("BOOKING_CANCELLED_BY_CLIENT"), any(), any());
+        org.mockito.Mockito.verify(repository).insertProviderSetBulkWithFanOut(
+                eq("BOOKING_CANCELLED_BY_CLIENT"), any(), any(), eq(true), eq(false));
         org.mockito.Mockito.verify(repository).insertClientOnlyBulk(
                 eq("BOOKING_CANCELLED_SALON_CLOSED"), any(), any());
         org.mockito.Mockito.verify(repository, org.mockito.Mockito.never()).insertProviderSetBulk(any(), any(), any());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "push {0}, roles [{1}]: fan-out {2}, telegram {3}")
+    @org.junit.jupiter.params.provider.CsvSource({
+            "false, '', false, false",
+            "false, CLIENT, true, false",
+            "false, SALON_ADMIN, true, true",
+            "true, '', true, false",
+            "true, CLIENT, true, false",
+            "true, SALON_ADMIN, true, true"})
+    @DisplayName("phase 772 — the provider-set bulk write fans out to Telegram by the role setting")
+    void should_passTelegramFlag_when_providerSetBulkWritten(
+            boolean push, String role, boolean fanOut, boolean telegram) {
+        TelegramAccountFanOut telegramFanOut = role.isEmpty()
+                ? TelegramAccountFanOut.off()
+                : TelegramAccountFanOut.forRoles(java.util.Set.of(Role.valueOf(role)));
+        InAppNotificationService bulk = new InAppNotificationService(
+                repository, salonRepository, new InAppRecipientResolver(userRepository), push, telegramFanOut);
+        List<UUID> ids = List.of(UUID.randomUUID());
+
+        bulk.notifyProviderSetBulk(InAppNotificationType.BOOKING_CANCELLED_BY_CLIENT, ids, clientId);
+
+        if (fanOut) {
+            verify(repository).insertProviderSetBulkWithFanOut(
+                    "BOOKING_CANCELLED_BY_CLIENT", ids, clientId, push, telegram);
+        } else {
+            verify(repository).insertProviderSetBulk("BOOKING_CANCELLED_BY_CLIENT", ids, clientId);
+        }
+        org.mockito.Mockito.verifyNoMoreInteractions(repository);
     }
 
     private static User userWithId(UUID id) {

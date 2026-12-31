@@ -4,6 +4,7 @@ import com.beautica.auth.Role;
 import com.beautica.common.util.SchemeGuard;
 import com.beautica.notification.inapp.dto.NotificationResponse;
 import com.beautica.notification.inapp.entity.InAppNotification;
+import com.beautica.notification.inapp.entity.InAppNotificationType;
 import com.beautica.notification.inapp.push.PushCopy;
 import com.beautica.notification.inapp.repository.InAppNotificationRepository;
 import com.beautica.notification.inapp.service.NotificationViewAssembler;
@@ -19,7 +20,10 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -28,6 +32,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -49,6 +54,7 @@ public class TelegramAccountDispatcher {
     private final NotificationViewAssembler assembler;
     private final TelegramMessenger messenger;
     private final TaskExecutor executor;
+    private final TransactionTemplate accessCheck;
     private final MeterRegistry meterRegistry;
     private final Clock clock;
     private final String frontendBaseUrl;
@@ -60,6 +66,7 @@ public class TelegramAccountDispatcher {
                                      NotificationViewAssembler assembler,
                                      TelegramMessenger messenger,
                                      @Qualifier("telegramAccountExecutor") TaskExecutor executor,
+                                     PlatformTransactionManager transactionManager,
                                      MeterRegistry meterRegistry,
                                      Clock clock,
                                      @Value("${app.frontend.base-url}") String frontendBaseUrl) {
@@ -70,6 +77,9 @@ public class TelegramAccountDispatcher {
         this.assembler = assembler;
         this.messenger = messenger;
         this.executor = executor;
+        this.accessCheck = new TransactionTemplate(transactionManager);
+        this.accessCheck.setReadOnly(true);
+        this.accessCheck.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.meterRegistry = meterRegistry;
         this.clock = clock;
         this.frontendBaseUrl = frontendBaseUrl;
@@ -108,20 +118,43 @@ public class TelegramAccountDispatcher {
         Map<UUID, Plan> plans = new LinkedHashMap<>();
         for (InAppNotification row : rows) {
             TelegramAccountLinkRepository.DeliveryFacts facts = eligible.get(row.getId());
-            boolean client = roles.get(facts.getUserId()) == Role.CLIENT;
-            NotificationResponse view = views.get(row.getId());
-            String body = view == null ? null : PushCopy.body(row.getType(), client, view.params(), clock);
-            if (body == null || PushCopy.isGenericBody(body)) {
-                // D17: missing data is never sent as a generic text.
-                count(facts.getType(), TelegramAccountSendRules.Skip.SKIPPED_STALE);
-                continue;
-            }
-            // D15: a link for every message about one service; a visit row has no booking id of its own.
-            UUID linkBookingId = view.params().serviceCount() == 1 ? view.target().bookingId() : null;
-            plans.put(row.getId(), new Plan(row.getId(), facts.getUserId(), facts.getChatId(), facts.getType(),
-                    text(PushCopy.title(row.getType(), client), TelegramEntityGuard.defuse(body), linkBookingId)));
+            Role role = roles.get(facts.getUserId());
+            plan(row, facts, role, views.get(row.getId()))
+                    .ifPresent(plan -> plans.put(row.getId(), plan));
         }
         return plans;
+    }
+
+    /** Empty = not sent, and counted. */
+    private Optional<Plan> plan(InAppNotification row, TelegramAccountLinkRepository.DeliveryFacts facts, Role role,
+                                NotificationResponse view) {
+        boolean client = role == Role.CLIENT;
+        if (!client && lostAccess(view)) {
+            count(facts.getType(), TelegramAccountSendRules.Skip.SKIPPED_ACCESS);
+            return Optional.empty();
+        }
+        Optional<String> body = view == null || view.params() == null ? Optional.empty()
+                : client ? clientBody(row.getType(), view) : PushCopy.providerLine(row.getType(), view.params());
+        if (body.isEmpty()) {
+            // D17: missing data is never sent as a generic text.
+            count(facts.getType(), TelegramAccountSendRules.Skip.SKIPPED_STALE);
+            return Optional.empty();
+        }
+        // D15: a client's link for every message about one service; a visit row has no booking id of its own.
+        // D26: never a link for a provider, the address opens only for clients.
+        UUID linkBookingId = client && view.params().serviceCount() == 1 ? view.target().bookingId() : null;
+        return Optional.of(new Plan(row.getId(), facts.getUserId(), facts.getChatId(), facts.getType(),
+                text(PushCopy.title(row.getType(), client), TelegramEntityGuard.defuse(body.get()), linkBookingId)));
+    }
+
+    private Optional<String> clientBody(InAppNotificationType type, NotificationResponse view) {
+        String body = PushCopy.body(type, true, view.params(), clock);
+        return PushCopy.isGenericBody(body) ? Optional.empty() : Optional.of(body);
+    }
+
+    /** The assembler returns no params for a recipient who may no longer see the booking. */
+    private static boolean lostAccess(NotificationResponse view) {
+        return view != null && view.params() == null;
     }
 
     /**
@@ -170,9 +203,34 @@ public class TelegramAccountDispatcher {
             count(plan.type(), TelegramAccountSendRules.Skip.SKIPPED_LINK);
             return false;
         }
-        var skip = rules.skip(facts.get(0), plan.chatId(), clock.instant());
+        var skip = rules.skip(facts.get(0), plan.chatId(), clock.instant())
+                .or(() -> accessSkip(facts.get(0)));
         skip.ifPresent(reason -> count(plan.type(), reason));
         return skip.isEmpty();
+    }
+
+    /**
+     * D26 — a provider's access is asked from the assembler once more, for this one row. Its own read-only
+     * transaction: this runs on the executor thread, where no session is open.
+     */
+    private Optional<TelegramAccountSendRules.Skip> accessSkip(TelegramAccountLinkRepository.DeliveryFacts facts) {
+        Role role = Role.valueOf(facts.getRole());
+        if (role == Role.CLIENT) {
+            return Optional.empty();
+        }
+        return accessCheck.execute(status -> {
+            List<InAppNotification> rows =
+                    feedRepository.findAllForPushDispatch(List.of(facts.getNotificationId()));
+            if (rows.isEmpty()) {
+                return Optional.of(TelegramAccountSendRules.Skip.SKIPPED_LINK);
+            }
+            NotificationResponse view = assembler
+                    .assembleForRecipients(rows, Map.of(facts.getUserId(), role))
+                    .get(facts.getNotificationId());
+            return view == null || view.params() == null
+                    ? Optional.of(TelegramAccountSendRules.Skip.SKIPPED_ACCESS)
+                    : Optional.empty();
+        });
     }
 
     private void block(Plan plan) {

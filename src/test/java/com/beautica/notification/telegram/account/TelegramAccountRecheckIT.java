@@ -22,12 +22,16 @@ import static org.mockito.Mockito.verify;
  * two itself), against the real query and Postgres.
  */
 @DisplayName("Telegram account — nothing is sent when the world changes before the send (phase 772)")
+@org.springframework.test.context.TestPropertySource(
+        properties = "app.telegram.account.roles=CLIENT,SALON_OWNER,SALON_MASTER,SALON_ADMIN")
 class TelegramAccountRecheckIT extends AbstractTelegramAccountIT {
 
     private static final long CHAT = 7_723_000_001L;
 
     @Autowired private TelegramAccountDispatcher dispatcher;
     @Autowired private AccountBookingDetailsSender detailsSender;
+    @Autowired private com.beautica.common.security.PhoneHasher phoneHasher;
+    @Autowired private io.micrometer.core.instrument.MeterRegistry meters;
     @Autowired private com.beautica.notification.service.NotificationOutboxDrainWorker drainWorker;
     @Autowired private org.springframework.transaction.support.TransactionTemplate transactions;
     @Autowired private com.beautica.notification.inapp.service.InAppNotificationService notifications;
@@ -231,5 +235,107 @@ class TelegramAccountRecheckIT extends AbstractTelegramAccountIT {
 
         assertThat(data.links(ready.client().id())).as("/stop ran inside the drain").isZero();
         verify(telegram, never()).sendWaiting(anyLong(), anyString());
+    }
+
+    /** A salon staff member with a link, holding one unread feed row about a booking of the salon. */
+    private record Staff(UUID userId, UUID masterId, UUID row, long chat) {
+    }
+
+    private Staff staff(com.beautica.auth.Role role) {
+        var fixtures = new com.beautica.booking.BookingTestFixtures(null, jdbcTemplate, null, passwordEncoder);
+        var salon = fixtures.createSalon("tg772-recheck-" + UUID.randomUUID() + "@beautica.test");
+        UUID service = fixtures.createSalonService(salon.salonId(), salon.masterId());
+        UUID booking = fixtures.seedBooking(
+                data.client().id(), salon.masterId(), service, salon.salonId(), "CONFIRMED", 3);
+        UUID userId = switch (role) {
+            case SALON_ADMIN -> fixtures.createUser(
+                    "tg772-admin-" + UUID.randomUUID() + "@beautica.test", "SALON_ADMIN", salon.salonId());
+            case SALON_MASTER -> jdbcTemplate.queryForObject(
+                    "SELECT user_id FROM masters WHERE id = ?", UUID.class, salon.masterId());
+            default -> jdbcTemplate.queryForObject(
+                    "SELECT owner_id FROM salons WHERE id = ?", UUID.class, salon.salonId());
+        };
+        long chat = CHAT + 100 + role.ordinal();
+        String phone = "+38067000000" + role.ordinal();
+        jdbcTemplate.update("UPDATE users SET phone_number = ?, phone_verified_at = NOW() WHERE id = ?",
+                phone, userId);
+        jdbcTemplate.update("INSERT INTO telegram_account_links "
+                        + "(user_id, phone_hash, chat_id, status, linked_at, status_changed_at) "
+                        + "VALUES (?, ?, ?, 'ACTIVE', NOW() - interval '1 day', NOW())",
+                userId, phoneHasher.hash(phone).hash(), chat);
+        UUID row = UUID.randomUUID();
+        jdbcTemplate.update("INSERT INTO in_app_notification (id, recipient_user_id, type, booking_id, salon_id, "
+                        + "dedup_key) VALUES (?, ?, 'BOOKING_CREATED', ?, ?, ?)",
+                row, userId, booking, salon.salonId(), "BOOKING_CREATED:" + booking);
+        return new Staff(userId, salon.masterId(), row, chat);
+    }
+
+    private void loseAccess(com.beautica.auth.Role role, Staff staff) {
+        if (role == com.beautica.auth.Role.SALON_ADMIN) {
+            jdbcTemplate.update("UPDATE users SET salon_id = NULL WHERE id = ?", staff.userId());
+        } else {
+            jdbcTemplate.update("UPDATE masters SET is_active = false WHERE id = ?", staff.masterId());
+        }
+    }
+
+    private void onOtherThread(Runnable task) throws Exception {
+        java.util.concurrent.CompletableFuture.runAsync(task).get(20, java.util.concurrent.TimeUnit.SECONDS);
+    }
+
+    private double skippedAccess() {
+        return meters.find(TelegramAccountDispatcher.METRIC).tag("result", "skipped_access").counters().stream()
+                .mapToDouble(io.micrometer.core.instrument.Counter::count).sum();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = com.beautica.auth.Role.class, names = {"SALON_OWNER", "SALON_ADMIN", "SALON_MASTER"})
+    @DisplayName("control: the access check passes on a thread with no session and the provider message goes out")
+    void should_sendToProvider_when_checkedOnAnotherThread(com.beautica.auth.Role role) throws Exception {
+        Staff staff = staff(role);
+        var plan = prepare(staff.row());
+
+        onOtherThread(() -> dispatcher.dispatch(plan));
+
+        verify(telegram).sendWaiting(staff.chat(), plan.text());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = com.beautica.auth.Role.class, names = {"SALON_ADMIN", "SALON_MASTER"})
+    @DisplayName("D26: removed staff are dropped before prepare and counted as skipped_access")
+    void should_prepareNothing_when_accessLostBeforePrepare(com.beautica.auth.Role role) {
+        Staff staff = staff(role);
+        loseAccess(role, staff);
+        double before = skippedAccess();
+
+        assertThat(dispatcher.prepare(List.of(staff.row()))).isEmpty();
+
+        assertThat(skippedAccess() - before).isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = com.beautica.auth.Role.class, names = {"SALON_ADMIN", "SALON_MASTER"})
+    @DisplayName("D26: staff removed between prepare and send get nothing, counted as skipped_access")
+    void should_sendNothing_when_accessLostBeforeSend(com.beautica.auth.Role role) throws Exception {
+        Staff staff = staff(role);
+        var plan = prepare(staff.row());
+        loseAccess(role, staff);
+        double before = skippedAccess();
+
+        onOtherThread(() -> dispatcher.dispatch(plan));
+
+        verify(telegram, never()).sendWaiting(anyLong(), anyString());
+        assertThat(skippedAccess() - before).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("a provider who switched Telegram off between prepare and send gets nothing of it")
+    void should_sendNothing_when_providerSwitchedOffBeforeSend() throws Exception {
+        Staff staff = staff(com.beautica.auth.Role.SALON_ADMIN);
+        var plan = prepare(staff.row());
+        accountLinks.switchOff(staff.userId());
+
+        onOtherThread(() -> dispatcher.dispatch(plan));
+
+        verify(telegram, never()).sendWaiting(staff.chat(), plan.text());
     }
 }

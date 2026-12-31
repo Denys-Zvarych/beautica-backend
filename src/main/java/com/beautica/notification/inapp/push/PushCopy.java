@@ -11,6 +11,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZonedDateTime;
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 /**
@@ -192,15 +193,35 @@ public final class PushCopy {
         if (type == InAppNotificationType.BOOKING_REMINDER) {
             return reminderBody(service, startsAt, counterpart, clock);
         }
-        String serviceLabel = params.serviceCount() > 1 ? service + " +" + (params.serviceCount() - 1) : service;
+        String visit = visitLine(type, service, startsAt, params.serviceCount());
+        if (clientRecipient) {
+            return visit + " — " + counterpart;
+        }
+        return counterpart + " — " + withMaster(visit, params.masterName());
+    }
+
+    /**
+     * Phase 772 (D26) — the provider push line without the client's name: service (+N), time and, where the read API
+     * resolved one, the performing master. Empty when the service (also after cleaning) or the time is missing.
+     */
+    public static Optional<String> providerLine(InAppNotificationType type, NotificationParams params) {
+        String service = sanitize(params.serviceName());
+        Instant startsAt = params.startsAt();
+        if (service == null || startsAt == null) {
+            return Optional.empty();
+        }
+        return Optional.of(withMaster(visitLine(type, service, startsAt, params.serviceCount()), params.masterName()));
+    }
+
+    private static String visitLine(InAppNotificationType type, String service, Instant startsAt, int serviceCount) {
+        String serviceLabel = serviceCount > 1 ? service + " +" + (serviceCount - 1) : service;
         String when = whenLabel(startsAt);
         boolean rescheduled = type == InAppNotificationType.BOOKING_RESCHEDULED;
-        String time = rescheduled ? "новий час: " + when : when;
-        if (clientRecipient) {
-            return serviceLabel + ", " + time + " — " + counterpart;
-        }
-        String line = counterpart + " — " + serviceLabel + ", " + time;
-        String master = sanitize(params.masterName());
+        return serviceLabel + ", " + (rescheduled ? "новий час: " + when : when);
+    }
+
+    private static String withMaster(String line, String masterName) {
+        String master = sanitize(masterName);
         return master == null ? line : line + " · майстер " + master;
     }
 

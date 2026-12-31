@@ -12,14 +12,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
-import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.Map;
 import java.util.Set;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 
-@DisplayName("Telegram account events — CLIENT column of D16 and the D20 dependency rule (phase 772)")
+@DisplayName("Telegram account events — the columns of D16 and the D20 dependency rule (phase 772)")
 class TelegramAccountEventAllowListTest {
 
     private static final Set<InAppNotificationType> CLIENT_EVENTS = EnumSet.of(
@@ -39,10 +39,24 @@ class TelegramAccountEventAllowListTest {
 
     @ParameterizedTest
     @EnumSource(InAppNotificationType.class)
-    @DisplayName("part 1: no provider or admin role gets any type")
-    void should_allowNothing_when_recipientIsNotClient(InAppNotificationType type) {
-        assertThat(Arrays.stream(Role.values()).filter(role -> role != Role.CLIENT))
-                .noneMatch(role -> TelegramAccountEvents.allows(type, role));
+    @DisplayName("D16: each provider and admin role gets exactly its column")
+    void should_followTableOfD16_when_recipientIsNotClient(InAppNotificationType type) {
+        boolean booked = type == InAppNotificationType.BOOKING_CREATED
+                || type == InAppNotificationType.BOOKING_RESCHEDULED
+                || type == InAppNotificationType.BOOKING_CANCELLED_BY_CLIENT;
+        boolean declined = type == InAppNotificationType.BOOKING_DECLINED;
+        Map<Role, Boolean> expected = Map.of(
+                Role.INDEPENDENT_MASTER, booked,
+                Role.SALON_MASTER, booked || declined,
+                Role.SALON_OWNER, booked || declined,
+                Role.SALON_ADMIN, booked);
+
+        for (Role role : Role.values()) {
+            if (role != Role.CLIENT) {
+                assertThat(TelegramAccountEvents.allows(type, role)).as(role.name())
+                        .isEqualTo(expected.getOrDefault(role, false));
+            }
+        }
     }
 
     @Test

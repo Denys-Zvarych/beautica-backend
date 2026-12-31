@@ -33,7 +33,7 @@ public class TelegramAccountSendRules {
     private final PhoneHasher phoneHasher;
 
     /** Why a message is not sent; {@link #name()} in lower case is the D21 counter result. */
-    enum Skip { SKIPPED_READ, SKIPPED_LINK, SKIPPED_ROLE, SKIPPED_STALE }
+    enum Skip { SKIPPED_READ, SKIPPED_LINK, SKIPPED_ROLE, SKIPPED_STALE, SKIPPED_ACCESS }
 
     /**
      * @param expectedChat the chat the message was prepared for, {@code null} at prepare time
