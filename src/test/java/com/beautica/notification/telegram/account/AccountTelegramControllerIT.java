@@ -156,7 +156,14 @@ class AccountTelegramControllerIT extends AbstractTelegramAccountFlowIT {
         insertLink(b, CHAT);
 
         assertState(a.token(), true, false);
-        assertThat(send(HttpMethod.DELETE, PATH + "?userId=" + b.id(), a.token()).getStatusCode())
+        String foreign = "?userId=" + b.id();
+        assertThat(dataOf(send(HttpMethod.GET, PATH + foreign, a.token()), CHAT, b.phone()).path("linked")
+                .asBoolean()).as("GET reads the caller, not the parameter").isFalse();
+        JsonNode link = dataOf(send(HttpMethod.POST, LINK_PATH + foreign, a.token()), CHAT, b.phone());
+        assertThat(link.path("alreadyLinked").asBoolean()).as("POST asks for the caller").isFalse();
+        assertThat(data.tokens(a.id())).isEqualTo(1);
+        assertThat(data.tokens(b.id())).isZero();
+        assertThat(send(HttpMethod.DELETE, PATH + foreign, a.token()).getStatusCode())
                 .isEqualTo(HttpStatus.NO_CONTENT);
 
         assertThat(data.links(b.id())).isEqualTo(1);

@@ -595,12 +595,8 @@ public class EmailNotificationService {
         if (lacksRecipient(to, "sendContactChangedEmail")) {
             return;
         }
-        try {
-            send(to, contactChangedSubject(kind), "email/contact-changed",
-                    contactChangedContext(kind, maskedNewValue, atLabel));
-        } catch (EmailDeliveryException alreadyLogged) {
-            log.debug("sendContactChangedEmail dropped after a logged delivery failure");
-        }
+        sendContactNoticeQuietly(to, kind, contactChangedContext(kind, maskedNewValue, atLabel),
+                "sendContactChangedEmail");
     }
 
     /**
@@ -627,10 +623,15 @@ public class EmailNotificationService {
         }
         Context context = contactChangedContext(ContactChangeKind.PASSWORD, maskedProviders, null);
         context.setVariable("telegramStillLinked", true);
+        sendContactNoticeQuietly(to, ContactChangeKind.PASSWORD, context, "sendPasswordChangedWithTelegramEmail");
+    }
+
+    /** Fire-and-forget: the failure is already logged by {@code send}. */
+    private void sendContactNoticeQuietly(String to, ContactChangeKind kind, Context context, String operation) {
         try {
-            send(to, contactChangedSubject(ContactChangeKind.PASSWORD), "email/contact-changed", context);
+            send(to, contactChangedSubject(kind), "email/contact-changed", context);
         } catch (EmailDeliveryException alreadyLogged) {
-            log.debug("sendPasswordChangedWithTelegramEmail dropped after a logged delivery failure");
+            log.debug("{} dropped after a logged delivery failure", operation);
         }
     }
 

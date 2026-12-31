@@ -83,7 +83,8 @@ class GuestMessageSmsGateOffIT extends AbstractWalkInBookingSmsIT {
                 .withHeader("Content-Type", "application/json")
                 .withBody("{\"ok\":true,\"result\":{\"message_id\":1}}")));
         new TransactionTemplate(transactionManager).executeWithoutResult(s -> {
-            linkRepository.upsert(UUID.randomUUID(), phoneHasher.hash(LINK_PHONE).hash(), ALLOWED_CHAT, now);
+            linkRepository.upsert(UUID.randomUUID(), phoneHasher.hash(LINK_PHONE).hash(), ALLOWED_CHAT, now,
+                    UUID.randomUUID());
         });
     }
 

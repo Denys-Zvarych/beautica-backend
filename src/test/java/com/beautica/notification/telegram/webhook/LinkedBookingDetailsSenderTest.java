@@ -270,6 +270,7 @@ class LinkedBookingDetailsSenderTest {
         SmsService smsService = mock(SmsService.class);
         GuestMessageRouter realRouter = new GuestMessageRouter(smsService, messenger, mock(TelegramLinkService.class),
                 GuestMessageRouters.telegramProperties(true), GuestMessageRouters.bookingSms(true),
+                mock(com.beautica.booking.service.GuestPageExposure.class),
                 new SimpleMeterRegistry());
         byte[] placeholderPhoneHash = {9, 9, 9, 9};
         when(detailsText.render(BOOKING_ID, placeholderPhoneHash)).thenReturn(Optional.of(TEXT));

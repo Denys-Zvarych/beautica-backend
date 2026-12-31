@@ -43,10 +43,11 @@ class TelegramAccountLinkWriter {
 
     /**
      * D4 + D11 — a new chat gets the notice in this transaction; the same chat is a silent renewal. D25: every new link
-     * deletes the account's open question, in whatever chat it was asked.
+     * deletes the account's open question, in whatever chat it was asked, and the open question of this chat, whoever
+     * was asked (ruling 27: the caller has locked that account too).
      */
     AccountProof link(UUID userId, long chatId, byte[] phoneHash, UUID bookingId, Instant now) {
-        tokenRepository.deleteQuestionsByUser(userId);
+        tokenRepository.deleteQuestions(chatId, userId);
         Long previousChat = null;
         Long replacedChat = null;
         UUID otherAccount = null;

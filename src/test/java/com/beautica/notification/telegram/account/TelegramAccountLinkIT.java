@@ -186,9 +186,11 @@ class TelegramAccountLinkIT extends AbstractTelegramAccountIT {
         assertThat(accountLinks.proveContact(CHAT, client.contact(), CHAT, CHAT)).isEmpty();
         assertThat(accountLinks.claim(issueRaw(data.booking(other)), CHAT).result()).isEqualTo(ClaimResult.CLAIMED);
         assertThat(questions(client.id())).as("a Start keeps the question").isEqualTo(1);
-        assertThat(share(other, CHAT).result()).isEqualTo(AccountProof.Result.LINKED);
         transactions.executeWithoutResult(status -> waitingShare.releaseForChat(CHAT));
-        assertThat(questions(client.id())).isEqualTo(1);
+        assertThat(questions(client.id())).as("a release keeps the question").isEqualTo(1);
+        assertThat(accountLinks.claim(issueRaw(data.booking(other)), CHAT).result()).isEqualTo(ClaimResult.CLAIMED);
+        assertThat(share(other, CHAT).result()).isEqualTo(AccountProof.Result.LINKED);
+        assertThat(questions(client.id())).as("ruling 27: the new link of this chat deletes it").isZero();
     }
 
     @Test

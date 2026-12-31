@@ -754,6 +754,185 @@ class GuestMessageRoutingIT extends AbstractWalkInBookingSmsIT {
         assertThat(telegramRequests()).isEmpty();
     }
 
+    // ── phase 772 D30: the page address that reached a chat ───────────────────
+
+    @Autowired private com.beautica.notification.channel.GuestMessageRouter router;
+    @Autowired private com.beautica.booking.service.GuestCancelUrlBuilder cancelUrls;
+
+    /** {@code false} once the page went to a chat; one value per booking row, lead first. */
+    private List<Boolean> pageFlags() {
+        return jdbcTemplate.queryForList("SELECT guest_page_sms_only FROM bookings ORDER BY starts_at",
+                Boolean.class);
+    }
+
+    /** A public-route booking made while the phone is not linked (its messages went by SMS), then linked. */
+    private SettledGuest bookedBySmsThenLinked() {
+        SettledGuest guest = createGuestBookingSettled(tomorrowKyivAt(12));
+        assertThat(pageFlags()).as("an SMS leaves the flag").containsExactly(true);
+        link(LINK_PHONE, ALLOWED_CHAT);
+        return guest;
+    }
+
+    @Test
+    @DisplayName("phase 772 D30: the confirmation sent to Telegram marks its page")
+    void should_markPage_when_confirmationGoesToTelegram() {
+        link(LINK_PHONE, ALLOWED_CHAT);
+
+        createGuestBooking(tomorrowKyivAt(12));
+        drainWorker.drain();
+
+        assertThat(telegramTexts()).singleElement().asString().contains("/c/");
+        assertThat(pageFlags()).containsExactly(false);
+    }
+
+    @Test
+    @DisplayName("phase 772 D30: the 24h reminder marks the page; the 2h reminder carries no address and does not")
+    void should_markPage_when_remindersGoToTelegram() {
+        SettledGuest guest = bookedBySmsThenLinked();
+
+        // The row moves into each window; the shared clock stays on today (the next test seeds from it).
+        jdbcTemplate.update("UPDATE bookings SET starts_at = ?, ends_at = ?, created_at = ?",
+                at(now.plus(Duration.ofHours(2))), at(now.plus(Duration.ofHours(3))),
+                at(now.minus(Duration.ofDays(1))));
+        reminderJob.sweepTwoHour();
+        assertThat(telegramTexts()).singleElement().asString().doesNotContain("/c/");
+        assertThat(pageFlags()).containsExactly(true);
+
+        stubTelegram(200, OK_BODY);
+        jdbcTemplate.update("UPDATE bookings SET starts_at = ?, ends_at = ?", at(now.plus(Duration.ofHours(24))),
+                at(now.plus(Duration.ofHours(25))));
+        reminderJob.sendReminders();
+
+        assertThat(telegramTexts()).singleElement().asString().contains(guest.cancelUrl());
+        assertThat(pageFlags()).containsExactly(false);
+    }
+
+    @ParameterizedTest(name = "provider {0}")
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"cancel", "move"})
+    @DisplayName("phase 772 D30: a provider's cancel and move mark the page")
+    void should_markPage_when_providerNoticeGoesToTelegram(String change) {
+        SettledGuest guest = bookedBySmsThenLinked();
+        authenticateAsOwner();
+
+        if (change.equals("cancel")) {
+            decline(guest.id());
+        } else {
+            bookingService.rescheduleBooking(salon.ownerId(), com.beautica.auth.Role.SALON_OWNER, guest.id(),
+                    new com.beautica.booking.dto.RescheduleBookingRequest(tomorrowKyivAt(14), false));
+        }
+        drainWorker.drain();
+
+        assertThat(telegramTexts()).singleElement().asString().contains(guest.cancelUrl());
+        assertThat(pageFlags()).containsExactly(false);
+    }
+
+    @Test
+    @DisplayName("phase 772 D30: the details message after linking marks the page")
+    void should_markPage_when_detailsFollowTheLink() {
+        SettledGuest guest = createGuestBookingSettled(tomorrowKyivAt(12));
+        jdbcTemplate.update("UPDATE bookings SET reminder_sent = TRUE");
+
+        linkThroughWebhook(guest.id(), "198.51.100.91");
+        awaitTelegramRequests(1);
+
+        assertThat(telegramTexts()).singleElement().asString().contains(guest.cancelUrl());
+        assertThat(pageFlags()).containsExactly(false);
+    }
+
+    @Test
+    @DisplayName("phase 772 D30: one visit address marks every booking of the visit")
+    void should_markEveryBooking_when_visitPageGoesToTelegram() {
+        UUID second = insertService(salon.masterId(), "SALON", salon.salonId());
+        SettledGuest visit = createGuestVisitSettled(tomorrowKyivAt(12), List.of(salon.masterServiceId(), second));
+        assertThat(pageFlags()).containsExactly(true, true);
+        link(LINK_PHONE, ALLOWED_CHAT);
+
+        router.deliver(com.beautica.notification.channel.GuestMessageKind.GUEST_CONFIRMATION, LINK_PHONE,
+                "Деталі: " + visit.cancelUrl());
+
+        assertThat(pageFlags()).containsExactly(false, false);
+    }
+
+    @Test
+    @DisplayName("phase 772 D30: a review invite carries no page; the mark never touches updated_at")
+    void should_changeOnlyTheFlag_when_marking() {
+        SettledGuest guest = bookedBySmsThenLinked();
+        String row = "SELECT updated_at::text FROM bookings";
+        String before = jdbcTemplate.queryForObject(row, String.class);
+
+        router.deliver(com.beautica.notification.channel.GuestMessageKind.GUEST_REVIEW_INVITE, LINK_PHONE,
+                com.beautica.review.invite.support.ReviewInviteTestProperties.PROD_SMS_PREFIX + "token");
+        assertThat(pageFlags()).containsExactly(true);
+        router.deliver(com.beautica.notification.channel.GuestMessageKind.GUEST_CONFIRMATION, LINK_PHONE,
+                "Деталі: " + guest.cancelUrl());
+
+        assertThat(pageFlags()).containsExactly(false);
+        assertThat(jdbcTemplate.queryForObject(row, String.class)).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("phase 772 D30: the booking row is held → SMS after about 1 s, nothing to Telegram")
+    void should_sendSms_when_bookingRowHeld() throws Exception {
+        SettledGuest guest = bookedBySmsThenLinked();
+        String text = "Деталі: " + guest.cancelUrl();
+
+        Duration took = whileRowHeld("SELECT id FROM bookings FOR UPDATE", () -> router.deliver(
+                com.beautica.notification.channel.GuestMessageKind.GUEST_CONFIRMATION, LINK_PHONE, text));
+
+        assertThat(took).isBetween(Duration.ofMillis(900), Duration.ofSeconds(8));
+        assertThat(sentText()).isEqualTo(text);
+        assertThat(telegramRequests()).isEmpty();
+        assertThat(pageFlags()).containsExactly(true);
+    }
+
+    @ParameterizedTest(name = "question row held: {0}")
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    @DisplayName("phase 772 ruling 28: a 403 on a guest message blocks the link and deletes the chat's question")
+    void should_dropQuestion_when_guestMessageAnswered403(boolean held) throws Exception {
+        link(LINK_PHONE, ALLOWED_CHAT);
+        openQuestion(ALLOWED_CHAT);
+        stubTelegram(403, GONE_BODY);
+        Runnable send = () -> router.deliver(
+                com.beautica.notification.channel.GuestMessageKind.GUEST_CONFIRMATION, LINK_PHONE, "Beautica");
+
+        if (held) {
+            Duration took = whileRowHeld("SELECT token_hash FROM telegram_account_link_tokens FOR UPDATE", send);
+            assertThat(took).as("SKIP LOCKED never waits").isLessThan(Duration.ofSeconds(3));
+        } else {
+            send.run();
+        }
+
+        assertThat(linkStatusAndChat()).isEqualTo("BLOCKED/" + ALLOWED_CHAT);
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM telegram_account_link_tokens",
+                Integer.class)).isEqualTo(held ? 1 : 0);
+    }
+
+    private void openQuestion(long chatId) {
+        jdbcTemplate.update("INSERT INTO telegram_account_link_tokens (token_hash, user_id, expires_at, "
+                        + "claimed_chat_id, claimed_at, question_phone_hash, question_phone_proved_at) "
+                        + "VALUES (?, ?, now() + interval '7 days', ?, now(), ?, now())",
+                new byte[32], realClientWithVerifiedPhone(), chatId, new byte[32]);
+    }
+
+    /** Runs {@code action} on another thread while this one holds the rows of {@code lockSql}. */
+    private Duration whileRowHeld(String lockSql, Runnable action) {
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            return new TransactionTemplate(transactionManager).execute(status -> {
+                jdbcTemplate.queryForList(lockSql);
+                long started = System.nanoTime();
+                try {
+                    pool.submit(action).get(20, TimeUnit.SECONDS);
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+                return Duration.ofNanos(System.nanoTime() - started);
+            });
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
     // ── fixtures ──────────────────────────────────────────────────────────────
 
     private void advanceClock(Duration by) {
@@ -779,7 +958,8 @@ class GuestMessageRoutingIT extends AbstractWalkInBookingSmsIT {
 
     private void link(String phone, long chatId) {
         new TransactionTemplate(transactionManager).executeWithoutResult(s ->
-                linkRepository.upsert(UUID.randomUUID(), phoneHasher.hash(phone).hash(), chatId, now));
+                linkRepository.upsert(UUID.randomUUID(), phoneHasher.hash(phone).hash(), chatId, now,
+                        UUID.randomUUID()));
     }
 
     /** A confirmed LINK booking created a day earlier (never short notice). */

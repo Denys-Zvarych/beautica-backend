@@ -250,7 +250,8 @@ class TelegramAccountLinkConcurrencyIT extends AbstractTelegramAccountIT {
                 passwordEncoder).guestBooking(client.phone());
         jdbcTemplate.update("UPDATE bookings SET created_at = NOW() - interval '1 day' WHERE id = ?", booking);
         jdbcTemplate.update("INSERT INTO telegram_links (id, phone_hash, chat_id, status, linked_at, "
-                + "status_changed_at) VALUES (?, ?, ?, 'ACTIVE', NOW() - interval '1 hour', NOW())",
+                + "status_changed_at, sms_proved_at) VALUES (?, ?, ?, 'ACTIVE', NOW() - interval '1 hour', NOW(), "
+                + "NOW() - interval '1 day')",
                 UUID.randomUUID(), phoneHasher.hash(client.phone()).hash(), chat);
     }
 
@@ -413,5 +414,59 @@ class TelegramAccountLinkConcurrencyIT extends AbstractTelegramAccountIT {
             pool.shutdownNow();
         }
         assertThat(data.links(client.id())).isZero();
+    }
+
+    @RepeatedTest(5)
+    @DisplayName("ruling 27: B's share in a chat with A's question against A's switch-off: no deadlock, no question")
+    void should_dropTheQuestion_when_otherShareRacesSwitchOff() throws Exception {
+        var asked = asked(CHAT);
+        var other = data.client();
+        assertThat(accountLinks.claim(issueRaw(data.booking(other)), CHAT).result()).isEqualTo(ClaimResult.CLAIMED);
+
+        race(shareTask(other, CHAT), () -> accountLinks.switchOff(asked.id()));
+
+        assertThat(openQuestions()).isZero();
+        assertThat(data.links(other.id())).isEqualTo(1);
+        assertThat(data.links(asked.id())).isZero();
+    }
+
+    @RepeatedTest(5)
+    @DisplayName("ruling 27: B's share against A's tap in one chat: no deadlock, B keeps the chat, no question")
+    void should_keepOtherLink_when_shareRacesTap() throws Exception {
+        var asked = asked(CHAT);
+        var other = data.client();
+        assertThat(accountLinks.claim(issueRaw(data.booking(other)), CHAT).result()).isEqualTo(ClaimResult.CLAIMED);
+
+        race(shareTask(other, CHAT), tap(CHAT));
+
+        assertThat(openQuestions()).isZero();
+        assertThat(data.links(other.id())).isEqualTo(1);
+        assertThat(data.links(asked.id())).isZero();
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("ruling 27: the share locks the asked account before any token row")
+    void should_lockAskedAccountFirst_when_anotherAccountShares() throws Exception {
+        var asked = asked(CHAT);
+        var other = data.client();
+        accountLinks.claim(issueRaw(data.booking(other)), CHAT);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<?> blocked = transactions.execute(status -> {
+                jdbcTemplate.queryForObject("SELECT id FROM users WHERE id = ? FOR UPDATE", UUID.class, asked.id());
+                Future<?> future = pool.submit(shareTask(other, CHAT));
+                org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(2))
+                        .pollInterval(java.time.Duration.ofMillis(20))
+                        .until(() -> jdbcTemplate.queryForObject(
+                                "SELECT count(*) FROM pg_locks WHERE NOT granted", Integer.class) > 0);
+                assertThat(jdbcTemplate.queryForList("SELECT user_id FROM telegram_account_link_tokens "
+                        + "WHERE claimed_chat_id = ? FOR UPDATE NOWAIT", CHAT)).hasSize(2);
+                return future;
+            });
+            blocked.get(10, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(data.links(other.id())).isEqualTo(1);
     }
 }

@@ -160,7 +160,7 @@ public class TelegramLinkService {
             return ContactProof.of(ProofResult.MISMATCH);
         }
         token.finish(TelegramTokenState.LINKED, now);
-        linkRepository.upsert(UUID.randomUUID(), token.getPhoneHash(), chatId, now);
+        linkRepository.upsert(UUID.randomUUID(), token.getPhoneHash(), chatId, now, token.getBookingId());
         return ContactProof.linked(token.getBookingId(), token.getPhoneHash());
     }
 
@@ -190,6 +190,8 @@ public class TelegramLinkService {
     public void markBlocked(UUID linkId, long chatId) {
         linkRepository.transitionById(linkId, chatId, TelegramLinkStatus.ACTIVE, TelegramLinkStatus.BLOCKED,
                 clock.instant());
+        // Phase 772 ruling 28: the chat refused us, also when no row moved. Guest row before account row (D22).
+        waitingAccountShare.dropQuestion(chatId);
     }
 
     /**

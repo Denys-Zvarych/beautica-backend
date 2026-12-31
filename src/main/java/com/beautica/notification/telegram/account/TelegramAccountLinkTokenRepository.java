@@ -46,14 +46,17 @@ public interface TelegramAccountLinkTokenRepository extends JpaRepository<Telegr
             """, nativeQuery = true)
     Optional<TelegramAccountLinkToken> lockQuestion(@Param("chatId") long chatId);
 
-    /** D25 — the account's open question, in whatever chat it was asked. */
+    /** Ruling 28 — the chat's open question, unless its row is held ({@code SKIP LOCKED}: never waits). */
     @Modifying(flushAutomatically = true)
     @Query(value = """
-            DELETE FROM telegram_account_link_tokens WHERE user_id = :userId AND question_phone_hash IS NOT NULL
+            DELETE FROM telegram_account_link_tokens
+             WHERE token_hash IN (SELECT token_hash FROM telegram_account_link_tokens
+                                   WHERE claimed_chat_id = :chatId AND question_phone_hash IS NOT NULL
+                                   FOR UPDATE SKIP LOCKED)
             """, nativeQuery = true)
-    int deleteQuestionsByUser(@Param("userId") UUID userId);
+    int dropQuestion(@Param("chatId") long chatId);
 
-    /** D25 — before a new question: the chat's one and the account's one. */
+    /** D25 — before a new question or a new account link: the chat's one and the account's one. */
     @Modifying(flushAutomatically = true)
     @Query(value = """
             DELETE FROM telegram_account_link_tokens
@@ -87,7 +90,8 @@ public interface TelegramAccountLinkTokenRepository extends JpaRepository<Telegr
 
     /**
      * D3 — deletes the live tokens of one account and place ({@code appSettings}: no booking id) beyond the newest
-     * {@code keep}, claimed ones kept longest. A question is not counted. Called with {@code cap - 1} before an insert, under the user row lock.
+     * {@code keep}, claimed ones kept longest. A question is not counted. Called with {@code cap - 1} before an
+     * insert, under the user row lock.
      */
     @Modifying(flushAutomatically = true)
     @Query(value = """

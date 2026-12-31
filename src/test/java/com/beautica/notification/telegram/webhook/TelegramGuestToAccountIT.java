@@ -7,9 +7,14 @@ import com.beautica.auth.dto.SelfRegistrationRole;
 import com.beautica.auth.social.support.AbstractSocialAuthIT;
 import com.beautica.booking.BookingTestFixtures;
 import com.beautica.booking.domain.CancelTokenHasher;
+import com.beautica.booking.domain.GuestCancelToken;
+import com.beautica.booking.service.GuestCancelUrlBuilder;
 import com.beautica.common.security.PhoneHasher;
 import com.beautica.config.TelegramAccountProperties;
 import com.beautica.config.TelegramProperties;
+import com.beautica.notification.channel.GuestMessageKind;
+import com.beautica.notification.channel.GuestMessageRouter;
+import com.beautica.notification.sms.SmsService;
 import com.beautica.notification.service.NotificationOutboxDrainWorker;
 import com.beautica.notification.telegram.TelegramDeliveryException;
 import com.beautica.notification.telegram.TelegramMessenger;
@@ -75,7 +80,9 @@ import static org.mockito.Mockito.verify;
         TelegramWebhookTestSupport.CAPTURE_MODE_PROPERTY,
         TelegramWebhookTestSupport.SECRET_PROPERTY,
         TelegramAccountTestSupport.ROLES_PROPERTY,
-        "app.telegram.account.question=true"})
+        "app.telegram.account.question=true",
+        // Guest messages reach the chat (and mark their page) only with the booking SMS gate open.
+        "app.booking.sms.enabled=true"})
 @DisplayName("Telegram account — the bot question after registration (phase 772 D25)")
 class TelegramGuestToAccountIT extends AbstractSocialAuthIT {
 
@@ -99,6 +106,10 @@ class TelegramGuestToAccountIT extends AbstractSocialAuthIT {
     @Autowired private ClientAccountDeletionService accountDeletion;
     @Autowired private NotificationOutboxDrainWorker drainWorker;
     @MockitoBean private TelegramMessenger telegram;
+    /** The guest SMS leg (the gate is open, no real provider). */
+    @MockitoBean private SmsService sms;
+    @Autowired private GuestMessageRouter router;
+    @Autowired private GuestCancelUrlBuilder cancelUrls;
     @MockitoSpyBean(name = "telegramDetailsExecutor") private TaskExecutor detailsExecutor;
     @MockitoSpyBean private TelegramAccountProperties accountSettings;
     @MockitoSpyBean private TelegramProperties telegramSettings;
@@ -131,7 +142,7 @@ class TelegramGuestToAccountIT extends AbstractSocialAuthIT {
     private Guest guest(String phone, long chat, Duration bookingAge, Duration linkAge) {
         UUID booking = guests.guestBooking(phone);
         age(booking, bookingAge);
-        guestLink(phone, chat, clock.instant().minus(linkAge));
+        guestLink(phone, chat, clock.instant().minus(linkAge), clock.instant().minus(bookingAge));
         return new Guest(phone, chat, booking);
     }
 
@@ -141,9 +152,14 @@ class TelegramGuestToAccountIT extends AbstractSocialAuthIT {
     }
 
     private void guestLink(String phone, long chat, Instant linkedAt) {
+        guestLink(phone, chat, linkedAt, linkedAt);
+    }
+
+    private void guestLink(String phone, long chat, Instant linkedAt, Instant smsProvedAt) {
         jdbcTemplate.update("INSERT INTO telegram_links (id, phone_hash, chat_id, status, linked_at, "
-                        + "status_changed_at) VALUES (?, ?, ?, 'ACTIVE', ?, ?)", UUID.randomUUID(),
-                phoneHasher.hash(phone).hash(), chat, Timestamp.from(linkedAt), Timestamp.from(linkedAt));
+                        + "status_changed_at, sms_proved_at) VALUES (?, ?, ?, 'ACTIVE', ?, ?, ?)", UUID.randomUUID(),
+                phoneHasher.hash(phone).hash(), chat, Timestamp.from(linkedAt), Timestamp.from(linkedAt),
+                Timestamp.from(smsProvedAt));
     }
 
     private Account account(Guest guest) {
@@ -409,8 +425,7 @@ class TelegramGuestToAccountIT extends AbstractSocialAuthIT {
 
     enum Spoil {
         QUESTION_OFF, CHANNEL_OFF, ROLE_OFF, REVIEW_ACCOUNT, INACTIVE, GUEST_LINK_BLOCKED, ACCOUNT_LINK_ACTIVE,
-        ACCOUNT_LINK_BLOCKED, CHAT_OF_ANOTHER_ACCOUNT, NEWER_GUEST_PHONE_IN_CHAT, NO_LINK_BOOKING,
-        BOOKING_UNDER_FORMER_PHONE
+        ACCOUNT_LINK_BLOCKED, CHAT_OF_ANOTHER_ACCOUNT, NEWER_GUEST_PHONE_IN_CHAT, NO_SIM_PROOF
     }
 
     @Nested
@@ -439,16 +454,14 @@ class TelegramGuestToAccountIT extends AbstractSocialAuthIT {
                 case CHAT_OF_ANOTHER_ACCOUNT -> accountLink(
                         seedAccount("CLIENT", newEmail(), true, newPhone(), PASSWORD), chat, "ACTIVE");
                 case NEWER_GUEST_PHONE_IN_CHAT -> guestLink(newPhone(), chat, clock.instant());
-                case NO_LINK_BOOKING -> jdbcTemplate.update("DELETE FROM bookings WHERE id = ?",
-                        account.guest().bookingId());
-                case BOOKING_UNDER_FORMER_PHONE -> attach(account, Duration.ofDays(2));
+                case NO_SIM_PROOF -> jdbcTemplate.update(
+                        "UPDATE telegram_links SET sms_proved_at = NULL WHERE chat_id = ?", chat);
             }
         }
 
-        /** The attach of B527; {@code beforeVerification} {@code null} = after the current phone was verified. */
-        private void attach(Account account, Duration beforeVerification) {
-            Instant at = beforeVerification == null ? clock.instant()
-                    : clock.instant().minus(Duration.ofDays(1)).minus(beforeVerification);
+        /** The attach of B527, after the current phone was verified. */
+        private void attach(Account account) {
+            Instant at = clock.instant();
             jdbcTemplate.update("UPDATE bookings SET client_id = ?, guest_phone = NULL, client_link_reason = "
                     + "'PHONE_VERIFIED', client_linked_at = ? WHERE id = ?", account.id(), Timestamp.from(at),
                     account.guest().bookingId());
@@ -461,10 +474,10 @@ class TelegramGuestToAccountIT extends AbstractSocialAuthIT {
         }
 
         @Test
-        @DisplayName("the link booking is found after the attach too")
+        @DisplayName("the attach of the link booking changes nothing: the proof is on the link")
         void should_ask_when_bookingAlreadyAttached() {
             Account account = account(guest());
-            attach(account, null);
+            attach(account);
 
             verified(account.id());
 
@@ -554,7 +567,7 @@ class TelegramGuestToAccountIT extends AbstractSocialAuthIT {
         }
 
         @Test
-        @DisplayName("shared again yesterday, last code 91 days ago; a later booking does not count")
+        @DisplayName("shared again yesterday, proof 91 days old; a later booking does not count")
         void should_notAsk_when_onlyTheShareIsFresh() {
             Guest guest = guest(newPhone(), CHATS.incrementAndGet(), Duration.ofDays(91), Duration.ofDays(1));
             age(guests.guestBooking(guest.phone()), Duration.ofHours(1));
@@ -813,6 +826,289 @@ class TelegramGuestToAccountIT extends AbstractSocialAuthIT {
             retention.purgeExpiredTokens(clock.instant().plus(Duration.ofDays(7)).plusSeconds(1), 100, 1);
 
             assertThat(questions(account.guest().chat())).isZero();
+        }
+    }
+
+    // ── resold number (D30), honest guests, ruling 27 ───────────────────────
+
+    /** A CONFIRMED booking's own page: its row and raw token. */
+    private record Page(UUID bookingId, String phone, GuestCancelToken token) {
+    }
+
+    private static final AtomicLong SLOTS = new AtomicLong();
+
+    /** A booking confirmed now (test clock), far enough ahead that the clock can move past the 90 days. */
+    private Page page(String phone) {
+        UUID booking = guests.guestBooking(phone);
+        GuestCancelToken token = GuestCancelToken.generate();
+        Instant startsAt = clock.instant().plus(Duration.ofDays(200))
+                .plus(Duration.ofHours(2 * SLOTS.incrementAndGet()));
+        jdbcTemplate.update("UPDATE bookings SET status = 'CONFIRMED', starts_at = ?, ends_at = ?, created_at = ?, "
+                        + "cancel_token_hash = ? WHERE id = ?", Timestamp.from(startsAt),
+                Timestamp.from(startsAt.plus(Duration.ofHours(1))), Timestamp.from(clock.instant()),
+                CancelTokenHasher.hash(token), booking);
+        return new Page(booking, phone, token);
+    }
+
+    /** The real path: the page's link token, «Start», own contact share. */
+    private void connectFrom(Page page, long chat) throws Exception {
+        ResponseEntity<String> issued = post("/api/v1/book/telegram/link-token",
+                Map.of("cancelToken", page.token().value()));
+        assertThat(issued.getStatusCode().value()).as(issued.getBody()).isEqualTo(200);
+        String url = json(issued).path("url").asText();
+        send(TelegramWebhookTestSupport.text(chat, "/start " + TelegramAccountTestSupport.rawToken(url)));
+        assertThat(send(TelegramWebhookTestSupport.contact(chat, page.phone().substring(1), chat))
+                .path("text").asText()).isEqualTo(TelegramBotReplies.LINKED);
+    }
+
+    /** A guest message naming the page, through the router: Telegram when linked, else SMS. */
+    private void message(Page page, GuestMessageKind kind) {
+        router.deliver(kind, page.phone(), "Beautica: запис\n" + cancelUrls.build(page.token()));
+    }
+
+    private void assertReached(long chat, Page page) {
+        verify(telegram).sendWaiting(eq(chat), org.mockito.ArgumentMatchers.contains(page.token().value()));
+    }
+
+    private void stop(long chat) throws Exception {
+        send(TelegramWebhookTestSupport.text(chat, "/stop"));
+    }
+
+    /** The bot is blocked: the guest link reads BLOCKED, so its pages offer a fresh link again. */
+    private void kick(long chat) throws Exception {
+        send(TelegramWebhookTestSupport.membership(chat, "kicked"));
+    }
+
+    private Instant provedAt(long chat) {
+        Timestamp value = jdbcTemplate.queryForObject("SELECT sms_proved_at FROM telegram_links WHERE chat_id = ?",
+                Timestamp.class, chat);
+        return value == null ? null : value.toInstant();
+    }
+
+    private Instant createdAt(Page page) {
+        return jdbcTemplate.queryForObject("SELECT created_at FROM bookings WHERE id = ?", Timestamp.class,
+                page.bookingId()).toInstant();
+    }
+
+    private void later(Duration by) {
+        clock.set(clock.instant().plus(by));
+    }
+
+    private void verifyPhoneOfNewClient(String phone) {
+        verified(seedAccount("CLIENT", newEmail(), true, phone, PASSWORD));
+    }
+
+    @Nested
+    @DisplayName("resold number: a page the bot has sent never proves the number again")
+    class ResoldNumber {
+
+        private final String phone = newPhone();
+        private final long oldChat = CHATS.incrementAndGet();
+
+        /** The old owner connects from an own booking; 91 days later the number is somebody else's. */
+        private Page oldOwnerLinkedLongAgo() throws Exception {
+            Page own = page(phone);
+            connectFrom(own, oldChat);
+            assertThat(provedAt(oldChat)).isEqualTo(createdAt(own));
+            later(Duration.ofDays(91));
+            return own;
+        }
+
+        @Test
+        @DisplayName("the audit's path: /stop, share from the new owner's page → linked as guest, no proof, no question")
+        void should_notAsk_when_sharedFromTheNewOwnersPage() throws Exception {
+            oldOwnerLinkedLongAgo();
+            Page theirs = page(phone);
+            message(theirs, GuestMessageKind.GUEST_CONFIRMATION);
+            assertReached(oldChat, theirs);
+            stop(oldChat);
+
+            connectFrom(theirs, oldChat);
+            assertThat(provedAt(oldChat)).isNull();
+            ResponseEntity<String> registered = post("/api/v1/auth/register", consent(Map.of("password", PASSWORD,
+                    "registrationTicket", ticketFor(phone), "role", "CLIENT", "firstName", "Олена")));
+
+            assertThat(registered.getStatusCode().value()).as(registered.getBody()).isEqualTo(200);
+            assertNotAsked();
+        }
+
+        @Test
+        @DisplayName("the next booking: neither the first page nor the reminder's second page proves the number")
+        void should_notAsk_when_connectedAgainAfterTheNextBooking() throws Exception {
+            oldOwnerLinkedLongAgo();
+            Page first = page(phone);
+            message(first, GuestMessageKind.GUEST_CONFIRMATION);
+            stop(oldChat);
+            Page second = page(phone);
+            message(second, GuestMessageKind.GUEST_CONFIRMATION);
+            verify(sms).send(eq(phone), org.mockito.ArgumentMatchers.contains(second.token().value()));
+
+            connectFrom(first, oldChat);
+            assertThat(provedAt(oldChat)).isNull();
+            UUID newOwner = seedAccount("CLIENT", newEmail(), true, phone, PASSWORD);
+            verified(newOwner);
+            assertNotAsked();
+
+            message(second, GuestMessageKind.GUEST_REMINDER_24H);
+            assertReached(oldChat, second);
+            stop(oldChat);
+            connectFrom(second, oldChat);
+            assertThat(provedAt(oldChat)).isNull();
+            verified(newOwner);
+            assertNotAsked();
+        }
+
+        @Test
+        @DisplayName("shared again in the same chat without /stop: the date stays 91 days old")
+        void should_keepOldDate_when_sharedAgainFromMarkedPage() throws Exception {
+            Page own = oldOwnerLinkedLongAgo();
+            Page theirs = page(phone);
+            message(theirs, GuestMessageKind.GUEST_CONFIRMATION);
+            kick(oldChat);
+
+            connectFrom(theirs, oldChat);
+
+            assertThat(provedAt(oldChat)).isEqualTo(createdAt(own));
+            verifyPhoneOfNewClient(phone);
+            assertNotAsked();
+        }
+
+        @Test
+        @DisplayName("another chat from a marked page: empty, the old chat's date is not inherited")
+        void should_notInheritDate_when_anotherChatSharesMarkedPage() throws Exception {
+            Page own = page(phone);
+            connectFrom(own, oldChat);
+            Page other = page(phone);
+            message(other, GuestMessageKind.GUEST_CONFIRMATION);
+            kick(oldChat);
+            long chat = CHATS.incrementAndGet();
+
+            connectFrom(other, chat);
+
+            assertThat(provedAt(chat)).isNull();
+            verifyPhoneOfNewClient(phone);
+            assertNotAsked();
+        }
+
+        @Test
+        @DisplayName("control: the new owner connects from the page of a booking confirmed by SMS → asked, tap links")
+        void should_ask_when_newOwnerConnectsFromAnUnmarkedPage() throws Exception {
+            oldOwnerLinkedLongAgo();
+            stop(oldChat);
+            Page theirs = page(phone);
+            message(theirs, GuestMessageKind.GUEST_CONFIRMATION);
+            long chat = CHATS.incrementAndGet();
+            connectFrom(theirs, chat);
+            UUID newOwner = seedAccount("CLIENT", newEmail(), true, phone, PASSWORD);
+
+            verified(newOwner);
+
+            assertAsked(chat);
+            assertConnected(tap(chat));
+            assertThat(accountLinksOf(newOwner)).isEqualTo(1);
+        }
+    }
+
+    @Nested
+    @DisplayName("honest guests")
+    class HonestGuests {
+
+        private final String phone = newPhone();
+        private final long chat = CHATS.incrementAndGet();
+
+        @Test
+        @DisplayName("connected on the done page, got the details and a reminder, registers on day 90 → asked")
+        void should_ask_when_messagesFollowedTheShare() throws Exception {
+            Page own = page(phone);
+            connectFrom(own, chat);
+            router.deliverTelegramOnly(chat, "Beautica: запис\n" + cancelUrls.build(own.token()));
+            message(own, GuestMessageKind.GUEST_REMINDER_24H);
+            later(Duration.ofDays(90));
+
+            verifyPhoneOfNewClient(phone);
+
+            assertAsked(chat);
+        }
+
+        @Test
+        @DisplayName("blocked bot, a new booking confirmed by SMS only, connects again → the newer date")
+        void should_takeNewerDate_when_connectedAgainFromUnmarkedPage() throws Exception {
+            connectFrom(page(phone), chat);
+            kick(chat);
+            later(Duration.ofDays(30));
+            Page next = page(phone);
+            message(next, GuestMessageKind.GUEST_CONFIRMATION);
+            verify(telegram, never()).sendWaiting(anyLong(), anyString());
+
+            connectFrom(next, chat);
+
+            assertThat(provedAt(chat)).isEqualTo(createdAt(next));
+        }
+
+        @Test
+        @DisplayName("only a walk-in page → not asked")
+        void should_notAsk_when_onlyWalkInPage() throws Exception {
+            Page walkIn = page(phone);
+            jdbcTemplate.update("UPDATE bookings SET booking_source = 'STAFF', created_by_user_id = "
+                    + "(SELECT user_id FROM masters WHERE id = bookings.master_id) WHERE id = ?", walkIn.bookingId());
+            connectFrom(walkIn, chat);
+
+            verifyPhoneOfNewClient(phone);
+
+            assertThat(provedAt(chat)).isNull();
+            assertNotAsked();
+        }
+
+        @Test
+        @DisplayName("a booking older than the release (empty flag) → not asked")
+        void should_notAsk_when_flagEmpty() throws Exception {
+            Page old = page(phone);
+            jdbcTemplate.update("UPDATE bookings SET guest_page_sms_only = NULL WHERE id = ?", old.bookingId());
+            connectFrom(old, chat);
+
+            verifyPhoneOfNewClient(phone);
+
+            assertThat(provedAt(chat)).isNull();
+            assertNotAsked();
+        }
+    }
+
+    @Nested
+    @DisplayName("ruling 27: a new account link deletes the open question of its chat")
+    class OtherAccountInChat {
+
+        private TelegramAccountTestSupport.Client startOtherShare(long chat) throws Exception {
+            var other = data.client();
+            String url = accountLinks.issueForSettings(other.id()).orElseThrow().url();
+            send(TelegramWebhookTestSupport.text(chat, "/start " + TelegramAccountTestSupport.rawToken(url)));
+            return other;
+        }
+
+        @Test
+        @DisplayName("a share connects B here: A's question is gone, the tap answers for B, A has no link")
+        void should_deleteQuestion_when_anotherAccountLinksThisChat() throws Exception {
+            Account first = asked();
+            long chat = first.guest().chat();
+            var other = startOtherShare(chat);
+
+            send(TelegramWebhookTestSupport.contact(chat, other.contact(), chat));
+
+            assertThat(questions(chat)).isZero();
+            assertConnected(tap(chat));
+            assertThat(accountLinksOf(other.id())).isEqualTo(1);
+            assertThat(accountLinksOf(first.id())).isZero();
+        }
+
+        @Test
+        @DisplayName("a share with a wrong number leaves the question")
+        void should_keepQuestion_when_otherShareMismatches() throws Exception {
+            Account first = asked();
+            long chat = first.guest().chat();
+            startOtherShare(chat);
+
+            send(TelegramWebhookTestSupport.contact(chat, "380990000000", chat));
+
+            assertThat(questions(chat)).isEqualTo(1);
         }
     }
 }

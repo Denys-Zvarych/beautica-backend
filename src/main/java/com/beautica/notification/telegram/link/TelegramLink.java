@@ -57,6 +57,10 @@ public class TelegramLink {
     @Column(name = "last_sent_at")
     private Instant lastSentAt;
 
+    /** Phase 772 (D30), V294: written by the upsert only; {@code null} = no proof of the number. */
+    @Column(name = "sms_proved_at", insertable = false, updatable = false)
+    private Instant smsProvedAt;
+
     /** Defensive copy — the key is never exposed mutable. */
     @JsonIgnore
     public byte[] getPhoneHash() {

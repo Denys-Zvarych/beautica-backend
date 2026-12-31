@@ -2364,30 +2364,20 @@ public interface BookingRepository extends JpaRepository<Booking, UUID>, Booking
                                @Param("reason") String reason, @Param("at") Instant at);
 
     /**
-     * Phase 772 (D25) — the SIM proof of an account's current phone: the creation time of its last {@code LINK} booking
-     * (each one needs an SMS code) made no later than {@code notAfter}. Two selects: the rows still open under the phone
-     * ({@code idx_bookings_guest_phone_open}) and those of this account attached since {@code phone_verified_at} (the
-     * attach clears the phone). One statement, so a concurrent attach is seen on exactly one side. Empty = no proof.
+     * Phase 772 (D30) — the guest page of {@code tokenHash} is about to go to a Telegram chat: it stops counting as
+     * proof of the number. A visit has its token on the appointment (every booking of it), a single booking on itself.
+     * The fused 1 s {@code lock_timeout} makes a held row an SMS; once marked no row matches, so nothing is locked. No
+     * {@code updated_at}, no version: nothing about the booking itself changed.
      */
+    @Modifying(flushAutomatically = true)
     @Query(value = """
-            SELECT max(proof.created_at)
-              FROM (SELECT b.created_at FROM bookings b
-                     WHERE b.guest_phone = :phone
-                       AND b.client_id IS NULL
-                       AND b.guest_pii_anonymised_at IS NULL
-                       AND b.client_detached_at IS NULL
-                       AND b.booking_source = 'LINK'
-                       AND b.created_at <= :notAfter
-                    UNION ALL
-                    SELECT b.created_at FROM bookings b
-                      JOIN users u ON u.id = b.client_id
-                     WHERE b.client_id = :clientId
-                       AND b.booking_source = 'LINK'
-                       AND b.client_linked_at >= u.phone_verified_at
-                       AND b.created_at <= :notAfter) proof
+            UPDATE bookings b SET guest_page_sms_only = false
+              FROM (SELECT set_config('lock_timeout', '1s', true)) lock_cfg
+             WHERE b.guest_page_sms_only
+               AND (b.cancel_token_hash = :tokenHash
+                    OR b.appointment_id = (SELECT a.id FROM appointments a WHERE a.cancel_token_hash = :tokenHash))
             """, nativeQuery = true)
-    Optional<Instant> findSmsProofAt(@Param("phone") String phone, @Param("clientId") UUID clientId,
-                                     @Param("notAfter") Instant notAfter);
+    int markGuestPageSentToTelegram(@Param("tokenHash") String tokenHash);
 
     /**
      * B527 audit cycle 3 — the retry sweep's work list: up to {@code limit} phones that are the verified phone of an active

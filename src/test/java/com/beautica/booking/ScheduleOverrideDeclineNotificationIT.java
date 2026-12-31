@@ -736,7 +736,8 @@ class ScheduleOverrideDeclineNotificationIT extends AbstractWalkInBookingSmsIT {
 
     private void link(String phone, long chatId) {
         new TransactionTemplate(transactionManager).executeWithoutResult(s ->
-                linkRepository.upsert(UUID.randomUUID(), phoneHasher.hash(phone).hash(), chatId, Instant.now()));
+                linkRepository.upsert(UUID.randomUUID(), phoneHasher.hash(phone).hash(), chatId, Instant.now(),
+                        UUID.randomUUID()));
     }
 
     private String outboxRowStatus(String eventType) {

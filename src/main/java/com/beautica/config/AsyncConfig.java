@@ -65,21 +65,24 @@ import org.springframework.security.task.DelegatingSecurityContextTaskExecutor;
  *                                    guest / walk-in confirmation or provider-cancellation task is now a
  *                                    link lookup, then Telegram (gate wait <= 1 s + 2 s connect + 4 s
  *                                    read) then, on failure, SMS (3 s + 5 s) = 15 s, and on the 403 path
- *                                    also markBlocked (<= 3 s lock wait) = 18 s; with the lookup waiting
- *                                    its full Hikari connection-timeout (10 s, pool exhausted) the
- *                                    absolute worst case is 28 s. The 20 s grace covers ONE such
- *                                    in-flight task per worker on a healthy DB, not the 28 s pool-
- *                                    exhausted case (accepted: that task is cut and counted); a queue
- *                                    backlog is abandoned and counted, as before.
+ *                                    also markBlocked (<= 3 s lock wait) = 18 s. Phase 772: before the
+ *                                    Telegram send a message with a guest page link writes its mark, one
+ *                                    more short transaction (<= 1 s lock wait) = 19 s. The lookup and the
+ *                                    mark can each also wait the full Hikari connection-timeout (10 s,
+ *                                    pool exhausted): absolute worst case 38 s. The 20 s grace covers ONE
+ *                                    in-flight task per worker on a healthy DB, not the pool-exhausted
+ *                                    case (accepted: that task is cut and counted); a queue backlog is
+ *                                    abandoned and counted, as before.
  * smsReminderDispatchExecutor  30 s  one hand-off task per hourly batch; cut = whole batch un-fanned-out.
  *                                    NOT recoverable (reminderSent already committed); reported at ERROR.
  * smsReminderExecutor          30 s  guest 24h / 2h (phase 413) reminders. NOT recoverable (reminderSent /
  *                                    reminder_2h_sent already committed); reported at ERROR. ~6 s drains a
  *                                    full queue at healthy RTT. Phase 408: a task is Telegram then SMS
- *                                    fallback (+ markBlocked on a 403), 18 s worst case, 28 s with the
- *                                    link lookup's 10 s Hikari connection wait (see smsSendExecutor), so
- *                                    the 30 s grace covers ONE worst-case in-flight task per worker; the
- *                                    rest is counted as lost.
+ *                                    fallback (+ markBlocked on a 403), 19 s worst case with the phase-772
+ *                                    page mark, up to 38 s when the lookup and the mark both wait 10 s for
+ *                                    a connection (see smsSendExecutor), so the 30 s grace covers ONE
+ *                                    in-flight task per worker on a healthy DB; the rest is counted as
+ *                                    lost.
  * cacheEvictionExecutor        10 s  in-memory Caffeine scans; the cache dies with the JVM -> irrelevant.
  * blobPurgeExecutor            20 s  after-commit R2 deletes of already-dereferenced blobs + the phase-417
  *                                    Cloudflare edge purge and the phase-771 second clearing (no new request
@@ -480,9 +483,10 @@ public class AsyncConfig implements AsyncConfigurer {
      * goes through {@code GuestMessageRouter}: a link lookup (one short read transaction), then Telegram
      * when the phone has an ACTIVE link (gate wait &le; 1 s + 2 s connect + 4 s read = up to ~7 s) and, on
      * any Telegram failure, the SMS fallback (3 s connect + 5 s read = ~8 s), i.e. 15 s worst case per
-     * task, 18 s with the post-403 {@code markBlocked} lock wait. The link lookup itself can add up to
+     * task, 18 s with the post-403 {@code markBlocked} lock wait, 19 s with the phase-772 page mark before the send
+     * (1 s lock wait). The link lookup and the mark can each add up to
      * {@code spring.datasource.hikari.connection-timeout} (10 s) when the 10-connection pool is exhausted
-     * — it is NOT separately bounded (see {@code GuestMessageRouter#deliver}): 28 s absolute worst case.
+     * — neither is separately bounded (see {@code GuestMessageRouter#deliver}): 38 s absolute worst case.
      *
      * <p><b>Why it is not {@link #smsReminderExecutor()}</b>, even though both send SMS (Anti-Bug
      * §H-4 asks for consolidation of pools doing the same work). The two differ in the only property

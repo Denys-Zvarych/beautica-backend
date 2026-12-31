@@ -2,7 +2,6 @@ package com.beautica.notification.telegram.account;
 
 import com.beautica.auth.Role;
 import com.beautica.auth.TokenGenerator;
-import com.beautica.booking.repository.BookingRepository;
 import com.beautica.notification.telegram.TelegramMessenger;
 import com.beautica.notification.telegram.TelegramRecipientGoneException;
 import com.beautica.notification.telegram.link.TelegramLinkRepository;
@@ -21,6 +20,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -52,7 +52,6 @@ public class TelegramGuestToAccountOffer {
     private final TelegramLinkTokenRepository chatLockRepository;
     private final TelegramLinkRepository guestLinkRepository;
     private final TelegramLinkService guestLinkService;
-    private final BookingRepository bookingRepository;
     private final TelegramAccountDirectory directory;
     private final TelegramAccountLinkWriter writer;
     private final TelegramAccountEligibility eligibility;
@@ -67,7 +66,6 @@ public class TelegramGuestToAccountOffer {
                                 TelegramLinkTokenRepository chatLockRepository,
                                 TelegramLinkRepository guestLinkRepository,
                                 TelegramLinkService guestLinkService,
-                                BookingRepository bookingRepository,
                                 TelegramAccountDirectory directory,
                                 TelegramAccountLinkWriter writer,
                                 TelegramAccountEligibility eligibility,
@@ -81,7 +79,6 @@ public class TelegramGuestToAccountOffer {
         this.chatLockRepository = chatLockRepository;
         this.guestLinkRepository = guestLinkRepository;
         this.guestLinkService = guestLinkService;
-        this.bookingRepository = bookingRepository;
         this.directory = directory;
         this.writer = writer;
         this.eligibility = eligibility;
@@ -140,7 +137,7 @@ public class TelegramGuestToAccountOffer {
         chatLockRepository.acquireChatClaimLock(chatId);
         UUID askedBefore = tokenRepository.findQuestionUserId(chatId).orElse(null);
         TelegramAccountDirectory.Account account =
-                writer.lockInIdOrder(java.util.Arrays.asList(userId, askedBefore)).get(userId);
+                writer.lockInIdOrder(Arrays.asList(userId, askedBefore)).get(userId);
         if (!eligibility.isClientEligible(account)) {
             return null;
         }
@@ -157,8 +154,8 @@ public class TelegramGuestToAccountOffer {
             return null;
         }
         Instant now = clock.instant();
-        Instant provedAt = bookingRepository
-                .findSmsProofAt(account.verifiedPhone(), account.userId(), link.getLinkedAt()).orElse(null);
+        // D30: written by the share itself; never linked_at, which every share renews.
+        Instant provedAt = link.getSmsProvedAt();
         if (provedAt == null || !isProofFresh(provedAt, now)) {
             return null;
         }

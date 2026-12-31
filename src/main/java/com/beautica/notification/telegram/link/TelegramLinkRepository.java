@@ -40,10 +40,14 @@ public interface TelegramLinkRepository extends JpaRepository<TelegramLink, UUID
         String getStatus();
 
         Instant getLinkedAt();
+
+        /** D30 — {@code null} = no proof of the number for this chat. */
+        Instant getSmsProvedAt();
     }
 
     @Query(value = """
-            SELECT l.id AS "id", l.chat_id AS "chatId", l.status AS "status", l.linked_at AS "linkedAt"
+            SELECT l.id AS "id", l.chat_id AS "chatId", l.status AS "status", l.linked_at AS "linkedAt",
+                   l.sms_proved_at AS "smsProvedAt"
               FROM telegram_links l
              WHERE l.phone_hash = :phoneHash
             """, nativeQuery = true)
@@ -51,7 +55,8 @@ public interface TelegramLinkRepository extends JpaRepository<TelegramLink, UUID
 
     /** The guest link made last in this chat, whatever its status; rides {@code idx_telegram_links_chat}. */
     @Query(value = """
-            SELECT l.id AS "id", l.chat_id AS "chatId", l.status AS "status", l.linked_at AS "linkedAt"
+            SELECT l.id AS "id", l.chat_id AS "chatId", l.status AS "status", l.linked_at AS "linkedAt",
+                   l.sms_proved_at AS "smsProvedAt"
               FROM telegram_links l
              WHERE l.chat_id = :chatId
              ORDER BY l.linked_at DESC, l.id
@@ -61,19 +66,29 @@ public interface TelegramLinkRepository extends JpaRepository<TelegramLink, UUID
 
     boolean existsByPhoneHashAndChatIdAndStatus(byte[] phoneHash, long chatId, TelegramLinkStatus status);
 
-    /** D5/D8 — insert, or rebind the phone to the newly proven chat as {@code ACTIVE}. */
+    /**
+     * D5/D8 — insert, or rebind the phone to the newly proven chat as {@code ACTIVE}. Phase 772 D30:
+     * {@code sms_proved_at} comes from {@code bookingId}, the booking whose page made the link, only when it is a
+     * {@code LINK} booking (SMS code) whose page never went to a chat. The same chat keeps the later of the old and the
+     * new date ({@code GREATEST} ignores an empty value); another chat never inherits it.
+     */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(value = """
-            INSERT INTO telegram_links (id, phone_hash, chat_id, status, linked_at, status_changed_at)
-            VALUES (:id, :phoneHash, :chatId, 'ACTIVE', :now, :now)
+            INSERT INTO telegram_links (id, phone_hash, chat_id, status, linked_at, status_changed_at, sms_proved_at)
+            VALUES (:id, :phoneHash, :chatId, 'ACTIVE', :now, :now,
+                    (SELECT b.created_at FROM bookings b
+                      WHERE b.id = :bookingId AND b.booking_source = 'LINK' AND b.guest_page_sms_only))
             ON CONFLICT (phone_hash) DO UPDATE
                SET chat_id = EXCLUDED.chat_id,
                    status = 'ACTIVE',
                    linked_at = EXCLUDED.linked_at,
-                   status_changed_at = EXCLUDED.status_changed_at
+                   status_changed_at = EXCLUDED.status_changed_at,
+                   sms_proved_at = CASE WHEN telegram_links.chat_id = EXCLUDED.chat_id
+                                        THEN GREATEST(telegram_links.sms_proved_at, EXCLUDED.sms_proved_at)
+                                        ELSE EXCLUDED.sms_proved_at END
             """, nativeQuery = true)
     int upsert(@Param("id") UUID id, @Param("phoneHash") byte[] phoneHash, @Param("chatId") long chatId,
-               @Param("now") Instant now);
+               @Param("now") Instant now, @Param("bookingId") UUID bookingId);
 
     /**
      * Deletes the chat's links. Phase 406 audit: bounded by the same fused, transaction-local 3 s

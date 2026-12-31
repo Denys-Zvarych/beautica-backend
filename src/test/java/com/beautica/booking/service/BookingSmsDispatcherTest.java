@@ -221,7 +221,8 @@ class BookingSmsDispatcherTest {
 
     private GuestMessageRouter linkedRouter(TelegramMessenger messenger, TelegramLinkService links) {
         return new GuestMessageRouter(smsService, messenger, links, GuestMessageRouters.telegramProperties(true),
-                GuestMessageRouters.bookingSms(true), new SimpleMeterRegistry());
+                GuestMessageRouters.bookingSms(true), mock(com.beautica.booking.service.GuestPageExposure.class),
+                new SimpleMeterRegistry());
     }
 
     @Test

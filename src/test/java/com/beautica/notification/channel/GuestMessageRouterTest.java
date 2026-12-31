@@ -3,6 +3,7 @@ package com.beautica.notification.channel;
 import com.beautica.booking.GuestMessageExpectedCopy;
 import com.beautica.booking.event.GuestReminderDispatcher;
 import com.beautica.booking.service.BookingSmsDispatcher;
+import com.beautica.booking.service.GuestPageExposure;
 import com.beautica.config.TelegramConfig;
 import com.beautica.notification.service.NotificationService;
 import com.beautica.notification.sms.SmsDeliveryException;
@@ -73,6 +74,8 @@ class GuestMessageRouterTest {
     private TelegramMessenger telegramMessenger;
     @Mock
     private TelegramLinkService linkService;
+    @Mock
+    private GuestPageExposure exposure;
 
     private SimpleMeterRegistry meters;
     private GuestMessageRouter router;
@@ -445,6 +448,45 @@ class GuestMessageRouterTest {
         verify(smsService).send(PHONE, HOSTILE_TEXT);
     }
 
+    @Test
+    @DisplayName("phase 772 D30: the page is marked, with the raw text, before both kinds of Telegram send")
+    void should_markPageBeforeSending_when_anyTelegramSend() {
+        linked();
+
+        router.deliver(KIND, PHONE, HOSTILE_TEXT);
+        router.deliverTelegramOnly(CHAT_ID, TEXT);
+
+        InOrder order = inOrder(exposure, telegramMessenger);
+        order.verify(exposure).markSentToTelegram(HOSTILE_TEXT);
+        order.verify(telegramMessenger).sendWaiting(CHAT_ID, HOSTILE_DEFUSED);
+        order.verify(exposure).markSentToTelegram(TEXT);
+        order.verify(telegramMessenger).sendWaiting(CHAT_ID, TEXT);
+    }
+
+    @Test
+    @DisplayName("phase 772 D30: the mark fails → exactly one SMS, nothing to Telegram, transient_fallback")
+    void should_sendSmsOnly_when_markFails() {
+        linked();
+        doThrow(new IllegalStateException("row held")).when(exposure).markSentToTelegram(TEXT);
+
+        router.deliver(KIND, PHONE, TEXT);
+
+        verify(smsService).send(PHONE, TEXT);
+        verifyNoInteractions(telegramMessenger);
+        assertThat(count("sms", "transient_fallback")).isEqualTo(1.0);
+    }
+
+    @Test
+    @DisplayName("phase 772 D30: the mark fails → the details message is dropped, never sent or turned into an SMS")
+    void should_dropDetails_when_markFails() {
+        doThrow(new IllegalStateException("row held")).when(exposure).markSentToTelegram(TEXT);
+
+        boolean sent = router.deliverTelegramOnly(CHAT_ID, TEXT);
+
+        assertThat(sent).isFalse();
+        verifyNoInteractions(telegramMessenger, smsService);
+    }
+
     private static JavaClasses production() {
         JavaClasses production = new ClassFileImporter()
                 .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
@@ -458,7 +500,7 @@ class GuestMessageRouterTest {
     private GuestMessageRouter routerWith(boolean telegramEnabled, boolean smsEnabled) {
         return new GuestMessageRouter(smsService, telegramMessenger, linkService,
                 GuestMessageRouters.telegramProperties(telegramEnabled), GuestMessageRouters.bookingSms(smsEnabled),
-                meters);
+                exposure, meters);
     }
 
     private void linked() {

@@ -82,8 +82,10 @@ class TelegramAccountShares {
     /** Empty chat (no waiting account token) is the caller's question; this answers for {@code userId}'s share. */
     AccountProof prove(long chatId, String contactPhone, UUID userId) {
         UUID chatOwner = linkRepository.findUserIdByChatId(chatId).orElse(null);
+        // Ruling 27: the link deletes the chat's question, so the asked account is locked too, before any token row.
+        UUID asked = tokenRepository.findQuestionUserId(chatId).orElse(null);
         Map<UUID, TelegramAccountDirectory.Account> locked =
-                writer.lockInIdOrder(Arrays.asList(userId, chatOwner));
+                writer.lockInIdOrder(Arrays.asList(userId, chatOwner, asked));
         TelegramAccountDirectory.Account account = locked.get(userId);
         TelegramAccountLinkToken token = tokenRepository.lockWaiting(chatId)
                 .filter(t -> t.getUserId().equals(userId)).orElse(null);
