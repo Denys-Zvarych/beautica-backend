@@ -1,6 +1,5 @@
 package com.beautica.booking.dto;
 
-import jakarta.validation.constraints.Future;
 import jakarta.validation.constraints.NotNull;
 
 import java.time.OffsetDateTime;
@@ -8,9 +7,9 @@ import java.time.OffsetDateTime;
 /**
  * Request to move a {@code CONFIRMED} booking to a new time.
  *
- * <p>The {@code @Future} guard rejects past instants at the controller boundary;
- * the stricter lead-time floor (≥15 min ahead) and the horizon cap (app.booking.max-days-ahead, 730 by default) are enforced
- * in {@code BookingService.rescheduleBooking} via the shared {@code validateStartsAt}
+ * <p>Only presence is checked here. The lead-time floor (≥15 min ahead for a client: too close or past is a
+ * 409; a provider may not send a past start: 400) and the horizon cap (app.booking.max-days-ahead, 730 by
+ * default: 400) are enforced in {@code BookingService.rescheduleBooking} via the shared {@code validateStartsAt}
  * path so the reschedule and create flows apply identical bounds.
  *
  * @param allowClientOverlap explicit, client-supplied opt-in (product decision 2026-08-22,
@@ -25,7 +24,7 @@ import java.time.OffsetDateTime;
  *   on the same master slot) still run exactly as before and can never be bypassed by this flag.
  */
 public record RescheduleBookingRequest(
-        @NotNull @Future
+        @NotNull
         OffsetDateTime newStartsAt,
 
         boolean allowClientOverlap

@@ -177,7 +177,7 @@ class GuestMessageRoutingIT extends AbstractWalkInBookingSmsIT {
 
         assertThat(telegramTexts()).containsExactly(
                 GuestMessageExpectedCopy.reminder24h(in24h, salonProviderLine(), null, null),
-                GuestMessageExpectedCopy.reminder2h(in2h, salonProviderLine(), null, null));
+                GuestMessageExpectedCopy.reminder2h(in2h, salonProviderLine(), null));
         assertThat(telegramRequests()).allSatisfy(r ->
                 assertThat(json(r).path("chat_id").asLong()).isEqualTo(ALLOWED_CHAT));
         TURBOSMS.verify(0, postRequestedFor(urlEqualTo(TURBOSMS_PATH)));
@@ -210,7 +210,7 @@ class GuestMessageRoutingIT extends AbstractWalkInBookingSmsIT {
         reminderJob.sweepTwoHour();
 
         assertThat(sentText()).isEqualTo(
-                GuestMessageExpectedCopy.reminder2h(in2h, salonProviderLine(), null, null));
+                GuestMessageExpectedCopy.reminder2h(in2h, salonProviderLine(), null));
         assertThat(telegramRequests()).isEmpty();
     }
 

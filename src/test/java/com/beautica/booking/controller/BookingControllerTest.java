@@ -259,19 +259,39 @@ class BookingControllerTest {
     }
 
     @Test
-    @DisplayName("POST / — 400 when startsAt is in the past (@Future constraint)")
-    void should_return400_when_startsAtIsInThePast() throws Exception {
+    @DisplayName("POST / — 400 when startsAt is missing, service never invoked")
+    void should_return400_when_startsAtIsMissing() throws Exception {
+        var body = "{\"masterId\":\"" + UUID.randomUUID()
+                + "\",\"masterServiceId\":\"" + UUID.randomUUID() + "\"}";
+
+        mockMvc.perform(post(BOOKINGS_URL)
+                        .with(authenticatedAs(UUID.randomUUID(), "client@beautica.test", Role.CLIENT))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest());
+
+        org.mockito.Mockito.verify(bookingService, org.mockito.Mockito.never()).createBooking(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("POST / — a past startsAt reaches the service (no @Future; the service answers 409)")
+    void should_passToService_when_startsAtIsInThePast() throws Exception {
         var clientId = UUID.randomUUID();
         var body = "{\"masterId\":\"" + UUID.randomUUID()
                 + "\",\"masterServiceId\":\"" + UUID.randomUUID()
                 + "\",\"startsAt\":\"2000-01-01T10:00:00+02:00\"}";
+        when(bookingService.createBooking(eq(clientId), any(), any()))
+                .thenThrow(new BusinessException(HttpStatus.CONFLICT, "too close"));
 
         mockMvc.perform(post(BOOKINGS_URL)
                         .with(authenticatedAs(clientId, "client@beautica.test", Role.CLIENT))
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isConflict());
+
+        org.mockito.Mockito.verify(bookingService).createBooking(eq(clientId), any(), any());
     }
 
     @Test
@@ -916,21 +936,22 @@ class BookingControllerTest {
     }
 
     @Test
-    @DisplayName("PATCH /{bookingId}/reschedule — 400 when newStartsAt is in the past (@Future constraint)")
-    void should_return400_when_rescheduleNewStartsAtInPast() throws Exception {
+    @DisplayName("PATCH /{bookingId}/reschedule — a past newStartsAt reaches the service (no @Future)")
+    void should_passToService_when_rescheduleNewStartsAtInPast() throws Exception {
         var clientId = UUID.randomUUID();
         var bookingId = UUID.randomUUID();
         var body = "{\"newStartsAt\":\"2000-01-01T10:00:00+02:00\"}";
+        when(bookingService.rescheduleBooking(any(), any(), any(), any()))
+                .thenThrow(new BusinessException(HttpStatus.CONFLICT, "too close"));
 
         mockMvc.perform(patch(BOOKINGS_URL + "/" + bookingId + "/reschedule")
                         .with(authenticatedAs(clientId, "client@beautica.test", Role.CLIENT))
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isConflict());
 
-        org.mockito.Mockito.verify(bookingService, org.mockito.Mockito.never())
-                .rescheduleBooking(any(), any(), any(), any());
+        org.mockito.Mockito.verify(bookingService).rescheduleBooking(any(), any(), any(), any());
     }
 
     @Test

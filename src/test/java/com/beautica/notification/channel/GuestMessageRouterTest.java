@@ -153,7 +153,7 @@ class GuestMessageRouterTest {
                     "Студія Лілія, Марія Левченко", "Хрещатик 10", SHORT_LINK),
             GuestMessageKind.GUEST_REMINDER_2H, GuestMessageExpectedCopy.reminder2h(
                     java.time.OffsetDateTime.parse("2026-10-27T14:00:00+02:00"),
-                    "Марія Левченко", "Сагайдачного 3А", SHORT_LINK),
+                    "Марія Левченко", "Сагайдачного 3А"),
             GuestMessageKind.GUEST_PROVIDER_CANCELLATION, """
                     Beautica: Ваш запис 26.10.2026 о 10:00 скасовано.
 

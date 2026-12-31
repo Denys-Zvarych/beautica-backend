@@ -1,7 +1,6 @@
 package com.beautica.booking.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
-import jakarta.validation.constraints.Future;
 import jakarta.validation.constraints.NotNull;
 
 import java.time.OffsetDateTime;
@@ -13,8 +12,8 @@ import java.time.OffsetDateTime;
  * that re-laid-out every chained service was removed with its route in phase 475.
  *
  * <p>Field-for-field identical to
- * {@link RescheduleBookingRequest} otherwise: the {@code @Future} guard rejects past instants at
- * the controller boundary; the stricter lead-time floor (&ge;15 min ahead) and the booking-horizon cap ({@code app.booking.max-days-ahead})
+ * {@link RescheduleBookingRequest} otherwise: only presence is checked here; the lead-time floor
+ * (&ge;15 min ahead for a client: too close or past is a 409) and the booking-horizon cap ({@code app.booking.max-days-ahead})
  * are enforced in {@code AppointmentTransitionService.rescheduleAppointmentItem} via the shared
  * {@code BookingStartsAtValidator} path — identical bounds to every other reschedule route.
  *
@@ -34,7 +33,7 @@ public record AppointmentItemRescheduleRequest(
         @Schema(description = "The new start of THIS service line only. Siblings keep their "
                 + "windows; the visit's items may end up non-contiguous (gaps are legal, overlaps "
                 + "are not — phase 30.1 L3).")
-        @NotNull @Future
+        @NotNull
         OffsetDateTime newStartsAt,
 
         boolean allowClientOverlap

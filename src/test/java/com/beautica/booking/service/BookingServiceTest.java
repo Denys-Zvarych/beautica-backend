@@ -748,8 +748,8 @@ class BookingServiceTest {
     }
 
     @Test
-    @DisplayName("400 is thrown when the requested start time is in the past")
-    void should_throw400_when_startsAtInThePast() {
+    @DisplayName("409 is thrown when the requested start time is in the past")
+    void should_throw409_when_startsAtInThePast() {
         when(masterRepository.findByIdWithUserAndSalon(masterId)).thenReturn(Optional.of(master));
         // B589: the client row is read right after the master resolves (the review wall), before the service lookup / 400s.
         when(userRepository.findById(clientId)).thenReturn(Optional.of(client));
@@ -767,12 +767,12 @@ class BookingServiceTest {
         assertThatThrownBy(() -> bookingService.createBooking(clientId, null, pastRequest))
                 .isInstanceOf(BusinessException.class)
                 .satisfies(ex -> assertThat(((BusinessException) ex).getStatus())
-                        .isEqualTo(HttpStatus.BAD_REQUEST));
+                        .isEqualTo(HttpStatus.CONFLICT));
     }
 
     @Test
-    @DisplayName("400 is thrown when the requested start time is exactly 14 minutes from now (below minimum lead time)")
-    void should_throw400_when_startsAtIsExactly14MinutesFromNow() {
+    @DisplayName("409 is thrown when the requested start time is exactly 14 minutes from now (below minimum lead time)")
+    void should_throw409_when_startsAtIsExactly14MinutesFromNow() {
         when(masterRepository.findByIdWithUserAndSalon(masterId)).thenReturn(Optional.of(master));
         // B589: the client row is read right after the master resolves (the review wall), before the service lookup / 400s.
         when(userRepository.findById(clientId)).thenReturn(Optional.of(client));
@@ -790,7 +790,7 @@ class BookingServiceTest {
         assertThatThrownBy(() -> bookingService.createBooking(clientId, null, request))
                 .isInstanceOf(BusinessException.class)
                 .satisfies(ex -> assertThat(((BusinessException) ex).getStatus())
-                        .isEqualTo(HttpStatus.BAD_REQUEST));
+                        .isEqualTo(HttpStatus.CONFLICT));
     }
 
     @Test
@@ -2106,6 +2106,19 @@ class BookingServiceTest {
         verify(outboxService, never()).enqueueStatusChanged(any());
     }
 
+    @Test
+    @DisplayName("reschedule — an elapsed booking moved to a too-close time still answers BOOKING_ALREADY_ELAPSED, "
+            + "not the plain 409 of the lead-time floor")
+    void should_throwBookingElapsed_when_elapsedBookingIsMovedToTooCloseTime() {
+        Booking booking = buildBookingEndingAt(BookingStatus.CONFIRMED, clock.instant().minusSeconds(60));
+        RescheduleBookingRequest req = new RescheduleBookingRequest(
+                ZonedDateTime.now(clock).plusMinutes(5).toOffsetDateTime(), false);
+        when(bookingRepository.findByIdWithFullGraph(bookingId)).thenReturn(Optional.of(booking));
+
+        assertThatThrownBy(() -> bookingService.rescheduleBooking(clientId, bookingId, req))
+                .isInstanceOf(BookingElapsedException.class);
+    }
+
     /** Matrix #2 (service level). Elapsed CONFIRMED reschedule → BookingElapsedException BEFORE any slot lookup/persist. */
     @Test
     @DisplayName("reschedule — elapsed CONFIRMED booking throws BookingElapsedException before any slot lookup/lock/persist")
@@ -2387,8 +2400,8 @@ class BookingServiceTest {
     }
 
     @Test
-    @DisplayName("400 is thrown when the new start time is below the 15-minute lead-time floor")
-    void should_throw400_when_rescheduleNewTimeBelowLeadTime() {
+    @DisplayName("409 is thrown when the new start time is below the 15-minute lead-time floor")
+    void should_throw409_when_rescheduleNewTimeBelowLeadTime() {
         Booking booking = buildBooking(bookingId, client, master, msa, BookingStatus.CONFIRMED);
         RescheduleBookingRequest req = new RescheduleBookingRequest(
                 ZonedDateTime.now(clock).plusMinutes(14).toOffsetDateTime(), false);
@@ -2397,7 +2410,7 @@ class BookingServiceTest {
         assertThatThrownBy(() -> bookingService.rescheduleBooking(clientId, bookingId, req))
                 .isInstanceOf(BusinessException.class)
                 .satisfies(ex -> assertThat(((BusinessException) ex).getStatus())
-                        .isEqualTo(HttpStatus.BAD_REQUEST));
+                        .isEqualTo(HttpStatus.CONFLICT));
         verify(bookingRepository, never()).saveAndFlush(any());
     }
 

@@ -839,7 +839,8 @@ public class AppointmentTransitionService {
      * @throws ForbiddenException             missing, foreign, or guest visit (uniform 403)
      * @throws NotFoundException              {@code bookingId} is not a child of {@code appointmentId} (404)
      * @throws BusinessException              header or item not CONFIRMED, sibling overlap, or slot
-     *                                        unavailable (409); a bad {@code newStartsAt} (400)
+     *                                        unavailable (409); {@code newStartsAt} too soon or past for a
+     *                                        client (409), beyond the horizon or past for a provider (400)
      * @throws BookingElapsedException        the CLIENT is moving an already-elapsed item (409)
      * @throws ClientBookingConflictException the new window overlaps another booking the owning
      *                                        client holds (409, {@code CLIENT_BOOKING_CONFLICT})

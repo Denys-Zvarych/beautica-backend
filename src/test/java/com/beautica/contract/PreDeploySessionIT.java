@@ -39,8 +39,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code JwtTokenProvider} / {@code GuestTokenProvider} built with a test key, {@code Clock.fixed(RECORDED_AT)},
  * access TTL 1 h and refresh TTL 7 d; {@link #REFRESH_HASH} is {@code SecureTokenGenerator#hash} of the refresh
  * token; the {@code WRONG_KEY_*} values are the same calls with a second test key,
- * {@code b704-recorded-jwt-test-key-bbbbbbbbbbbbbbbb}. {@code RECORDED_AT} is far in the future on purpose:
- * {@code @Future} on the guest booking request reads the system clock, both JWT parsers read the injected one.
+ * {@code b704-recorded-jwt-test-key-bbbbbbbbbbbbbbbb}. {@code RECORDED_AT} is far in the future on purpose;
+ * both JWT parsers and the booking window read the injected clock.
  * Never regenerate them to make an upgrade green.
  */
 @Import({TestSecurityConfig.class, PreDeploySessionIT.RecordedClockConfig.class})

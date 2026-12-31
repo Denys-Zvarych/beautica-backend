@@ -117,7 +117,7 @@ final class BookingSlotAvailabilityGuard {
      * both arms are the existing methods above.
      *
      * <p><b>The slot layer must move with the validator layer.</b> Relaxing only
-     * {@link BookingStartsAtValidator} would swap the current {@code 400 "Booking must start at least 15
+     * {@link BookingStartsAtValidator} would swap the current {@code "Booking must start at least 15
      * minutes from now"} for a {@code 409 "Slot not available"} from THIS guard, because
      * {@link SlotCalculationService#getAvailableSlots} generates its candidate list from
      * {@code BookingWindow.minLead()} while {@link SlotCalculationService#isStaffSlotAvailable} uses

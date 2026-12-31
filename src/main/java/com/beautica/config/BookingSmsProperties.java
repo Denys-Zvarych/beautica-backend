@@ -221,15 +221,15 @@ public class BookingSmsProperties {
         }
 
         /**
-         * Phase 413 D5 / 693 — the 2h-before reminder: the 24h copy with «сьогодні». Java default only (no yml copy).
+         * Phase 413 D5 / 693 — the 2h-before reminder: the 24h copy with «сьогодні» and NO cancel link, because a guest
+         * cannot cancel less than 2h before the visit (GST-35). Java default only (no yml copy).
          * "Сьогодні" is safe: the sweep sends only 09:00–21:00 Kyiv with a 1h45–2h15 lead, so the visit is the same
          * day.
          */
         private String reminder2h =
                 "Beautica: сьогодні у Вас запис о {time}\n"
                         + "{provider}\n"
-                        + "{address}\n"
-                        + "Скасувати: {cancelUrl}";
+                        + "{address}";
 
         public String getReminder2h() {
             return reminder2h;

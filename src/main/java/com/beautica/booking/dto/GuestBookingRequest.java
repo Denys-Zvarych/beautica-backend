@@ -2,7 +2,6 @@ package com.beautica.booking.dto;
 
 import com.beautica.booking.service.SlotCalculationService;
 import jakarta.validation.constraints.AssertTrue;
-import jakarta.validation.constraints.Future;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -36,7 +35,7 @@ import java.util.UUID;
  * it is NOT {@code @NotEmpty} because a legacy {@code serviceId}-only request legitimately omits it.
  *
  * <p>Anti-Bug §A: every field carries its boundary validation — {@code startsAt}
- * is {@code @NotNull @Future}, free-text name/surname are {@code @NotBlank @Size}
+ * is {@code @NotNull} (its booking window is enforced by the service: too close or past is a 409), free-text name/surname are {@code @NotBlank @Size}
  * matched to the {@code VARCHAR(100)} columns plus a control-char {@code @Pattern}
  * (single-line: NUL/C0/DEL/TAB/LF/CR are rejected — a name is never multi-line and
  * these would be an SMS / log-injection surface). Mirrors the {@code RegisterRequest}
@@ -53,7 +52,6 @@ public record GuestBookingRequest(
         List<@NotNull(message = "Service ID must not be null") UUID> masterServiceIds,
 
         @NotNull
-        @Future
         OffsetDateTime startsAt,
 
         @NotBlank

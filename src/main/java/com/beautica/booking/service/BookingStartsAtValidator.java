@@ -15,8 +15,11 @@ import java.time.OffsetDateTime;
  * {@link GuestBookingService} must enforce the same window — a booking has to start
  * at least {@link BookingWindow#MIN_MINUTES_AHEAD} minutes from now and no more than
  * {@code maxDaysAhead} (app.booking.max-days-ahead) days ahead. Extracted (DRY) so the two paths cannot drift:
- * before this existed, the guest path relied only on the DTO's {@code @Future} and
+ * before this existed, the guest path relied only on a DTO-level future check and
  * could persist a CONFIRMED booking for {@code now + 1 min} or {@code now + 5 y}.
+ *
+ * <p>A client or guest start that is too close, or already past, is a <b>409</b> (the slot can no longer be
+ * taken); beyond the horizon, and a past start sent by a provider, stay <b>400</b>.
  *
  * <p>The lower bound is expressed as {@link BookingWindow#bookableCutoff(Clock)} — the very same
  * instant the slot list ({@code TimeSlotCalculator}) and the day-availability projection
@@ -33,7 +36,8 @@ final class BookingStartsAtValidator {
 
     static void validate(OffsetDateTime startsAt, Clock clock, int maxDaysAhead) {
         if (startsAt.toInstant().isBefore(BookingWindow.bookableCutoff(clock))) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST,
+            // Phase 779 (BOOK-11): the same plain 409 as a taken time, so old clients say "choose another time".
+            throw new BusinessException(HttpStatus.CONFLICT,
                     "Booking must start at least " + BookingWindow.MIN_MINUTES_AHEAD
                             + " minutes from now");
         }
@@ -75,7 +79,7 @@ final class BookingStartsAtValidator {
      *
      * <p><b>Why it exists.</b> Staff CREATE ({@code StaffBookingService}) already ran at the 0-minute
      * floor while EVERY reschedule path ran at the client 15-minute floor, so a master moving a walk-in
-     * to "in 5 minutes" got {@code 400 "Booking must start at least 15 minutes from now"} — a start the
+     * to "in 5 minutes" got a {@code "Booking must start at least 15 minutes from now"} rejection — a start the
      * very same master could have CREATED. The three reschedule entry points
      * ({@code BookingService#rescheduleBooking}, {@code AppointmentTransitionService#rescheduleAppointment},
      * {@code AppointmentTransitionService#rescheduleAppointmentItem}) each already compute
@@ -89,7 +93,7 @@ final class BookingStartsAtValidator {
      *
      * <p>Its counterpart in the slot layer is
      * {@code BookingSlotAvailabilityGuard#assertStartsOnAvailableSlot(..., boolean)} — both layers must
-     * move together or the request merely swaps a {@code 400} for a {@code 409 "Slot not available"}.
+     * move together or the request merely swaps one rejection for a {@code 409 "Slot not available"}.
      */
     static void validate(OffsetDateTime startsAt, Clock clock, boolean initiatedByProvider, int maxDaysAhead) {
         if (initiatedByProvider) {

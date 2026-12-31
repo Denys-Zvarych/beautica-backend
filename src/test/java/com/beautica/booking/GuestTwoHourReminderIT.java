@@ -103,7 +103,7 @@ class GuestTwoHourReminderIT extends AbstractWalkInBookingSmsIT {
 
         assertThat(sentText()).as("phase 693: a visit gets the first item's time, no service and no count")
                 .isEqualTo(GuestMessageExpectedCopy.reminder2h(
-                        at(NOW.plus(Duration.ofHours(2))), salonProviderLine(), null, null));
+                        at(NOW.plus(Duration.ofHours(2))), salonProviderLine(), null));
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM bookings WHERE appointment_id = ? "
                 + "AND reminder_2h_sent", Integer.class, appointmentId)).isEqualTo(2);
     }
@@ -454,7 +454,7 @@ class GuestTwoHourReminderIT extends AbstractWalkInBookingSmsIT {
 
         assertThat(sentText())
                 .isEqualTo(GuestMessageExpectedCopy.reminder2h(
-                        at(NOW.plus(Duration.ofMinutes(110))), salonProviderLine(), null, null))
+                        at(NOW.plus(Duration.ofMinutes(110))), salonProviderLine(), null))
                 .doesNotContain(SERVICE_NAME, platformServiceName());
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM bookings WHERE appointment_id = ? "
                 + "AND reminder_2h_sent", Integer.class, appointmentId)).isEqualTo(2);
@@ -551,7 +551,7 @@ class GuestTwoHourReminderIT extends AbstractWalkInBookingSmsIT {
     private String twoHourText(String hhMm) {
         var start = java.time.ZonedDateTime.ofInstant(NOW, com.beautica.common.TimeZones.KYIV)
                 .with(java.time.LocalTime.parse(hhMm)).toOffsetDateTime();
-        return GuestMessageExpectedCopy.reminder2h(start, salonProviderLine(), null, null);
+        return GuestMessageExpectedCopy.reminder2h(start, salonProviderLine(), null);
     }
 
     /** Phase 693 — the first line of a 2h reminder for a visit starting at {@code start}. */
