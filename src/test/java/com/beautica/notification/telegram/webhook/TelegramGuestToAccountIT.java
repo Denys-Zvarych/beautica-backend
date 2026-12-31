@@ -4,6 +4,8 @@ import com.beautica.auth.PhoneRegistrationService;
 import com.beautica.auth.Role;
 import com.beautica.auth.dto.RegisterRequest;
 import com.beautica.auth.dto.SelfRegistrationRole;
+import com.beautica.auth.social.SocialProvider;
+import com.beautica.auth.social.SocialProviderGate;
 import com.beautica.auth.social.support.AbstractSocialAuthIT;
 import com.beautica.booking.BookingTestFixtures;
 import com.beautica.booking.domain.CancelTokenHasher;
@@ -63,6 +65,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -113,6 +116,7 @@ class TelegramGuestToAccountIT extends AbstractSocialAuthIT {
     @MockitoSpyBean(name = "telegramDetailsExecutor") private TaskExecutor detailsExecutor;
     @MockitoSpyBean private TelegramAccountProperties accountSettings;
     @MockitoSpyBean private TelegramProperties telegramSettings;
+    @MockitoSpyBean private SocialProviderGate socialGate;
 
     private TelegramWebhookTestSupport webhook;
     private TelegramLinkTestSupport guests;
@@ -306,6 +310,25 @@ class TelegramGuestToAccountIT extends AbstractSocialAuthIT {
 
             assertThat(registered.getStatusCode().value()).as(registered.getBody()).isEqualTo(201);
             assertAskedThenTapLinks(guest, userOf(guest.phone()));
+        }
+
+        @Test
+        @DisplayName("Apple sign-up is asked too (the Google ticket re-labelled APPLE, the provider gate opened)")
+        void should_ask_when_guestSignsUpWithApple() throws Exception {
+            doNothing().when(socialGate).requireEnabled(SocialProvider.APPLE);
+            Guest guest = guest();
+            String ticket = signupTicket("a-" + UUID.randomUUID());
+            jdbcTemplate.update("UPDATE social_signup_ticket SET provider = 'APPLE' WHERE token_hash = ?",
+                    sha256Hex(ticket));
+
+            ResponseEntity<String> registered = post(REGISTER_URL,
+                    registration(Map.of("socialTicket", ticket), guest.phone()));
+
+            assertThat(registered.getStatusCode().value()).as(registered.getBody()).isEqualTo(201);
+            UUID userId = userOf(guest.phone());
+            assertThat(count("SELECT count(*) FROM user_identity WHERE user_id = ? AND provider = 'APPLE'", userId))
+                    .isEqualTo(1);
+            assertAskedThenTapLinks(guest, userId);
         }
 
         private void proveNewPhone(String token, String phone, String password) {
@@ -616,6 +639,21 @@ class TelegramGuestToAccountIT extends AbstractSocialAuthIT {
             if (aroundExpiry > 0) {
                 assertHelp(reply);
             }
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = {true, false})
+        @DisplayName("the tap queues the notice email for a confirmed address, and none for an unconfirmed one")
+        void should_queueTheNoticeEmail_when_tapped(boolean confirmed) throws Exception {
+            Guest guest = guest();
+            Account account = new Account(seedAccount("CLIENT", newEmail(), confirmed, guest.phone(), PASSWORD),
+                    guest);
+            verified(account.id());
+
+            assertConnected(tap(guest.chat()));
+
+            assertThat(count("SELECT count(*) FROM notification_outbox WHERE event_type = 'TELEGRAM_LINKED_EMAIL' "
+                    + "AND aggregate_id = ?", account.id())).isEqualTo(confirmed ? 1 : 0);
         }
 
         @Test

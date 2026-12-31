@@ -5,6 +5,8 @@ import com.beautica.booking.job.BookingReminderJob;
 import com.beautica.notification.inapp.push.PushCopy;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
 import org.springframework.test.context.TestPropertySource;
@@ -139,6 +141,9 @@ class TelegramAccountNotificationIT extends AbstractTelegramAccountFlowIT {
         call(HttpMethod.PATCH, "/bookings/" + booking + "/cancel", token,
                 "{\"cancellationReason\":\"CLIENT_CANCELLED\"}");
         assertThat(delivered()).as("cancel").isEmpty();
+
+        staffBooking(rig, client, at(3, 12), rig.masterServiceId());
+        assertThat(delivered()).as("positive control: the link does work").hasSize(1);
     }
 
     @Test
@@ -425,5 +430,80 @@ class TelegramAccountNotificationIT extends AbstractTelegramAccountFlowIT {
 
         assertOneEach(sent, "Клієнт скасував запис", MASTER_CHAT);
         assertThat(sent.get(MASTER_CHAT).get(0)).doesNotContain("Ірина", "Тестова", "http");
+    }
+
+    @Test
+    @DisplayName("an independent master: the client's move and cancel reach the master, the master's reach the client")
+    void should_tellOnlyTheOtherSide_when_independentMasterOrClientMovesAndCancels() throws Exception {
+        String email = "tg772-indep-" + UUID.randomUUID() + "@beautica.test";
+        UUID master = fixtures.createIndependentMaster(email);
+        UUID service = fixtures.createIndependentMasterService(master, "Манікюр");
+        fixtures.addWorkingHoursForEveryDay(master);
+        link(userOf(master), MASTER_CHAT);
+        // The client's message names the master; without a name it is (rightly) never sent.
+        fixtures.nameMaster(master);
+        String token = clientToken(namedClient());
+        Rig solo = new Rig(null, email, master, service);
+        UUID first = bookInApp(solo, token, at(2, 12));
+        UUID second = bookInApp(solo, token, at(3, 12));
+        byChat();
+
+        call(HttpMethod.PATCH, "/bookings/" + first + "/reschedule", token,
+                "{\"newStartsAt\":\"" + at(2, 15).toOffsetDateTime() + "\"}");
+        assertOneEach(byChat(), "Запис перенесено", MASTER_CHAT);
+        call(HttpMethod.PATCH, "/bookings/" + first + "/cancel", token,
+                "{\"cancellationReason\":\"CLIENT_CANCELLED\"}");
+        assertOneEach(byChat(), "Клієнт скасував запис", MASTER_CHAT);
+
+        String masterToken = fixtures.tokenFor(email);
+        call(HttpMethod.PATCH, "/bookings/" + second + "/reschedule", masterToken,
+                "{\"newStartsAt\":\"" + at(3, 15).toOffsetDateTime() + "\"}");
+        assertOneEach(byChat(), "Ваш запис перенесено", CHAT);
+        call(HttpMethod.PATCH, "/bookings/" + second + "/decline", masterToken, DECLINE);
+        assertOneEach(byChat(), "Ваш запис скасовано", CHAT);
+    }
+
+    @Test
+    @DisplayName("an admin rotated to another salon with a message still queued gets nothing; the others do")
+    void should_skipTheAdmin_when_rotatedAwayBeforeTheSend() throws Exception {
+        Team team = team();
+        UUID other = UUID.randomUUID();
+        jdbcTemplate.update("INSERT INTO salons (id, owner_id, name, is_active, created_at, updated_at, city_id) "
+                + "SELECT ?, owner_id, 'Друга', true, NOW(), NOW(), city_id FROM salons WHERE id = ?",
+                other, team.rig().salonId());
+        UUID admin = jdbcTemplate.queryForObject(
+                "SELECT user_id FROM telegram_account_links WHERE chat_id = ?", UUID.class, ADMIN_CHAT);
+        bookInApp(team.rig(), clientToken(namedClient()), at(2, 12));
+
+        call(HttpMethod.PATCH, "/salons/" + team.rig().salonId() + "/admins/" + admin + "/salon",
+                fixtures.tokenFor(team.rig().ownerEmail()), "{\"destinationSalonId\":\"" + other + "\"}");
+        Map<Long, List<String>> sent = byChat();
+
+        assertOneEach(sent, "Новий запис", OWNER_CHAT, MASTER_CHAT);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM telegram_account_links WHERE user_id = ?", Integer.class, admin))
+                .as("the link itself stays: only the access rule stops the message").isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"admins", "masters"})
+    @DisplayName("removed through the API with a message still queued: link gone, nothing to that chat")
+    void should_sendNothingToRemovedStaff_when_removedThroughApi(String kind) throws Exception {
+        Team team = team();
+        boolean admin = kind.equals("admins");
+        long removedChat = admin ? ADMIN_CHAT : MASTER_CHAT;
+        UUID removedUser = jdbcTemplate.queryForObject(
+                "SELECT user_id FROM telegram_account_links WHERE chat_id = ?", UUID.class, removedChat);
+        bookInApp(team.rig(), clientToken(namedClient()), at(2, 12));
+        UUID target = admin ? removedUser : team.rig().masterId();
+
+        call(HttpMethod.DELETE, "/salons/" + team.rig().salonId() + "/" + kind + "/" + target,
+                team.ownerToken(), "");
+        Map<Long, List<String>> sent = byChat();
+
+        assertThat(sent).containsKey(OWNER_CHAT).doesNotContainKey(removedChat);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM telegram_account_links WHERE user_id = ?", Integer.class, removedUser))
+                .isZero();
     }
 }
