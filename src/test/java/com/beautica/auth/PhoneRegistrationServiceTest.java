@@ -55,7 +55,9 @@ class PhoneRegistrationServiceTest {
     @BeforeEach
     void setUp() {
         service = new PhoneRegistrationService(ticketService, userRepository,
-                masterService, authResponseBuilder, clientPhoneAttachService, Clock.fixed(NOW, ZoneOffset.UTC));
+                masterService, authResponseBuilder, clientPhoneAttachService,
+                org.mockito.Mockito.mock(com.beautica.notification.telegram.account.TelegramGuestToAccountOffer.class),
+                Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private static PhoneRegistrationService.PhoneAccount account(Role role) {

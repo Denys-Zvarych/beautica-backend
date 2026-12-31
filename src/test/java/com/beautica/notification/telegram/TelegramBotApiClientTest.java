@@ -796,4 +796,37 @@ class TelegramBotApiClientTest {
 
         assertThat(thrown).isInstanceOf(TelegramDeliveryException.class).hasMessageContaining("HTTP 429");
     }
+
+    // ── phase 772: reply buttons ───────────────────────────────────────────
+
+    @Test
+    @DisplayName("buttons become a plain reply keyboard, one per row")
+    void should_postReplyKeyboard_when_sentWithButtons() {
+        stub(200, OK_BODY);
+
+        client.sendWaiting(CHAT_ID, TEXT, java.util.List.of("Так, надсилати", "Відписатися від Telegram"));
+
+        wireMock.verify(1, postRequestedFor(urlEqualTo(PATH)).withRequestBody(equalToJson("""
+                { "chat_id": 987654321123,
+                  "text": "Нагадування: манікюр завтра о 10:00 у Beautica",
+                  "link_preview_options": { "is_disabled": true },
+                  "reply_markup": {
+                    "keyboard": [ [ { "text": "Так, надсилати" } ], [ { "text": "Відписатися від Telegram" } ] ],
+                    "resize_keyboard": true } }
+                """)));
+    }
+
+    @Test
+    @DisplayName("without buttons the request body is byte-identical to the plain send")
+    void should_keepBodyByteIdentical_when_buttonListEmpty() {
+        stub(200, OK_BODY);
+
+        client.send(CHAT_ID, TEXT);
+        client.sendWaiting(CHAT_ID, TEXT, java.util.List.of());
+
+        var bodies = wireMock.findAll(postRequestedFor(urlEqualTo(PATH))).stream()
+                .map(com.github.tomakehurst.wiremock.verification.LoggedRequest::getBodyAsString).toList();
+        assertThat(bodies).hasSize(2);
+        assertThat(bodies.get(1)).isEqualTo(bodies.get(0)).doesNotContain("reply_markup");
+    }
 }

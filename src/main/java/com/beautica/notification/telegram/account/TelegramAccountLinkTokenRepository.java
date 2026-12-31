@@ -31,6 +31,40 @@ public interface TelegramAccountLinkTokenRepository extends JpaRepository<Telegr
     @Query("SELECT DISTINCT t.userId FROM TelegramAccountLinkToken t WHERE t.claimedChatId = :chatId")
     List<UUID> findUserIdsByClaimedChat(@Param("chatId") long chatId);
 
+    /** D25 — the account of the chat's open question, without a lock and without caching the entity. */
+    @Query("""
+            SELECT t.userId FROM TelegramAccountLinkToken t
+             WHERE t.claimedChatId = :chatId AND t.questionPhoneHash IS NOT NULL
+            """)
+    Optional<UUID> findQuestionUserId(@Param("chatId") long chatId);
+
+    /** The chat's open question, locked; at most one ({@code ux_tg_account_question_chat}). */
+    @Query(value = """
+            SELECT t.* FROM telegram_account_link_tokens t
+             WHERE t.claimed_chat_id = :chatId AND t.question_phone_hash IS NOT NULL
+             FOR UPDATE
+            """, nativeQuery = true)
+    Optional<TelegramAccountLinkToken> lockQuestion(@Param("chatId") long chatId);
+
+    /** D25 — the account's open question, in whatever chat it was asked. */
+    @Modifying(flushAutomatically = true)
+    @Query(value = """
+            DELETE FROM telegram_account_link_tokens WHERE user_id = :userId AND question_phone_hash IS NOT NULL
+            """, nativeQuery = true)
+    int deleteQuestionsByUser(@Param("userId") UUID userId);
+
+    /** D25 — before a new question: the chat's one and the account's one. */
+    @Modifying(flushAutomatically = true)
+    @Query(value = """
+            DELETE FROM telegram_account_link_tokens
+             WHERE question_phone_hash IS NOT NULL AND (claimed_chat_id = :chatId OR user_id = :userId)
+            """, nativeQuery = true)
+    int deleteQuestions(@Param("chatId") long chatId, @Param("userId") UUID userId);
+
+    @Modifying(flushAutomatically = true)
+    @Query(value = "DELETE FROM telegram_account_link_tokens WHERE token_hash = :tokenHash", nativeQuery = true)
+    int deleteByTokenHash(@Param("tokenHash") byte[] tokenHash);
+
     /** The target token and the chat's waiting share tokens, locked in {@code token_hash} order. */
     @Query(value = """
             SELECT t.* FROM telegram_account_link_tokens t

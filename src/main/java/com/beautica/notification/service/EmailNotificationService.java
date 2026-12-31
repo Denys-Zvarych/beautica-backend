@@ -605,14 +605,33 @@ public class EmailNotificationService {
 
     /**
      * Phase 772 (D11) — the Telegram-connected notice, sent from the outbox: unlike {@link #sendContactChangedEmail}
-     * a delivery failure propagates as {@link EmailDeliveryException}.
+     * a delivery failure propagates as {@link EmailDeliveryException}. D28: while the app settings are live the text
+     * names them instead of {@code /stop} and the phone number.
      */
-    public void sendTelegramLinkedEmail(String to) {
+    public void sendTelegramLinkedEmail(String to, boolean appSettingsLive) {
         if (lacksRecipient(to, "sendTelegramLinkedEmail")) {
             return;
         }
-        send(to, contactChangedSubject(ContactChangeKind.TELEGRAM_LINKED), "email/contact-changed",
-                contactChangedContext(ContactChangeKind.TELEGRAM_LINKED, null, null));
+        Context context = contactChangedContext(ContactChangeKind.TELEGRAM_LINKED, null, null);
+        context.setVariable("appSettingsLive", appSettingsLive);
+        send(to, contactChangedSubject(ContactChangeKind.TELEGRAM_LINKED), "email/contact-changed", context);
+    }
+
+    /**
+     * Phase 772 (D29) — the {@link ContactChangeKind#PASSWORD} notice of an account that still has Telegram connected:
+     * one more line, saying where to switch it off. Fire-and-forget like {@link #sendContactChangedEmail}.
+     */
+    public void sendPasswordChangedWithTelegramEmail(String to, String maskedProviders) {
+        if (lacksRecipient(to, "sendPasswordChangedWithTelegramEmail")) {
+            return;
+        }
+        Context context = contactChangedContext(ContactChangeKind.PASSWORD, maskedProviders, null);
+        context.setVariable("telegramStillLinked", true);
+        try {
+            send(to, contactChangedSubject(ContactChangeKind.PASSWORD), "email/contact-changed", context);
+        } catch (EmailDeliveryException alreadyLogged) {
+            log.debug("sendPasswordChangedWithTelegramEmail dropped after a logged delivery failure");
+        }
     }
 
     private static Context contactChangedContext(ContactChangeKind kind, String maskedNewValue, String atLabel) {

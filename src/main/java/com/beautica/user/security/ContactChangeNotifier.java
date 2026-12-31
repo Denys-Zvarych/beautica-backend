@@ -3,11 +3,13 @@ package com.beautica.user.security;
 import com.beautica.auth.social.SocialProvider;
 import com.beautica.auth.social.UserIdentity;
 import com.beautica.common.util.ContactMask;
+import com.beautica.config.TelegramAccountProperties;
 import com.beautica.notification.inapp.entity.InAppNotificationType;
 import com.beautica.notification.inapp.service.InAppNotificationService;
 import com.beautica.notification.service.ContactChangeKind;
 import com.beautica.notification.service.EmailNotificationService;
 import com.beautica.notification.service.NotificationOutboxService;
+import com.beautica.notification.telegram.account.TelegramAccountSendRules;
 import com.beautica.user.AfterCommitHandOff;
 import com.beautica.user.User;
 import com.beautica.user.UserRepository;
@@ -53,13 +55,19 @@ public class ContactChangeNotifier {
     private final Clock clock;
     private final UserRepository userRepository;
     private final NotificationOutboxService notificationOutboxService;
+    private final TelegramAccountProperties telegramProperties;
+    private final TelegramAccountSendRules telegramRules;
 
     public ContactChangeNotifier(InAppNotificationService inAppNotificationService,
                                  EmailNotificationService emailNotificationService,
                                  @Qualifier("emailExecutor") TaskExecutor emailExecutor,
                                  Clock clock,
                                  UserRepository userRepository,
-                                 NotificationOutboxService notificationOutboxService) {
+                                 NotificationOutboxService notificationOutboxService,
+                                 TelegramAccountProperties telegramProperties,
+                                 TelegramAccountSendRules telegramRules) {
+        this.telegramProperties = telegramProperties;
+        this.telegramRules = telegramRules;
         this.notificationOutboxService = notificationOutboxService;
         this.userRepository = userRepository;
         this.inAppNotificationService = inAppNotificationService;
@@ -149,8 +157,20 @@ public class ContactChangeNotifier {
         inAppNotificationService.notifySecurityNotice(
                 InAppNotificationType.SECURITY_PASSWORD_RESET, user.getId(), null, clock.instant());
         if (user.hasConfirmedEmail()) {
-            mailAfterCommit(user.getEmail(), ContactChangeKind.PASSWORD, linkedProvidersLine(identities));
+            mailPasswordReset(user, linkedProvidersLine(identities));
         }
+    }
+
+    /** Phase 772 (D29) — a reset keeps the Telegram link, so the mail names it while the app can switch it off. */
+    private void mailPasswordReset(User user, String providers) {
+        if (!telegramProperties.appSettingsLive() || !telegramRules.linked(user.getId())) {
+            mailAfterCommit(user.getEmail(), ContactChangeKind.PASSWORD, providers);
+            return;
+        }
+        String to = user.getEmail();
+        AfterCommitHandOff.submit(emailExecutor,
+                () -> emailNotificationService.sendPasswordChangedWithTelegramEmail(to, providers),
+                log, "contact-changed email");
     }
 
     /** «Google o***@gmail.com, Apple ***» in provider order, or {@code null} when nothing is linked. */

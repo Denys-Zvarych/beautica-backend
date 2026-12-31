@@ -163,4 +163,67 @@ class ContactChangedEmailTest {
 
         assertThat(html.split(java.util.regex.Pattern.quote(SecurityNoticeExpectedCopy.SUPPORT_LINE), -1)).hasSize(2);
     }
+
+    // ── phase 772: D28 and D29 ─────────────────────────────────────────────
+
+    /** SHA-256 of the mails as they were rendered before phase 772 part 2c. */
+    private static final String TELEGRAM_LINKED_BEFORE_D28 =
+            "5193cfdb18a9a9c1653854b7bf9ab490622e52cf6ccfe14392e9e854e74a0caf";
+    private static final String PASSWORD_BEFORE_D29 =
+            "5af8f0a799a81fe9d7b91a6cde94d9937b4dc4cb13e2af9a4247a822e59c4634";
+    private static final String PASSWORD_WITH_PROVIDERS_BEFORE_D29 =
+            "de48302ce72812d7984b6956999e1193c2aa44c147939287d57b7f606026574a";
+    private static final String APP_SETTINGS_TEXT = "До вашого акаунта Beautica підключено Telegram: сповіщення про "
+            + "ваші записи надходитимуть і туди. Вимкнути можна в застосунку: Налаштування → Сповіщення в Telegram. "
+            + "Якщо це не ви, вимкніть його там і перевірте, чи номер телефону в розділі «Вхід і безпека» досі ваш.";
+    private static final String STILL_LINKED_LINE = "Telegram-сповіщення підключено до вашого акаунта. Якщо це не ви, "
+            + "вимкніть: Налаштування → Сповіщення в Telegram.";
+
+    private String sha256OfHtml() throws Exception {
+        return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                .digest(renderedHtml().getBytes(StandardCharsets.UTF_8)));
+    }
+
+    @Test
+    @DisplayName("D28 off: the Telegram-connected mail is byte-identical to today's")
+    void should_keepTelegramMailByteIdentical_when_appSettingsNotLive() throws Exception {
+        service.sendTelegramLinkedEmail("a@beautica.test", false);
+
+        assertThat(sha256OfHtml()).isEqualTo(TELEGRAM_LINKED_BEFORE_D28);
+    }
+
+    @Test
+    @DisplayName("D28 on: the mail names the app settings, keeps the support line, and never asks for /stop")
+    void should_nameAppSettings_when_appSettingsLive() throws Exception {
+        service.sendTelegramLinkedEmail("a@beautica.test", true);
+
+        assertThat(renderedHtml()).contains(APP_SETTINGS_TEXT).contains(SecurityNoticeExpectedCopy.SUPPORT_LINE)
+                .doesNotContain("/stop");
+    }
+
+    @Test
+    @DisplayName("D29: the password mail without a Telegram link is byte-identical to today's")
+    void should_keepPasswordMailByteIdentical_when_noTelegramLine() throws Exception {
+        service.sendContactChangedEmail("a@beautica.test", ContactChangeKind.PASSWORD, null);
+
+        assertThat(sha256OfHtml()).isEqualTo(PASSWORD_BEFORE_D29);
+    }
+
+    @Test
+    @DisplayName("D29: the same with linked sign-in providers")
+    void should_keepPasswordMailByteIdentical_when_providersAndNoTelegramLine() throws Exception {
+        service.sendContactChangedEmail("a@beautica.test", ContactChangeKind.PASSWORD, "Google o***@gmail.com");
+
+        assertThat(sha256OfHtml()).isEqualTo(PASSWORD_WITH_PROVIDERS_BEFORE_D29);
+    }
+
+    @Test
+    @DisplayName("D29: one more line for an account that still has Telegram connected")
+    void should_addTelegramLine_when_telegramStillLinked() throws Exception {
+        service.sendPasswordChangedWithTelegramEmail("a@beautica.test", null);
+
+        assertThat(message.getSubject()).isEqualTo("Beautica: пароль змінено");
+        assertThat(renderedHtml()).contains("Пароль до вашого акаунта змінено.").contains(STILL_LINKED_LINE)
+                .contains(SecurityNoticeExpectedCopy.SUPPORT_LINE);
+    }
 }

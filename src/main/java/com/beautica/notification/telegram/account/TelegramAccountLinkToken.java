@@ -1,5 +1,6 @@
 package com.beautica.notification.telegram.account;
 
+import com.beautica.auth.TokenGenerator;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -15,6 +16,7 @@ import lombok.NoArgsConstructor;
 import org.springframework.data.domain.Persistable;
 
 import java.time.Instant;
+import java.util.HexFormat;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -83,6 +85,21 @@ public class TelegramAccountLinkToken implements Persistable<byte[]> {
         token.expiresAt = Objects.requireNonNull(expiresAt, "expiresAt");
         token.fresh = true;
         return token;
+    }
+
+    /** D25 — the bot question: already claimed by the chat, carrying the phone it was asked about. */
+    public static TelegramAccountLinkToken question(byte[] tokenHash, UUID userId, long chatId, byte[] phoneHash,
+                                                    Instant phoneProvedAt, Instant now, Instant expiresAt) {
+        TelegramAccountLinkToken token = issue(tokenHash, userId, null, now, expiresAt);
+        token.claim(chatId, now);
+        token.questionPhoneHash = Objects.requireNonNull(phoneHash, "phoneHash").clone();
+        token.questionPhoneProvedAt = Objects.requireNonNull(phoneProvedAt, "phoneProvedAt");
+        return token;
+    }
+
+    /** The stored form of a raw start token: its SHA-256, as every other token of the codebase. */
+    static byte[] hash(TokenGenerator tokenGenerator, String rawToken) {
+        return HexFormat.of().parseHex(tokenGenerator.hash(rawToken));
     }
 
     public boolean isExpired(Instant now) {

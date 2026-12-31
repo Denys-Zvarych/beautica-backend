@@ -13,6 +13,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
@@ -84,13 +85,13 @@ class TelegramAccountLinkedNoticeIT extends AbstractTelegramAccountIT {
         var client = confirmedEmailClient();
         connect(client, data.booking(client), CHAT);
         doThrow(new EmailDeliveryException("email/contact-changed", true)).doNothing()
-                .when(emailNotificationService).sendTelegramLinkedEmail(any());
+                .when(emailNotificationService).sendTelegramLinkedEmail(any(), anyBoolean());
 
         drainWorker.drain();
         jdbcTemplate.update("UPDATE notification_outbox SET not_before = NULL");
         drainWorker.drain();
 
-        verify(emailNotificationService, times(2)).sendTelegramLinkedEmail(any());
+        verify(emailNotificationService, times(2)).sendTelegramLinkedEmail(any(), anyBoolean());
         assertThat(jdbcTemplate.queryForObject("SELECT status FROM notification_outbox "
                 + "WHERE event_type = 'TELEGRAM_LINKED_EMAIL'", String.class)).isEqualTo("SENT");
     }
@@ -140,7 +141,8 @@ class TelegramAccountLinkedNoticeIT extends AbstractTelegramAccountIT {
 
         assertThat(feedRows(client.id())).isEqualTo(1);
         assertThat(data.count("SELECT count(*) FROM notification_outbox WHERE event_type = 'INAPP_PUSH'")).isZero();
-        verify(emailNotificationService).sendTelegramLinkedEmail(jdbcTemplate.queryForObject(
-                "SELECT email FROM users WHERE id = ?", String.class, client.id()));
+        verify(emailNotificationService).sendTelegramLinkedEmail(org.mockito.ArgumentMatchers.eq(jdbcTemplate.queryForObject(
+                "SELECT email FROM users WHERE id = ?", String.class, client.id())),
+                org.mockito.ArgumentMatchers.eq(false));
     }
 }

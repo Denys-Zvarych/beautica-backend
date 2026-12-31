@@ -71,7 +71,8 @@ class NotificationOutboxEmailFailureTest {
         worker = new NotificationOutboxDrainWorker(
                 outboxRepository, notification, bookingRepository, visitResolver, MAPPER, cipher, inAppPushDispatcher,
                 new io.micrometer.core.instrument.simple.SimpleMeterRegistry(), requestDecisionLoader,
-                new com.beautica.user.security.TelegramLinkedMailer(users, email),
+                new com.beautica.user.security.TelegramLinkedMailer(users, email,
+                        new com.beautica.config.TelegramAccountProperties(java.util.Set.of(), false)),
                 org.mockito.Mockito.mock(com.beautica.notification.telegram.account.TelegramAccountDispatcher.class));
         ReflectionTestUtils.setField(worker, "self", worker);
 

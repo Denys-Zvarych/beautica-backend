@@ -2,6 +2,8 @@ package com.beautica.notification.telegram;
 
 import lombok.extern.slf4j.Slf4j;
 
+import java.util.List;
+
 /**
  * Staging decorator over the live {@link TelegramMessenger} (Phase 432, D3): a chat that is not on the
  * {@link TelegramChatAllowList} gets no HTTP call and a {@link TelegramNotAllowListedException} (a
@@ -33,6 +35,12 @@ public final class AllowListTelegramMessenger implements TelegramMessenger {
     public void sendWaiting(long chatId, String text) {
         requireAllowed(chatId, text);
         delegate.sendWaiting(chatId, text);
+    }
+
+    @Override
+    public void sendWaiting(long chatId, String text, List<String> buttons) {
+        requireAllowed(chatId, text);
+        delegate.sendWaiting(chatId, text, buttons);
     }
 
     private void requireAllowed(long chatId, String text) {

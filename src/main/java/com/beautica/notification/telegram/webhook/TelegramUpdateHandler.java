@@ -6,6 +6,7 @@ import com.beautica.notification.telegram.account.AccountClaim;
 import com.beautica.notification.telegram.account.AccountBookingDetailsSender;
 import com.beautica.notification.telegram.account.AccountProof;
 import com.beautica.notification.telegram.account.TelegramAccountLinkService;
+import com.beautica.notification.telegram.account.TelegramGuestToAccountOffer;
 import com.beautica.notification.telegram.link.ClaimResult;
 import com.beautica.notification.telegram.link.ContactProof;
 import com.beautica.notification.telegram.link.ProofResult;
@@ -22,6 +23,7 @@ import org.springframework.dao.QueryTimeoutException;
 import org.springframework.stereotype.Service;
 
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
@@ -110,7 +112,30 @@ public class TelegramUpdateHandler {
         if (message.text() == null) {
             return ignored("no_text");
         }
+        if (isQuestionTap(chatId, message)) {
+            return Optional.of(onQuestionTap(chatId));
+        }
         return Optional.of(onText(chatId, message.text().strip()));
+    }
+
+    /** D25 — the exact button text, sent by the owner of this private chat. */
+    private static boolean isQuestionTap(long chatId, Message message) {
+        return TelegramGuestToAccountOffer.CONFIRM_BUTTON.equals(message.text())
+                && message.from() != null && Objects.equals(message.from().id(), chatId);
+    }
+
+    /** Phase 772 (D25) — the one update that uses an open question. */
+    private Reply onQuestionTap(long chatId) {
+        try {
+            TelegramAccountLinkService.QuestionAnswer answer = accountLinks.confirmQuestion(chatId);
+            logUpdate("question", answer.name());
+            return answer == TelegramAccountLinkService.QuestionAnswer.HELP
+                    ? TelegramBotReplies.helpAfterQuestion(chatId, accountProperties.appSettingsLive())
+                    : TelegramBotReplies.accountLinked(chatId);
+        } catch (PessimisticLockingFailureException | QueryTimeoutException | DataIntegrityViolationException busy) {
+            log.warn("event=telegram_update type=question result=RETRY cause={}", busy.getClass().getSimpleName());
+            return TelegramBotReplies.tryAgain(chatId, TelegramBotReplies.QUESTION_KEYBOARD);
+        }
     }
 
     private Reply onText(long chatId, String text) {

@@ -31,6 +31,34 @@ public interface TelegramLinkRepository extends JpaRepository<TelegramLink, UUID
 
     Optional<TelegramLink> findByPhoneHash(byte[] phoneHash);
 
+    /** Phase 772 (D25) — one guest link as the bot question sees it; a projection, so a re-read is never cached. */
+    interface ChatLink {
+        UUID getId();
+
+        long getChatId();
+
+        String getStatus();
+
+        Instant getLinkedAt();
+    }
+
+    @Query(value = """
+            SELECT l.id AS "id", l.chat_id AS "chatId", l.status AS "status", l.linked_at AS "linkedAt"
+              FROM telegram_links l
+             WHERE l.phone_hash = :phoneHash
+            """, nativeQuery = true)
+    Optional<ChatLink> findChatLinkByPhone(@Param("phoneHash") byte[] phoneHash);
+
+    /** The guest link made last in this chat, whatever its status; rides {@code idx_telegram_links_chat}. */
+    @Query(value = """
+            SELECT l.id AS "id", l.chat_id AS "chatId", l.status AS "status", l.linked_at AS "linkedAt"
+              FROM telegram_links l
+             WHERE l.chat_id = :chatId
+             ORDER BY l.linked_at DESC, l.id
+             LIMIT 1
+            """, nativeQuery = true)
+    Optional<ChatLink> findNewestChatLink(@Param("chatId") long chatId);
+
     boolean existsByPhoneHashAndChatIdAndStatus(byte[] phoneHash, long chatId, TelegramLinkStatus status);
 
     /** D5/D8 — insert, or rebind the phone to the newly proven chat as {@code ACTIVE}. */

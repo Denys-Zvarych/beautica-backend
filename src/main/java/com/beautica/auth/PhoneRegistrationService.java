@@ -7,6 +7,7 @@ import com.beautica.client.service.ClientPhoneAttachService;
 import com.beautica.common.exception.IdentityException;
 import com.beautica.common.validation.TermsConsentPayload;
 import com.beautica.master.service.MasterService;
+import com.beautica.notification.telegram.account.TelegramGuestToAccountOffer;
 import com.beautica.user.User;
 import com.beautica.user.UserRepository;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -36,6 +37,7 @@ public class PhoneRegistrationService {
     private final MasterService masterService;
     private final AuthResponseBuilder authResponseBuilder;
     private final ClientPhoneAttachService clientPhoneAttachService;
+    private final TelegramGuestToAccountOffer telegramOffer;
     private final Clock clock;
 
     public PhoneRegistrationService(RegistrationTicketService ticketService,
@@ -43,12 +45,14 @@ public class PhoneRegistrationService {
                                     MasterService masterService,
                                     AuthResponseBuilder authResponseBuilder,
                                     ClientPhoneAttachService clientPhoneAttachService,
+                                    TelegramGuestToAccountOffer telegramOffer,
                                     Clock clock) {
         this.ticketService = ticketService;
         this.userRepository = userRepository;
         this.masterService = masterService;
         this.authResponseBuilder = authResponseBuilder;
         this.clientPhoneAttachService = clientPhoneAttachService;
+        this.telegramOffer = telegramOffer;
         this.clock = clock;
     }
 
@@ -82,6 +86,8 @@ public class PhoneRegistrationService {
         if (account.role() == Role.CLIENT) {
             // B527 (CLI-62): the guest / walk-in bookings made under this verified phone become the new account's own.
             clientPhoneAttachService.attachAfterCommit(saved, AttachReason.PHONE_VERIFIED);
+            // Phase 772 (D25): a guest who connected Telegram is asked in the bot, after this commit.
+            telegramOffer.askAfterCommit(saved.getId(), saved.getRole());
         }
         if (account.role() == Role.INDEPENDENT_MASTER) {
             masterService.createMasterForIndependentUser(saved.getId());

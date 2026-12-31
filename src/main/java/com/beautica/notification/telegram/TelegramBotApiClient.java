@@ -15,6 +15,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -100,16 +102,22 @@ public class TelegramBotApiClient implements TelegramMessenger {
 
     @Override
     public void send(long chatId, String text) {
-        send(chatId, text, () -> gate.tryAdmit(chatId));
+        send(chatId, text, List.of(), () -> gate.tryAdmit(chatId));
     }
 
     /** Phase 408 audit-fix — bounded wait at the gate (router callers only, see {@link TelegramMessenger}). */
     @Override
     public void sendWaiting(long chatId, String text) {
-        send(chatId, text, () -> gate.tryAdmitWaiting(chatId));
+        send(chatId, text, List.of(), () -> gate.tryAdmitWaiting(chatId));
     }
 
-    private void send(long chatId, String text, java.util.function.Supplier<Optional<TelegramSendGate.Refusal>> admit) {
+    @Override
+    public void sendWaiting(long chatId, String text, List<String> buttons) {
+        send(chatId, text, buttons, () -> gate.tryAdmitWaiting(chatId));
+    }
+
+    private void send(long chatId, String text, List<String> buttons,
+                      java.util.function.Supplier<Optional<TelegramSendGate.Refusal>> admit) {
         TelegramMessenger.requireSendable(text);
         Optional<TelegramSendGate.Refusal> refusal = admit.get();
         if (refusal.isPresent()) {
@@ -118,17 +126,30 @@ public class TelegramBotApiClient implements TelegramMessenger {
             throw new TelegramSendRejectedException("Telegram send refused before request: " + cause);
         }
         try {
-            post(chatId, text);
+            post(chatId, text, buttons);
         } finally {
             gate.release();
         }
     }
 
-    private void post(long chatId, String text) {
+    /** A plain reply keyboard, one button per row; no {@code reply_markup} at all without buttons. */
+    private static Map<String, Object> body(long chatId, String text, List<String> buttons) {
         Map<String, Object> body = Map.of(
                 "chat_id", chatId,
                 "text", text,
                 "link_preview_options", Map.of("is_disabled", true));
+        if (buttons.isEmpty()) {
+            return body;
+        }
+        Map<String, Object> withKeyboard = new LinkedHashMap<>(body);
+        withKeyboard.put("reply_markup", Map.of(
+                "keyboard", buttons.stream().map(button -> List.of(Map.of("text", button))).toList(),
+                "resize_keyboard", true));
+        return withKeyboard;
+    }
+
+    private void post(long chatId, String text, List<String> buttons) {
+        Map<String, Object> body = body(chatId, text, buttons);
         try {
             restClient.post()
                     .uri(sendMessagePath)

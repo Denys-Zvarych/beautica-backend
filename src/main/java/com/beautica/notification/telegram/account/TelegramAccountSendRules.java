@@ -67,7 +67,7 @@ public class TelegramAccountSendRules {
     }
 
     /** D23 {@code linked}: the link is ACTIVE and the phone matches, whatever the role or channel setting (D23). */
-    boolean linked(UUID userId) {
+    public boolean linked(UUID userId) {
         return linkRepository.findLinkState(userId).filter(state -> stateMatches(state, null)).isPresent();
     }
 

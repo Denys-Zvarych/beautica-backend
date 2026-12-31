@@ -8,6 +8,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -19,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /** Phase 772 (D22) — racing paths finish without a deadlock or an error. Every call must return, none may throw. */
 @DisplayName("Telegram account link — concurrency (phase 772)")
+@org.springframework.test.context.TestPropertySource(properties = "app.telegram.account.question=true")
 class TelegramAccountLinkConcurrencyIT extends AbstractTelegramAccountIT {
 
     private static final long CHAT = 7_723_000_001L;
@@ -231,5 +233,185 @@ class TelegramAccountLinkConcurrencyIT extends AbstractTelegramAccountIT {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    // ── phase 772 D25: the tap ─────────────────────────────────────────────
+
+    private static final String CONFIRM = "Так, надсилати";
+
+    @Autowired private TelegramGuestToAccountOffer offer;
+    @Autowired private com.beautica.notification.telegram.webhook.TelegramUpdateHandler updates;
+    @Autowired private com.beautica.common.security.PhoneHasher phoneHasher;
+    @Autowired private tools.jackson.databind.ObjectMapper json;
+
+    /** A guest link of the client's phone in {@code chat} and a link booking still under that phone. */
+    private void guestWithLink(TelegramAccountTestSupport.Client client, long chat) {
+        UUID booking = new com.beautica.notification.telegram.link.TelegramLinkTestSupport(jdbcTemplate,
+                passwordEncoder).guestBooking(client.phone());
+        jdbcTemplate.update("UPDATE bookings SET created_at = NOW() - interval '1 day' WHERE id = ?", booking);
+        jdbcTemplate.update("INSERT INTO telegram_links (id, phone_hash, chat_id, status, linked_at, "
+                + "status_changed_at) VALUES (?, ?, ?, 'ACTIVE', NOW() - interval '1 hour', NOW())",
+                UUID.randomUUID(), phoneHasher.hash(client.phone()).hash(), chat);
+    }
+
+    private void verified(TelegramAccountTestSupport.Client client) {
+        transactions.executeWithoutResult(status -> offer.askAfterCommit(client.id(), com.beautica.auth.Role.CLIENT));
+    }
+
+    private TelegramAccountTestSupport.Client asked(long chat) {
+        var client = data.client();
+        guestWithLink(client, chat);
+        verified(client);
+        assertThat(openQuestions()).isEqualTo(1);
+        return client;
+    }
+
+    private int openQuestions() {
+        return data.count("SELECT count(*) FROM telegram_account_link_tokens WHERE question_phone_hash IS NOT NULL");
+    }
+
+    /** The tap through the handler, so every busy or conflict outcome is a reply, never an exception. */
+    private Callable<Object> tap(long chat) {
+        return () -> updates.handle(tapUpdate(chat));
+    }
+
+    private static com.beautica.notification.telegram.webhook.TelegramUpdate tapUpdate(long chat) {
+        return new com.beautica.notification.telegram.webhook.TelegramUpdate(1L,
+                new com.beautica.notification.telegram.webhook.TelegramUpdate.Message(
+                        new com.beautica.notification.telegram.webhook.TelegramUpdate.Chat(chat, "private"),
+                        new com.beautica.notification.telegram.webhook.TelegramUpdate.User(chat), CONFIRM, null),
+                null);
+    }
+
+    @RepeatedTest(5)
+    @DisplayName("two taps at once: one link")
+    void should_linkOnce_when_tappedTwiceAtOnce() throws Exception {
+        var client = asked(CHAT);
+
+        race(tap(CHAT), tap(CHAT));
+
+        assertThat(data.links(client.id())).isEqualTo(1);
+        assertThat(openQuestions()).isZero();
+    }
+
+    @RepeatedTest(5)
+    @DisplayName("a tap against /stop and the app switch: nothing is left when they come last")
+    void should_leaveNoLink_when_tapRacesStopOrSwitchOff() throws Exception {
+        var client = asked(CHAT);
+
+        race(tap(CHAT), () -> accountLinks.switchOff(client.id()), () -> accountLinks.stopChat(CHAT));
+        accountLinks.stopChat(CHAT);
+
+        assertThat(data.links(client.id())).isZero();
+        assertThat(openQuestions()).isZero();
+    }
+
+    @RepeatedTest(5)
+    @DisplayName("a tap against a phone change: no working link to the old number")
+    void should_leaveNoWorkingLink_when_tapRacesPhoneChange() throws Exception {
+        var client = asked(CHAT);
+
+        race(tap(CHAT), phoneChange(client));
+
+        assertThat(sendRules.works(client.id())).isFalse();
+        assertThat(openQuestions()).isZero();
+    }
+
+    @RepeatedTest(5)
+    @DisplayName("a tap against the account deletion: nothing is left")
+    void should_leaveNothing_when_tapRacesAccountDeletion() throws Exception {
+        var client = asked(CHAT);
+
+        race(tap(CHAT), () -> {
+            accountDeletion.deleteOwnAccount(client.id(), null);
+            return null;
+        });
+
+        assertThat(data.links(client.id())).isZero();
+        assertThat(data.tokens(client.id())).isZero();
+    }
+
+    @RepeatedTest(5)
+    @DisplayName("a tap against a settings or website share in another chat: one link, the question gone")
+    void should_keepOneLink_when_tapRacesShare() throws Exception {
+        var client = asked(CHAT);
+        String raw = TelegramAccountTestSupport.rawToken(
+                accountLinks.issueForSettings(client.id()).orElseThrow().url());
+        assertThat(accountLinks.claim(raw, OTHER_CHAT).result()).isEqualTo(ClaimResult.CLAIMED);
+
+        race(tap(CHAT), shareTask(client, OTHER_CHAT));
+
+        assertThat(data.links(client.id())).isEqualTo(1);
+        assertThat(data.chatOf(client.id())).as("the share is the last word").isEqualTo(OTHER_CHAT);
+        assertThat(openQuestions()).isZero();
+    }
+
+    @RepeatedTest(5)
+    @DisplayName("two accounts asking one chat at once: one question, one link")
+    void should_keepOneQuestion_when_twoAccountsAskOneChat() throws Exception {
+        var first = data.client();
+        var second = data.client();
+        guestWithLink(first, CHAT);
+        guestWithLink(second, CHAT);
+
+        race(() -> {
+            verified(first);
+            return null;
+        }, () -> {
+            verified(second);
+            return null;
+        });
+        assertThat(openQuestions()).isEqualTo(1);
+        race(tap(CHAT), tap(CHAT));
+
+        assertThat(data.links(first.id()) + data.links(second.id())).isEqualTo(1);
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("the user row held: «try again» with both buttons, the question stays")
+    void should_answerTryAgain_when_userRowHeld() throws Exception {
+        var client = asked(CHAT);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            var reply = transactions.execute(status -> {
+                jdbcTemplate.queryForObject("SELECT id FROM users WHERE id = ? FOR UPDATE", UUID.class, client.id());
+                try {
+                    return pool.submit(() -> updates.handle(tapUpdate(CHAT))).get(10, TimeUnit.SECONDS).orElseThrow();
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+
+            assertThat(reply.text()).isEqualTo("Не вдалося обробити запит. Спробуйте ще раз за хвилину.");
+            assertThat(json.writeValueAsString(reply.replyMarkup()))
+                    .contains(CONFIRM).contains("Відписатися від Telegram");
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(openQuestions()).isEqualTo(1);
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("a tap that waits behind a switch-off sees the question gone (read again under the lock)")
+    void should_linkNothing_when_tapWaitsForTheSwitchOff() throws Exception {
+        var client = asked(CHAT);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            var reply = transactions.execute(status -> {
+                jdbcTemplate.queryForObject("SELECT id FROM users WHERE id = ? FOR UPDATE", UUID.class, client.id());
+                var future = pool.submit(() -> updates.handle(tapUpdate(CHAT)));
+                org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(2))
+                        .pollInterval(java.time.Duration.ofMillis(20))
+                        .until(() -> jdbcTemplate.queryForObject(
+                                "SELECT count(*) FROM pg_locks WHERE NOT granted", Integer.class) > 0);
+                accountLinks.switchOff(client.id());
+                return future;
+            });
+
+            assertThat(reply.get(10, TimeUnit.SECONDS).orElseThrow().text()).startsWith("Це бот");
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(data.links(client.id())).isZero();
     }
 }

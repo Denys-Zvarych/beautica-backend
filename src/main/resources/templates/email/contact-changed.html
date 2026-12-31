@@ -29,9 +29,12 @@
             </td></tr>
 
             <!-- Phase 772 (D11): a Telegram chat was linked to the account -->
-            <tr th:if="${telegramLinked}"><td style="color:#3D2B1A;font-size:15px;line-height:1.7;padding-bottom:20px;
+            <tr th:if="${telegramLinked == true and appSettingsLive != true}"><td style="color:#3D2B1A;font-size:15px;line-height:1.7;padding-bottom:20px;
                            font-family:'Nunito','Trebuchet MS',Arial,sans-serif;">
               До вашого акаунта Beautica підключено Telegram: сповіщення про ваші записи надходитимуть і туди. Щоб вимкнути, надішліть /stop боту. Якщо це не ви, змініть номер телефону в застосунку: Налаштування → Вхід і безпека. Telegram одразу вимкнеться.
+            </td></tr><tr th:if="${telegramLinked == true and appSettingsLive == true}"><td style="color:#3D2B1A;font-size:15px;line-height:1.7;padding-bottom:20px;
+                           font-family:'Nunito','Trebuchet MS',Arial,sans-serif;">
+              До вашого акаунта Beautica підключено Telegram: сповіщення про ваші записи надходитимуть і туди. Вимкнути можна в застосунку: Налаштування → Сповіщення в Telegram. Якщо це не ви, вимкніть його там і перевірте, чи номер телефону в розділі «Вхід і безпека» досі ваш.
             </td></tr>
 
             <!-- B689 (D16): every session ended at the wrong-password limit -->
@@ -52,6 +55,9 @@
               До вашого облікового запису підключено способи входу:
               <strong th:text="${maskedValue}">Google o***@gmail.com</strong><br/>
               Якщо ви їх не підключали, відключіть: «Застосунок → Налаштування → Вхід і безпека».
+            </td></tr><tr th:if="${telegramStillLinked}"><td style="color:#3D2B1A;font-size:15px;line-height:1.7;padding-bottom:20px;
+                           font-family:'Nunito','Trebuchet MS',Arial,sans-serif;">
+              Telegram-сповіщення підключено до вашого акаунта. Якщо це не ви, вимкніть: Налаштування → Сповіщення в Telegram.
             </td></tr>
 
             <!-- B672 (D14): a sign-in provider linked / unlinked — provider + masked provider email + time -->

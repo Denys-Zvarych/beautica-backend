@@ -1,5 +1,6 @@
 package com.beautica.notification.telegram.webhook;
 
+import com.beautica.notification.telegram.account.TelegramGuestToAccountOffer;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
@@ -16,7 +17,7 @@ import java.util.List;
 public final class TelegramBotReplies {
 
     /** Text of the K2 button; the bot treats an incoming message with exactly this text like {@code /stop}. */
-    public static final String UNLINK_BUTTON_TEXT = "Відписатися від Telegram";
+    public static final String UNLINK_BUTTON_TEXT = TelegramGuestToAccountOffer.UNSUBSCRIBE_BUTTON;
     /**
      * Pre-2026-11-04 K2 label. A reply keyboard persists client-side until replaced, so guests linked before the
      * rename still press this text; it is accepted as {@code /stop} until those keyboards age out.
@@ -72,6 +73,9 @@ public final class TelegramBotReplies {
     static final ReplyKeyboard UNLINK_KEYBOARD = new ReplyKeyboard(
             List.of(List.of(new KeyboardButton(UNLINK_BUTTON_TEXT, null))), true, null, true);
     static final RemoveKeyboard REMOVE_KEYBOARD = new RemoveKeyboard(true);
+    /** Phase 772 (D25) — the two buttons of the bot question, kept when a tap has to be repeated. */
+    static final ReplyKeyboard QUESTION_KEYBOARD = new ReplyKeyboard(TelegramGuestToAccountOffer.BUTTONS.stream()
+            .map(button -> List.of(new KeyboardButton(button, null))).toList(), true, null, null);
 
     private static final String SEND_MESSAGE = "sendMessage";
 
@@ -129,6 +133,11 @@ public final class TelegramBotReplies {
     /** R-HELP with the keyboard left as it is. */
     static Reply help(long chatId, boolean appSettingsLive) {
         return new Reply(SEND_MESSAGE, chatId, helpText(appSettingsLive), null);
+    }
+
+    /** D25 — a tap that links nothing: help, with the unsubscribe button so the old question buttons go away. */
+    static Reply helpAfterQuestion(long chatId, boolean appSettingsLive) {
+        return new Reply(SEND_MESSAGE, chatId, helpText(appSettingsLive), UNLINK_KEYBOARD);
     }
 
     /** R-HELP after a contact share with no pending claim: the share button is removed. */

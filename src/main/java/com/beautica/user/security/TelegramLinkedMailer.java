@@ -1,5 +1,6 @@
 package com.beautica.user.security;
 
+import com.beautica.config.TelegramAccountProperties;
 import com.beautica.notification.service.EmailNotificationService;
 import com.beautica.user.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -17,9 +18,11 @@ public class TelegramLinkedMailer {
 
     private final UserRepository userRepository;
     private final EmailNotificationService emailNotificationService;
+    private final TelegramAccountProperties accountProperties;
 
     public void send(UUID userId) {
         userRepository.findConfirmedEmailById(userId)
-                .ifPresent(emailNotificationService::sendTelegramLinkedEmail);
+                .ifPresent(to -> emailNotificationService.sendTelegramLinkedEmail(
+                        to, accountProperties.appSettingsLive()));
     }
 }

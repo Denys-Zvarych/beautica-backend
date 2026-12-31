@@ -60,6 +60,8 @@ class GuestMessageRouterTest {
             "com.beautica.notification.telegram.account.TelegramAccountDispatcher";
     private static final String ACCOUNT_DETAILS_SENDER =
             "com.beautica.notification.telegram.account.AccountBookingDetailsSender";
+    private static final String GUEST_TO_ACCOUNT_OFFER =
+            "com.beautica.notification.telegram.account.TelegramGuestToAccountOffer";
     private static final String HOSTILE_TEXT =
             "Beautica: @evil /stop #sale $CASH 💅.to\nhttps://beautica.app/c/Ab3dE5gH7jK9mN1p";
     private static final String HOSTILE_DEFUSED = "Beautica: @\u2060evil /\u2060stop #\u2060sale $\u2060CASH 💅.\u2060to\n"
@@ -345,6 +347,7 @@ class GuestMessageRouterTest {
                 .and().doNotHaveFullyQualifiedName(TelegramConfig.class.getName())
                 .and().doNotHaveFullyQualifiedName(TELEGRAM_ACCOUNT_DISPATCHER)
                 .and().doNotHaveFullyQualifiedName(ACCOUNT_DETAILS_SENDER)
+                .and().doNotHaveFullyQualifiedName(GUEST_TO_ACCOUNT_OFFER)
                 .and().resideOutsideOfPackage("com.beautica.notification.telegram")
                 .should().dependOnClassesThat().haveFullyQualifiedName(TelegramMessenger.class.getName())
                 .check(production);
@@ -357,6 +360,7 @@ class GuestMessageRouterTest {
                 .that().doNotHaveFullyQualifiedName(GuestMessageRouter.class.getName())
                 .and().doNotHaveFullyQualifiedName(TELEGRAM_ACCOUNT_DISPATCHER)
                 .and().doNotHaveFullyQualifiedName(ACCOUNT_DETAILS_SENDER)
+                .and().doNotHaveFullyQualifiedName(GUEST_TO_ACCOUNT_OFFER)
                 .and().resideOutsideOfPackage("com.beautica.notification.telegram")
                 .should().callMethodWhere(com.tngtech.archunit.core.domain.JavaCall.Predicates.target(
                         com.tngtech.archunit.core.domain.properties.HasName.Predicates.name("sendWaiting")))

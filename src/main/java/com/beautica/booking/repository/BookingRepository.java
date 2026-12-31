@@ -2364,6 +2364,32 @@ public interface BookingRepository extends JpaRepository<Booking, UUID>, Booking
                                @Param("reason") String reason, @Param("at") Instant at);
 
     /**
+     * Phase 772 (D25) — the SIM proof of an account's current phone: the creation time of its last {@code LINK} booking
+     * (each one needs an SMS code) made no later than {@code notAfter}. Two selects: the rows still open under the phone
+     * ({@code idx_bookings_guest_phone_open}) and those of this account attached since {@code phone_verified_at} (the
+     * attach clears the phone). One statement, so a concurrent attach is seen on exactly one side. Empty = no proof.
+     */
+    @Query(value = """
+            SELECT max(proof.created_at)
+              FROM (SELECT b.created_at FROM bookings b
+                     WHERE b.guest_phone = :phone
+                       AND b.client_id IS NULL
+                       AND b.guest_pii_anonymised_at IS NULL
+                       AND b.client_detached_at IS NULL
+                       AND b.booking_source = 'LINK'
+                       AND b.created_at <= :notAfter
+                    UNION ALL
+                    SELECT b.created_at FROM bookings b
+                      JOIN users u ON u.id = b.client_id
+                     WHERE b.client_id = :clientId
+                       AND b.booking_source = 'LINK'
+                       AND b.client_linked_at >= u.phone_verified_at
+                       AND b.created_at <= :notAfter) proof
+            """, nativeQuery = true)
+    Optional<Instant> findSmsProofAt(@Param("phone") String phone, @Param("clientId") UUID clientId,
+                                     @Param("notAfter") Instant notAfter);
+
+    /**
      * B527 audit cycle 3 — the retry sweep's work list: up to {@code limit} phones that are the verified phone of an active
      * CLIENT account AND still carry attachable guest / walk-in rows (same predicates as {@link #attachGuestRowsByPhone}
      * and V261). Drives from the DISTINCT open guest phones ({@code idx_bookings_guest_phone_open}, V199, partial on the
