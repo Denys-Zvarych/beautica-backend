@@ -1,19 +1,36 @@
 package com.beautica.booking;
 
 import com.beautica.AbstractIntegrationTest;
+import com.beautica.auth.phoneotp.GuestTokenProvider;
 import com.beautica.booking.dto.BookingSlugInfoResponse;
+import com.beautica.config.TestSecurityConfig;
+import com.beautica.notification.sms.SmsService;
+import com.beautica.support.ClientIpHeaders;
+import com.beautica.support.ParityRequestId;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.TestRestTemplate;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
  * Full-context integration test for the public guest-booking endpoint
@@ -22,11 +39,24 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * through real Spring Security + Postgres. Confirms the {@code /api/v1/book/**}
  * permitAll matcher and the DB lookup wiring (Phase 13.1).
  */
+@Import(TestSecurityConfig.class)
 @DisplayName("PublicBookingController — integration (Testcontainers, no auth)")
 class PublicBookingControllerIT extends AbstractIntegrationTest {
 
     @Autowired
     private TestRestTemplate restTemplate;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private GuestTokenProvider guestTokenProvider;
+
+    @MockitoBean
+    private SmsService smsService;
 
     @Test
     @DisplayName("GET /book/{slug}/info — 200 with master name + services, no Authorization header")
@@ -109,6 +139,73 @@ class PublicBookingControllerIT extends AbstractIntegrationTest {
         // enforces global uniqueness across every master type (V86 regression).
         assertThatThrownBy(() -> seedMaster(slug, "Другий", "Майстер", "SALON_OWNER", true))
                 .isInstanceOf(DataAccessException.class);
+    }
+
+    @Test
+    @DisplayName("POST /book/{slug}/booking — a start in the past answers the 409 body of a taken time, "
+            + "no row, no SMS")
+    void should_answer409LikeTakenTime_when_guestStartIsInThePast() throws Exception {
+        BookingTestFixtures fixtures =
+                new BookingTestFixtures(restTemplate, jdbcTemplate, objectMapper, passwordEncoder);
+        UUID masterId = fixtures.createIndependentMaster("late-guest-" + System.nanoTime() + "@beautica.test");
+        UUID serviceId = fixtures.createIndependentMasterService(masterId);
+        fixtures.addWorkingHoursForEveryDay(masterId);
+        String slug = "late-" + masterId.toString().substring(0, 8) + "-m1";
+        jdbcTemplate.update("UPDATE masters SET booking_slug = ? WHERE id = ?", slug, masterId);
+        ZoneId kyiv = ZoneId.of("Europe/Kyiv");
+        ZonedDateTime takenStart = ZonedDateTime.now(kyiv).plusDays(2)
+                .withHour(10).withMinute(0).withSecond(0).withNano(0);
+
+        ResponseEntity<String> late = postGuest(slug, serviceId,
+                ZonedDateTime.now(kyiv).minusSeconds(1), "+380671110001");
+
+        assertThat(late.getStatusCode()).as(late.getBody()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM bookings WHERE master_id = ?", Integer.class, masterId)).isZero();
+        verifyNoInteractions(smsService);
+        ResponseEntity<String> blocker = postGuest(slug, serviceId, takenStart, "+380671110002");
+        assertThat(blocker.getStatusCode()).as(blocker.getBody()).isEqualTo(HttpStatus.CREATED);
+        ResponseEntity<String> taken = postGuest(slug, serviceId, takenStart, "+380671110001");
+        assertThat(taken.getStatusCode()).as(taken.getBody()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(late.getBody()).isEqualTo(taken.getBody());
+    }
+
+    @Test
+    @DisplayName("POST /book/{slug}/booking — a request without startsAt stays 400, no SMS")
+    void should_return400_when_guestStartsAtIsMissing() throws Exception {
+        HttpHeaders headers = new HttpHeaders();
+        ClientIpHeaders.set(headers, PublicBookingPageFixtures.randomIp());
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.setBearerAuth(guestTokenProvider.generate("+380671110003"));
+        String body = objectMapper.writeValueAsString(Map.of(
+                "serviceId", UUID.randomUUID().toString(),
+                "name", "Олена",
+                "surname", "Коваль",
+                "privacyAccepted", true,
+                "privacyPolicyVersion", "2026-10-20"));
+
+        ResponseEntity<String> resp = restTemplate.exchange("/api/v1/book/no-start-m1/booking", HttpMethod.POST,
+                new HttpEntity<>(body, headers), String.class);
+
+        assertThat(resp.getStatusCode()).as(resp.getBody()).isEqualTo(HttpStatus.BAD_REQUEST);
+        verifyNoInteractions(smsService);
+    }
+
+    private ResponseEntity<String> postGuest(String slug, UUID serviceId, ZonedDateTime startsAt, String phone)
+            throws Exception {
+        HttpHeaders headers = ParityRequestId.on(new HttpHeaders());
+        ClientIpHeaders.set(headers, PublicBookingPageFixtures.randomIp());
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.setBearerAuth(guestTokenProvider.generate(phone));
+        String body = objectMapper.writeValueAsString(Map.of(
+                "serviceId", serviceId.toString(),
+                "startsAt", startsAt.toOffsetDateTime().toString(),
+                "name", "Олена",
+                "surname", "Коваль",
+                "privacyAccepted", true,
+                "privacyPolicyVersion", "2026-10-20"));
+        return restTemplate.exchange("/api/v1/book/" + slug + "/booking", HttpMethod.POST,
+                new HttpEntity<>(body, headers), String.class);
     }
 
     private void seedIndependentMasterWithService(String slug, String first, String last) {

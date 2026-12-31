@@ -580,11 +580,10 @@ class GuestBookingServiceTest {
     // "does the master work then", returns 409, and is only reached for a start these 400s let through.
 
     @Test
-    @DisplayName("guest create — 400 when startsAt is below the 15-min lead time (parity with the "
+    @DisplayName("guest create — 409 when startsAt is below the 15-min lead time (parity with the "
             + "authenticated path's BookingStartsAtValidator)")
     void should_reject_when_guestStartsAtBelowLeadTime() {
-        // clock is fixed at 2026-06-01T10:00:00Z; +5 min is in the future (passes @Future)
-        // but below the 15-min lead time the authenticated path enforces.
+        // clock is fixed at 2026-06-01T10:00:00Z; +5 min is in the future but below the 15-min lead time the authenticated path enforces.
         OffsetDateTime tooSoon = OffsetDateTime.parse("2026-06-01T10:05:00Z");
         // lenient: the fix may validate startsAt before OR after the master/service lookup;
         // either ordering is acceptable, so these stubs must not be required.
@@ -595,10 +594,10 @@ class GuestBookingServiceTest {
 
         assertThatThrownBy(() -> service.createGuestBooking(
                 "Bearer t", SLUG, new GuestBookingRequest(serviceId, null, tooSoon, "Олена", "Коваль", true, "2026-10-20")))
-                .as("guest startsAt below the 15-min lead time must be a 400 (parity with "
+                .as("guest startsAt below the 15-min lead time must be a 409 (parity with "
                         + "BookingService.validateStartsAt)")
                 .isInstanceOf(BusinessException.class)
-                .extracting("status").isEqualTo(org.springframework.http.HttpStatus.BAD_REQUEST);
+                .extracting("status").isEqualTo(org.springframework.http.HttpStatus.CONFLICT);
 
         verify(bookingRepository, never()).saveAll(any());
         verifyNoInteractions(smsService);

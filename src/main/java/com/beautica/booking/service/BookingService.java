@@ -3788,7 +3788,8 @@ public class BookingService {
      * @throws BusinessException               if the source state is not CONFIRMED (409), the
      *                                          current booking has already elapsed (409), or the
      *                                          new slot conflicts with the master's calendar
-     *                                          (409); {@link #validateStartsAt} rejects bad times (400)
+     *                                          (409); {@link #validateStartsAt} rejects bad times (too soon or past for a
+     *                                          client: 409; beyond the horizon, or past for a provider: 400)
      * @throws ClientBookingConflictException  if the new window overlaps another booking the
      *                                          owning client already holds (409, {@code CLIENT_BOOKING_CONFLICT})
      */

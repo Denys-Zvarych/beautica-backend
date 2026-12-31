@@ -10,7 +10,9 @@ import com.beautica.AbstractIntegrationTest;
 import com.beautica.booking.entity.Booking;
 import com.beautica.booking.repository.BookingRepository;
 import com.beautica.common.TimeZones;
+import com.beautica.common.exception.GlobalExceptionHandler;
 import com.beautica.config.TestSecurityConfig;
+import com.beautica.support.ParityRequestId;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
@@ -747,18 +749,117 @@ class AppointmentCreateIT extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("a startsAt in the past is rejected the same way the single-service path rejects it "
-            + "(@Future) → 400")
-    void should_return400_when_startsAtInThePast() throws Exception {
-        String clientEmail = "appt-past-client-" + System.nanoTime() + "@beautica.test";
+    @DisplayName("a start 5 minutes ahead answers 409 with the body of a taken time, byte for byte, and "
+            + "persists nothing")
+    void should_answer409LikeTakenTime_when_startsAtUnderFifteenMinutesAhead() throws Exception {
+        assertRefusedLikeTakenTime("appt-soon", ZonedDateTime.now(TimeZones.KYIV).plusMinutes(5));
+    }
+
+    @Test
+    @DisplayName("a start one second in the past answers the same 409 as a taken time (no @Future 400)")
+    void should_answer409LikeTakenTime_when_startsAtInThePast() throws Exception {
+        assertRefusedLikeTakenTime("appt-past", ZonedDateTime.now(TimeZones.KYIV).minusSeconds(1));
+    }
+
+    @Test
+    @DisplayName("the same request again, after the visit's start has passed, answers that visit — not a "
+            + "second one and not a refusal")
+    void should_replaySameVisit_when_sameKeyPostedAfterStartPassed() throws Exception {
+        UUID masterId = fixtures.createIndependentMaster(
+                "appt-late-master-" + System.nanoTime() + "@beautica.test");
+        String clientEmail = "appt-late-client-" + System.nanoTime() + "@beautica.test";
         fixtures.createUser(clientEmail, "CLIENT", null);
+        UUID serviceId = fixtures.createIndependentMasterService(masterId);
+        addWorkingHoursForEveryDay(masterId);
         String clientToken = fixtures.tokenFor(clientEmail);
+        ZonedDateTime startsAt = ZonedDateTime.now(TimeZones.KYIV)
+                .plusDays(3).withHour(9).withMinute(0).withSecond(0).withNano(0);
+        String key = "visit-late-" + Long.toString(System.nanoTime(), 36);
+        ResponseEntity<String> first = postVisit(clientToken, key, masterId, startsAt, serviceId);
+        assertThat(first.getStatusCode()).as(first.getBody()).isEqualTo(HttpStatus.CREATED);
+        UUID visitId = UUID.fromString(objectMapper.readTree(first.getBody()).path("data").path("id").asText());
+        ZonedDateTime passed = ZonedDateTime.now(TimeZones.KYIV).minusHours(2).withNano(0);
+        jdbcTemplate.update("UPDATE bookings SET starts_at = ?, ends_at = ? WHERE appointment_id = ?",
+                passed.toOffsetDateTime(), passed.plusHours(1).toOffsetDateTime(), visitId);
 
-        ZonedDateTime pastStart = ZonedDateTime.now(TimeZones.KYIV)
-                .minusDays(1).withHour(10).withMinute(0).withSecond(0).withNano(0);
-        ResponseEntity<String> resp = postVisit(clientToken, UUID.randomUUID(), pastStart, UUID.randomUUID());
+        ResponseEntity<String> again = postVisit(clientToken, key, masterId, passed, serviceId);
 
-        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(again.getStatusCode()).as(again.getBody()).isEqualTo(HttpStatus.CREATED);
+        assertThat(objectMapper.readTree(again.getBody()).path("data").path("id").asText())
+                .isEqualTo(visitId.toString());
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM bookings WHERE master_id = ?", Long.class, masterId))
+                .isEqualTo(1L);
+    }
+
+    @Test
+    @DisplayName("a too-close start over the client's own booking answers the plain 409 — no conflict dialog")
+    void should_answerPlain409_when_tooCloseStartAlsoOverlapsOwnBooking() throws Exception {
+        UUID ownMaster = fixtures.createIndependentMaster("appt-own-a-" + System.nanoTime() + "@beautica.test");
+        UUID otherMaster = fixtures.createIndependentMaster("appt-own-b-" + System.nanoTime() + "@beautica.test");
+        String clientEmail = "appt-own-client-" + System.nanoTime() + "@beautica.test";
+        fixtures.createUser(clientEmail, "CLIENT", null);
+        UUID ownService = fixtures.createIndependentMasterService(ownMaster);
+        UUID otherService = fixtures.createIndependentMasterService(otherMaster);
+        addWorkingHoursForEveryDay(ownMaster);
+        addWorkingHoursForEveryDay(otherMaster);
+        String clientToken = fixtures.tokenFor(clientEmail);
+        ZonedDateTime later = ZonedDateTime.now(TimeZones.KYIV)
+                .plusDays(2).withHour(10).withMinute(0).withSecond(0).withNano(0);
+        ResponseEntity<String> own = postVisit(clientToken, ownMaster, later, ownService);
+        assertThat(own.getStatusCode()).as(own.getBody()).isEqualTo(HttpStatus.CREATED);
+        ZonedDateTime now = ZonedDateTime.now(TimeZones.KYIV).withNano(0);
+        jdbcTemplate.update("UPDATE bookings SET starts_at = ?, ends_at = ? WHERE master_id = ?",
+                now.toOffsetDateTime(), now.plusHours(1).toOffsetDateTime(), ownMaster);
+
+        ResponseEntity<String> late = postVisit(clientToken, otherMaster, now.plusMinutes(5), otherService);
+
+        assertThat(late.getStatusCode()).as(late.getBody()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(objectMapper.readTree(late.getBody()).path("message").asText())
+                .isEqualTo(GlobalExceptionHandler.GENERIC_CONFLICT_MESSAGE);
+        assertThat(late.getBody()).doesNotContain("CLIENT_BOOKING_CONFLICT");
+    }
+
+    @Test
+    @DisplayName("a visit request without startsAt stays 400")
+    void should_return400_when_startsAtIsMissing() throws Exception {
+        String clientEmail = "appt-nostart-client-" + System.nanoTime() + "@beautica.test";
+        fixtures.createUser(clientEmail, "CLIENT", null);
+        HttpHeaders headers = fixtures.bearerHeaders(fixtures.tokenFor(clientEmail));
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        String body = "{\"masterId\":\"" + UUID.randomUUID()
+                + "\",\"masterServiceIds\":[\"" + UUID.randomUUID() + "\"]}";
+
+        ResponseEntity<String> resp = restTemplate.exchange(
+                APPOINTMENTS_URL, HttpMethod.POST, new HttpEntity<>(body, headers), String.class);
+
+        assertThat(resp.getStatusCode()).as(resp.getBody()).isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    private void assertRefusedLikeTakenTime(String tag, ZonedDateTime lateStart) throws Exception {
+        UUID masterId = fixtures.createIndependentMaster(tag + "-master-" + System.nanoTime() + "@beautica.test");
+        String firstEmail = tag + "-first-" + System.nanoTime() + "@beautica.test";
+        fixtures.createUser(firstEmail, "CLIENT", null);
+        String clientEmail = tag + "-client-" + System.nanoTime() + "@beautica.test";
+        fixtures.createUser(clientEmail, "CLIENT", null);
+        UUID serviceId = fixtures.createIndependentMasterService(masterId);
+        addWorkingHoursForEveryDay(masterId);
+        String clientToken = fixtures.tokenFor(clientEmail);
+        ZonedDateTime takenStart = ZonedDateTime.now(TimeZones.KYIV)
+                .plusDays(2).withHour(10).withMinute(0).withSecond(0).withNano(0);
+        ResponseEntity<String> blocker = postVisit(fixtures.tokenFor(firstEmail), masterId, takenStart, serviceId);
+        assertThat(blocker.getStatusCode()).as(blocker.getBody()).isEqualTo(HttpStatus.CREATED);
+        ResponseEntity<String> taken = postVisit(clientToken, masterId, takenStart, serviceId);
+        assertThat(taken.getStatusCode()).as(taken.getBody()).isEqualTo(HttpStatus.CONFLICT);
+
+        ResponseEntity<String> late = postVisit(clientToken, masterId, lateStart, serviceId);
+
+        assertThat(late.getStatusCode()).as(late.getBody()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(late.getBody()).isEqualTo(taken.getBody());
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM bookings WHERE master_id = ?", Long.class, masterId))
+                .as("only the blocking visit exists")
+                .isEqualTo(1L);
     }
 
     @Test
@@ -799,7 +900,7 @@ class AppointmentCreateIT extends AbstractIntegrationTest {
                 """.formatted(
                 masterId, ids, startsAt.toOffsetDateTime(),
                 idempotencyKey == null ? "" : ",\"idempotencyKey\":\"" + idempotencyKey + "\"");
-        HttpHeaders headers = fixtures.bearerHeaders(clientToken);
+        HttpHeaders headers = ParityRequestId.on(fixtures.bearerHeaders(clientToken));
         headers.setContentType(MediaType.APPLICATION_JSON);
         return restTemplate.exchange(
                 APPOINTMENTS_URL, HttpMethod.POST, new HttpEntity<>(body, headers), String.class);

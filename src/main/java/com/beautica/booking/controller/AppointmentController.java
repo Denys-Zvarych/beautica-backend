@@ -210,13 +210,14 @@ public class AppointmentController {
             @io.swagger.v3.oas.annotations.responses.ApiResponse(
                     responseCode = "200", useReturnTypeSchema = true),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(
-                    responseCode = "400", description = "Bad newStartsAt (null/past/too soon/too far ahead)"),
+                    responseCode = "400", description = "Bad newStartsAt (null/too far ahead; past when sent by a provider)"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(
                     responseCode = "403", description = "Missing, foreign, or guest visit (uniform — no existence oracle)"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(
                     responseCode = "404", description = "bookingId is not a child of appointmentId"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(
-                    responseCode = "409", description = "Header/item not CONFIRMED, elapsed, sibling overlap, or "
+                    responseCode = "409", description = "New start past or too soon (client), header/item not "
+                            + "CONFIRMED, elapsed, sibling overlap, or "
                             + "slot unavailable (including CLIENT_BOOKING_CONFLICT)"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(
                     responseCode = "429", description = "Rate limited (Retry-After: 10)")

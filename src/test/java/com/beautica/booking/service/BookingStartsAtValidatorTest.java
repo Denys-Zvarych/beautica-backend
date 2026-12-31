@@ -34,11 +34,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * <h2>Why a plain Mockito-free unit test</h2>
  * The class is a package-private static utility whose only collaborator is a {@link Clock}. A fixed
  * clock makes every boundary ("exactly now", "exactly the 15-minute cutoff", "one second past the
- * horizon") deterministic — none of which is expressible over the HTTP stack, where {@code @Future}
- * on the request DTO intercepts a past instant at the controller boundary before this validator is
- * ever reached. That is precisely why the "the relaxed floor is 0, not unbounded" pin
- * ({@link ProviderFloor#should_rejectPastStart_when_initiatedByProvider()}) has to live HERE and
- * cannot be an integration test.
+ * horizon") deterministic — none of which is expressible over the HTTP stack, whose clock is live.
  */
 @DisplayName("BookingStartsAtValidator — actor-dispatching floor (reschedule parity)")
 class BookingStartsAtValidatorTest {
@@ -119,15 +115,15 @@ class BookingStartsAtValidatorTest {
     class ClientFloor {
 
         @Test
-        @DisplayName("rejects a start 5 minutes out with the 15-minute message — non-vacuity for the "
-                + "provider arm above, and the guard against a blanket relaxation")
+        @DisplayName("rejects a start 5 minutes out with 409 and the 15-minute log message — non-vacuity "
+                + "for the provider arm above, and the guard against a blanket relaxation")
         void should_rejectFiveMinutesFromNow_when_initiatedByClient() {
             assertThatThrownBy(() -> BookingStartsAtValidator.validate(inFiveMinutes(), CLOCK, CLIENT, HORIZON))
                     .isInstanceOf(BusinessException.class)
                     .hasMessage("Booking must start at least " + BookingWindow.MIN_MINUTES_AHEAD
                             + " minutes from now")
                     .extracting(ex -> ((BusinessException) ex).getStatus())
-                    .isEqualTo(HttpStatus.BAD_REQUEST);
+                    .isEqualTo(HttpStatus.CONFLICT);
         }
 
         @Test
@@ -147,7 +143,20 @@ class BookingStartsAtValidatorTest {
 
             assertThatThrownBy(() -> BookingStartsAtValidator.validate(justBelow, CLOCK, CLIENT, HORIZON))
                     .isInstanceOf(BusinessException.class)
-                    .hasMessageContaining(String.valueOf(BookingWindow.MIN_MINUTES_AHEAD));
+                    .hasMessageContaining(String.valueOf(BookingWindow.MIN_MINUTES_AHEAD))
+                    .extracting(ex -> ((BusinessException) ex).getStatus())
+                    .isEqualTo(HttpStatus.CONFLICT);
+        }
+
+        @Test
+        @DisplayName("rejects a start one second in the past with the same 409 as a start that is too close")
+        void should_rejectPastStartWithConflict_when_initiatedByClient() {
+            OffsetDateTime aSecondAgo = at(NOW.minusSeconds(1));
+
+            assertThatThrownBy(() -> BookingStartsAtValidator.validate(aSecondAgo, CLOCK, CLIENT, HORIZON))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(ex -> ((BusinessException) ex).getStatus())
+                    .isEqualTo(HttpStatus.CONFLICT);
         }
     }
 
@@ -222,7 +231,9 @@ class BookingStartsAtValidatorTest {
                     .doesNotThrowAnyException();
             assertThatThrownBy(() -> BookingStartsAtValidator.validate(day731, CLOCK, HORIZON))
                     .isInstanceOf(BusinessException.class)
-                    .hasMessage("Booking cannot be more than 730 days in the future");
+                    .hasMessage("Booking cannot be more than 730 days in the future")
+                    .extracting(ex -> ((BusinessException) ex).getStatus())
+                    .isEqualTo(HttpStatus.BAD_REQUEST);
         }
 
         @Test
