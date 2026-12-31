@@ -561,25 +561,23 @@ class SearchSuggestionIT extends AbstractIntegrationTest {
     // ── word-start / substring smoke (exhaustive matrix owned by SearchSuggestionServiceTest) ──
 
     @Test
-    @DisplayName("apostrophe variant of a real seeded label still matches (smoke: full fold pipeline wired end to end)")
+    @DisplayName("apostrophe variant of a real seeded label still matches (full fold pipeline wired end to end)")
     void should_foldApostrophe_endToEnd() throws Exception {
-        // Not every seeded label carries an apostrophe, so this asserts on whichever term IS used
-        // rather than requiring one: the CATEGORY catalogue is queried directly for a label
-        // containing an apostrophe, skipping gracefully if none exists in this seed.
-        String apostropheLabel = jdbcTemplate.query(
-                "SELECT display_name FROM platform_categories WHERE status = 'APPROVED' AND active = true "
-                        + "AND display_name LIKE '%''%' LIMIT 1",
-                rs -> rs.next() ? rs.getString(1) : null);
-        if (apostropheLabel == null) {
-            return; // no apostrophe-bearing category in this seed — nothing to fold
+        // «2д обʼєм» (V75) carries U+02BC in the seed; typed with the other forms it must still be suggested.
+        TypeFixture type = jdbcTemplate.queryForObject(
+                "SELECT id, slug, name_uk, platform_category_name FROM service_types WHERE name_uk = ?",
+                (rs, i) -> new TypeFixture(
+                        (UUID) rs.getObject("id"), rs.getString("slug"), rs.getString("name_uk"),
+                        rs.getString("platform_category_name")),
+                "2д об\u02BCєм");
+        UUID cityId = testCityId();
+        seedIndependentMasterOffering(cityId, null, type);
+
+        for (String form : List.of("'", "\u2019", "\u02BC", "\u2018", "\u00B4")) {
+            JsonNode result = data(get("?q=2д об" + form + "&location.cityId=" + cityId));
+
+            assertThat(result.findValuesAsString("serviceTypeSlug")).as(form).contains(type.slug());
         }
-        TypeFixture type = activeServiceType(14);
-        seedIndependentMasterOffering(testCityId(), null, type);
-        String term = apostropheLabel.substring(0, Math.min(4, apostropheLabel.length())).replace('’', '\'');
-
-        JsonNode straight = data(get("?q=" + term));
-
-        assertThat(straight).isNotNull(); // 200, no exception on an apostrophe-bearing term
     }
 
     // ── helpers ────────────────────────────────────────────────────────────────────────────────

@@ -175,6 +175,23 @@ class SearchByDateIT extends AbstractFreeInPeriodIT {
 
     @ParameterizedTest
     @EnumSource(Kind.class)
+    @DisplayName("SRCH-60: q with another apostrophe than the stored one — the matched service must be free")
+    void should_requireFreeMatchedService_when_queryApostropheDiffers(Kind kind) {
+        Provider matchedBusy = provider(kind, "Plainone", Svc.busy().named("Zz об\u02BCєм brows"), Svc.free());
+        Provider matchedFree = provider(kind, "Plaintwo", Svc.free().named("Zz об\u2019єм lashes"), Svc.busy());
+
+        assertListed(kind, Filter.q("об'єм"), List.of(matchedFree), List.of(matchedBusy));
+        if (kind == Kind.SALON) {
+            SalonSearchResult card = (SalonSearchResult) page(kind, Filter.q("об'єм"), true, 0, 20)
+                    .getContent().get(0);
+            assertThat(card.matchedServiceNames()).containsExactly("Zz об\u2019єм lashes");
+            assertThat(card.priceMin()).isEqualByComparingTo("500");
+            assertThat(card.priceMax()).isEqualByComparingTo("500");
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Kind.class)
     @DisplayName("q matches a category label: a service of that category must be free")
     void should_requireFreeServiceOfCategory_when_queryMatchesCategoryLabel(Kind kind) {
         String wanted = category(0);

@@ -1327,6 +1327,73 @@ class SearchServiceTest {
     }
 
     @Test
+    @DisplayName("SRCH-60: without an apostrophe the SQL and the binds carry no ILIKE ANY")
+    void should_bindPlainString_when_qHasNoApostrophe() {
+        stubNativeQueries(List.of(), 0L);
+
+        service.searchMasters(
+                new MasterSearchRequest(null, "кератин", null, null, null, null, null, 0, 20, null, null, null),
+                PageRequest.of(0, 20));
+
+        assertThat(sqlCaptor.getAllValues().get(0)).contains("sd.name ILIKE :q0").doesNotContain("ILIKE ANY");
+        verify(dataQuery).setParameter("q0", "%кератин%");
+    }
+
+    @Test
+    @DisplayName("SRCH-60: only the apostrophe token is bound as an array of five, in the typed-independent form")
+    void should_bindFivePatterns_when_oneTokenHasApostrophe() {
+        stubNativeQueries(List.of(), 0L);
+
+        service.searchMasters(
+                new MasterSearchRequest(null, "лами об\u02BCєм", null, null, null, null, null, 0, 20,
+                        null, null, null),
+                PageRequest.of(0, 20));
+
+        assertThat(sqlCaptor.getAllValues().get(0))
+                .contains("u.first_name ILIKE :q0")
+                .contains("u.first_name ILIKE ANY (:q1)")
+                .contains("sd.name ILIKE ANY (:q1)")
+                .doesNotContain("ILIKE :q1")
+                .doesNotContain("ILIKE ANY (:q0)");
+        verify(dataQuery).setParameter("q0", "%лами%");
+        verify(dataQuery).setParameter("q1", new String[]{
+                "%об'єм%", "%об\u2019єм%", "%об\u02BCєм%", "%об\u2018єм%", "%об\u00B4єм%"});
+    }
+
+    @Test
+    @DisplayName("SRCH-60: a salon q with an apostrophe leaves the static queries for the dynamic builder")
+    void should_routeSalonSearchToDynamicBuilder_when_qHasApostrophe() {
+        stubNativeQueries(List.of(), 0L);
+
+        service.searchSalons(
+                new SalonSearchRequest(
+                        null, "об'єм", null, null, null, null, null, 0, 20, null, null, null),
+                PageRequest.of(0, 20));
+
+        verifyNoInteractions(salonRepository);
+        assertThat(sqlCaptor.getAllValues().get(0))
+                .contains("sdq.name ILIKE ANY (:q0)")
+                .contains("sd3.name ILIKE ANY (:q0)")
+                .doesNotContain("ILIKE :q0");
+    }
+
+    @Test
+    @DisplayName("a word the index cannot serve (а'') gets no per-word pre-filter; the exact condition still tests it")
+    void should_skipPreFilter_when_wordIsNotServable() {
+        stubNativeQueries(List.of(), 0L);
+
+        service.searchMasters(
+                new MasterSearchRequest(null, "манікюр а''", null, null, null, null, null, 0, 20, null, null, null),
+                PageRequest.of(0, 20));
+
+        assertThat(sqlCaptor.getAllValues().get(0))
+                .contains("u.last_name ILIKE :q0 OR EXISTS (")
+                .doesNotContain("u.last_name ILIKE ANY (:q1) OR EXISTS (")
+                .contains("(u.first_name ILIKE ANY (:q1) OR u.last_name ILIKE ANY (:q1))")
+                .contains("OR sdg.name ILIKE ANY (:q1)");
+    }
+
+    @Test
     @DisplayName("ORDER BY includes m.id as the deterministic tie-breaker")
     void should_orderByRatingThenId_when_dataQueryIssued() {
         stubNativeQueries(List.of(), 0L);
