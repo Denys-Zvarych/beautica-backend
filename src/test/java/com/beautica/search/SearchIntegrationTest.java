@@ -1,5 +1,8 @@
 package com.beautica.search;
 
+import org.springframework.http.HttpEntity;
+import com.beautica.auth.Role;
+import com.beautica.auth.JwtTokenProvider;
 import com.beautica.support.BookableMasterSeeder;
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.search.dto.LocationFilter;
@@ -45,6 +48,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @DisplayName("Search — full-flow integration")
 class SearchIntegrationTest extends AbstractIntegrationTest {
+
+    @Autowired
+    private JwtTokenProvider jwtTokenProvider;
 
     private static final Logger log = LoggerFactory.getLogger(SearchIntegrationTest.class);
     private static final String MASTERS_URL = "/api/v1/search/masters";
@@ -3560,7 +3566,7 @@ class SearchIntegrationTest extends AbstractIntegrationTest {
     @DisplayName("GET /search/masters?q=… — the curly apostrophe U+2019 is folded onto U+0027, so both keyboard forms match the same row")
     void should_matchSameRow_when_apostropheIsStraightOrCurly() throws Exception {
 
-        // Stored names use the straight U+0027 (write-side normalisation).
+        // Stored with U+0027 here; the other stored forms are covered by the SRCH-60 cases below.
         UUID target = seedBookableNamedIndependentMaster("Київ", "4.90", "В'ячеслав", "Мар'яненко");
         seedBookableNamedIndependentMaster("Київ", "4.80", "Олег", "Безапострофа");
 
@@ -3576,6 +3582,382 @@ class SearchIntegrationTest extends AbstractIntegrationTest {
                 .as("U+2019 RIGHT SINGLE QUOTATION MARK (the iOS/Android default) is folded onto "
                         + "U+0027 and must reach the identical row")
                 .isEqualTo(straight);
+    }
+
+    // ── SRCH-60: any apostrophe typed finds any apostrophe stored (phase 781) ─────
+
+    private static final java.util.List<String> APOSTROPHES =
+            java.util.List.of("'", "\u2019", "\u02BC", "\u2018", "\u00B4");
+    private static final String SEED_TYPE_NAME = "2д об\u02BCєм";
+
+    @Test
+    @DisplayName("SRCH-60: a service named from the seed type «2д обʼєм» is found whatever apostrophe is typed, "
+            + "for masters and salons, and is named on the card")
+    void should_findSeedTypeName_when_anyApostropheTyped() throws Exception {
+        UUID typeId = jdbcTemplate.queryForObject(
+                "SELECT id FROM service_types WHERE name_uk = ?", UUID.class, SEED_TYPE_NAME);
+        UUID masterId = seedNamedIndependentMaster("Київ", "4.90", "Ірина", "Віїна");
+        seedTypedServiceForMaster(masterId, SEED_TYPE_NAME, "HAIRCUT", new BigDecimal("500.00"),
+                typeId, true, true);
+        UUID salonId = seedNamedSalon("Київ", "Aura Corner");
+        linkMasterToOwnedDef(seedSalonMasterFor(salonId, "Київ", "4.00"),
+                seedTypedSalonOwnedDef(salonId, SEED_TYPE_NAME, "HAIRCUT", "FIXED",
+                        new BigDecimal("500.00"), null, typeId, true), null, true);
+
+        for (String form : APOSTROPHES) {
+            for (String q : java.util.List.of("об" + form + "єм", "2д об" + form + "єм")) {
+                JsonNode masters = masterSearchRaw("?q=" + enc(q) + "&page=0&size=20");
+                JsonNode salons = salonSearchRaw("?q=" + enc(q) + "&page=0&size=20");
+
+                assertThat(masterIds(masters)).as("masters, q=%s", q).containsExactly(masterId.toString());
+                assertThat(matchedServiceNames(masters.path("data").get(0))).as("masters, q=%s", q)
+                        .containsExactly(SEED_TYPE_NAME);
+                assertThat(salonIds(salons)).as("salons, q=%s", q).containsExactly(salonId.toString());
+                assertThat(matchedServiceNames(salons.path("data").get(0))).as("salons, q=%s", q)
+                        .containsExactly(SEED_TYPE_NAME);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("SRCH-60: 5 stored × 5 typed — own service name, master first name and last name")
+    void should_matchMasters_forEveryStoredAndTypedApostrophe() throws Exception {
+        java.util.List<String> byService = new java.util.ArrayList<>();
+        java.util.List<String> byFirstName = new java.util.ArrayList<>();
+        java.util.List<String> byLastName = new java.util.ArrayList<>();
+        for (String stored : APOSTROPHES) {
+            UUID service = seedNamedIndependentMaster("Київ", "4.90", "Ірина", "Проста");
+            seedNamedServiceForMaster(service, "Лами об" + stored + "єм", "HAIRCUT", new BigDecimal("500.00"));
+            byService.add(service.toString());
+            byFirstName.add(seedBookableNamedIndependentMaster(
+                    "Київ", "4.80", "Мар" + stored + "ян", "Проста").toString());
+            byLastName.add(seedBookableNamedIndependentMaster(
+                    "Київ", "4.70", "Ірина", "Дер" + stored + "юга").toString());
+        }
+
+        for (String typed : APOSTROPHES) {
+            assertThat(masterIds(masterSearchRaw("?q=" + enc("об" + typed + "єм") + "&page=0&size=20")))
+                    .as("service name, typed %s", typed).containsExactlyInAnyOrderElementsOf(byService);
+            assertThat(masterIds(masterSearchRaw("?q=" + enc("Мар" + typed + "ян") + "&page=0&size=20")))
+                    .as("first name, typed %s", typed).containsExactlyInAnyOrderElementsOf(byFirstName);
+            assertThat(masterIds(masterSearchRaw("?q=" + enc("Дер" + typed + "юга") + "&page=0&size=20")))
+                    .as("last name, typed %s", typed).containsExactlyInAnyOrderElementsOf(byLastName);
+        }
+    }
+
+    @Test
+    @DisplayName("SRCH-60: 5 stored × 5 typed — salon name and salon-owned service name")
+    void should_matchSalons_forEveryStoredAndTypedApostrophe() throws Exception {
+        java.util.List<String> byName = new java.util.ArrayList<>();
+        java.util.List<String> byService = new java.util.ArrayList<>();
+        for (String stored : APOSTROPHES) {
+            byName.add(seedBookableNamedSalon("Київ", "Сузір" + stored + "я").toString());
+            UUID salonId = seedNamedSalon("Київ", "Aura Corner");
+            linkMasterToOwnedDef(seedSalonMasterFor(salonId, "Київ", "4.00"),
+                    seedTypedSalonOwnedDef(salonId, "Лами об" + stored + "єм", "HAIRCUT", "FIXED",
+                            new BigDecimal("500.00"), null, null, true), null, true);
+            byService.add(salonId.toString());
+        }
+
+        for (String typed : APOSTROPHES) {
+            assertThat(salonIds(salonSearchRaw("?q=" + enc("Сузір" + typed + "я") + "&page=0&size=20")))
+                    .as("salon name, typed %s", typed).containsExactlyInAnyOrderElementsOf(byName);
+            assertThat(salonIds(salonSearchRaw("?q=" + enc("об" + typed + "єм") + "&page=0&size=20")))
+                    .as("service name, typed %s", typed).containsExactlyInAnyOrderElementsOf(byService);
+        }
+    }
+
+    @Test
+    @DisplayName("SRCH-60: the apostrophe is not a wildcard — «Марʼя» finds neither «Марія» nor «Мар я»; "
+            + "% and _ beside it stay literal")
+    void should_notTreatApostropheAsWildcard_when_qHasOne() throws Exception {
+        UUID wanted = seedBookableNamedIndependentMaster("Київ", "4.90", "Мар\u2019яна", "Проста");
+        seedBookableNamedIndependentMaster("Київ", "4.80", "Марія", "Проста");
+        seedBookableNamedIndependentMaster("Київ", "4.70", "Мар яна", "Проста");
+        UUID salon = seedBookableNamedSalon("Київ", "Мар\u02BCяна Studio");
+        seedBookableNamedSalon("Київ", "Марія Studio");
+        UUID literalPercent = seedBookableNamedIndependentMaster("Київ", "4.60", "Об\u2019%єм", "Проста");
+        seedBookableNamedIndependentMaster("Київ", "4.50", "Об\u2019ххєм", "Проста");
+
+        assertThat(masterIds(masterSearchRaw("?q=" + enc("Мар'я") + "&page=0&size=20")))
+                .containsExactly(wanted.toString());
+        assertThat(salonIds(salonSearchRaw("?q=" + enc("Мар'я") + "&page=0&size=20")))
+                .containsExactly(salon.toString());
+        assertThat(masterIds(masterSearchRaw("?q=" + enc("Об'%єм") + "&page=0&size=20")))
+                .containsExactly(literalPercent.toString());
+        assertThat(masterIds(masterSearchRaw("?q=" + enc("Об'_єм") + "&page=0&size=20"))).isEmpty();
+        assertThat(masterIds(masterSearchRaw("?q=" + enc("Об'\\єм") + "&page=0&size=20"))).isEmpty();
+        assertThat(salonIds(salonSearchRaw("?q=" + enc("Мар'_") + "&page=0&size=20"))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("SRCH-60: an apostrophe query keeps every other filter, two words and paging — masters and salons")
+    void should_keepFiltersWordsAndPaging_when_qHasApostrophe() throws Exception {
+        UUID typeA = serviceTypeIdBySlug(SLUG_A);
+        String name = "Лами об\u2019єм";
+        String second = "Лами другі об\u2019єм";
+        for (int i = 0; i < 3; i++) {
+            UUID master = seedNamedIndependentMaster("Київ", "4.90", "Ірина", "Проста");
+            seedTypedServiceForMaster(master, name, "HAIRCUT", new BigDecimal("500.00"), typeA, true, true);
+            UUID salon = seedNamedSalon("Київ", "Aura Corner");
+            jdbcTemplate.update("UPDATE salons SET avg_rating = 4.90, review_count = 1 WHERE id = ?", salon);
+            UUID salonMaster = seedSalonMasterFor(salon, "Київ", "4.90");
+            linkMasterToOwnedDef(salonMaster,
+                    seedTypedSalonOwnedDef(salon, name, "HAIRCUT", "FIXED",
+                            new BigDecimal("500.00"), null, typeA, true), null, true);
+            seedNamedServiceForMaster(master, second, "MANICURE", new BigDecimal("500.00"));
+            linkMasterToOwnedDef(salonMaster,
+                    seedTypedSalonOwnedDef(salon, second, "MANICURE", "FIXED",
+                            new BigDecimal("500.00"), null, null, true), null, true);
+        }
+        UUID decoy = seedNamedIndependentMaster("Київ", "3.00", "Ірина", "Проста");
+        seedNamedServiceForMaster(decoy, name, "MANICURE", new BigDecimal("2000.00"));
+        UUID decoySalon = seedNamedSalon("Київ", "Aura Corner");
+        jdbcTemplate.update("UPDATE salons SET avg_rating = 3.00, review_count = 1 WHERE id = ?", decoySalon);
+        linkMasterToOwnedDef(seedSalonMasterFor(decoySalon, "Київ", "3.00"),
+                seedTypedSalonOwnedDef(decoySalon, name, "MANICURE", "FIXED",
+                        new BigDecimal("2000.00"), null, null, true), null, true);
+        String q = "?q=" + enc("об'єм");
+
+        for (String filter : java.util.List.of("&category=HAIRCUT", "&serviceTypeSlugs=" + SLUG_A,
+                "&minPrice=400&maxPrice=600", "&minRating=4.5",
+                "&category=HAIRCUT&serviceTypeSlugs=" + SLUG_A + "&minPrice=400&maxPrice=600&minRating=4.5")) {
+            for (JsonNode page : java.util.List.of(
+                    masterSearchRaw(q + filter + "&page=0&size=20"),
+                    salonSearchRaw(q + filter + "&page=0&size=20"))) {
+                assertThat(page.path("totalElements").asInt()).as(filter).isEqualTo(3);
+                boolean narrowed = filter.contains("category") || filter.contains("serviceTypeSlugs");
+                for (JsonNode row : page.path("data")) {
+                    if (narrowed) {
+                        assertThat(matchedServiceNames(row)).as(filter).containsExactly(name);
+                    } else {
+                        assertThat(matchedServiceNames(row)).as(filter).containsExactlyInAnyOrder(name, second);
+                    }
+                }
+            }
+        }
+        assertThat(salonSearchRaw("?category=HAIRCUT&minRating=4.5&page=0&size=20").path("totalElements").asInt())
+                .isEqualTo(3);
+        for (JsonNode row : salonSearchRaw("?category=HAIRCUT&minRating=4.5&page=0&size=20").path("data")) {
+            assertThat(matchedServiceNames(row)).as("category + rating, no text").isEmpty();
+            assertThat(serviceNames(row)).as("category + rating, no text").containsExactly(name);
+        }
+        for (JsonNode row : salonSearchRaw("?minRating=4.5&page=0&size=20").path("data")) {
+            assertThat(matchedServiceNames(row)).as("rating alone").isEmpty();
+            assertThat(serviceNames(row)).as("rating alone").containsExactlyInAnyOrder(name, second);
+        }
+        assertThat(salonSearchRaw("?minRating=4.5&page=0&size=20").path("totalElements").asInt()).isEqualTo(3);
+        assertThat(masterSearchRaw("?q=" + enc("лами об'єм") + "&page=0&size=20")
+                .path("totalElements").asInt()).isEqualTo(4);
+        assertThat(salonSearchRaw("?q=" + enc("лами об'єм") + "&page=0&size=20")
+                .path("totalElements").asInt()).isEqualTo(4);
+        assertThat(masterIds(masterSearchRaw("?q=" + enc("педикюр об'єм") + "&page=0&size=20"))).isEmpty();
+        assertThat(salonIds(salonSearchRaw("?q=" + enc("педикюр об'єм") + "&page=0&size=20"))).isEmpty();
+
+        for (int number : new int[]{1, 7}) {
+            String paging = q + "&page=" + number + "&size=3";
+            for (JsonNode page : java.util.List.of(masterSearchRaw(paging), salonSearchRaw(paging))) {
+                assertThat(page.path("totalElements").asInt()).as(paging).isEqualTo(4);
+                assertThat(page.path("data").size()).as(paging).isEqualTo(number == 1 ? 1 : 0);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("a word the index cannot serve (а'') still has to match: same result without its pre-filter")
+    void should_stillRequireUnservableWord_when_preFilterSkipped() throws Exception {
+        UUID wanted = seedNamedIndependentMaster("Київ", "4.90", "Ірина", "Проста");
+        seedNamedServiceForMaster(wanted, "Манікюр а\u2019\u2019", "MANICURE", new BigDecimal("500.00"));
+        UUID other = seedNamedIndependentMaster("Київ", "4.80", "Ірина", "Проста");
+        seedNamedServiceForMaster(other, "Манікюр класичний", "MANICURE", new BigDecimal("500.00"));
+
+        assertThat(masterIds(masterSearchRaw("?q=" + enc("манікюр а''") + "&page=0&size=20")))
+                .containsExactly(wanted.toString());
+    }
+
+    @Test
+    @DisplayName("text matching only a service of another category: listed, no matched names, the card shows "
+            + "the chosen category")
+    void should_nameNoMatch_when_textMatchesOnlyAnotherCategory() throws Exception {
+        UUID master = seedNamedIndependentMaster("Київ", "4.90", "Ірина", "Проста");
+        seedNamedServiceForMaster(master, "Стрижка", "HAIRCUT", new BigDecimal("500.00"));
+        seedNamedServiceForMaster(master, "Педикюр об\u2019єм", "MANICURE", new BigDecimal("500.00"));
+        UUID salon = seedNamedSalon("Київ", "Aura Corner");
+        UUID salonMaster = seedSalonMasterFor(salon, "Київ", "4.00");
+        linkMasterToOwnedDef(salonMaster, seedTypedSalonOwnedDef(salon, "Стрижка", "HAIRCUT", "FIXED",
+                new BigDecimal("500.00"), null, null, true), null, true);
+        linkMasterToOwnedDef(salonMaster, seedTypedSalonOwnedDef(salon, "Педикюр об\u2019єм", "MANICURE",
+                "FIXED", new BigDecimal("500.00"), null, null, true), null, true);
+        String q = "?q=" + enc("об'єм") + "&category=HAIRCUT&page=0&size=20";
+
+        for (JsonNode page : java.util.List.of(masterSearchRaw(q), salonSearchRaw(q))) {
+            assertThat(page.path("totalElements").asInt()).isEqualTo(1);
+            assertThat(matchedServiceNames(page.path("data").get(0))).isEmpty();
+            assertThat(serviceNames(page.path("data").get(0))).containsExactly("Стрижка");
+        }
+    }
+
+    /** Street fields are shown to signed-in callers only, so the whole-card comparison signs in. */
+    private HttpHeaders signedInClient() {
+        UUID userId = UUID.randomUUID();
+        String email = "cards-" + userId + "@beautica.test";
+        jdbcTemplate.update("INSERT INTO users (id, email, password_hash, role, is_active, email_verified) "
+                + "VALUES (?, ?, 'x', 'CLIENT', true, true)", userId, email);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(jwtTokenProvider.generateAccessToken(userId, email, Role.CLIENT));
+        return headers;
+    }
+
+    private JsonNode signedSearch(String url, String encodedQuery, HttpHeaders headers) throws Exception {
+        ResponseEntity<String> response = restTemplate.exchange(
+                rawUri(url + encodedQuery), HttpMethod.GET, new HttpEntity<>(headers), String.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        return objectMapper.readTree(response.getBody()).path("data");
+    }
+
+    private static java.util.List<String> serviceNames(JsonNode row) {
+        java.util.List<String> names = new java.util.ArrayList<>();
+        row.path("serviceNames").forEach(node -> names.add(node.asText()));
+        return names;
+    }
+
+    @Test
+    @DisplayName("SRCH-60: the salon static path (q=Лами) and the dynamic path (q=об'єм) give the same cards — "
+            + "every sort, two pages, with and without a category")
+    void should_returnSameCards_when_staticAndDynamicPathMatchTheSameRows() throws Exception {
+        String first = "Лами об\u2019єм";
+        String second = "Лами другі об\u2019єм";
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM platform_categories WHERE lower(display_name) LIKE '%лами%'", Integer.class))
+                .as("no category label matches the word, so the salon side stays on the static path")
+                .isZero();
+        String third = "Лами і об\u2019єм";
+        String fourth = "Лами яскраві об\u2019єм";
+        UUID rich = null;
+        String[] ratings = {"4.20", "4.90", "4.50", "4.70"};
+        int[] prices = {700, 500, 900, 600};
+        int[] reviews = {3, 1, 9, 5};
+        for (int i = 0; i < 4; i++) {
+            BigDecimal price = BigDecimal.valueOf(prices[i]);
+            UUID master = seedNamedIndependentMaster("Київ", ratings[i], "Ірина", "Проста");
+            seedNamedServiceForMaster(master, first, "HAIRCUT", price);
+            seedNamedServiceForMaster(master, second, "MANICURE", price.add(BigDecimal.TEN));
+            jdbcTemplate.update("UPDATE masters SET review_count = ? WHERE id = ?", reviews[i], master);
+            UUID salon = seedNamedSalon("Київ", "Aura Corner " + i);
+            jdbcTemplate.update("UPDATE salons SET avg_rating = ?::numeric, review_count = ? WHERE id = ?",
+                    ratings[i], reviews[i], salon);
+            UUID salonMaster = seedSalonMasterFor(salon, "Київ", ratings[i]);
+            UUID firstDef = seedTypedSalonOwnedDef(salon, first, "HAIRCUT", "FIXED", price, null, null, true);
+            linkMasterToOwnedDef(salonMaster, firstDef, null, true);
+            linkMasterToOwnedDef(salonMaster, seedTypedSalonOwnedDef(salon, second, "MANICURE", "FIXED",
+                    price.add(BigDecimal.TEN), null, null, true), null, true);
+            if (i == 0) {
+                rich = salon;
+                UUID colleague = seedSalonMasterFor(salon, "Київ", ratings[i]);
+                linkMasterToOwnedDef(colleague, firstDef, new BigDecimal("1500.00"), true);
+                linkMasterToOwnedDef(colleague, seedTypedSalonOwnedDef(salon, third, "HAIRCUT", "FIXED",
+                        price, null, null, true), null, true);
+                linkMasterToOwnedDef(colleague, seedTypedSalonOwnedDef(salon, fourth, "MANICURE", "FIXED",
+                        price, null, null, true), null, true);
+                jdbcTemplate.update("UPDATE salons SET street = 'Хрещатик', building_no = '1' WHERE id = ?", salon);
+                jdbcTemplate.update("INSERT INTO media_files (id, entity_type, entity_id, media_type, r2_key, "
+                                + "r2_url, created_at, updated_at) VALUES (?, 'SALON', ?, 'PORTFOLIO', "
+                                + "'test/rich.jpg', 'https://media.test/rich.jpg', NOW(), NOW())",
+                        UUID.randomUUID(), salon);
+            }
+        }
+
+        HttpHeaders client = signedInClient();
+
+        for (String sort : java.util.List.of("RATING_DESC", "PRICE_ASC", "PRICE_DESC", "REVIEWS_DESC")) {
+            for (String category : java.util.List.of("", "&category=HAIRCUT")) {
+                java.util.List<String> masters = new java.util.ArrayList<>();
+                java.util.List<String> salons = new java.util.ArrayList<>();
+                for (int number = 0; number < 2; number++) {
+                    String rest = category + "&sort=" + sort + "&page=" + number + "&size=2";
+                    String label = rest.substring(1);
+                    JsonNode plainSalons = signedSearch(SALONS_URL, "?q=" + enc("Лами") + rest, client);
+                    JsonNode apostropheSalons = signedSearch(SALONS_URL, "?q=" + enc("об'єм") + rest, client);
+                    JsonNode plainMasters = signedSearch(MASTERS_URL, "?q=" + enc("Лами") + rest, client);
+                    JsonNode apostropheMasters = signedSearch(MASTERS_URL, "?q=" + enc("об'єм") + rest, client);
+
+                    assertThat(apostropheSalons.path("data")).as(label).isEqualTo(plainSalons.path("data"));
+                    assertThat(apostropheMasters.path("data")).as(label).isEqualTo(plainMasters.path("data"));
+                    assertThat(apostropheSalons.path("totalElements").asInt()).as(label).isEqualTo(4)
+                            .isEqualTo(plainSalons.path("totalElements").asInt());
+                    assertThat(apostropheMasters.path("totalElements").asInt()).as(label).isEqualTo(4)
+                            .isEqualTo(plainMasters.path("totalElements").asInt());
+                    for (JsonNode page : java.util.List.of(plainSalons, plainMasters)) {
+                        for (JsonNode row : page.path("data")) {
+                            if (rich.toString().equals(row.path("salonId").asText())) {
+                                assertThat(new BigDecimal(row.path("priceMax").asText())).as(label)
+                                        .isGreaterThan(new BigDecimal(row.path("priceMin").asText()));
+                                assertThat(row.path("street").asText()).as(label).isEqualTo("Хрещатик");
+                                assertThat(row.path("photos").size()).as(label).isEqualTo(1);
+                                assertThat(matchedServiceNames(row)).as(label)
+                                        .hasSize(category.isEmpty() ? 3 : 2);
+                            } else if (category.isEmpty()) {
+                                assertThat(matchedServiceNames(row)).as(label)
+                                        .containsExactlyInAnyOrder(first, second);
+                            } else {
+                                assertThat(matchedServiceNames(row)).as(label).containsExactly(first);
+                            }
+                        }
+                    }
+                    salons.addAll(salonIds(apostropheSalons));
+                    masters.addAll(masterIds(apostropheMasters));
+                }
+                assertThat(salons).as(sort + category).hasSize(4).doesNotHaveDuplicates();
+                assertThat(masters).as(sort + category).hasSize(4).doesNotHaveDuplicates();
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("SRCH-60: an apostrophe at the start or end of a word, two in one word, two words with one each; "
+            + "apostrophes alone run no search")
+    void should_matchEdgeApostrophes_when_typedInAnyForm() throws Exception {
+        UUID master = seedNamedIndependentMaster("Київ", "4.90", "Мар\u2019яна", "Проста");
+        seedNamedServiceForMaster(master, "Лами об\u02BCєм п\u2019ят\u2019ух", "HAIRCUT", new BigDecimal("500.00"));
+        UUID salon = seedNamedSalon("Київ", "Мар\u02BCяна Studio");
+        linkMasterToOwnedDef(seedSalonMasterFor(salon, "Київ", "4.00"),
+                seedTypedSalonOwnedDef(salon, "Лами об\u2019єм п\u02BCят\u02BCух", "HAIRCUT", "FIXED",
+                        new BigDecimal("500.00"), null, null, true), null, true);
+
+        for (String q : java.util.List.of("об'", "'єм", "п'ят'ух", "п\u00B4ят\u00B4ух", "об'єм мар'яна",
+                "об\u2018єм мар\u02BCяна")) {
+            assertThat(masterIds(masterSearchRaw("?q=" + enc(q) + "&page=0&size=20"))).as(q)
+                    .containsExactly(master.toString());
+            assertThat(salonIds(salonSearchRaw("?q=" + enc(q) + "&page=0&size=20"))).as(q)
+                    .containsExactly(salon.toString());
+        }
+        for (String q : java.util.List.of("'", "'".repeat(3))) {
+            assertThat(masterIds(masterSearchRaw("?q=" + enc(q) + "&page=0&size=20"))).as(q).isEmpty();
+            assertThat(salonIds(salonSearchRaw("?q=" + enc(q) + "&page=0&size=20"))).as(q).isEmpty();
+        }
+    }
+
+    @Test
+    @DisplayName("SRCH-60: a category label with an apostrophe finds its services, masters and salons")
+    void should_matchCategoryLabel_when_labelHasApostrophe() throws Exception {
+        String label = jdbcTemplate.queryForObject(
+                "SELECT display_name FROM platform_categories WHERE name = 'INJECTION_COSMETOLOGY'", String.class);
+        assertThat(label).contains("'");
+        UUID master = seedNamedIndependentMaster("Київ", "4.90", "Ірина", "Проста");
+        seedNamedServiceForMaster(master, "Біоревіталізація", "INJECTION_COSMETOLOGY", new BigDecimal("500.00"));
+        UUID salon = seedNamedSalon("Київ", "Aura Corner");
+        linkMasterToOwnedDef(seedSalonMasterFor(salon, "Київ", "4.00"),
+                seedTypedSalonOwnedDef(salon, "Біоревіталізація", "INJECTION_COSMETOLOGY", "FIXED",
+                        new BigDecimal("500.00"), null, null, true), null, true);
+        String typed = label.split(" ")[0].replace('\'', '\u2019');
+
+        JsonNode masters = masterSearchRaw("?q=" + enc(typed) + "&page=0&size=20");
+        JsonNode salons = salonSearchRaw("?q=" + enc(typed) + "&page=0&size=20");
+
+        assertThat(masterIds(masters)).containsExactly(master.toString());
+        assertThat(matchedServiceNames(masters.path("data").get(0))).containsExactly("Біоревіталізація");
+        assertThat(salonIds(salons)).containsExactly(salon.toString());
+        assertThat(matchedServiceNames(salons.path("data").get(0))).containsExactly("Біоревіталізація");
     }
 
     // ── salon `q` + `serviceTypeSlugs` COMBINED (the dynamic salon path) ──────────

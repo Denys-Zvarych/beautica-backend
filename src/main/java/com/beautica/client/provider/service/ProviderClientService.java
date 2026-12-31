@@ -26,6 +26,7 @@ import com.beautica.common.security.PhoneHasher;
 import com.beautica.common.security.PhoneHasher.HashedPhone;
 import com.beautica.moderation.service.ClientBlockService;
 import com.beautica.moderation.service.ClientBlockService.BlockedAmong;
+import com.beautica.search.service.NormalizedSearchQuery;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
@@ -621,7 +622,8 @@ public class ProviderClientService {
 
     /**
      * Trim, bound the length (2-50) and reject control characters, then escape the LIKE metacharacters
-     * ({@code \}, {@code %}, {@code _}) so the text is matched literally. Null stays null (no filter).
+     * ({@code \}, {@code %}, {@code _}) so the text is matched literally. Apostrophes are folded to U+0027, as the
+     * stored names are in {@code ClientListSql} (SRCH-60). Null stays null (no filter).
      */
     static String normaliseQuery(@Nullable String q) {
         if (q == null) {
@@ -632,7 +634,8 @@ public class ProviderClientService {
                 || trimmed.chars().anyMatch(Character::isISOControl)) {
             throw new BusinessException("Invalid search text");
         }
-        return trimmed.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+        return NormalizedSearchQuery.foldApostrophes(trimmed)
+                .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
     /**
