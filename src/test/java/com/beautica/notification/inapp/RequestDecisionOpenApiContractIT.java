@@ -56,7 +56,8 @@ class RequestDecisionOpenApiContractIT extends AbstractIntegrationTest {
     @Test
     @DisplayName("NotificationResponse.type lists the 4 decision types, the 5 phase-415 moderation types, the "
             + "phase-495 BOOKING_REMINDER, the B516 SECURITY_PHONE_CHANGED/SECURITY_EMAIL_CHANGED, SECURITY_PASSWORD_RESET, the B672 "
-            + "SECURITY_IDENTITY_LINKED/SECURITY_IDENTITY_UNLINKED and the 10 existing ones")
+            + "SECURITY_IDENTITY_LINKED/SECURITY_IDENTITY_UNLINKED, the B689 SECURITY_STEP_UP_LOCKOUT, the B772 "
+            + "SECURITY_TELEGRAM_LINKED and the 10 existing ones")
     void should_listFourNewTypes_and_keepTheTenExisting() throws Exception {
         List<String> types = texts(schemas().path("NotificationResponse").path("properties").path("type").path("enum"));
 
@@ -72,8 +73,9 @@ class RequestDecisionOpenApiContractIT extends AbstractIntegrationTest {
                 "SECURITY_PHONE_CHANGED", "SECURITY_EMAIL_CHANGED", // B516 (V246/V247)
                 "SECURITY_PASSWORD_RESET", // phone-first hardening AUTH-D26 a (V256/V257)
                 "SECURITY_IDENTITY_LINKED", "SECURITY_IDENTITY_UNLINKED", // B672 (V280/V281)
-                "SECURITY_STEP_UP_LOCKOUT") // B689 (V285/V286) — appended last
-                .hasSize(26);
+                "SECURITY_STEP_UP_LOCKOUT", // B689 (V285/V286)
+                "SECURITY_TELEGRAM_LINKED") // B772 (V291/V292) — appended last
+                .hasSize(27);
     }
 
     @Test
