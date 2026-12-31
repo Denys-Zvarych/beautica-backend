@@ -35,6 +35,7 @@ import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -332,6 +333,40 @@ class PublicSalonGuestBookingIT extends AbstractIntegrationTest {
         assertThat(guestRows()).as("only the first master's booking carries this guest").isEqualTo(1);
         assertThat(jdbcTemplate.queryForObject("SELECT master_id FROM bookings WHERE guest_phone = ?", UUID.class,
                 guestPhone)).isEqualTo(masterA);
+    }
+
+    @Test
+    @DisplayName("a start in the past → the 409 body of a taken time, no row, no SMS")
+    void should_answer409LikeTakenTime_when_guestStartIsInThePast() throws Exception {
+        Map<String, Object> past = body(List.of(serviceA), LocalTime.of(10, 0), null);
+        past.put("startsAt", ZonedDateTime.now(KYIV).minusSeconds(1).toOffsetDateTime().toString());
+
+        ResponseEntity<String> late = post(masterA, past, guestTokenProvider.generate(guestPhone));
+
+        assertThat(late.getStatusCode()).as(late.getBody()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(guestRows()).isZero();
+        verifyNoInteractions(smsService);
+        created(book(masterA, List.of(serviceA), LocalTime.of(10, 0), guestTokenProvider.generate("+380501112233"), null));
+        ResponseEntity<String> taken =
+                book(masterA, List.of(serviceA), LocalTime.of(10, 0), guestTokenProvider.generate(guestPhone), null);
+        assertThat(taken.getStatusCode()).as(taken.getBody()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(late.getBody()).isEqualTo(taken.getBody());
+    }
+
+    @Test
+    @DisplayName("refused past starts do not burn the guest token's booking cap — the 11th request books")
+    void should_stillBook_when_tokenWasRefusedCapTimesBefore() throws Exception {
+        String token = guestTokenProvider.generate(guestPhone);
+        Map<String, Object> past = body(List.of(serviceA), LocalTime.of(10, 0), null);
+        past.put("startsAt", ZonedDateTime.now(KYIV).minusSeconds(1).toOffsetDateTime().toString());
+        for (int attempt = 0; attempt < 10; attempt++) {
+            ResponseEntity<String> refused = post(masterA, past, token);
+            assertThat(refused.getStatusCode()).as(refused.getBody()).isEqualTo(HttpStatus.CONFLICT);
+        }
+
+        ResponseEntity<String> booked = book(masterA, List.of(serviceA), LocalTime.of(10, 0), token, null);
+
+        assertThat(booked.getStatusCode()).as(booked.getBody()).isEqualTo(HttpStatus.CREATED);
     }
 
     // ── helpers ─────────────────────────────────────────────────────────────────────────────────

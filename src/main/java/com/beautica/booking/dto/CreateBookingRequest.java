@@ -1,6 +1,5 @@
 package com.beautica.booking.dto;
 
-import jakarta.validation.constraints.Future;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -8,10 +7,8 @@ import java.time.ZonedDateTime;
 import java.util.UUID;
 
 /**
- * @param startsAt validated with {@code @Future} using the default Bean Validation clock (system time).
- *   {@code BookingService} additionally enforces future-date bounds using the injected {@link java.time.Clock}
- *   bean from {@code ClockConfig}. The two clocks are intentionally independent — Spring's validator
- *   provides the first-pass 400, the service provides authoritative booking-window enforcement.
+ * @param startsAt required. The booking window is enforced only by {@code BookingService}, on the injected
+ *   {@link java.time.Clock}: too close or past is a 409 (as a taken time), beyond the horizon a 400.
  * @param allowClientOverlap explicit, client-supplied opt-in (product decision 2026-08-22) to allow
  *   this booking to overlap the client's OWN other CONFIRMED booking(s). Defaults to {@code false}
  *   (a primitive {@code boolean}, so an absent field on the wire deserializes to {@code false} and
@@ -28,7 +25,6 @@ public record CreateBookingRequest(
         @NotNull(message = "Master ID is required") UUID masterId,
         @NotNull(message = "Service ID is required") UUID masterServiceId,
         @NotNull(message = "Start time is required")
-        @Future(message = "Start time must be in the future")
         ZonedDateTime startsAt,
         @Size(max = 64, message = "Idempotency key must be at most 64 characters")
         @Pattern(regexp = "^[A-Za-z0-9\\-_]{1,64}$", message = "Idempotency key must be 1–64 alphanumeric/dash/underscore characters")

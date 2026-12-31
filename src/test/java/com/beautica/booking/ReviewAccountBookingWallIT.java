@@ -68,8 +68,8 @@ class ReviewAccountBookingWallIT extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("flagged client -> real master with a start inside the lead-time floor: 404, never the 400 that would reveal the master")
-    void should_answer404Not400_when_flaggedClientSendsTooEarlyStartToRealMaster() throws Exception {
+    @DisplayName("flagged client -> real master with a start inside the lead-time floor: 404, never the 409 that would reveal the master")
+    void should_answer404Not409_when_flaggedClientSendsTooEarlyStartToRealMaster() throws Exception {
         Provider master = independentMaster(false);
         UUID clientId = fx.createUser(email("client"), "CLIENT", null);
         flag(clientId);

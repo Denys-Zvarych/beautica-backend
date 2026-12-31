@@ -7,6 +7,7 @@ import com.beautica.booking.dto.BookingResponse;
 import com.beautica.booking.dto.CreateBookingRequest;
 import com.beautica.common.ApiResponse;
 import com.beautica.config.TestSecurityConfig;
+import com.beautica.support.ParityRequestId;
 import com.beautica.notification.service.NotificationOutboxService;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
@@ -95,34 +96,48 @@ class BookingRescheduleGuardChainIT extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("PATCH /reschedule — 400 when the new start time is inside the minimum lead-time window "
-            + "(below the 15-minute floor)")
-    void should_return400_when_rescheduleTargetsTimeInsideLeadTimeWindow() throws Exception {
-        UUID masterId = createSalonOwnerSalonAndMaster("resched-guard-lead-owner-" + System.nanoTime() + "@beautica.test");
+    @DisplayName("PATCH /reschedule — a new start 5 minutes ahead answers the 409 body of a taken time, "
+            + "booking unchanged")
+    void should_answer409LikeTakenTime_when_rescheduleTargetsTimeInsideLeadTimeWindow() throws Exception {
+        assertRescheduleRefusedLikeTakenTime("lead", ZonedDateTime.now(ZoneId.of("Europe/Kyiv")).plusMinutes(5));
+    }
+
+    @Test
+    @DisplayName("PATCH /reschedule — a new start in the past answers the same 409 as a taken time, "
+            + "booking unchanged")
+    void should_answer409LikeTakenTime_when_rescheduleTargetsPastTime() throws Exception {
+        assertRescheduleRefusedLikeTakenTime("past", ZonedDateTime.now(ZoneId.of("Europe/Kyiv")).minusSeconds(1));
+    }
+
+    private void assertRescheduleRefusedLikeTakenTime(String tag, ZonedDateTime lateStart) throws Exception {
+        UUID masterId = createSalonOwnerSalonAndMaster("resched-guard-" + tag + "-owner-" + System.nanoTime() + "@beautica.test");
         UUID masterServiceId = createMasterService(masterId);
         addWorkingHoursForEveryDay(masterId);
-
-        String clientToken = createClientAndGetToken("resched-guard-lead-client-" + System.nanoTime() + "@beautica.test");
+        String clientToken = createClientAndGetToken("resched-guard-" + tag + "-client-" + System.nanoTime() + "@beautica.test");
+        String otherToken = createClientAndGetToken("resched-guard-" + tag + "-other-" + System.nanoTime() + "@beautica.test");
         ZonedDateTime startsAt = ZonedDateTime.now(ZoneId.of("Europe/Kyiv")).plusDays(2)
                 .withHour(10).withMinute(0).withSecond(0).withNano(0);
         UUID bookingId = createBooking(clientToken, masterId, masterServiceId, startsAt);
+        createBooking(otherToken, masterId, masterServiceId, startsAt.plusHours(2));
+        ResponseEntity<String> taken = reschedule(clientToken, bookingId, startsAt.plusHours(2));
+        assertThat(taken.getStatusCode()).as(taken.getBody()).isEqualTo(HttpStatus.CONFLICT);
 
-        // 5 minutes from now is below BookingWindow.MIN_MINUTES_AHEAD (15) — must be rejected
-        // before ever consulting the schedule/overlap oracle.
-        ZonedDateTime tooSoon = ZonedDateTime.now(ZoneId.of("Europe/Kyiv")).plusMinutes(5);
-        String body = "{\"newStartsAt\":\"" + tooSoon.toOffsetDateTime() + "\"}";
-        ResponseEntity<String> response = restTemplate.exchange(
-                BOOKINGS_URL + "/" + bookingId + "/reschedule", HttpMethod.PATCH,
-                new HttpEntity<>(body, bearerHeaders(clientToken)), String.class);
+        ResponseEntity<String> late = reschedule(clientToken, bookingId, lateStart);
 
-        assertThat(response.getStatusCode())
-                .as("rescheduling inside the minimum lead-time window must be rejected with 400")
-                .isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(late.getStatusCode()).as(late.getBody()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(late.getBody()).isEqualTo(taken.getBody());
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT to_char(starts_at AT TIME ZONE 'Europe/Kyiv', 'HH24:MI') FROM bookings WHERE id = ?",
                 String.class, bookingId))
                 .as("booking must remain at its original 10:00 slot after a rejected reschedule")
                 .isEqualTo("10:00");
+    }
+
+    private ResponseEntity<String> reschedule(String token, UUID bookingId, ZonedDateTime newStartsAt) {
+        String body = "{\"newStartsAt\":\"" + newStartsAt.toOffsetDateTime() + "\"}";
+        return restTemplate.exchange(
+                BOOKINGS_URL + "/" + bookingId + "/reschedule", HttpMethod.PATCH,
+                new HttpEntity<>(body, ParityRequestId.on(bearerHeaders(token))), String.class);
     }
 
     @Test

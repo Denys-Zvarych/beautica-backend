@@ -268,19 +268,21 @@ class AppointmentControllerTest {
     }
 
     @Test
-    @DisplayName("reschedule item — newStartsAt in the past → 400, service never invoked")
-    void should_return400_when_newStartsAtIsInThePast() throws Exception {
+    @DisplayName("reschedule item — a past newStartsAt reaches the service (no @Future)")
+    void should_passToService_when_newStartsAtIsInThePast() throws Exception {
         UUID appointmentId = UUID.randomUUID();
         UUID bookingId = UUID.randomUUID();
+        when(appointmentTransitionService.rescheduleAppointmentItem(any(), any(), any(), any(), any()))
+                .thenReturn(stubDetailResponse(appointmentId));
 
         mockMvc.perform(patch(rescheduleUrl(appointmentId, bookingId))
                         .with(authenticatedAs(UUID.randomUUID(), "client@example.com", Role.CLIENT))
                         .with(csrf())
                         .contentType("application/json")
                         .content("{\"newStartsAt\":\"" + OffsetDateTime.now().minusDays(1) + "\"}"))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isOk());
 
-        verify(appointmentTransitionService, never()).rescheduleAppointmentItem(any(), any(), any(), any(), any());
+        verify(appointmentTransitionService).rescheduleAppointmentItem(any(), any(), any(), any(), any());
     }
 
     // ── Phase 475: the five whole-visit routes are unmapped (D2 — framework default, no tombstone) ──
