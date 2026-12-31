@@ -47,6 +47,17 @@ public final class TelegramBotReplies {
     static final String ACCOUNT_MISMATCH = "Цей номер не збігається з номером у записі, тому Telegram не підключено.";
     static final String ACCOUNT_INVALID_LINK = "Посилання недійсне або застаріло. Відкрийте його знову зі сторінки "
             + "запису на beautica.app.";
+    // Phase 772 D27 — the settings path, and the texts while the app settings are live.
+    static final String ACCOUNT_SETTINGS_ASK_PHONE = "Сюди надходитимуть сповіщення про всі ваші записи в Beautica та "
+            + "зміни в них. Щоб підключити, підтвердьте номер телефону вашого акаунта: натисніть «Поділитися номером» "
+            + "нижче.";
+    static final String ACCOUNT_SETTINGS_MISMATCH = "Цей номер не збігається з номером вашого акаунта, тому Telegram "
+            + "не підключено.";
+    static final String ACCOUNT_INVALID_LINK_APP = "Посилання недійсне або застаріло. Відкрийте його знову зі "
+            + "сторінки запису на beautica.app або в налаштуваннях застосунку.";
+    static final String HELP_APP = "Це бот сповіщень Beautica. Щоб підключити його, на сторінці запису на "
+            + "beautica.app оберіть «Telegram» або ввімкніть його в налаштуваннях застосунку. /stop вимикає "
+            + "сповіщення тут.";
     static final String CHAT_REPLACED = "Підключено інший чат, тому сповіщення про записи сюди більше не надходять.";
     /**
      * Not in D5: the answer to a 3 s {@code lock_timeout} in {@code claim} / {@code proveContact} (405). Answered
@@ -96,30 +107,37 @@ public final class TelegramBotReplies {
         return new Reply(SEND_MESSAGE, chatId, STOPPED, REMOVE_KEYBOARD);
     }
 
-    static Reply accountAskPhone(long chatId) {
-        return new Reply(SEND_MESSAGE, chatId, ACCOUNT_ASK_PHONE, SHARE_PHONE_KEYBOARD);
+    static Reply accountAskPhone(long chatId, boolean fromSettings) {
+        return new Reply(SEND_MESSAGE, chatId, fromSettings ? ACCOUNT_SETTINGS_ASK_PHONE : ACCOUNT_ASK_PHONE,
+                SHARE_PHONE_KEYBOARD);
     }
 
     static Reply accountLinked(long chatId) {
         return new Reply(SEND_MESSAGE, chatId, ACCOUNT_LINKED, UNLINK_KEYBOARD);
     }
 
-    static Reply accountInvalidLink(long chatId) {
-        return new Reply(SEND_MESSAGE, chatId, ACCOUNT_INVALID_LINK, REMOVE_KEYBOARD);
+    static Reply accountInvalidLink(long chatId, boolean appSettingsLive) {
+        return new Reply(SEND_MESSAGE, chatId, appSettingsLive ? ACCOUNT_INVALID_LINK_APP : ACCOUNT_INVALID_LINK,
+                REMOVE_KEYBOARD);
     }
 
-    static Reply accountMismatch(long chatId) {
-        return new Reply(SEND_MESSAGE, chatId, ACCOUNT_MISMATCH, REMOVE_KEYBOARD);
+    static Reply accountMismatch(long chatId, boolean fromSettings) {
+        return new Reply(SEND_MESSAGE, chatId, fromSettings ? ACCOUNT_SETTINGS_MISMATCH : ACCOUNT_MISMATCH,
+                REMOVE_KEYBOARD);
     }
 
     /** R-HELP with the keyboard left as it is. */
-    static Reply help(long chatId) {
-        return new Reply(SEND_MESSAGE, chatId, HELP, null);
+    static Reply help(long chatId, boolean appSettingsLive) {
+        return new Reply(SEND_MESSAGE, chatId, helpText(appSettingsLive), null);
     }
 
     /** R-HELP after a contact share with no pending claim: the share button is removed. */
-    static Reply helpRemovingKeyboard(long chatId) {
-        return new Reply(SEND_MESSAGE, chatId, HELP, REMOVE_KEYBOARD);
+    static Reply helpRemovingKeyboard(long chatId, boolean appSettingsLive) {
+        return new Reply(SEND_MESSAGE, chatId, helpText(appSettingsLive), REMOVE_KEYBOARD);
+    }
+
+    private static String helpText(boolean appSettingsLive) {
+        return appSettingsLive ? HELP_APP : HELP;
     }
 
     static Reply tryAgain(long chatId, Object keyboard) {

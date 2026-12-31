@@ -60,7 +60,7 @@ abstract class AbstractTelegramAccountIT extends AbstractIntegrationTest {
     /** Start + own contact share. */
     protected AccountProof connect(TelegramAccountTestSupport.Client client,
                                    TelegramAccountTestSupport.Attached attached, long chat) {
-        assertThat(accountLinks.claim(issueRaw(attached), chat)).isEqualTo(ClaimResult.CLAIMED);
+        assertThat(accountLinks.claim(issueRaw(attached), chat).result()).isEqualTo(ClaimResult.CLAIMED);
         AccountProof proof = share(client, chat);
         assertThat(proof.result()).isEqualTo(AccountProof.Result.LINKED);
         return proof;

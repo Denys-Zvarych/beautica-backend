@@ -124,6 +124,12 @@ class StaffAccountDeleteFkCompletenessIT extends AbstractIntegrationTest {
         // service_type_suggestion.requested_by_user_id
         insertedSuggestionId = csd.insertServiceTypeSuggestion(masterUserId);
 
+        // telegram_account_links.user_id + telegram_account_link_tokens.user_id (V288 CASCADE, phase 772)
+        jdbcTemplate.update("INSERT INTO telegram_account_links (user_id, phone_hash, chat_id, status, linked_at, "
+                + "status_changed_at) VALUES (?, ?, 7725000001, 'ACTIVE', NOW(), NOW())", masterUserId, new byte[32]);
+        jdbcTemplate.update("INSERT INTO telegram_account_link_tokens (token_hash, user_id, expires_at) "
+                + "VALUES (?, ?, NOW())", new byte[32], masterUserId);
+
         // Fixture check — every row genuinely exists and genuinely names this master BEFORE the
         // delete, so a vacuous 204 (nothing was actually inserted) cannot pass this test.
         assertThat(csd.count("SELECT COUNT(*) FROM refresh_tokens WHERE user_id = ?", masterUserId))
@@ -154,6 +160,9 @@ class StaffAccountDeleteFkCompletenessIT extends AbstractIntegrationTest {
                 .as("a 500 here means a FK on some table above was never relaxed")
                 .isEqualTo(HttpStatus.NO_CONTENT);
         assertThat(csd.userExists(masterUserId)).isFalse();
+        assertThat(csd.count("SELECT COUNT(*) FROM telegram_account_links WHERE user_id = ?", masterUserId)).isZero();
+        assertThat(csd.count("SELECT COUNT(*) FROM telegram_account_link_tokens WHERE user_id = ?", masterUserId))
+                .isZero();
 
         // The two audit-data FKs (SET NULL) survive the delete with the reference cleared.
         assertThat(csd.count("SELECT COUNT(*) FROM platform_categories WHERE id = ?", insertedCategoryId))

@@ -73,6 +73,44 @@ class TelegramAccountLinksMigrationTest extends AbstractIntegrationTest {
         assertThat(data.tokens(client.id())).isZero();
     }
 
+    private void question(UUID userId, Long chat, Integer hashLength, boolean provedAt, UUID bookingId,
+                          boolean finished) {
+        byte[] hash = new byte[32];
+        new java.util.Random().nextBytes(hash);
+        jdbcTemplate.update("INSERT INTO telegram_account_link_tokens (token_hash, user_id, expires_at, booking_id, "
+                        + "claimed_chat_id, claimed_at, finished_at, question_phone_hash, question_phone_proved_at) "
+                        + "VALUES (?, ?, NOW(), ?, ?, CASE WHEN ? THEN NOW() END, CASE WHEN ? THEN NOW() END, ?, "
+                        + "CASE WHEN ? THEN NOW() END)",
+                hash, userId, bookingId, chat, chat != null, finished,
+                hashLength == null ? null : new byte[hashLength], provedAt);
+    }
+
+    @Test
+    @DisplayName("question row: hash and date together, a chat, no booking, not finished, one per chat and account")
+    void should_enforceQuestionConstraints_when_inserting() {
+        var data = data();
+        var client = data.client();
+        var other = data.client();
+        UUID booking = data.booking(client).bookingId();
+
+        refused(() -> question(client.id(), 7L, 32, false, null, false), "chk_tg_account_token_question_pair");
+        refused(() -> question(client.id(), 7L, null, true, null, false), "chk_tg_account_token_question_pair");
+        refused(() -> question(client.id(), null, 32, true, null, false), "chk_tg_account_token_question");
+        refused(() -> question(client.id(), 7L, 32, true, booking, false), "chk_tg_account_token_question");
+        refused(() -> question(client.id(), 7L, 32, true, null, true), "chk_tg_account_token_question");
+        refused(() -> question(client.id(), 7L, 31, true, null, false), "chk_tg_account_token_question");
+
+        question(client.id(), 7L, 32, true, null, false);
+        refused(() -> question(other.id(), 7L, 32, true, null, false), "ux_tg_account_question_chat");
+        refused(() -> question(client.id(), 8L, 32, true, null, false), "ux_tg_account_question_user");
+        question(other.id(), 8L, 32, true, null, false);
+    }
+
+    private static void refused(org.assertj.core.api.ThrowableAssert.ThrowingCallable insert, String constraint) {
+        assertThatThrownBy(insert).isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining(constraint);
+    }
+
     @Test
     @DisplayName("the chat index covers every claimed token, finished ones included (/stop needs them)")
     void should_indexFinishedTokensByChat_when_migrated() {

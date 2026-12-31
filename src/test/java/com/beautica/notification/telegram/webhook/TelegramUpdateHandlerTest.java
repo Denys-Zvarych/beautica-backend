@@ -62,7 +62,8 @@ class TelegramUpdateHandlerTest {
     void setUp() {
         handler = new TelegramUpdateHandler(linkService, allowList, bookingDetailsSender,
                 accountLinks,
-                org.mockito.Mockito.mock(com.beautica.notification.telegram.account.AccountBookingDetailsSender.class));
+                org.mockito.Mockito.mock(com.beautica.notification.telegram.account.AccountBookingDetailsSender.class),
+                new com.beautica.config.TelegramAccountProperties(java.util.Set.of(), false));
         lenient().when(allowList.allows(anyLong())).thenReturn(true);
     }
 
@@ -431,6 +432,22 @@ class TelegramUpdateHandlerTest {
 
         assertThat(reply).isEmpty();
         verify(linkService).reactivate(CHAT);
+        verifyNoInteractions(accountLinks);
+    }
+
+    @Test
+    @DisplayName("account /start refused: exactly one claim, nothing reactivated")
+    void should_claimOnce_when_accountStartIsInvalid() {
+        String token = "acc_" + "A".repeat(43);
+        when(accountLinks.claim(token, CHAT)).thenReturn(new com.beautica.notification.telegram.account.AccountClaim(
+                ClaimResult.INVALID, false));
+
+        Reply reply = reply(text("/start " + token));
+
+        verify(accountLinks, times(1)).claim(token, CHAT);
+        verifyNoMoreInteractions(accountLinks);
+        verifyNoInteractions(linkService);
+        assertThat(reply.text()).isEqualTo(TelegramBotReplies.ACCOUNT_INVALID_LINK);
     }
 
     @Test
@@ -471,11 +488,12 @@ class TelegramUpdateHandlerTest {
     @DisplayName("an acc_ token of any length but 43 is an account token: a cut-off link gets the account text")
     void should_replyAccountInvalidLink_when_accountTokenHasWrongLength(int length) {
         String token = "acc_" + "A".repeat(length - 4);
-        when(accountLinks.claim(token, CHAT)).thenReturn(ClaimResult.INVALID);
+        when(accountLinks.claim(token, CHAT)).thenReturn(
+                new com.beautica.notification.telegram.account.AccountClaim(ClaimResult.INVALID, false));
 
         Reply reply = reply(text("/start " + token));
 
-        assertThat(reply.text()).isEqualTo(TelegramBotReplies.accountInvalidLink(CHAT).text());
+        assertThat(reply.text()).isEqualTo(TelegramBotReplies.accountInvalidLink(CHAT, false).text());
         verifyNoInteractions(linkService);
     }
 

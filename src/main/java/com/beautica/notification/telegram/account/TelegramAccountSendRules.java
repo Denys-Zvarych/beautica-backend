@@ -66,6 +66,11 @@ public class TelegramAccountSendRules {
         return workingState(userId, chatId);
     }
 
+    /** D23 {@code linked}: the link is ACTIVE and the phone matches, whatever the role or channel setting (D23). */
+    boolean linked(UUID userId) {
+        return linkRepository.findLinkState(userId).filter(state -> stateMatches(state, null)).isPresent();
+    }
+
     /** D2 in one query, whatever chat the link points at. */
     public boolean works(UUID userId) {
         return workingState(userId, null);
@@ -79,8 +84,11 @@ public class TelegramAccountSendRules {
     }
 
     private boolean linkMatches(TelegramAccountLinkRepository.LinkState state, Long expectedChat) {
-        return properties.enabled()
-                && state.getChatId() != null
+        return properties.enabled() && stateMatches(state, expectedChat);
+    }
+
+    private boolean stateMatches(TelegramAccountLinkRepository.LinkState state, Long expectedChat) {
+        return state.getChatId() != null
                 && TelegramLinkStatus.ACTIVE.name().equals(state.getLinkStatus())
                 && (expectedChat == null || expectedChat.equals(state.getChatId()))
                 && state.getActive()

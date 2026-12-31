@@ -21,11 +21,13 @@ import java.util.UUID;
 /**
  * Phase 772 (D3) — one {@code acc_} start token of an account ({@code telegram_account_link_tokens}, V288). Only the
  * SHA-256 of the raw token is stored. {@code bookingId} is the page the link came from, {@code null} for the app
- * settings (part 2). Waiting = claimed and not finished; {@code finishedAt} is set only by a successful connect
+ * settings (part 2). A row with {@code questionPhoneHash} is the bot question of D25, not a phone share. Waiting =
+ * claimed and not finished; {@code finishedAt} is set only by a successful connect
  * (a wrong number deletes the row). No external storage.
  */
 @Entity
-// The partial indexes of V288 (booking_id, claimed_chat_id) cannot be expressed by JPA; not mirrored here.
+// The partial indexes of V288 (booking_id, claimed_chat_id, the two unique question indexes) cannot be expressed
+// by JPA; not mirrored here.
 @Table(name = "telegram_account_link_tokens", indexes = {
         @Index(name = "idx_tg_account_tokens_user", columnList = "user_id"),
         @Index(name = "idx_tg_account_tokens_expiry", columnList = "expires_at")})
@@ -56,6 +58,14 @@ public class TelegramAccountLinkToken implements Persistable<byte[]> {
 
     @Column(name = "finished_at")
     private Instant finishedAt;
+
+    /** D25 — set together, only on the bot question (claimed, never finished, raw value thrown away). */
+    @JsonIgnore
+    @Column(name = "question_phone_hash", updatable = false)
+    private byte[] questionPhoneHash;
+
+    @Column(name = "question_phone_proved_at", updatable = false)
+    private Instant questionPhoneProvedAt;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -122,6 +132,11 @@ public class TelegramAccountLinkToken implements Persistable<byte[]> {
     @JsonIgnore
     public byte[] getTokenHash() {
         return tokenHash.clone();
+    }
+
+    @JsonIgnore
+    public byte[] getQuestionPhoneHash() {
+        return questionPhoneHash == null ? null : questionPhoneHash.clone();
     }
 
     @PostPersist

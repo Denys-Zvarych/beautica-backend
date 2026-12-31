@@ -126,13 +126,6 @@ public interface TelegramAccountLinkRepository extends JpaRepository<TelegramAcc
             """, nativeQuery = true)
     int block(@Param("userId") UUID userId, @Param("chatId") long chatId, @Param("now") Instant now);
 
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query(value = """
-            UPDATE telegram_account_links SET status = 'ACTIVE', status_changed_at = :now
-             WHERE chat_id = :chatId AND status = 'BLOCKED'
-            """, nativeQuery = true)
-    int reactivate(@Param("chatId") long chatId, @Param("now") Instant now);
-
     /** One bounded batch of BLOCKED links older than {@code cutoff}; never waits. */
     @Modifying
     @Transactional(propagation = Propagation.REQUIRES_NEW)

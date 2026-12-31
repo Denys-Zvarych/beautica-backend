@@ -344,15 +344,107 @@ class TelegramWebhookConversationIT extends AbstractIntegrationTest {
         }
 
         @Test
-        @DisplayName("block and unblock toggle the account link")
-        void should_blockAndRestore_when_membershipChanges() throws Exception {
-            webhook.post(text(GUEST_CHAT, "/start " + accountToken()));
+        @DisplayName("unblocking does not bring the account link back; a new link and a new share do")
+        void should_stayOff_when_unblockedUntilNewShare() throws Exception {
+            String token = accountToken();
+            webhook.post(text(GUEST_CHAT, "/start " + token));
             share();
 
             assertNoReply(webhook.post(membership(GUEST_CHAT, "kicked")));
             assertThat(sendRules.works(client.id())).isFalse();
             assertNoReply(webhook.post(membership(GUEST_CHAT, "member")));
+            assertThat(sendRules.works(client.id())).isFalse();
+            reply(webhook.post(text(GUEST_CHAT, "/start " + token)), GUEST_CHAT,
+                    TelegramBotReplies.ACCOUNT_INVALID_LINK);
+            assertThat(sendRules.works(client.id())).isFalse();
+
+            webhook.post(text(GUEST_CHAT, "/start " + accountToken()));
+            share();
+
             assertThat(sendRules.works(client.id())).isTrue();
+        }
+
+        @Test
+        @DisplayName("unblocking brings the guest link of the chat back, not its account link")
+        void should_restoreOnlyGuestLink_when_memberAgain() throws Exception {
+            linkGuest();
+            webhook.post(text(GUEST_CHAT, "/start " + accountToken()));
+            share();
+
+            webhook.post(membership(GUEST_CHAT, "kicked"));
+            webhook.post(membership(GUEST_CHAT, "member"));
+
+            assertThat(linkService.statusForPhone(GUEST_PHONE)).isEqualTo(LinkStatus.ACTIVE);
+            assertThat(sendRules.works(client.id())).isFalse();
+        }
+
+        private String settingsToken() {
+            return com.beautica.notification.telegram.account.TelegramAccountTestSupport.rawToken(
+                    accountLinks.issueForSettings(client.id()).orElseThrow().url());
+        }
+
+        @Test
+        @DisplayName("a settings Start releases a waiting guest token, and a guest Start the settings token")
+        void should_waitForOneShare_when_settingsAndGuestStartsMix() throws Exception {
+            String guest = issueToken();
+            webhook.post(text(GUEST_CHAT, "/start " + guest));
+            webhook.post(text(GUEST_CHAT, "/start " + settingsToken()));
+            assertThat(tokenClaimedBy(guest)).isNull();
+
+            webhook.post(text(GUEST_CHAT, "/start " + guest));
+            assertThat(accounts.tokens(client.id())).isZero();
+        }
+    }
+
+    /** D27 — the texts that name the app, by the question switch and the CLIENT role. */
+    abstract class AppNamingTexts {
+
+        private static final String APP_HELP = "Це бот сповіщень Beautica. Щоб підключити його, на сторінці запису "
+                + "на beautica.app оберіть «Telegram» або ввімкніть його в налаштуваннях застосунку. /stop вимикає "
+                + "сповіщення тут.";
+        private static final String APP_BAD_LINK = "Посилання недійсне або застаріло. Відкрийте його знову зі "
+                + "сторінки запису на beautica.app або в налаштуваннях застосунку.";
+
+        void assertTexts(boolean namesApp) throws Exception {
+            reply(webhook.post(text(GUEST_CHAT, "привіт")), GUEST_CHAT, namesApp ? APP_HELP : TelegramBotReplies.HELP);
+            reply(webhook.post(text(GUEST_CHAT, "/start acc_cut")), GUEST_CHAT,
+                    namesApp ? APP_BAD_LINK : TelegramBotReplies.ACCOUNT_INVALID_LINK);
+            reply(webhook.post(text(GUEST_CHAT, "/start cut")), GUEST_CHAT, TelegramBotReplies.INVALID_LINK);
+        }
+    }
+
+    @Nested
+    @DisplayName("question off: today's texts byte for byte")
+    class QuestionOff extends AppNamingTexts {
+
+        @Test
+        void should_notNameTheApp_when_questionOff() throws Exception {
+            assertTexts(false);
+            assertThat(TelegramBotReplies.HELP).isEqualTo("Це бот сповіщень Beautica. Щоб підключити його, на "
+                    + "сторінці запису на beautica.app оберіть «Telegram». /stop вимикає сповіщення тут.");
+        }
+    }
+
+    @Nested
+    @org.springframework.test.context.TestPropertySource(properties = "app.telegram.account.question=true")
+    @DisplayName("question on with CLIENT: the app is named")
+    class QuestionOn extends AppNamingTexts {
+
+        @Test
+        void should_nameTheApp_when_questionAndClientOn() throws Exception {
+            assertTexts(true);
+        }
+    }
+
+    @Nested
+    @org.springframework.test.context.TestPropertySource(properties = {
+            "app.telegram.account.question=true", "app.telegram.account.roles=INDEPENDENT_MASTER"})
+    @DisplayName("question on without CLIENT: the app is not named")
+    class QuestionOnWithoutClient extends AppNamingTexts {
+
+        @Test
+        void should_notNameTheApp_when_clientRoleOff() throws Exception {
+            assertTexts(false);
         }
     }
 

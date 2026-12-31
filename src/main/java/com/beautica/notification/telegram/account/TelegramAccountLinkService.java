@@ -6,6 +6,8 @@ import com.beautica.booking.dto.GuestVisitItem;
 import com.beautica.booking.enums.BookingSource;
 import com.beautica.booking.enums.BookingStatus;
 import com.beautica.booking.service.GuestCancelTokenResolver;
+import com.beautica.common.exception.IdentityException;
+import com.beautica.common.exception.NotFoundException;
 import com.beautica.common.security.PhoneHasher;
 import com.beautica.common.security.ReviewAccountWall;
 import com.beautica.config.TelegramAccountProperties;
@@ -137,14 +139,63 @@ public class TelegramAccountLinkService {
         if (!channelOn() || !isClientEligible(account)) {
             return Optional.empty();
         }
+        return Optional.of(newLink(account.userId(), page.bookingId()));
+    }
+
+    /** Under the user row lock. {@code bookingId} {@code null} = the app settings, with its own five (D3). */
+    private IssuedLink newLink(UUID userId, UUID bookingId) {
         Instant now = clock.instant();
         Instant expiresAt = now.plus(properties.linkTokenTtl());
         String rawToken = TOKEN_PREFIX + tokenGenerator.generateToken();
-        tokenRepository.deleteLiveBeyondNewest(account.userId(), false, now, MAX_LIVE_TOKENS_PER_PLACE - 1);
-        tokenRepository.save(TelegramAccountLinkToken.issue(hashToken(rawToken), account.userId(), page.bookingId(),
-                now, expiresAt));
+        tokenRepository.deleteLiveBeyondNewest(userId, bookingId == null, now, MAX_LIVE_TOKENS_PER_PLACE - 1);
+        tokenRepository.save(TelegramAccountLinkToken.issue(hashToken(rawToken), userId, bookingId, now, expiresAt));
         log.info("event=telegram_account op=issue result=ISSUED");
-        return Optional.of(new IssuedLink(DEEP_LINK.formatted(properties.botUsername(), rawToken), expiresAt));
+        return new IssuedLink(DEEP_LINK.formatted(properties.botUsername(), rawToken), expiresAt);
+    }
+
+    /** D23 — {@code available}: channel on, the caller's role on, not a review account. */
+    @Transactional(readOnly = true)
+    public AccountTelegramState stateFor(UUID userId) {
+        boolean available = isAvailableTo(directory.find(userId).orElse(null));
+        return new AccountTelegramState(available, sendRules.linked(userId));
+    }
+
+    /**
+     * D23 — a fresh deep link for the app settings, in the answer order: 404 when not available, 409
+     * {@code PHONE_NOT_VERIFIED} (always), empty when the link already works (no token row). The row lock is the 3 s
+     * one of D22.
+     */
+    @Transactional
+    public Optional<IssuedLink> issueForSettings(UUID userId) {
+        TelegramAccountDirectory.Account account = directory.lock(userId).orElse(null);
+        if (!isAvailableTo(account) || !account.active()) {
+            throw new NotFoundException("Telegram is not available");
+        }
+        if (account.verifiedPhone() == null) {
+            throw new IdentityException(IdentityException.Code.PHONE_NOT_VERIFIED);
+        }
+        if (sendRules.works(userId)) {
+            log.info("event=telegram_account op=issue result=ALREADY_LINKED");
+            return Optional.empty();
+        }
+        return Optional.of(newLink(userId, null));
+    }
+
+    /**
+     * D24 — the app's "off": the link and every token of the account, under the user row lock taken BEFORE the state
+     * is read (no chat lock, as for a phone change). A guest link of the phone stays.
+     *
+     * @return the chat to tell, only when the removed link was ACTIVE
+     */
+    @Transactional
+    public Optional<Long> switchOff(UUID userId) {
+        directory.lock(userId);
+        Optional<Long> activeChat = linkRepository.findLinkState(userId)
+                .filter(state -> TelegramLinkStatus.ACTIVE.name().equals(state.getLinkStatus()))
+                .map(TelegramAccountLinkRepository.LinkState::getChatId);
+        removeForUser(userId);
+        log.info("event=telegram_account op=switch_off result=OFF");
+        return activeChat;
     }
 
     /**
@@ -164,10 +215,10 @@ public class TelegramAccountLinkService {
     }
 
     @Transactional
-    public ClaimResult claim(String rawToken, long chatId) {
-        ClaimResult result = doClaim(rawToken, chatId);
-        log.info("event=telegram_account op=claim result={}", result);
-        return result;
+    public AccountClaim claim(String rawToken, long chatId) {
+        AccountClaim claim = doClaim(rawToken, chatId);
+        log.info("event=telegram_account op=claim result={}", claim.result());
+        return claim;
     }
 
     /**
@@ -202,7 +253,10 @@ public class TelegramAccountLinkService {
         return linkRepository.deleteByChat(chatId) > 0;
     }
 
-    /** D12 — the bot was blocked: the link turns BLOCKED, the chat's waiting token goes; other tokens stay. */
+    /**
+     * D12 — the bot was blocked: the link turns BLOCKED (only a new link and a new share connect again), the chat's
+     * waiting token and open question go; other tokens stay.
+     */
     @Transactional
     public void markBlocked(long chatId) {
         chatLockRepository.acquireChatClaimLock(chatId);
@@ -224,23 +278,12 @@ public class TelegramAccountLinkService {
 
     /** Under the chat lock, D22 order: users → token → link. */
     private void blockChat(long chatId, Optional<UUID> owner) {
-        TreeSet<UUID> users = orderedIds(tokenRepository.findWaitingUserIds(chatId));
+        // Every claimed token, so the account of an open question is locked before its row is deleted.
+        TreeSet<UUID> users = orderedIds(tokenRepository.findUserIdsByClaimedChat(chatId));
         owner.ifPresent(users::add);
         users.forEach(directory::lock);
         tokenRepository.deleteWaitingByChat(chatId);
         owner.ifPresent(userId -> linkRepository.block(userId, chatId, clock.instant()));
-    }
-
-    /** @return links moved BLOCKED → ACTIVE */
-    @Transactional
-    public int reactivate(long chatId) {
-        chatLockRepository.acquireChatClaimLock(chatId);
-        Optional<UUID> owner = linkRepository.findUserIdByChatId(chatId);
-        if (owner.isEmpty()) {
-            return 0;
-        }
-        directory.lock(owner.get());
-        return linkRepository.reactivate(chatId, clock.instant());
     }
 
     /** D12 — phone change: link and tokens of the account, inside the changing transaction. */
@@ -256,15 +299,15 @@ public class TelegramAccountLinkService {
         return ordered;
     }
 
-    private ClaimResult doClaim(String rawToken, long chatId) {
+    private AccountClaim doClaim(String rawToken, long chatId) {
         if (!isWellFormedToken(rawToken)) {
-            return ClaimResult.INVALID;
+            return AccountClaim.of(ClaimResult.INVALID);
         }
         chatLockRepository.acquireChatClaimLock(chatId);
         byte[] tokenHash = hashToken(rawToken);
         UUID userId = tokenRepository.findUserIdByTokenHash(tokenHash).orElse(null);
         if (userId == null) {
-            return ClaimResult.INVALID;
+            return AccountClaim.of(ClaimResult.INVALID);
         }
         TreeSet<UUID> users = orderedIds(tokenRepository.findWaitingUserIds(chatId));
         users.add(userId);
@@ -277,33 +320,33 @@ public class TelegramAccountLinkService {
         }
         TelegramAccountLinkToken seen = tokenRepository.findById(tokenHash).orElse(null);
         if (seen == null) {
-            return ClaimResult.INVALID;
+            return AccountClaim.of(ClaimResult.INVALID);
         }
         if (seen.isFinished()) {
-            return seen.isClaimedBy(chatId) && sendRules.worksInChat(userId, chatId)
-                    ? ClaimResult.ALREADY_LINKED : ClaimResult.INVALID;
+            return AccountClaim.of(seen.isClaimedBy(chatId) && sendRules.worksInChat(userId, chatId)
+                    ? ClaimResult.ALREADY_LINKED : ClaimResult.INVALID);
         }
         Instant now = clock.instant();
         boolean claimable = (seen.getClaimedChatId() == null || seen.isClaimedBy(chatId))
                 && !seen.isExpired(now) && isEligible(account);
         if (!claimable) {
-            return ClaimResult.INVALID;
+            return AccountClaim.of(ClaimResult.INVALID);
         }
         // D22: the guest rows before the account rows.
         guestLinkService.releaseWaitingClaims(chatId);
         return claimLocked(tokenHash, chatId, now);
     }
 
-    private ClaimResult claimLocked(byte[] tokenHash, long chatId, Instant now) {
+    private AccountClaim claimLocked(byte[] tokenHash, long chatId, Instant now) {
         List<TelegramAccountLinkToken> locked = tokenRepository.lockClaimRows(tokenHash, chatId);
         TelegramAccountLinkToken token = locked.stream()
                 .filter(t -> MessageDigest.isEqual(t.getTokenHash(), tokenHash)).findFirst().orElse(null);
         if (token == null || token.isFinished() || (token.getClaimedChatId() != null && !token.isClaimedBy(chatId))) {
-            return ClaimResult.INVALID;
+            return AccountClaim.of(ClaimResult.INVALID);
         }
         locked.stream().filter(t -> t != token && !t.isFinished()).forEach(TelegramAccountLinkToken::release);
         token.claim(chatId, now);
-        return ClaimResult.CLAIMED;
+        return new AccountClaim(ClaimResult.CLAIMED, token.getBookingId() == null);
     }
 
     private AccountProof prove(long chatId, String contactPhone, UUID userId) {
@@ -333,7 +376,7 @@ public class TelegramAccountLinkService {
         byte[] contactHash = guestLinkService.hashContactPhone(contactPhone);
         if (contactHash == null || !MessageDigest.isEqual(currentHash, contactHash)) {
             tokenRepository.delete(token);
-            return AccountProof.of(AccountProof.Result.MISMATCH);
+            return new AccountProof(AccountProof.Result.MISMATCH, null, token.getBookingId(), null);
         }
         token.finish(now);
         return link(userId, chatId, currentHash, token.getBookingId(), now);
@@ -369,6 +412,10 @@ public class TelegramAccountLinkService {
                 && accountProperties.allows(Role.CLIENT)
                 && isClientEligible(directory.find(userId).orElse(null))
                 && !reviewAccountWall.isReviewProviderBooking(bookingId);
+    }
+
+    private boolean isAvailableTo(TelegramAccountDirectory.Account account) {
+        return channelOn() && account != null && !account.reviewAccount() && accountProperties.allows(account.role());
     }
 
     private boolean isClientEligible(TelegramAccountDirectory.Account account) {

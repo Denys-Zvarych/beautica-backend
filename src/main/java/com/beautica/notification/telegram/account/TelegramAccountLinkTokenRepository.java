@@ -19,31 +19,32 @@ public interface TelegramAccountLinkTokenRepository extends JpaRepository<Telegr
     @Query("SELECT t.userId FROM TelegramAccountLinkToken t WHERE t.tokenHash = :tokenHash")
     Optional<UUID> findUserIdByTokenHash(@Param("tokenHash") byte[] tokenHash);
 
-    /** The accounts of the chat's waiting (claimed, unfinished) tokens, newest claim first. */
+    /** The accounts of the chat's waiting (claimed, unfinished) share tokens, newest claim first; no questions. */
     @Query("""
             SELECT t.userId FROM TelegramAccountLinkToken t
-             WHERE t.claimedChatId = :chatId AND t.finishedAt IS NULL
+             WHERE t.claimedChatId = :chatId AND t.finishedAt IS NULL AND t.questionPhoneHash IS NULL
              ORDER BY t.claimedAt DESC
             """)
     List<UUID> findWaitingUserIds(@Param("chatId") long chatId);
 
-    /** The accounts of every token the chat claimed, finished ones included. */
+    /** The accounts of every token the chat claimed, finished ones and questions included. */
     @Query("SELECT DISTINCT t.userId FROM TelegramAccountLinkToken t WHERE t.claimedChatId = :chatId")
     List<UUID> findUserIdsByClaimedChat(@Param("chatId") long chatId);
 
-    /** The target token and the chat's waiting tokens, locked in {@code token_hash} order. */
+    /** The target token and the chat's waiting share tokens, locked in {@code token_hash} order. */
     @Query(value = """
             SELECT t.* FROM telegram_account_link_tokens t
-             WHERE t.token_hash = :tokenHash OR (t.claimed_chat_id = :chatId AND t.finished_at IS NULL)
+             WHERE t.token_hash = :tokenHash
+                OR (t.claimed_chat_id = :chatId AND t.finished_at IS NULL AND t.question_phone_hash IS NULL)
              ORDER BY t.token_hash
              FOR UPDATE
             """, nativeQuery = true)
     List<TelegramAccountLinkToken> lockClaimRows(@Param("tokenHash") byte[] tokenHash, @Param("chatId") long chatId);
 
-    /** The chat's newest waiting token, locked (expired ones too: the answer is then "bad link"). */
+    /** The chat's newest waiting share token, locked (expired ones too: the answer is then "bad link"). */
     @Query(value = """
             SELECT t.* FROM telegram_account_link_tokens t
-             WHERE t.claimed_chat_id = :chatId AND t.finished_at IS NULL
+             WHERE t.claimed_chat_id = :chatId AND t.finished_at IS NULL AND t.question_phone_hash IS NULL
              ORDER BY t.claimed_at DESC
              LIMIT 1
              FOR UPDATE
@@ -52,7 +53,7 @@ public interface TelegramAccountLinkTokenRepository extends JpaRepository<Telegr
 
     /**
      * D3 — deletes the live tokens of one account and place ({@code appSettings}: no booking id) beyond the newest
-     * {@code keep}, claimed ones kept longest. Called with {@code cap - 1} before an insert, under the user row lock.
+     * {@code keep}, claimed ones kept longest. A question is not counted. Called with {@code cap - 1} before an insert, under the user row lock.
      */
     @Modifying(flushAutomatically = true)
     @Query(value = """
@@ -60,7 +61,7 @@ public interface TelegramAccountLinkTokenRepository extends JpaRepository<Telegr
              WHERE token_hash IN (
                    SELECT token_hash FROM telegram_account_link_tokens
                     WHERE user_id = :userId AND (booking_id IS NULL) = :appSettings
-                      AND finished_at IS NULL AND expires_at > :now
+                      AND finished_at IS NULL AND expires_at > :now AND question_phone_hash IS NULL
                     ORDER BY (claimed_chat_id IS NOT NULL) DESC, created_at DESC, token_hash
                    OFFSET :keep)
                AND finished_at IS NULL
@@ -76,11 +77,20 @@ public interface TelegramAccountLinkTokenRepository extends JpaRepository<Telegr
     @Query(value = "DELETE FROM telegram_account_link_tokens WHERE claimed_chat_id = :chatId", nativeQuery = true)
     int deleteByClaimedChat(@Param("chatId") long chatId);
 
+    /** The chat's waiting share tokens AND its open question (a block). */
     @Modifying(flushAutomatically = true)
     @Query(value = """
             DELETE FROM telegram_account_link_tokens WHERE claimed_chat_id = :chatId AND finished_at IS NULL
             """, nativeQuery = true)
     int deleteWaitingByChat(@Param("chatId") long chatId);
+
+    /** The chat's waiting share tokens only: a "Start" releases them, an open question stays (D3). */
+    @Modifying(flushAutomatically = true)
+    @Query(value = """
+            DELETE FROM telegram_account_link_tokens
+             WHERE claimed_chat_id = :chatId AND finished_at IS NULL AND question_phone_hash IS NULL
+            """, nativeQuery = true)
+    int deleteWaitingSharesByChat(@Param("chatId") long chatId);
 
     /** One bounded batch of tokens (any state) expired before {@code cutoff}; never waits. */
     @Modifying

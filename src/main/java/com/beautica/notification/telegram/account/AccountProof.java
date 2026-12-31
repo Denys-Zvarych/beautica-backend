@@ -7,7 +7,8 @@ import java.util.UUID;
  * Phase 772 — outcome of a contact share that answers a waiting account token.
  *
  * @param userId         set on {@code LINKED}
- * @param bookingId      on {@code LINKED}: the page the token came from, {@code null} for the app settings
+ * @param bookingId      on {@code LINKED} and {@code MISMATCH}: the page the token came from, {@code null} for the app
+ *                       settings
  * @param replacedChatId on {@code LINKED}: the account's previous chat, to be told; {@code null} when none
  */
 public record AccountProof(Result result, UUID userId, UUID bookingId, Long replacedChatId) {
@@ -28,6 +29,11 @@ public record AccountProof(Result result, UUID userId, UUID bookingId, Long repl
 
     static AccountProof of(Result result) {
         return new AccountProof(result, null, null, null);
+    }
+
+    /** D27 — the token came from the app settings; meaningful on {@code LINKED} and {@code MISMATCH} only. */
+    public boolean fromSettings() {
+        return bookingId == null;
     }
 
     /** No ids in a log line. */

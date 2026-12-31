@@ -67,7 +67,7 @@ class TelegramAccountLinkConcurrencyIT extends AbstractTelegramAccountIT {
     @DisplayName("share against a phone change: whoever wins, no link to the old number works")
     void should_leaveNoWorkingLink_when_shareRacesPhoneChange() throws Exception {
         var client = data.client();
-        assertThat(accountLinks.claim(issueRaw(data.booking(client)), CHAT)).isEqualTo(ClaimResult.CLAIMED);
+        assertThat(accountLinks.claim(issueRaw(data.booking(client)), CHAT).result()).isEqualTo(ClaimResult.CLAIMED);
 
         race(shareTask(client, CHAT), phoneChange(client));
 
@@ -83,6 +83,46 @@ class TelegramAccountLinkConcurrencyIT extends AbstractTelegramAccountIT {
         race(shareTask(client, CHAT), shareTask(client, CHAT), () -> accountLinks.stopChat(CHAT));
 
         assertThat(data.links(client.id())).isLessThanOrEqualTo(1);
+    }
+
+    @RepeatedTest(5)
+    @DisplayName("switch-off in the app against a share, /stop and a phone change")
+    void should_notDeadlock_when_switchOffRacesShareStopAndPhoneChange() throws Exception {
+        var client = data.client();
+        connect(client, data.booking(client), CHAT);
+        accountLinks.claim(issueRaw(data.booking(client)), OTHER_CHAT);
+
+        race(() -> accountLinks.switchOff(client.id()), shareTask(client, OTHER_CHAT),
+                () -> accountLinks.stopChat(CHAT), phoneChange(client));
+        accountLinks.switchOff(client.id());
+
+        assertThat(data.links(client.id())).isZero();
+        assertThat(data.tokens(client.id())).isZero();
+    }
+
+    @RepeatedTest(5)
+    @DisplayName("a switch-off that waits behind a share removes the new link too (state read under the lock)")
+    void should_removeTheNewLink_when_switchOffWaitsForTheShare() throws Exception {
+        var client = data.client();
+        accountLinks.claim(issueRaw(data.booking(client)), CHAT);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<java.util.Optional<Long>> off = transactions.execute(status -> {
+                assertThat(share(client, CHAT).result()).isEqualTo(AccountProof.Result.LINKED);
+                Future<java.util.Optional<Long>> future = pool.submit(() -> accountLinks.switchOff(client.id()));
+                org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(2))
+                        .pollInterval(java.time.Duration.ofMillis(20))
+                        .until(() -> jdbcTemplate.queryForObject(
+                                "SELECT count(*) FROM pg_locks WHERE NOT granted", Integer.class) > 0);
+                return future;
+            });
+
+            assertThat(off.get(10, TimeUnit.SECONDS)).contains(CHAT);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(data.links(client.id())).isZero();
+        assertThat(data.tokens(client.id())).isZero();
     }
 
     @RepeatedTest(5)
@@ -119,7 +159,7 @@ class TelegramAccountLinkConcurrencyIT extends AbstractTelegramAccountIT {
     @DisplayName("share against the real account deletion: the account and its rows are gone, nothing fails")
     void should_leaveNothing_when_shareRacesAccountDeletion() throws Exception {
         var client = data.client();
-        assertThat(accountLinks.claim(issueRaw(data.booking(client)), CHAT)).isEqualTo(ClaimResult.CLAIMED);
+        assertThat(accountLinks.claim(issueRaw(data.booking(client)), CHAT).result()).isEqualTo(ClaimResult.CLAIMED);
 
         race(shareTask(client, CHAT), () -> {
             accountDeletion.deleteOwnAccount(client.id(), null);

@@ -23,6 +23,8 @@ class TelegramAccountLinkIT extends AbstractTelegramAccountIT {
 
     @Autowired private TelegramAccountRetentionService retention;
     @Autowired private AccountBookingDetailsSender sender;
+    @Autowired private TelegramAccountWaitingShare waitingShare;
+    @Autowired private org.springframework.transaction.support.TransactionTemplate transactions;
 
     @Test
     @DisplayName("a new proof from the same chat renews the link and names no replaced chat")
@@ -75,7 +77,7 @@ class TelegramAccountLinkIT extends AbstractTelegramAccountIT {
         assertThat(share(stranger, CHAT).result()).isEqualTo(AccountProof.Result.MISMATCH);
 
         assertThat(data.links(client.id())).isZero();
-        assertThat(accountLinks.claim(raw, CHAT)).isEqualTo(ClaimResult.INVALID);
+        assertThat(accountLinks.claim(raw, CHAT).result()).isEqualTo(ClaimResult.INVALID);
     }
 
     @Test
@@ -88,9 +90,9 @@ class TelegramAccountLinkIT extends AbstractTelegramAccountIT {
         String late = issueRaw(data.booking(client));
 
         clock.set(issuedAt.plus(Duration.ofMinutes(30)).minusSeconds(1));
-        assertThat(accountLinks.claim(early, CHAT)).isEqualTo(ClaimResult.CLAIMED);
+        assertThat(accountLinks.claim(early, CHAT).result()).isEqualTo(ClaimResult.CLAIMED);
         clock.set(issuedAt.plus(Duration.ofMinutes(30)).plusSeconds(1));
-        assertThat(accountLinks.claim(late, OTHER_CHAT)).isEqualTo(ClaimResult.INVALID);
+        assertThat(accountLinks.claim(late, OTHER_CHAT).result()).isEqualTo(ClaimResult.INVALID);
         assertThat(share(client, CHAT).result()).isEqualTo(AccountProof.Result.INVALID);
     }
 
@@ -109,7 +111,7 @@ class TelegramAccountLinkIT extends AbstractTelegramAccountIT {
         }
 
         assertThat(data.tokens(client.id())).isEqualTo(5);
-        assertThat(accountLinks.claim(oldestUnclaimed, OTHER_CHAT)).isEqualTo(ClaimResult.INVALID);
+        assertThat(accountLinks.claim(oldestUnclaimed, OTHER_CHAT).result()).isEqualTo(ClaimResult.INVALID);
         assertThat(share(client, CHAT).result()).isEqualTo(AccountProof.Result.LINKED);
     }
 
@@ -130,8 +132,8 @@ class TelegramAccountLinkIT extends AbstractTelegramAccountIT {
     }
 
     @Test
-    @DisplayName("blocking deletes only the chat's waiting token; unblocking restores the link")
-    void should_blockThenReactivate_when_botKickedAndBack() {
+    @DisplayName("blocking deletes only the chat's waiting token; the link stays blocked until a new share")
+    void should_stayBlocked_when_botKickedUntilNewShare() {
         var client = data.client();
         var booking = data.booking(client);
         connect(client, booking, CHAT);
@@ -144,9 +146,80 @@ class TelegramAccountLinkIT extends AbstractTelegramAccountIT {
         assertThat(waitingTokens(client.id())).isZero();
         assertThat(data.count("SELECT count(*) FROM telegram_account_link_tokens WHERE user_id = ? "
                 + "AND claimed_chat_id IS NULL", client.id())).isEqualTo(1);
-        assertThat(accountLinks.reactivate(CHAT)).isEqualTo(1);
+        assertThat(sendRules.works(client.id())).isFalse();
+        Instant linked = linkedAt(client.id());
+        int notices = securityNotices(client.id());
+        assertThat(accountLinks.claim(unclaimed, CHAT).result()).isEqualTo(ClaimResult.CLAIMED);
+        assertThat(share(client, CHAT).result()).isEqualTo(AccountProof.Result.LINKED);
         assertThat(sendRules.works(client.id())).isTrue();
-        assertThat(accountLinks.claim(unclaimed, CHAT)).isEqualTo(ClaimResult.CLAIMED);
+        assertThat(linkedAt(client.id())).isEqualTo(linked);
+        assertThat(securityNotices(client.id())).isEqualTo(notices).isEqualTo(1);
+    }
+
+    private int securityNotices(UUID userId) {
+        return data.count("SELECT count(*) FROM in_app_notification WHERE recipient_user_id = ? "
+                + "AND type = 'SECURITY_TELEGRAM_LINKED'", userId);
+    }
+
+    /** A bot question of slice 2c, made by SQL: claimed by the chat, never finished. */
+    private void question(UUID userId, long chat) {
+        byte[] hash = new byte[32];
+        new java.util.Random().nextBytes(hash);
+        jdbcTemplate.update("INSERT INTO telegram_account_link_tokens (token_hash, user_id, expires_at, "
+                + "claimed_chat_id, claimed_at, created_at, question_phone_hash, question_phone_proved_at) "
+                + "VALUES (?, ?, NOW() + interval '7 days', ?, NOW() + interval '1 hour', NOW() - interval '1 day', "
+                + "?, NOW())", hash, userId, chat, new byte[32]);
+    }
+
+    private int questions(UUID userId) {
+        return data.count("SELECT count(*) FROM telegram_account_link_tokens WHERE user_id = ? "
+                + "AND question_phone_hash IS NOT NULL", userId);
+    }
+
+    @Test
+    @DisplayName("an open question is no share: a contact share and a release ignore it")
+    void should_ignoreQuestion_when_sharedOrReleased() {
+        var client = data.client();
+        var other = data.client();
+        question(client.id(), CHAT);
+
+        assertThat(accountLinks.proveContact(CHAT, client.contact(), CHAT, CHAT)).isEmpty();
+        assertThat(accountLinks.claim(issueRaw(data.booking(other)), CHAT).result()).isEqualTo(ClaimResult.CLAIMED);
+        assertThat(questions(client.id())).as("a Start keeps the question").isEqualTo(1);
+        assertThat(share(other, CHAT).result()).isEqualTo(AccountProof.Result.LINKED);
+        transactions.executeWithoutResult(status -> waitingShare.releaseForChat(CHAT));
+        assertThat(questions(client.id())).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("an open question is not one of the five live tokens of a place")
+    void should_notCountQuestion_when_fiveSettingsTokensExist() {
+        var client = data.client();
+        question(client.id(), CHAT);
+
+        for (int i = 0; i < 6; i++) {
+            clock.advance(Duration.ofSeconds(1));
+            accountLinks.issueForSettings(client.id()).orElseThrow();
+        }
+
+        assertThat(questions(client.id())).isEqualTo(1);
+        assertThat(data.tokens(client.id())).isEqualTo(6);
+    }
+
+    @ParameterizedTest(name = "by /stop: {0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("a block and /stop delete the open question")
+    void should_deleteQuestion_when_blockedOrStopped(boolean stop) {
+        var client = data.client();
+        question(client.id(), CHAT);
+
+        if (stop) {
+            accountLinks.stopChat(CHAT);
+        } else {
+            accountLinks.markBlocked(CHAT);
+        }
+
+        assertThat(questions(client.id())).isZero();
     }
 
     @ParameterizedTest(name = "blocked by 403: {0}")
@@ -156,7 +229,7 @@ class TelegramAccountLinkIT extends AbstractTelegramAccountIT {
         var client = data.client();
         var booking = data.booking(client);
         connect(client, booking, CHAT);
-        assertThat(accountLinks.claim(issueRaw(booking), OTHER_CHAT)).isEqualTo(ClaimResult.CLAIMED);
+        assertThat(accountLinks.claim(issueRaw(booking), OTHER_CHAT).result()).isEqualTo(ClaimResult.CLAIMED);
 
         if (by403) {
             accountLinks.markBlocked(client.id(), CHAT);

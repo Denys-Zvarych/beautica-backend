@@ -6,7 +6,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Phase 772 — {@link WaitingAccountShare}: the waiting account token of the chat is deleted. */
+/** Phase 772 — {@link WaitingAccountShare}: the waiting account share of the chat is deleted (never a question). */
 @Component
 @RequiredArgsConstructor
 class TelegramAccountWaitingShare implements WaitingAccountShare {
@@ -16,6 +16,6 @@ class TelegramAccountWaitingShare implements WaitingAccountShare {
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void releaseForChat(long chatId) {
-        tokenRepository.deleteWaitingByChat(chatId);
+        tokenRepository.deleteWaitingSharesByChat(chatId);
     }
 }

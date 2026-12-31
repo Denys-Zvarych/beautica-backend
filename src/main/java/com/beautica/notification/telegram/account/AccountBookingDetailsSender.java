@@ -5,6 +5,7 @@ import com.beautica.common.security.ReviewAccountWall;
 import com.beautica.config.TelegramProperties;
 import com.beautica.notification.telegram.TelegramMessenger;
 import com.beautica.notification.telegram.TelegramRecipientGoneException;
+import com.beautica.user.AfterCommitHandOff;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.task.TaskExecutor;
@@ -18,7 +19,7 @@ import java.util.concurrent.RejectedExecutionException;
 
 /**
  * Phase 772 (D9) — the confirmation of the booking whose page connected the account, about 2 s after the "connected"
- * reply, and the one message an old chat gets when another chat takes over (D4). Both bypass the outbox, so they are
+ * reply, and the one message an old chat gets when another chat takes over (D4) or the app switches Telegram off (D24). Both bypass the outbox, so they are
  * best effort, at most once, and the account link is checked right before the confirmation is sent. Not behind the
  * booking-SMS flag; sent through {@link TelegramMessenger}, never the guest router. Logs the result only.
  */
@@ -68,9 +69,16 @@ public class AccountBookingDetailsSender {
         }
     }
 
-    /** One message to a chat that just lost the account. Returns at once, never throws. */
-    public void sendReplacedNotice(long oldChatId, String text) {
-        handOff(() -> deliver(oldChatId, text));
+    /**
+     * One message to a chat that just lost the account (another chat took over, or "off" in the app). Sent after the
+     * caller's commit, best effort: returns at once, never throws.
+     */
+    public void sendNotice(long oldChatId, String text) {
+        AfterCommitHandOff.submit(sendExecutor, () -> {
+            if (properties.enabled()) {
+                noThrow(() -> deliver(oldChatId, text));
+            }
+        }, log, "telegram_account_notice");
     }
 
     void sendConfirmation(UUID userId, long chatId, UUID bookingId) {
@@ -102,15 +110,17 @@ public class AccountBookingDetailsSender {
 
     private void handOff(Runnable task) {
         try {
-            sendExecutor.execute(() -> {
-                try {
-                    task.run();
-                } catch (RuntimeException e) {
-                    log.warn("event=telegram_account_details result=FAILED cause={}", e.getClass().getSimpleName());
-                }
-            });
+            sendExecutor.execute(() -> noThrow(task));
         } catch (RejectedExecutionException e) {
             logResult("DROPPED");
+        }
+    }
+
+    private static void noThrow(Runnable task) {
+        try {
+            task.run();
+        } catch (RuntimeException e) {
+            log.warn("event=telegram_account_details result=FAILED cause={}", e.getClass().getSimpleName());
         }
     }
 
