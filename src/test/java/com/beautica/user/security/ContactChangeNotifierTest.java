@@ -45,7 +45,8 @@ class ContactChangeNotifierTest {
     @BeforeEach
     void setUp() {
         notifier = new ContactChangeNotifier(inAppNotificationService, emailNotificationService, Runnable::run,
-                Clock.fixed(NOW, ZoneOffset.UTC), userRepository);
+                Clock.fixed(NOW, ZoneOffset.UTC), userRepository,
+                org.mockito.Mockito.mock(com.beautica.notification.service.NotificationOutboxService.class));
     }
 
     private static User phoneUser(String confirmedEmail) {
@@ -104,7 +105,8 @@ class ContactChangeNotifierTest {
     void should_notThrowAndStillWriteFeedNotice_when_emailExecutorRejects() {
         var saturated = new ContactChangeNotifier(inAppNotificationService, emailNotificationService, task -> {
             throw new TaskRejectedException("queue full");
-        }, Clock.fixed(NOW, ZoneOffset.UTC), userRepository);
+        }, Clock.fixed(NOW, ZoneOffset.UTC), userRepository,
+                org.mockito.Mockito.mock(com.beautica.notification.service.NotificationOutboxService.class));
 
         assertThatCode(() -> saturated.emailChanged(USER_ID, "old@beautica.test", "new@beautica.test"))
                 .doesNotThrowAnyException();

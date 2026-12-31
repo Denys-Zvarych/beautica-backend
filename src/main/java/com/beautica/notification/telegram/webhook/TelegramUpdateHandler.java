@@ -1,6 +1,9 @@
 package com.beautica.notification.telegram.webhook;
 
 import com.beautica.notification.telegram.TelegramChatAllowList;
+import com.beautica.notification.telegram.account.AccountBookingDetailsSender;
+import com.beautica.notification.telegram.account.AccountProof;
+import com.beautica.notification.telegram.account.TelegramAccountLinkService;
 import com.beautica.notification.telegram.link.ClaimResult;
 import com.beautica.notification.telegram.link.ContactProof;
 import com.beautica.notification.telegram.link.ProofResult;
@@ -11,6 +14,7 @@ import com.beautica.notification.telegram.webhook.TelegramUpdate.ChatMemberUpdat
 import com.beautica.notification.telegram.webhook.TelegramUpdate.Message;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.stereotype.Service;
@@ -58,6 +62,8 @@ public class TelegramUpdateHandler {
     private final TelegramLinkService linkService;
     private final TelegramChatAllowList allowList;
     private final LinkedBookingDetailsSender bookingDetailsSender;
+    private final TelegramAccountLinkService accountLinks;
+    private final AccountBookingDetailsSender accountDetailsSender;
 
     /**
      * The «try again» answer for an update the controller could not admit (concurrency cap full): no service call,
@@ -129,6 +135,9 @@ public class TelegramUpdateHandler {
      */
     private Reply onStart(long chatId, String rawToken) {
         try {
+            if (TelegramAccountLinkService.isAccountToken(rawToken)) {
+                return onAccountStart(chatId, rawToken);
+            }
             ClaimResult result = linkService.claim(rawToken, chatId);
             if (result == ClaimResult.INVALID && TelegramLinkService.isWellFormedToken(rawToken)
                     && linkService.reactivate(chatId) > 0) {
@@ -146,6 +155,21 @@ public class TelegramUpdateHandler {
         }
     }
 
+    /** Phase 772 — {@link #onStart} for an {@code acc_} token; same reactivate-and-retry rule. */
+    private Reply onAccountStart(long chatId, String rawToken) {
+        ClaimResult result = accountLinks.claim(rawToken, chatId);
+        if (result == ClaimResult.INVALID && TelegramAccountLinkService.isWellFormedToken(rawToken)
+                && accountLinks.reactivate(chatId) > 0) {
+            result = accountLinks.claim(rawToken, chatId);
+        }
+        logUpdate("start", result.name());
+        return switch (result) {
+            case CLAIMED -> TelegramBotReplies.accountAskPhone(chatId);
+            case ALREADY_LINKED -> TelegramBotReplies.accountLinked(chatId);
+            case INVALID -> TelegramBotReplies.accountInvalidLink(chatId);
+        };
+    }
+
     private Reply onContact(long chatId, Message message) {
         Long fromId = message.from() == null ? null : message.from().id();
         if (fromId == null) {
@@ -153,6 +177,18 @@ public class TelegramUpdateHandler {
             return TelegramBotReplies.notOwnContact(chatId);
         }
         try {
+            Optional<AccountProof> account;
+            try {
+                account = accountLinks.proveContact(
+                        chatId, message.contact().phoneNumber(), message.contact().userId(), fromId);
+            } catch (DataIntegrityViolationException race) {
+                // Phase 772 D22: two chats or accounts raced on a unique link; the share can simply be repeated.
+                log.warn("event=telegram_update type=contact result=CONFLICT cause={}", race.getClass().getSimpleName());
+                return TelegramBotReplies.tryAgain(chatId, TelegramBotReplies.SHARE_PHONE_KEYBOARD);
+            }
+            if (account.isPresent()) {
+                return onAccountProof(chatId, account.get());
+            }
             ContactProof proof = linkService.proveContactForBooking(
                     chatId, message.contact().phoneNumber(), message.contact().userId(), fromId);
             ProofResult result = proof.result();
@@ -180,10 +216,30 @@ public class TelegramUpdateHandler {
         return TelegramBotReplies.linked(chatId);
     }
 
+    private Reply onAccountProof(long chatId, AccountProof proof) {
+        logUpdate("contact", proof.result().name());
+        return switch (proof.result()) {
+            case LINKED -> {
+                if (proof.replacedChatId() != null) {
+                    accountDetailsSender.sendReplacedNotice(proof.replacedChatId(), TelegramBotReplies.CHAT_REPLACED);
+                }
+                if (proof.bookingId() != null) {
+                    accountDetailsSender.scheduleAfterLink(proof.userId(), chatId, proof.bookingId());
+                }
+                yield TelegramBotReplies.accountLinked(chatId);
+            }
+            case MISMATCH -> TelegramBotReplies.accountMismatch(chatId);
+            case INVALID -> TelegramBotReplies.accountInvalidLink(chatId);
+            case NOT_OWN_CONTACT -> TelegramBotReplies.notOwnContact(chatId);
+            case NO_PENDING -> TelegramBotReplies.helpRemovingKeyboard(chatId);
+        };
+    }
+
     private Reply onStop(long chatId) {
         try {
             int removed = linkService.unlinkChat(chatId);
-            logUpdate("stop", removed > 0 ? "UNLINKED" : "NOT_LINKED");
+            boolean accountRemoved = accountLinks.stopChat(chatId);
+            logUpdate("stop", removed > 0 || accountRemoved ? "UNLINKED" : "NOT_LINKED");
             return TelegramBotReplies.stopped(chatId);
         } catch (PessimisticLockingFailureException | QueryTimeoutException busy) {
             logUpdate("stop", "LOCK_TIMEOUT");
@@ -213,9 +269,11 @@ public class TelegramUpdateHandler {
     private void applyMembership(long chatId, String status) {
         if (STATUS_KICKED.equals(status)) {
             linkService.markBlocked(chatId);
+            accountLinks.markBlocked(chatId);
             logUpdate("blocked", "BLOCKED");
         } else if (STATUS_MEMBER.equals(status)) {
             linkService.reactivate(chatId);
+            accountLinks.reactivate(chatId);
             logUpdate("unblocked", "REACTIVATED");
         } else {
             ignored("unsupported_status");

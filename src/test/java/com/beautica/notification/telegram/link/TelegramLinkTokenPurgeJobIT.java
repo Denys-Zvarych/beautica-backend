@@ -46,7 +46,8 @@ class TelegramLinkTokenPurgeJobIT extends AbstractIntegrationTest {
     @BeforeEach
     void setUp() {
         rows = new TelegramLinkRows(jdbcTemplate);
-        job = new TelegramLinkTokenPurgeJob(retentionService, backstop, Clock.fixed(now, ZoneOffset.UTC));
+        job = new TelegramLinkTokenPurgeJob(retentionService, backstop,
+                org.mockito.Mockito.mock(com.beautica.notification.telegram.account.TelegramAccountRetentionService.class), Clock.fixed(now, ZoneOffset.UTC));
         TelegramLinkTestSupport support = new TelegramLinkTestSupport(jdbcTemplate, passwordEncoder);
         bookingId = support.guestBooking(TelegramLinkTestSupport.GUEST_PHONE);
         phoneHash = phoneHasher.hash(TelegramLinkTestSupport.GUEST_PHONE).hash();

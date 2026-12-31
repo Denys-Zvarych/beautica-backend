@@ -87,6 +87,38 @@ public interface UserRepository extends JpaRepository<User, UUID>, TransactionLo
     @Query("SELECT COUNT(u) > 0 FROM User u WHERE u.email = :email AND u.id <> :userId")
     boolean existsByEmailOnOtherUser(@Param("email") String email, @Param("userId") UUID userId);
 
+    /** Phase 772 — the account facts of a Telegram link ({@code TelegramAccountDirectory}). */
+    interface TelegramAccountRow {
+        UUID getId();
+
+        String getRole();
+
+        boolean getActive();
+
+        String getVerifiedPhone();
+
+        boolean getReviewAccount();
+    }
+
+    @Query(value = """
+            SELECT u.id AS id, u.role AS role, u.is_active AS active, u.is_review_account AS "reviewAccount",
+                   CASE WHEN u.phone_verified_at IS NOT NULL THEN u.phone_number END AS "verifiedPhone"
+              FROM users u
+             WHERE u.id = :userId
+            """, nativeQuery = true)
+    Optional<TelegramAccountRow> findTelegramAccountRow(@Param("userId") UUID userId);
+
+    /** {@link #findTelegramAccountRow} with the row lock, fused with a transaction-local 3 s {@code lock_timeout}. */
+    @Query(value = """
+            SELECT u.id AS id, u.role AS role, u.is_active AS active, u.is_review_account AS "reviewAccount",
+                   CASE WHEN u.phone_verified_at IS NOT NULL THEN u.phone_number END AS "verifiedPhone"
+              FROM users u
+             CROSS JOIN (SELECT set_config('lock_timeout', '3s', true)) lock_cfg
+             WHERE u.id = :userId
+               FOR NO KEY UPDATE OF u
+            """, nativeQuery = true)
+    Optional<TelegramAccountRow> lockTelegramAccountRow(@Param("userId") UUID userId);
+
     /** B689 (D13) — column-only read of the CONFIRMED email; empty when there is none. */
     @Query("SELECT u.email FROM User u WHERE u.id = :userId AND u.emailVerified = true AND u.email IS NOT NULL")
     Optional<String> findConfirmedEmailById(@Param("userId") UUID userId);

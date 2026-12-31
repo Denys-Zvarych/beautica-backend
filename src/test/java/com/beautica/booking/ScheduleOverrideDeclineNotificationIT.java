@@ -593,7 +593,7 @@ class ScheduleOverrideDeclineNotificationIT extends AbstractWalkInBookingSmsIT {
     }
 
     /**
-     * Dev INFO (phase 474 QA) — the push twin {@code insertEventRowsBulkWithPush} against a real database: with
+     * Dev INFO (phase 474 QA) — the push twin {@code insertEventRowsBulkWithFanOut} against a real database: with
      * push enabled, one {@code INAPP_PUSH} outbox row per inserted feed row whose recipient holds an ACTIVE device
      * token (the client), none for a recipient whose only token is inactive (the performing master). The flag is
      * read at construction, so the bean's field is flipped for this test only and restored in {@code finally}.

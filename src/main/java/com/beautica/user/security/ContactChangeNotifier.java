@@ -7,6 +7,7 @@ import com.beautica.notification.inapp.entity.InAppNotificationType;
 import com.beautica.notification.inapp.service.InAppNotificationService;
 import com.beautica.notification.service.ContactChangeKind;
 import com.beautica.notification.service.EmailNotificationService;
+import com.beautica.notification.service.NotificationOutboxService;
 import com.beautica.user.AfterCommitHandOff;
 import com.beautica.user.User;
 import com.beautica.user.UserRepository;
@@ -51,12 +52,15 @@ public class ContactChangeNotifier {
     private final TaskExecutor emailExecutor;
     private final Clock clock;
     private final UserRepository userRepository;
+    private final NotificationOutboxService notificationOutboxService;
 
     public ContactChangeNotifier(InAppNotificationService inAppNotificationService,
                                  EmailNotificationService emailNotificationService,
                                  @Qualifier("emailExecutor") TaskExecutor emailExecutor,
                                  Clock clock,
-                                 UserRepository userRepository) {
+                                 UserRepository userRepository,
+                                 NotificationOutboxService notificationOutboxService) {
+        this.notificationOutboxService = notificationOutboxService;
         this.userRepository = userRepository;
         this.inAppNotificationService = inAppNotificationService;
         this.emailNotificationService = emailNotificationService;
@@ -113,6 +117,19 @@ public class ContactChangeNotifier {
                 InAppNotificationType.SECURITY_STEP_UP_LOCKOUT, userId, null, clock.instant());
         userRepository.findConfirmedEmailById(userId)
                 .ifPresent(to -> mailAfterCommit(to, ContactChangeKind.STEP_UP_LOCKOUT, null));
+    }
+
+    /**
+     * Phase 772 (D11) — a new Telegram link of the account, inside the linking transaction: feed row (+ push), and for
+     * a confirmed email its OWN outbox row, so neither a full queue nor a restart loses the mail. Never SMS/Telegram.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void telegramLinked(UUID userId) {
+        inAppNotificationService.notifySecurityNotice(
+                InAppNotificationType.SECURITY_TELEGRAM_LINKED, userId, null, clock.instant());
+        if (userRepository.findConfirmedEmailById(userId).isPresent()) {
+            notificationOutboxService.enqueueTelegramLinkedEmail(userId);
+        }
     }
 
     /**

@@ -54,11 +54,15 @@ class TelegramUpdateHandlerTest {
     @Mock private TelegramChatAllowList allowList;
     @Mock private LinkedBookingDetailsSender bookingDetailsSender;
 
+    @Mock private com.beautica.notification.telegram.account.TelegramAccountLinkService accountLinks;
+
     private TelegramUpdateHandler handler;
 
     @BeforeEach
     void setUp() {
-        handler = new TelegramUpdateHandler(linkService, allowList, bookingDetailsSender);
+        handler = new TelegramUpdateHandler(linkService, allowList, bookingDetailsSender,
+                accountLinks,
+                org.mockito.Mockito.mock(com.beautica.notification.telegram.account.AccountBookingDetailsSender.class));
         lenient().when(allowList.allows(anyLong())).thenReturn(true);
     }
 
@@ -150,6 +154,19 @@ class TelegramUpdateHandlerTest {
     @DisplayName("busy webhook answers a contact share with «try again» and keeps the share keyboard, without touching the link service")
     void should_returnShareKeyboard_when_busyReplyForContactShare() {
         Reply reply = handler.busyReply(contact(CHAT, CHAT)).orElseThrow();
+
+        assertThat(reply.text()).isEqualTo(TelegramBotReplies.TRY_AGAIN);
+        assertThat(reply.replyMarkup()).isEqualTo(TelegramBotReplies.SHARE_PHONE_KEYBOARD);
+        verifyNoInteractions(linkService);
+    }
+
+    @Test
+    @DisplayName("an account share that hits a unique conflict replies «try again» and never reaches the guest flow")
+    void should_replyTryAgain_when_accountShareHitsUniqueConflict() {
+        when(accountLinks.proveContact(CHAT, PHONE, CHAT, CHAT))
+                .thenThrow(new org.springframework.dao.DataIntegrityViolationException("ux"));
+
+        Reply reply = reply(contact(CHAT, CHAT));
 
         assertThat(reply.text()).isEqualTo(TelegramBotReplies.TRY_AGAIN);
         assertThat(reply.replyMarkup()).isEqualTo(TelegramBotReplies.SHARE_PHONE_KEYBOARD);
@@ -435,6 +452,31 @@ class TelegramUpdateHandlerTest {
 
         assertThat(reply).isEmpty();
         verifyNoInteractions(linkService, allowList);
+    }
+
+    @Test
+    @DisplayName("a 43-character start token beginning with acc_ is a guest token")
+    void should_treatAsGuestToken_when_43CharacterTokenStartsWithAccountPrefix() {
+        String guestToken = "acc_" + "A".repeat(39);
+        when(linkService.claim(guestToken, CHAT)).thenReturn(ClaimResult.CLAIMED);
+
+        Reply reply = reply(text("/start " + guestToken));
+
+        assertThat(reply.text()).isEqualTo(TelegramBotReplies.ASK_PHONE);
+        verifyNoInteractions(accountLinks);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {4, 20, 42, 44, 46, 48})
+    @DisplayName("an acc_ token of any length but 43 is an account token: a cut-off link gets the account text")
+    void should_replyAccountInvalidLink_when_accountTokenHasWrongLength(int length) {
+        String token = "acc_" + "A".repeat(length - 4);
+        when(accountLinks.claim(token, CHAT)).thenReturn(ClaimResult.INVALID);
+
+        Reply reply = reply(text("/start " + token));
+
+        assertThat(reply.text()).isEqualTo(TelegramBotReplies.accountInvalidLink(CHAT).text());
+        verifyNoInteractions(linkService);
     }
 
     @Test

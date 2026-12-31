@@ -100,6 +100,9 @@ class NotificationOutboxDrainWorkerTest {
     @Mock
     private RequestDecisionLoader requestDecisionLoader;
 
+    @Mock
+    private com.beautica.notification.telegram.account.TelegramAccountDispatcher telegramDispatcher;
+
     @InjectMocks
     private NotificationOutboxDrainWorker worker;
 
@@ -449,7 +452,9 @@ class NotificationOutboxDrainWorkerTest {
     private NotificationOutboxDrainWorker workerWithRealMapper() {
         NotificationOutboxDrainWorker w = new NotificationOutboxDrainWorker(
                 outboxRepository, notificationService, bookingRepository, visitResolver, REAL_MAPPER, cipher,
-                inAppPushDispatcher, meterRegistry, requestDecisionLoader);
+                inAppPushDispatcher, meterRegistry, requestDecisionLoader,
+                org.mockito.Mockito.mock(com.beautica.user.security.TelegramLinkedMailer.class),
+                telegramDispatcher);
         ReflectionTestUtils.setField(w, "self", w);
         return w;
     }
@@ -951,7 +956,9 @@ class NotificationOutboxDrainWorkerTest {
     private NotificationOutboxDrainWorker realMapperWorker() {
         NotificationOutboxDrainWorker w = new NotificationOutboxDrainWorker(
                 outboxRepository, notificationService, bookingRepository, visitResolver, REAL_MAPPER, cipher,
-                inAppPushDispatcher, meterRegistry, requestDecisionLoader);
+                inAppPushDispatcher, meterRegistry, requestDecisionLoader,
+                org.mockito.Mockito.mock(com.beautica.user.security.TelegramLinkedMailer.class),
+                telegramDispatcher);
         ReflectionTestUtils.setField(w, "self", w);
         return w;
     }
@@ -1509,7 +1516,9 @@ class NotificationOutboxDrainWorkerTest {
     @DisplayName("INVITE entry with malformed JSON payload is dead-lettered without throwing")
     void should_setStatusToPending_when_invitePayloadIsInvalidJson() {
         NotificationOutboxDrainWorker workerWithRealMapper = new NotificationOutboxDrainWorker(
-                outboxRepository, notificationService, bookingRepository, visitResolver, REAL_MAPPER, cipher, inAppPushDispatcher, meterRegistry, requestDecisionLoader);
+                outboxRepository, notificationService, bookingRepository, visitResolver, REAL_MAPPER, cipher, inAppPushDispatcher, meterRegistry, requestDecisionLoader,
+                org.mockito.Mockito.mock(com.beautica.user.security.TelegramLinkedMailer.class),
+                telegramDispatcher);
         ReflectionTestUtils.setField(workerWithRealMapper, "self", workerWithRealMapper);
 
         UUID aggregateId = UUID.randomUUID();
@@ -1732,5 +1741,167 @@ class NotificationOutboxDrainWorkerTest {
         assertThat(first.getStatus()).isEqualTo(OutboxStatus.DEAD);
         assertThat(second.getStatus()).isEqualTo(OutboxStatus.DEAD);
         assertThat(errorLines()).hasSize(2).allSatisfy(line -> assertThat(line).contains("reason=dead_letter"));
+    }
+
+    // ── Phase 772 (D19): the INAPP_TELEGRAM rows ──────────────────────────────
+
+    private static com.beautica.notification.telegram.account.TelegramAccountDispatcher.Plan telegramPlan(UUID row) {
+        return new com.beautica.notification.telegram.account.TelegramAccountDispatcher.Plan(
+                row, UUID.randomUUID(), 1L, "BOOKING_CREATED", "text");
+    }
+
+    private NotificationOutboxEntry telegramEntry(UUID feedRowId) {
+        return entry(OutboxEventType.INAPP_TELEGRAM, 0, null, feedRowId);
+    }
+
+    @Test
+    @DisplayName("INAPP_TELEGRAM ids are prepared once, the plan is dispatched and a planless row ends SENT")
+    void should_dispatchTelegramPlan_when_telegramEntriesProcessed() {
+        UUID planned = UUID.randomUUID();
+        UUID skipped = UUID.randomUUID();
+        NotificationOutboxEntry first = telegramEntry(planned);
+        NotificationOutboxEntry second = telegramEntry(skipped);
+        var plan = telegramPlan(planned);
+        when(outboxRepository.claimPendingBatch(50)).thenReturn(List.of(first, second));
+        when(telegramDispatcher.prepare(List.of(planned, skipped))).thenReturn(Map.of(planned, plan));
+
+        worker.drain();
+
+        verify(telegramDispatcher).dispatch(plan);
+        verify(telegramDispatcher, times(1)).dispatch(any());
+        assertThat(List.of(first, second)).allSatisfy(e -> assertThat(e.getStatus()).isEqualTo(OutboxStatus.SENT));
+    }
+
+    @Test
+    @DisplayName("a full Telegram executor defers only the Telegram rows, 15 s, without counting an attempt")
+    void should_deferOnlyTelegramRows_when_telegramExecutorFull() throws Exception {
+        NotificationOutboxDrainWorker w = workerWithRealMapper();
+        UUID one = UUID.randomUUID();
+        UUID two = UUID.randomUUID();
+        NotificationOutboxEntry first = telegramEntry(one);
+        NotificationOutboxEntry second = telegramEntry(two);
+        NotificationOutboxEntry email = emailEntry();
+        when(outboxRepository.claimPendingBatch(50)).thenReturn(List.of(first, second, email));
+        when(telegramDispatcher.prepare(any()))
+                .thenReturn(Map.of(one, telegramPlan(one), two, telegramPlan(two)));
+        doThrow(new org.springframework.core.task.TaskRejectedException("full"))
+                .when(telegramDispatcher).dispatch(any());
+
+        w.drain();
+
+        verify(telegramDispatcher, times(1)).dispatch(any());
+        assertThat(List.of(first, second)).allSatisfy(e -> {
+            assertThat(e.getStatus()).isEqualTo(OutboxStatus.PENDING);
+            assertThat(e.getAttempts()).isZero();
+        });
+        verify(outboxRepository, times(2))
+                .deferPendingRow(any(), eq(NotificationOutboxDrainWorker.SMS_BACKPRESSURE_DEFER_SECONDS));
+        assertThat(email.getStatus()).isEqualTo(OutboxStatus.SENT);
+    }
+
+    @Test
+    @DisplayName("a Telegram success between e-mail failures does not reset the breaker, and Telegram rows still go out "
+            + "while it is open")
+    void should_keepEmailBreakerIndependent_when_telegramRowsInterleaved() throws Exception {
+        NotificationOutboxDrainWorker w = workerWithRealMapper();
+        UUID one = UUID.randomUUID();
+        UUID two = UUID.randomUUID();
+        NotificationOutboxEntry between = telegramEntry(one);
+        NotificationOutboxEntry after = telegramEntry(two);
+        NotificationOutboxEntry afterBreaker = emailEntry();
+        when(outboxRepository.claimPendingBatch(50)).thenReturn(List.of(
+                emailEntry(), emailEntry(), between, emailEntry(), afterBreaker, after));
+        when(telegramDispatcher.prepare(any()))
+                .thenReturn(Map.of(one, telegramPlan(one), two, telegramPlan(two)));
+        doThrow(new EmailDeliveryException("invite", true))
+                .when(notificationService).notifyRequestDecided(any(), any(), any());
+
+        w.drain();
+
+        assertThat(afterBreaker.getAttempts()).as("deferred by the e-mail breaker").isEqualTo(1);
+        verify(notificationService, times(3)).notifyRequestDecided(any(), any(), any());
+        verify(telegramDispatcher, times(2)).dispatch(any());
+        assertThat(after.getStatus()).isEqualTo(OutboxStatus.SENT);
+    }
+
+    @Test
+    @DisplayName("Telegram prepare throwing fails only the Telegram rows; e-mail and push still go out")
+    void should_failOnlyTelegramRows_when_telegramPrepareThrows() throws Exception {
+        NotificationOutboxDrainWorker w = workerWithRealMapper();
+        UUID pushRow = UUID.randomUUID();
+        NotificationOutboxEntry push = entry(OutboxEventType.INAPP_PUSH, 0, null, pushRow);
+        NotificationOutboxEntry email = emailEntry();
+        NotificationOutboxEntry telegram = telegramEntry(UUID.randomUUID());
+        var pushPlan = plan();
+        when(outboxRepository.claimPendingBatch(50)).thenReturn(List.of(push, email, telegram));
+        when(inAppPushDispatcher.prepare(any())).thenReturn(Map.of(pushRow, pushPlan));
+        when(telegramDispatcher.prepare(any())).thenThrow(new IllegalStateException("boom"));
+
+        w.drain();
+
+        assertThat(push.getStatus()).isEqualTo(OutboxStatus.SENT);
+        assertThat(email.getStatus()).isEqualTo(OutboxStatus.SENT);
+        assertThat(telegram.getStatus()).isEqualTo(OutboxStatus.PENDING);
+        assertThat(telegram.getAttempts()).isEqualTo(1);
+        verify(telegramDispatcher, never()).dispatch(any());
+    }
+
+    @Test
+    @DisplayName("a batch without Telegram rows does not call the Telegram prepare")
+    void should_skipTelegramPrepare_when_batchHasNoTelegramRows() throws Exception {
+        NotificationOutboxDrainWorker w = workerWithRealMapper();
+        when(outboxRepository.claimPendingBatch(50)).thenReturn(List.of(emailEntry()));
+
+        w.drain();
+
+        verify(telegramDispatcher, never()).prepare(any());
+    }
+
+    @Test
+    @DisplayName("an open SMS breaker defers only SMS rows: the Telegram rows behind it still go out")
+    void should_dispatchTelegramRows_when_smsBreakerOpen() throws Exception {
+        NotificationOutboxDrainWorker w = workerWithRealMapper();
+        List<NotificationOutboxEntry> sms = inviteSmsBatch(4);
+        UUID one = UUID.randomUUID();
+        NotificationOutboxEntry telegram = telegramEntry(one);
+        List<NotificationOutboxEntry> batch = new java.util.ArrayList<>(sms);
+        batch.add(telegram);
+        when(outboxRepository.claimPendingBatch(50)).thenReturn(batch);
+        var plan = telegramPlan(one);
+        when(telegramDispatcher.prepare(any())).thenReturn(Map.of(one, plan));
+        doThrow(new com.beautica.notification.sms.SmsDeliveryException("SMS delivery failed", null, true))
+                .when(notificationService).sendStaffInviteSms(any(), any(), any());
+
+        w.drain();
+
+        assertThat(sms.get(3).getAttempts()).as("the breaker is open").isZero();
+        verify(telegramDispatcher).dispatch(plan);
+        assertThat(telegram.getStatus()).isEqualTo(OutboxStatus.SENT);
+    }
+
+    @Test
+    @DisplayName("three failing Telegram hand-offs trip neither the e-mail nor the SMS breaker")
+    void should_tripNoBreaker_when_telegramHandOffsFail() throws Exception {
+        NotificationOutboxDrainWorker w = workerWithRealMapper();
+        List<UUID> ids = List.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+        List<NotificationOutboxEntry> batch = new java.util.ArrayList<>();
+        ids.forEach(id -> batch.add(telegramEntry(id)));
+        NotificationOutboxEntry email = emailEntry();
+        NotificationOutboxEntry sms = inviteSmsEntry();
+        batch.add(email);
+        batch.add(sms);
+        when(outboxRepository.claimPendingBatch(50)).thenReturn(batch);
+        when(cipher.open(anyString())).thenReturn("+380501234560");
+        when(telegramDispatcher.prepare(any())).thenReturn(Map.of(
+                ids.get(0), telegramPlan(ids.get(0)), ids.get(1), telegramPlan(ids.get(1)),
+                ids.get(2), telegramPlan(ids.get(2))));
+        doThrow(new IllegalStateException("telegram")).when(telegramDispatcher).dispatch(any());
+
+        w.drain();
+
+        verify(telegramDispatcher, times(3)).dispatch(any());
+        assertThat(email.getStatus()).isEqualTo(OutboxStatus.SENT);
+        assertThat(sms.getStatus()).isEqualTo(OutboxStatus.SENT);
+        assertThat(meterRegistry.counter(NotificationOutboxDrainWorker.METRIC_BREAKER_TRIPS).count()).isZero();
     }
 }

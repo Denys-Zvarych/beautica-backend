@@ -10,6 +10,7 @@ import com.beautica.common.exception.NotFoundException;
 import com.beautica.common.exception.TelegramLinkRateLimitedException;
 import com.beautica.config.RateLimitConfig;
 import com.beautica.config.TelegramProperties;
+import com.beautica.notification.telegram.account.TelegramAccountLinkService;
 import com.beautica.notification.telegram.link.dto.GuestTelegramLinkResponse;
 import com.beautica.notification.telegram.link.dto.GuestTelegramStatusResponse;
 import com.beautica.notification.telegram.link.dto.TelegramAvailability;
@@ -28,6 +29,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.Objects;
+import java.util.UUID;
 
 /**
  * Phase 407 — the guest Telegram link API behind {@link GuestTelegramLinkController}: resolves the booking from its
@@ -59,6 +61,8 @@ public class GuestTelegramLinkService {
     private final TelegramLinkService linkService;
     private final TelegramProperties properties;
     private final LoadingCache<String, Bucket> tokenBuckets;
+    /** Phase 772 — bookings attached to a client account go to the account link (D6). */
+    private final TelegramAccountLinkService accountLinks;
     private final TransactionTemplate readOnlyTx;
     private final Clock clock;
 
@@ -67,12 +71,14 @@ public class GuestTelegramLinkService {
             TelegramLinkService linkService,
             TelegramProperties properties,
             @Qualifier("telegramLinkTokenBuckets") LoadingCache<String, Bucket> tokenBuckets,
+            TelegramAccountLinkService accountLinks,
             PlatformTransactionManager transactionManager,
             Clock clock) {
         this.tokenResolver = tokenResolver;
         this.linkService = linkService;
         this.properties = properties;
         this.tokenBuckets = tokenBuckets;
+        this.accountLinks = accountLinks;
         this.readOnlyTx = new TransactionTemplate(transactionManager);
         this.readOnlyTx.setReadOnly(true);
         this.clock = clock;
@@ -84,6 +90,12 @@ public class GuestTelegramLinkService {
         String tokenHash = CancelTokenHasher.hash(GuestCancelToken.valueOf(cancelToken));
         consumeTokenBudget(tokenHash);
         IssueCheck check = Objects.requireNonNull(readOnlyTx.execute(status -> checkIssuable(tokenHash)));
+        if (check.accountPage() != null) {
+            // Phase 772 D6: always a fresh link, never alreadyLinked.
+            IssuedLink link = accountLinks.issueForBookingPage(check.accountPage())
+                    .orElseThrow(() -> notFound("issue"));
+            return GuestTelegramLinkResponse.issued(link);
+        }
         if (check.alreadyLinked()) {
             log.info("event=telegram_link_api op=issue result=ALREADY_LINKED bookingId={}", check.target().bookingId());
             return GuestTelegramLinkResponse.linked();
@@ -98,7 +110,33 @@ public class GuestTelegramLinkService {
     @Transactional(readOnly = true)
     public GuestTelegramStatusResponse status(String cancelToken) {
         requireLinkable("status");
-        GuestCancelTokenTarget target = resolveEligible(hashOf(cancelToken), "status");
+        return guestStatus(resolveEligible(hashOf(cancelToken), "status"));
+    }
+
+    /**
+     * Phase 772 D6 — {@link #status(String)} with the page's {@code startToken}. A guest booking ignores it; an
+     * attached booking answers 200 only when that token connected the account and the link works, else the same 404.
+     */
+    @Transactional(readOnly = true)
+    public GuestTelegramStatusResponse status(String cancelToken, String startToken) {
+        requireLinkable("status");
+        String tokenHash = hashOf(cancelToken);
+        GuestCancelTokenTarget target = tokenResolver.resolveByHash(tokenHash).orElseThrow(() -> notFound("status"));
+        if (!isAttachedCandidate(target)) {
+            return guestStatus(resolveEligible(tokenHash, "status"));
+        }
+        if (!accountLinks.connectedThroughPage(tokenHash, startToken)) {
+            throw notFound("status");
+        }
+        return new GuestTelegramStatusResponse(true, true, false);
+    }
+
+    /** Phase 772 D6 — the {@code telegram} block of a create response attached to a client account. */
+    public TelegramAvailability availabilityForAccount(UUID userId, UUID bookingId) {
+        return accountLinks.availability(userId, bookingId);
+    }
+
+    private GuestTelegramStatusResponse guestStatus(GuestCancelTokenTarget target) {
         boolean linked = linkService.statusForPhone(target.guestPhone()) == LinkStatus.ACTIVE;
         boolean offerChoice = target.source() == BookingSource.STAFF && !linked;
         log.info("event=telegram_link_api op=status result={} bookingId={}", linked ? "LINKED" : "NOT_LINKED",
@@ -140,11 +178,17 @@ public class GuestTelegramLinkService {
 
     /** Runs inside {@link #readOnlyTx}: eligibility + CONFIRMED / future start + the ACTIVE check. */
     private IssueCheck checkIssuable(String tokenHash) {
+        GuestCancelTokenTarget resolved = tokenResolver.resolveByHash(tokenHash).orElseThrow(() -> notFound("issue"));
+        if (isAttachedCandidate(resolved)) {
+            // Judged over every service of the visit, not the first one (D5).
+            return new IssueCheck(resolved, false,
+                    accountLinks.offeredPage(tokenHash).orElseThrow(() -> notFound("issue")));
+        }
         GuestCancelTokenTarget target = resolveEligible(tokenHash, "issue");
         if (target.status() != BookingStatus.CONFIRMED || !target.startsAt().isAfter(OffsetDateTime.now(clock))) {
             throw notFound("issue");
         }
-        return new IssueCheck(target, linkService.statusForPhone(target.guestPhone()) == LinkStatus.ACTIVE);
+        return new IssueCheck(target, linkService.statusForPhone(target.guestPhone()) == LinkStatus.ACTIVE, null);
     }
 
     private boolean isLinkable() {
@@ -193,6 +237,13 @@ public class GuestTelegramLinkService {
         return new NotFoundException("Telegram link target not found");
     }
 
-    private record IssueCheck(GuestCancelTokenTarget target, boolean alreadyLinked) {
+    /** A LINK booking with no guest phone: attached to an account (or anonymised, which the account side refuses). */
+    private static boolean isAttachedCandidate(GuestCancelTokenTarget target) {
+        return target.source() == BookingSource.LINK
+                && (target.guestPhone() == null || target.guestPhone().isBlank());
+    }
+
+    private record IssueCheck(GuestCancelTokenTarget target, boolean alreadyLinked,
+                              TelegramAccountLinkService.OfferedPage accountPage) {
     }
 }

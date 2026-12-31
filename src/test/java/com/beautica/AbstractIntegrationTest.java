@@ -119,6 +119,8 @@ public abstract class AbstractIntegrationTest {
         // Phase 405 (V224): telegram_link_tokens.booking_id FK -> bookings(id) ON DELETE CASCADE; §O-7 — deleted
         // explicitly, before bookings. telegram_links has no FK either way (phone hash + chat id) and would otherwise
         // leak links between tests.
+        jdbcTemplate.execute("DELETE FROM telegram_account_link_tokens");
+        jdbcTemplate.execute("DELETE FROM telegram_account_links");
         jdbcTemplate.execute("DELETE FROM telegram_link_tokens");
         jdbcTemplate.execute("DELETE FROM telegram_links");
         // Phase 622 (V275): client_note_photos FKs client_notes, client_notes FKs bookings/salons/users (all ON DELETE

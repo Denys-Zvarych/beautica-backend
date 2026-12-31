@@ -61,6 +61,8 @@ class NotificationOutboxEmailFailureTest {
     @Mock private com.beautica.user.User requester;
 
     private NotificationOutboxDrainWorker worker;
+    private final com.beautica.user.UserRepository users =
+            org.mockito.Mockito.mock(com.beautica.user.UserRepository.class);
 
     @BeforeEach
     void setUp() {
@@ -68,7 +70,9 @@ class NotificationOutboxEmailFailureTest {
         NotificationService notification = new NotificationService(email, null, null, null, null, null, "https://beautica.app");
         worker = new NotificationOutboxDrainWorker(
                 outboxRepository, notification, bookingRepository, visitResolver, MAPPER, cipher, inAppPushDispatcher,
-                new io.micrometer.core.instrument.simple.SimpleMeterRegistry(), requestDecisionLoader);
+                new io.micrometer.core.instrument.simple.SimpleMeterRegistry(), requestDecisionLoader,
+                new com.beautica.user.security.TelegramLinkedMailer(users, email),
+                org.mockito.Mockito.mock(com.beautica.notification.telegram.account.TelegramAccountDispatcher.class));
         ReflectionTestUtils.setField(worker, "self", worker);
 
         lenient().when(bookingRepository.findAllByIdsWithGraph(anyList())).thenReturn(List.of());
@@ -135,5 +139,31 @@ class NotificationOutboxEmailFailureTest {
 
         assertThat(entry.getStatus()).isEqualTo(OutboxStatus.SENT);
         assertThat(entry.getLastError()).isNull();
+    }
+
+    @Test
+    @DisplayName("phase 772: the Telegram notice e-mail fails on the first drain (PENDING) and arrives on the second")
+    void should_retryTelegramNotice_when_firstSmtpSendFails() throws Exception {
+        when(users.findConfirmedEmailById(REQUESTER_ID)).thenReturn(java.util.Optional.of(RECIPIENT));
+        NotificationOutboxEntry entry = new NotificationOutboxEntry();
+        entry.setEventType(OutboxEventType.TELEGRAM_LINKED_EMAIL);
+        entry.setStatus(OutboxStatus.PENDING);
+        entry.setAggregateId(REQUESTER_ID);
+        doThrow(new MailSendException("451 try later")).doNothing().when(mailSender).send(any(MimeMessage.class));
+
+        drain(entry);
+        assertThat(entry.getStatus()).isEqualTo(OutboxStatus.PENDING);
+        assertThat(entry.getAttempts()).isEqualTo(1);
+        drain(entry);
+
+        assertThat(entry.getStatus()).isEqualTo(OutboxStatus.SENT);
+        var context = org.mockito.ArgumentCaptor.forClass(IContext.class);
+        org.mockito.Mockito.verify(templateEngine, org.mockito.Mockito.atLeastOnce())
+                .process(org.mockito.ArgumentMatchers.eq("email/contact-changed"), context.capture());
+        assertThat(context.getValue().getVariable("telegramLinked")).isEqualTo(true);
+        var sent = org.mockito.ArgumentCaptor.forClass(MimeMessage.class);
+        org.mockito.Mockito.verify(mailSender, org.mockito.Mockito.times(2)).send(sent.capture());
+        assertThat(sent.getValue().getSubject()).isEqualTo(
+                com.beautica.notification.inapp.push.SecurityNoticeExpectedCopy.EMAIL_SUBJECT_TELEGRAM_LINKED);
     }
 }

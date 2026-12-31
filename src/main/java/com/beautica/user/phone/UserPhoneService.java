@@ -12,6 +12,7 @@ import com.beautica.common.exception.IdentityException;
 import com.beautica.common.exception.NotFoundException;
 import com.beautica.common.exception.VerificationException;
 import com.beautica.common.util.UaMobilePhone;
+import com.beautica.notification.telegram.account.TelegramAccountLinkService;
 import com.beautica.user.CurrentPasswordRow;
 import com.beautica.user.PasswordResetTicketRepository;
 import com.beautica.user.User;
@@ -55,6 +56,7 @@ public class UserPhoneService {
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
     private final PasswordResetTicketRepository passwordResetTicketRepository;
+    private final TelegramAccountLinkService telegramAccountLinkService;
 
     public UserPhoneService(PhoneOtpService phoneOtpService,
                             UserRepository userRepository,
@@ -64,7 +66,9 @@ public class UserPhoneService {
                             ClientPhoneAttachService clientPhoneAttachService,
                             PlatformTransactionManager transactionManager,
                             Clock clock,
-                            PasswordResetTicketRepository passwordResetTicketRepository) {
+                            PasswordResetTicketRepository passwordResetTicketRepository,
+                            TelegramAccountLinkService telegramAccountLinkService) {
+        this.telegramAccountLinkService = telegramAccountLinkService;
         this.passwordResetTicketRepository = passwordResetTicketRepository;
         this.phoneOtpService = phoneOtpService;
         this.userRepository = userRepository;
@@ -155,6 +159,8 @@ public class UserPhoneService {
         if (replacesVerifiedNumber) {
             // B689 (D22): a reset ticket obtained through the old number dies with it (users -> phone_otps -> tickets).
             passwordResetTicketRepository.markAllUsedByUserId(userId);
+            // Phase 772 (D12): the account's Telegram link and tokens belonged to the old number.
+            telegramAccountLinkService.removeForUser(userId);
         }
         if (user.getRole() == Role.CLIENT) {
             // B527 (CLI-62): add AND change attach — rows already attached under the old phone stay (D4); only the new

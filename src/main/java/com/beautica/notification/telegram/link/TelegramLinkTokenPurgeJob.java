@@ -1,5 +1,6 @@
 package com.beautica.notification.telegram.link;
 
+import com.beautica.notification.telegram.account.TelegramAccountRetentionService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Profile;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -41,10 +42,12 @@ public class TelegramLinkTokenPurgeJob {
 
     private final TelegramLinkRetentionService retentionService;
     private final TelegramLinkOrphanBackstop backstop;
+    private final TelegramAccountRetentionService accountRetentionService;
     private final Clock clock;
 
     public TelegramLinkTokenPurgeJob(TelegramLinkRetentionService retentionService, TelegramLinkOrphanBackstop backstop,
-                                     Clock clock) {
+                                     TelegramAccountRetentionService accountRetentionService, Clock clock) {
+        this.accountRetentionService = accountRetentionService;
         this.retentionService = retentionService;
         this.backstop = backstop;
         this.clock = clock;
@@ -57,6 +60,10 @@ public class TelegramLinkTokenPurgeJob {
         int deleted = retentionService.purgeExpiredTokens(cutoff, BATCH_SIZE, MAX_BATCHES_PER_RUN);
         log.info("Telegram link token purge: deleted {} tokens in {} ms (cutoff {})",
                 deleted, clock.millis() - startedAt, cutoff);
+        // Phase 772 D12 — account tokens on the same threshold; BLOCKED account links after 12 months.
+        int accountTokens = accountRetentionService.purgeExpiredTokens(cutoff, BATCH_SIZE, MAX_BATCHES_PER_RUN);
+        int accountLinks = accountRetentionService.purgeBlockedLinks(clock.instant(), BATCH_SIZE, MAX_BATCHES_PER_RUN);
+        log.info("Telegram account link purge: deleted {} tokens, {} blocked links", accountTokens, accountLinks);
     }
 
     @Scheduled(cron = ORPHAN_CRON, zone = "UTC")

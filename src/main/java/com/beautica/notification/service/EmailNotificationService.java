@@ -595,6 +595,27 @@ public class EmailNotificationService {
         if (lacksRecipient(to, "sendContactChangedEmail")) {
             return;
         }
+        try {
+            send(to, contactChangedSubject(kind), "email/contact-changed",
+                    contactChangedContext(kind, maskedNewValue, atLabel));
+        } catch (EmailDeliveryException alreadyLogged) {
+            log.debug("sendContactChangedEmail dropped after a logged delivery failure");
+        }
+    }
+
+    /**
+     * Phase 772 (D11) — the Telegram-connected notice, sent from the outbox: unlike {@link #sendContactChangedEmail}
+     * a delivery failure propagates as {@link EmailDeliveryException}.
+     */
+    public void sendTelegramLinkedEmail(String to) {
+        if (lacksRecipient(to, "sendTelegramLinkedEmail")) {
+            return;
+        }
+        send(to, contactChangedSubject(ContactChangeKind.TELEGRAM_LINKED), "email/contact-changed",
+                contactChangedContext(ContactChangeKind.TELEGRAM_LINKED, null, null));
+    }
+
+    private static Context contactChangedContext(ContactChangeKind kind, String maskedNewValue, String atLabel) {
         var ctx = new Context();
         ctx.setVariable("phone", kind == ContactChangeKind.PHONE);
         ctx.setVariable("password", kind == ContactChangeKind.PASSWORD);
@@ -603,11 +624,8 @@ public class EmailNotificationService {
         ctx.setVariable("lockout", kind == ContactChangeKind.STEP_UP_LOCKOUT);
         ctx.setVariable("atLabel", atLabel);
         ctx.setVariable("maskedValue", maskedNewValue);
-        try {
-            send(to, contactChangedSubject(kind), "email/contact-changed", ctx);
-        } catch (EmailDeliveryException alreadyLogged) {
-            log.debug("sendContactChangedEmail dropped after a logged delivery failure");
-        }
+        ctx.setVariable("telegramLinked", kind == ContactChangeKind.TELEGRAM_LINKED);
+        return ctx;
     }
 
     static String contactChangedSubject(ContactChangeKind kind) {
@@ -618,6 +636,7 @@ public class EmailNotificationService {
             case IDENTITY_LINKED -> "Beautica: додано спосіб входу";
             case IDENTITY_UNLINKED -> "Beautica: спосіб входу відключено";
             case STEP_UP_LOCKOUT -> "Beautica: забагато невдалих спроб пароля";
+            case TELEGRAM_LINKED -> "Beautica: Telegram підключено";
         };
     }
 

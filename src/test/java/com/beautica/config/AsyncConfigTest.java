@@ -1447,4 +1447,126 @@ class AsyncConfigTest {
             }
         }
     }
+
+    /**
+     * Phase 772 (D19) — the account Telegram messages of the outbox drain: one send at a time, a bounded backlog,
+     * AbortPolicy (the row then waits in the outbox) and no shutdown drain (delivery is at most once).
+     */
+    @Nested
+    @DisplayName("telegramAccountExecutor bean")
+    class TelegramAccountExecutor {
+
+        private final ThreadPoolTaskExecutor bean = (ThreadPoolTaskExecutor) asyncConfig.telegramAccountExecutor();
+        private final ThreadPoolExecutor pool = bean.getThreadPoolExecutor();
+
+        @AfterEach
+        void shutDownPool() {
+            pool.shutdownNow();
+        }
+
+        @Test
+        @DisplayName("telegramAccountExecutor — exactly one send thread (core equals max), idle thread times out")
+        void should_useOneThreadWithCoreEqualMax_when_telegramAccountExecutorBuilt() {
+            assertThat(pool.getCorePoolSize())
+                    .as("core below max on a bounded queue never grows until the queue is full")
+                    .isEqualTo(pool.getMaximumPoolSize())
+                    .isEqualTo(AsyncConfig.TELEGRAM_ACCOUNT_POOL_SIZE)
+                    .isEqualTo(1);
+            assertThat(pool.allowsCoreThreadTimeOut()).as("an idle account channel must not park a thread").isTrue();
+        }
+
+        @Test
+        @DisplayName("telegramAccountExecutor — the queue is bounded at 50")
+        void should_boundTheQueueAtFifty_when_telegramAccountExecutorBuilt() {
+            assertThat(pool.getQueue().remainingCapacity())
+                    .isEqualTo(AsyncConfig.TELEGRAM_ACCOUNT_QUEUE_CAPACITY)
+                    .isEqualTo(50);
+        }
+
+        @Test
+        @DisplayName("telegramAccountExecutor — saturation ABORTS; the Telegram send never runs on the drain thread")
+        void should_useAbortPolicy_when_telegramAccountExecutorSaturated() {
+            assertThat(pool.getRejectedExecutionHandler())
+                    .as("§H-2: no caller-runs for notification I/O — the caller is the outbox drain thread")
+                    .isInstanceOf(ThreadPoolExecutor.AbortPolicy.class)
+                    .isNotInstanceOf(ThreadPoolExecutor.CallerRunsPolicy.class)
+                    .isNotInstanceOf(AsyncConfig.CallerBlocksPolicy.class);
+        }
+
+        @Test
+        @DisplayName("telegramAccountExecutor — the 52nd hand-off (1 running + 50 queued) is refused, not run inline")
+        void should_rejectHandOff_when_runningSlotAndQueueAreFull() throws InterruptedException {
+            CountDownLatch running = new CountDownLatch(1);
+            CountDownLatch release = new CountDownLatch(1);
+            AtomicReference<Thread> overflowRanOn = new AtomicReference<>();
+            try {
+                bean.execute(() -> {
+                    running.countDown();
+                    awaitQuietly(release);
+                });
+                assertThat(running.await(5, TimeUnit.SECONDS)).as("fixture: worker never started").isTrue();
+                for (int i = 0; i < AsyncConfig.TELEGRAM_ACCOUNT_QUEUE_CAPACITY; i++) {
+                    bean.execute(() -> { });
+                }
+
+                assertThatThrownBy(() -> bean.execute(() -> overflowRanOn.set(Thread.currentThread())))
+                        .isInstanceOf(org.springframework.core.task.TaskRejectedException.class);
+                assertThat(overflowRanOn.get()).as("a refused hand-off must never run on the caller").isNull();
+            } finally {
+                release.countDown();
+            }
+        }
+
+        @Test
+        @DisplayName("telegramAccountExecutor — shutdown does not drain: queued account messages are abandoned")
+        void should_abandonQueuedAccountSends_when_shutdownWithoutDrain() throws InterruptedException {
+            CountDownLatch running = new CountDownLatch(1);
+            CountDownLatch release = new CountDownLatch(1);
+            AtomicReference<Boolean> queuedRan = new AtomicReference<>(false);
+            try {
+                bean.execute(() -> {
+                    running.countDown();
+                    awaitQuietly(release);
+                });
+                assertThat(running.await(5, TimeUnit.SECONDS)).as("fixture: worker never started").isTrue();
+                bean.execute(() -> queuedRan.set(true));
+
+                bean.shutdown();
+
+                assertThat(pool.getQueue())
+                        .as("waitForTasksToCompleteOnShutdown=false → shutdownNow empties the queue")
+                        .isEmpty();
+            } finally {
+                release.countDown();
+            }
+            assertThat(pool.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(queuedRan.get()).as("an abandoned account message is an accepted loss").isFalse();
+        }
+
+        @Test
+        @DisplayName("telegramAccountExecutor — worker threads use the 'telegram-account-' name prefix")
+        void should_nameWorkerThreadsWithTelegramAccountPrefix_when_taskSubmitted() throws InterruptedException {
+            assertThat(captureWorkerThreadName(bean)).startsWith("telegram-account-");
+        }
+
+        @Test
+        @DisplayName("telegramAccountExecutor — test-profile counterpart runs the send inline on the caller thread")
+        void should_runInline_when_testProfileSyncTelegramAccountExecutorUsed() {
+            TaskExecutor sync = asyncConfig.syncTelegramAccountExecutor();
+            AtomicReference<Thread> ranOn = new AtomicReference<>();
+
+            sync.execute(() -> ranOn.set(Thread.currentThread()));
+
+            assertThat(sync).isInstanceOf(org.springframework.core.task.SyncTaskExecutor.class);
+            assertThat(ranOn.get()).isSameAs(Thread.currentThread());
+        }
+
+        private static void awaitQuietly(CountDownLatch latch) {
+            try {
+                latch.await(30, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
 }

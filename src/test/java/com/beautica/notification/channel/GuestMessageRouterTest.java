@@ -56,6 +56,14 @@ class GuestMessageRouterTest {
     private static final long CHAT_ID = 7_100_000_001L;
     private static final UUID LINK_ID = UUID.fromString("00000000-0000-0000-0000-000000000408");
     private static final GuestMessageKind KIND = GuestMessageKind.GUEST_REMINDER_24H;
+    private static final String TELEGRAM_ACCOUNT_DISPATCHER =
+            "com.beautica.notification.telegram.account.TelegramAccountDispatcher";
+    private static final String ACCOUNT_DETAILS_SENDER =
+            "com.beautica.notification.telegram.account.AccountBookingDetailsSender";
+    private static final String HOSTILE_TEXT =
+            "Beautica: @evil /stop #sale $CASH 💅.to\nhttps://beautica.app/c/Ab3dE5gH7jK9mN1p";
+    private static final String HOSTILE_DEFUSED = "Beautica: @\u2060evil /\u2060stop #\u2060sale $\u2060CASH 💅.\u2060to\n"
+            + "https://beautica.app/c/Ab3dE5gH7jK9mN1p";
 
     @Mock
     private SmsService smsService;
@@ -335,6 +343,8 @@ class GuestMessageRouterTest {
         noClasses()
                 .that().doNotHaveFullyQualifiedName(GuestMessageRouter.class.getName())
                 .and().doNotHaveFullyQualifiedName(TelegramConfig.class.getName())
+                .and().doNotHaveFullyQualifiedName(TELEGRAM_ACCOUNT_DISPATCHER)
+                .and().doNotHaveFullyQualifiedName(ACCOUNT_DETAILS_SENDER)
                 .and().resideOutsideOfPackage("com.beautica.notification.telegram")
                 .should().dependOnClassesThat().haveFullyQualifiedName(TelegramMessenger.class.getName())
                 .check(production);
@@ -345,6 +355,8 @@ class GuestMessageRouterTest {
     void should_confineSendWaitingToRouter_when_scanningProductionClasses() {
         noClasses()
                 .that().doNotHaveFullyQualifiedName(GuestMessageRouter.class.getName())
+                .and().doNotHaveFullyQualifiedName(TELEGRAM_ACCOUNT_DISPATCHER)
+                .and().doNotHaveFullyQualifiedName(ACCOUNT_DETAILS_SENDER)
                 .and().resideOutsideOfPackage("com.beautica.notification.telegram")
                 .should().callMethodWhere(com.tngtech.archunit.core.domain.JavaCall.Predicates.target(
                         com.tngtech.archunit.core.domain.properties.HasName.Predicates.name("sendWaiting")))
@@ -385,6 +397,48 @@ class GuestMessageRouterTest {
 
         verify(smsService).send(nearMissPhone, TEXT);
         verifyNoInteractions(telegramMessenger);
+    }
+
+    @Test
+    @DisplayName("phase 772: hostile names are defused in the routed Telegram send, the link stays whole")
+    void should_defuseTelegramText_when_linkedAndNamesAreHostile() {
+        linked();
+
+        router.deliver(KIND, PHONE, HOSTILE_TEXT);
+
+        verify(telegramMessenger).sendWaiting(CHAT_ID, HOSTILE_DEFUSED);
+        verifyNoInteractions(smsService);
+    }
+
+    @Test
+    @DisplayName("phase 772: the Telegram-only send is defused too")
+    void should_defuseTelegramText_when_telegramOnlySendsHostileNames() {
+        router.deliverTelegramOnly(CHAT_ID, HOSTILE_TEXT);
+
+        verify(telegramMessenger).sendWaiting(CHAT_ID, HOSTILE_DEFUSED);
+        verifyNoInteractions(smsService);
+    }
+
+    @Test
+    @DisplayName("phase 772: not linked → the SMS gets the raw text")
+    void should_sendRawSms_when_notLinkedAndNamesAreHostile() {
+        when(linkService.findActiveForPhone(PHONE)).thenReturn(Optional.empty());
+
+        router.deliver(KIND, PHONE, HOSTILE_TEXT);
+
+        verify(smsService).send(PHONE, HOSTILE_TEXT);
+    }
+
+    @ParameterizedTest
+    @ValueSource(classes = {TelegramRecipientGoneException.class, TelegramDeliveryException.class})
+    @DisplayName("phase 772: gone or transient Telegram failure → the SMS gets the raw text")
+    void should_sendRawSms_when_telegramFailsAndNamesAreHostile(Class<? extends RuntimeException> failure) {
+        linked();
+        doThrow(org.mockito.Mockito.mock(failure)).when(telegramMessenger).sendWaiting(CHAT_ID, HOSTILE_DEFUSED);
+
+        router.deliver(KIND, PHONE, HOSTILE_TEXT);
+
+        verify(smsService).send(PHONE, HOSTILE_TEXT);
     }
 
     private static JavaClasses production() {

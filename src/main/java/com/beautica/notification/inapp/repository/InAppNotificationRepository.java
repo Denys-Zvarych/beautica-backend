@@ -328,7 +328,11 @@ public interface InAppNotificationRepository extends Repository<InAppNotificatio
     // outbox rows enqueued (<= feed rows actually inserted). A token registered AFTER the write is
     // not retro-pushed; the feed row is already there for the app to read.
 
-    /** Push twin of {@link #insertForRecipients}. */
+    /**
+     * Fan-out twin of {@link #insertForRecipients} (phase 772, D15): one {@code INAPP_PUSH} row per inserted feed row
+     * when {@code push} and the recipient has a device, one {@code INAPP_TELEGRAM} row when {@code telegram} and the
+     * recipient has an ACTIVE account link. Returns the number of outbox rows.
+     */
     @Modifying
     @Query(value = """
             WITH ins AS (
@@ -342,17 +346,23 @@ public interface InAppNotificationRepository extends Repository<InAppNotificatio
             )
             INSERT INTO notification_outbox (event_type, aggregate_id)
             SELECT 'INAPP_PUSH', ins.id FROM ins
-             WHERE EXISTS (SELECT 1 FROM device_tokens dt
+             WHERE :push AND EXISTS (SELECT 1 FROM device_tokens dt
                             WHERE dt.user_id = ins.recipient_user_id AND dt.is_active)
+            UNION ALL
+            SELECT 'INAPP_TELEGRAM', ins.id FROM ins
+             WHERE :telegram AND EXISTS (SELECT 1 FROM telegram_account_links tl
+                            WHERE tl.user_id = ins.recipient_user_id AND tl.status = 'ACTIVE')
             """, nativeQuery = true)
-    int insertForRecipientsWithPush(
+    int insertForRecipientsWithFanOut(
             @Param("type") String type,
             @Param("recipientIds") Collection<UUID> recipientIds,
             @Param("bookingId") UUID bookingId,
             @Param("appointmentId") UUID appointmentId,
             @Param("salonId") UUID salonId,
             @Param("subjectUserId") UUID subjectUserId,
-            @Param("dedupKey") String dedupKey);
+            @Param("dedupKey") String dedupKey,
+            @Param("push") boolean push,
+            @Param("telegram") boolean telegram);
 
     /**
      * B516 (AUTH-D19) — the account's own security notice: ONE row for {@code userId}, {@code subject_user_id} =
@@ -488,7 +498,7 @@ public interface InAppNotificationRepository extends Repository<InAppNotificatio
             @Param("targetType") String targetType,
             @Param("batchReportId") UUID batchReportId);
 
-    /** Push twin of {@link #insertEventRowsBulk}. */
+    /** Fan-out twin of {@link #insertEventRowsBulk}; see {@link #insertForRecipientsWithFanOut}. */
     @Modifying
     @Query(value = """
             WITH ins AS (
@@ -504,18 +514,24 @@ public interface InAppNotificationRepository extends Repository<InAppNotificatio
             )
             INSERT INTO notification_outbox (event_type, aggregate_id)
             SELECT 'INAPP_PUSH', ins.id FROM ins
-             WHERE EXISTS (SELECT 1 FROM device_tokens dt
+             WHERE :push AND EXISTS (SELECT 1 FROM device_tokens dt
                             WHERE dt.user_id = ins.recipient_user_id AND dt.is_active)
+            UNION ALL
+            SELECT 'INAPP_TELEGRAM', ins.id FROM ins
+             WHERE :telegram AND EXISTS (SELECT 1 FROM telegram_account_links tl
+                            WHERE tl.user_id = ins.recipient_user_id AND tl.status = 'ACTIVE')
             """, nativeQuery = true)
-    int insertEventRowsBulkWithPush(
+    int insertEventRowsBulkWithFanOut(
             @Param("type") String type,
             @Param("recipientIds") UUID[] recipientIds,
             @Param("bookingIds") UUID[] bookingIds,
             @Param("appointmentIds") UUID[] appointmentIds,
             @Param("salonIds") UUID[] salonIds,
-            @Param("dedupKeys") String[] dedupKeys);
+            @Param("dedupKeys") String[] dedupKeys,
+            @Param("push") boolean push,
+            @Param("telegram") boolean telegram);
 
-    /** Push twin of {@link #insertClientOnlyBulk}. */
+    /** Fan-out twin of {@link #insertClientOnlyBulk}; see {@link #insertForRecipientsWithFanOut}. */
     @Modifying
     @Query(value = """
             WITH ins AS (
@@ -531,13 +547,19 @@ public interface InAppNotificationRepository extends Repository<InAppNotificatio
             )
             INSERT INTO notification_outbox (event_type, aggregate_id)
             SELECT 'INAPP_PUSH', ins.id FROM ins
-             WHERE EXISTS (SELECT 1 FROM device_tokens dt
+             WHERE :push AND EXISTS (SELECT 1 FROM device_tokens dt
                             WHERE dt.user_id = ins.recipient_user_id AND dt.is_active)
+            UNION ALL
+            SELECT 'INAPP_TELEGRAM', ins.id FROM ins
+             WHERE :telegram AND EXISTS (SELECT 1 FROM telegram_account_links tl
+                            WHERE tl.user_id = ins.recipient_user_id AND tl.status = 'ACTIVE')
             """, nativeQuery = true)
-    int insertClientOnlyBulkWithPush(
+    int insertClientOnlyBulkWithFanOut(
             @Param("type") String type,
             @Param("bookingIds") Collection<UUID> bookingIds,
-            @Param("actorUserId") UUID actorUserId);
+            @Param("actorUserId") UUID actorUserId,
+            @Param("push") boolean push,
+            @Param("telegram") boolean telegram);
 
     /** Push twin of {@link #insertProviderSetBulk}. */
     @Modifying

@@ -1,5 +1,6 @@
 package com.beautica.notification.inapp.repository;
 
+import com.beautica.notification.telegram.account.TelegramAccountFanOut;
 import com.beautica.AbstractDataJpaTest;
 import com.beautica.notification.inapp.service.InAppNotificationService;
 import com.beautica.auth.Role;
@@ -319,7 +320,7 @@ class InAppNotificationRepositoryIT extends AbstractDataJpaTest {
             "REVIEW_ABOUT_YOU_REMOVED",
             // B516: security notices carry no booking — covered by V246InAppSecurityNoticeTypeMigrationTest
             "SECURITY_PHONE_CHANGED", "SECURITY_EMAIL_CHANGED", "SECURITY_PASSWORD_RESET",
-            "SECURITY_IDENTITY_LINKED", "SECURITY_IDENTITY_UNLINKED", "SECURITY_STEP_UP_LOCKOUT"})
+            "SECURITY_IDENTITY_LINKED", "SECURITY_IDENTITY_UNLINKED", "SECURITY_STEP_UP_LOCKOUT", "SECURITY_TELEGRAM_LINKED"})
     @DisplayName("in_app_notification_dedup_key_chk (V183) — every one of the 10 booking-keyed TYPE literals accepts "
             + "the common TYPE:uuid form, not just the 2-3 spot-checked above")
     void should_acceptTypeColonUuid_when_everyEnumType(InAppNotificationType type) {
@@ -676,7 +677,7 @@ class InAppNotificationRepositoryIT extends AbstractDataJpaTest {
     @EnumSource(value = InAppNotificationType.class, names = {"INVITE_ACCEPTED",
             // B516: security notices carry no booking by design (V246 shape) — see V246InAppSecurityNoticeTypeMigrationTest
             "SECURITY_PHONE_CHANGED", "SECURITY_EMAIL_CHANGED", "SECURITY_PASSWORD_RESET",
-            "SECURITY_IDENTITY_LINKED", "SECURITY_IDENTITY_UNLINKED", "SECURITY_STEP_UP_LOCKOUT"}, mode = EnumSource.Mode.EXCLUDE)
+            "SECURITY_IDENTITY_LINKED", "SECURITY_IDENTITY_UNLINKED", "SECURITY_STEP_UP_LOCKOUT", "SECURITY_TELEGRAM_LINKED"}, mode = EnumSource.Mode.EXCLUDE)
     @DisplayName("in_app_notification_shape_chk — every booking/review type requires booking_id or "
             + "appointment_id; a raw INSERT with neither set is rejected")
     void should_rejectWithNoBookingOrAppointment_when_rawInsert(InAppNotificationType type) {
@@ -695,7 +696,7 @@ class InAppNotificationRepositoryIT extends AbstractDataJpaTest {
             "REVIEW_ABOUT_YOU_REMOVED",
             // B516: security notices carry no booking — covered by V246InAppSecurityNoticeTypeMigrationTest
             "SECURITY_PHONE_CHANGED", "SECURITY_EMAIL_CHANGED", "SECURITY_PASSWORD_RESET",
-            "SECURITY_IDENTITY_LINKED", "SECURITY_IDENTITY_UNLINKED", "SECURITY_STEP_UP_LOCKOUT"})
+            "SECURITY_IDENTITY_LINKED", "SECURITY_IDENTITY_UNLINKED", "SECURITY_STEP_UP_LOCKOUT", "SECURITY_TELEGRAM_LINKED"})
     @DisplayName("in_app_notification_shape_chk — booking_id alone satisfies every booking/review type")
     void should_acceptWithBookingIdOnly_when_rawInsert(InAppNotificationType type) {
         int inserted = repository.insertIgnoringDuplicate(UUID.randomUUID(), client.getId(), type.name(),
@@ -1224,7 +1225,7 @@ class InAppNotificationRepositoryIT extends AbstractDataJpaTest {
             + "32,767 bind-parameter ceiling an unchunked IN (:ids) would hit) still succeed against real "
             + "Postgres, while a real booking inside the list still gets its row")
     void should_succeedBeyondJdbcParameterLimit_when_serviceChunksBulkIds() {
-        InAppNotificationService service = new InAppNotificationService(repository, null, null, false);
+        InAppNotificationService service = new InAppNotificationService(repository, null, null, false, TelegramAccountFanOut.off());
         List<UUID> ids = new java.util.ArrayList<>(
                 java.util.stream.Stream.generate(UUID::randomUUID).limit(40_000).toList());
         ids.add(25_000, booking.getId());
@@ -1439,17 +1440,17 @@ class InAppNotificationRepositoryIT extends AbstractDataJpaTest {
             "REVIEW_ABOUT_YOU_REMOVED",
             // B516: security notices carry no booking — covered by V246InAppSecurityNoticeTypeMigrationTest
             "SECURITY_PHONE_CHANGED", "SECURITY_EMAIL_CHANGED", "SECURITY_PASSWORD_RESET",
-            "SECURITY_IDENTITY_LINKED", "SECURITY_IDENTITY_UNLINKED", "SECURITY_STEP_UP_LOCKOUT"})
-    @DisplayName("insertForRecipientsWithPush writes exactly one INAPP_PUSH row per feed row, for every "
+            "SECURITY_IDENTITY_LINKED", "SECURITY_IDENTITY_UNLINKED", "SECURITY_STEP_UP_LOCKOUT", "SECURITY_TELEGRAM_LINKED"})
+    @DisplayName("insertForRecipientsWithFanOut writes exactly one INAPP_PUSH row per feed row, for every "
             + "type — aggregate_id is the feed row id, status PENDING, NO payload (ids only)")
-    void should_writeOnePushRowPerFeedRow_when_insertForRecipientsWithPush(InAppNotificationType type) {
+    void should_writeOnePushRowPerFeedRow_when_insertForRecipientsWithFanOut(InAppNotificationType type) {
         giveEveryUserAToken();
         // V181's trigger requires salon_id + subject_user_id together on an INVITE_ACCEPTED insert.
         UUID subject = type == InAppNotificationType.INVITE_ACCEPTED ? UUID.fromString(
                 jdbcTemplate.queryForObject("SELECT id FROM users LIMIT 1", String.class)) : null;
-        int written = repository.insertForRecipientsWithPush(
+        int written = repository.insertForRecipientsWithFanOut(
                 type.name(), List.of(client.getId(), teammate.getId()), booking.getId(), null, salon.getId(),
-                subject, type.name() + ":" + booking.getId());
+                subject, type.name() + ":" + booking.getId(), true, false);
 
         assertThat(written).isEqualTo(2);
         assertThat(countRows()).isEqualTo(2);
@@ -1541,16 +1542,16 @@ class InAppNotificationRepositoryIT extends AbstractDataJpaTest {
     }
 
     @Test
-    @DisplayName("B522 audit-fix cycle 2: insertEventRowsBulkWithPush still writes for a deactivated recipient — "
-            + "feed row and push, per-event parity with insertForRecipientsWithPush")
-    void should_writeForInactiveRecipient_when_insertEventRowsBulkWithPush() {
+    @DisplayName("B522 audit-fix cycle 2: insertEventRowsBulkWithFanOut still writes for a deactivated recipient — "
+            + "feed row and push, per-event parity with insertForRecipientsWithFanOut")
+    void should_writeForInactiveRecipient_when_insertEventRowsBulkWithFanOut() {
         giveEveryUserAToken();
         jdbcTemplate.update("UPDATE users SET is_active = false WHERE id = ?", teammate.getId());
 
-        repository.insertEventRowsBulkWithPush("BOOKING_REMINDER",
+        repository.insertEventRowsBulkWithFanOut("BOOKING_REMINDER",
                 new UUID[] {client.getId(), teammate.getId()}, new UUID[] {booking.getId(), booking.getId()},
                 new UUID[] {null, null}, new UUID[] {salon.getId(), salon.getId()},
-                new String[] {"BOOKING_REMINDER:" + booking.getId() + ":1", "BOOKING_REMINDER:" + booking.getId() + ":2"});
+                new String[] {"BOOKING_REMINDER:" + booking.getId() + ":1", "BOOKING_REMINDER:" + booking.getId() + ":2"}, true, false);
 
         assertThat(jdbcTemplate.queryForList("SELECT recipient_user_id FROM in_app_notification", UUID.class))
                 .containsExactlyInAnyOrder(client.getId(), teammate.getId());
@@ -1562,11 +1563,11 @@ class InAppNotificationRepositoryIT extends AbstractDataJpaTest {
     void should_writeNoPushRow_when_dedupSuppressesFeedRow() {
         giveEveryUserAToken();
         String dedup = "BOOKING_CREATED:" + booking.getId();
-        repository.insertForRecipientsWithPush("BOOKING_CREATED", List.of(client.getId()), booking.getId(),
-                null, salon.getId(), null, dedup);
+        repository.insertForRecipientsWithFanOut("BOOKING_CREATED", List.of(client.getId()), booking.getId(),
+                null, salon.getId(), null, dedup, true, false);
 
-        int second = repository.insertForRecipientsWithPush("BOOKING_CREATED", List.of(client.getId()),
-                booking.getId(), null, salon.getId(), null, dedup);
+        int second = repository.insertForRecipientsWithFanOut("BOOKING_CREATED", List.of(client.getId()),
+                booking.getId(), null, salon.getId(), null, dedup, true, false);
 
         assertThat(second).isZero();
         assertThat(countRows()).isEqualTo(1);
@@ -1578,11 +1579,11 @@ class InAppNotificationRepositoryIT extends AbstractDataJpaTest {
     void should_pushOnlyNewRecipient_when_oneOfTwoRecipientsAlreadyHasRow() {
         giveEveryUserAToken();
         String dedup = "BOOKING_CREATED:" + booking.getId();
-        repository.insertForRecipientsWithPush("BOOKING_CREATED", List.of(client.getId()), booking.getId(),
-                null, salon.getId(), null, dedup);
+        repository.insertForRecipientsWithFanOut("BOOKING_CREATED", List.of(client.getId()), booking.getId(),
+                null, salon.getId(), null, dedup, true, false);
 
-        int written = repository.insertForRecipientsWithPush("BOOKING_CREATED",
-                List.of(client.getId(), teammate.getId()), booking.getId(), null, salon.getId(), null, dedup);
+        int written = repository.insertForRecipientsWithFanOut("BOOKING_CREATED",
+                List.of(client.getId(), teammate.getId()), booking.getId(), null, salon.getId(), null, dedup, true, false);
 
         assertThat(written).isEqualTo(1);
         assertThat(countRows()).isEqualTo(2);
@@ -1590,13 +1591,13 @@ class InAppNotificationRepositoryIT extends AbstractDataJpaTest {
     }
 
     @Test
-    @DisplayName("insertClientOnlyBulkWithPush: one push per inserted client row; a re-run adds none")
-    void should_writeOnePushRow_when_insertClientOnlyBulkWithPush() {
+    @DisplayName("insertClientOnlyBulkWithFanOut: one push per inserted client row; a re-run adds none")
+    void should_writeOnePushRow_when_insertClientOnlyBulkWithFanOut() {
         giveEveryUserAToken();
         String type = InAppNotificationType.BOOKING_CANCELLED_SALON_CLOSED.name();
 
-        int first = repository.insertClientOnlyBulkWithPush(type, List.of(booking.getId()), null);
-        int rerun = repository.insertClientOnlyBulkWithPush(type, List.of(booking.getId()), null);
+        int first = repository.insertClientOnlyBulkWithFanOut(type, List.of(booking.getId()), null, true, false);
+        int rerun = repository.insertClientOnlyBulkWithFanOut(type, List.of(booking.getId()), null, true, false);
 
         assertThat(first).isEqualTo(1);
         assertThat(rerun).isZero();
@@ -1621,12 +1622,12 @@ class InAppNotificationRepositoryIT extends AbstractDataJpaTest {
     @Test
     @DisplayName("token-less recipient: the feed row is written but NO outbox row; a recipient with an "
             + "active token gets exactly one")
-    void should_enqueuePushOnlyForRecipientWithActiveToken_when_insertForRecipientsWithPush() {
+    void should_enqueuePushOnlyForRecipientWithActiveToken_when_insertForRecipientsWithFanOut() {
         giveUserAToken(teammate.getId(), true);
 
-        int written = repository.insertForRecipientsWithPush("BOOKING_CREATED",
+        int written = repository.insertForRecipientsWithFanOut("BOOKING_CREATED",
                 List.of(client.getId(), teammate.getId()), booking.getId(), null, salon.getId(), null,
-                "BOOKING_CREATED:" + booking.getId());
+                "BOOKING_CREATED:" + booking.getId(), true, false);
 
         assertThat(written).as("push rows enqueued").isEqualTo(1);
         assertThat(countRows()).as("feed rows are still written for both").isEqualTo(2);
@@ -1643,8 +1644,8 @@ class InAppNotificationRepositoryIT extends AbstractDataJpaTest {
     void should_enqueueNoPush_when_onlyInactiveTokenExists() {
         giveUserAToken(client.getId(), false);
 
-        repository.insertForRecipientsWithPush("BOOKING_CREATED", List.of(client.getId()), booking.getId(),
-                null, salon.getId(), null, "BOOKING_CREATED:" + booking.getId());
+        repository.insertForRecipientsWithFanOut("BOOKING_CREATED", List.of(client.getId()), booking.getId(),
+                null, salon.getId(), null, "BOOKING_CREATED:" + booking.getId(), true, false);
 
         assertThat(countRows()).isEqualTo(1);
         assertThat(countPushRows()).isZero();
@@ -1653,8 +1654,8 @@ class InAppNotificationRepositoryIT extends AbstractDataJpaTest {
     @Test
     @DisplayName("client-only and provider-set twins also skip token-less recipients")
     void should_enqueueNoPush_when_bulkTwinsHaveNoTokens() {
-        repository.insertClientOnlyBulkWithPush(
-                InAppNotificationType.BOOKING_CANCELLED_SALON_CLOSED.name(), List.of(booking.getId()), null);
+        repository.insertClientOnlyBulkWithFanOut(
+                InAppNotificationType.BOOKING_CANCELLED_SALON_CLOSED.name(), List.of(booking.getId()), null, true, false);
         repository.insertProviderSetBulkWithPush(
                 InAppNotificationType.BOOKING_CANCELLED_BY_CLIENT.name(), List.of(booking.getId()), client.getId());
 
@@ -1678,13 +1679,13 @@ class InAppNotificationRepositoryIT extends AbstractDataJpaTest {
     @DisplayName("the service gate: pushEnabled=true writes INAPP_PUSH rows, false writes none")
     void should_gateOnFlag_when_serviceWritesBulk() {
         giveEveryUserAToken();
-        new InAppNotificationService(repository, null, null, false)
+        new InAppNotificationService(repository, null, null, false, TelegramAccountFanOut.off())
                 .notifyClientOnlyBulk(InAppNotificationType.BOOKING_CANCELLED_SALON_CLOSED,
                         List.of(booking.getId()), null);
         assertThat(countPushRows()).isZero();
         jdbcTemplate.update("DELETE FROM in_app_notification");
 
-        new InAppNotificationService(repository, null, null, true)
+        new InAppNotificationService(repository, null, null, true, TelegramAccountFanOut.off())
                 .notifyClientOnlyBulk(InAppNotificationType.BOOKING_CANCELLED_SALON_CLOSED,
                         List.of(booking.getId()), null);
 

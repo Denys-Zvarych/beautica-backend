@@ -97,4 +97,15 @@ class SecurityNoticePushCopyTest {
         assertThat(PushCopy.body(InAppNotificationType.SECURITY_STEP_UP_LOCKOUT, true, params))
                 .isEqualTo(SecurityNoticeExpectedCopy.PUSH_BODY_STEP_UP_LOCKOUT);
     }
+
+    @Test
+    @DisplayName("a Telegram-connected push reads «Telegram підключено» + the support line (phase 772)")
+    void should_renderTelegramLinkedNotice_when_chatLinked() {
+        var params = NotificationParams.securityNotice(null);
+
+        assertThat(PushCopy.title(InAppNotificationType.SECURITY_TELEGRAM_LINKED, true))
+                .isEqualTo(SecurityNoticeExpectedCopy.PUSH_TITLE_TELEGRAM_LINKED);
+        assertThat(PushCopy.body(InAppNotificationType.SECURITY_TELEGRAM_LINKED, true, params))
+                .isEqualTo(SecurityNoticeExpectedCopy.PUSH_BODY);
+    }
 }

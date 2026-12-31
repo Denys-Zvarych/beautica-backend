@@ -1,0 +1,21 @@
+package com.beautica.notification.telegram.account;
+
+import com.beautica.notification.telegram.link.WaitingAccountShare;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Phase 772 — {@link WaitingAccountShare}: the waiting account token of the chat is deleted. */
+@Component
+@RequiredArgsConstructor
+class TelegramAccountWaitingShare implements WaitingAccountShare {
+
+    private final TelegramAccountLinkTokenRepository tokenRepository;
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void releaseForChat(long chatId) {
+        tokenRepository.deleteWaitingByChat(chatId);
+    }
+}

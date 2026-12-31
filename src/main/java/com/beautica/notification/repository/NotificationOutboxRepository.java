@@ -21,8 +21,12 @@ import java.util.UUID;
 @Validated
 public interface NotificationOutboxRepository extends JpaRepository<NotificationOutboxEntry, UUID> {
 
+    /** Phase 772 (D19) — most {@code INAPP_TELEGRAM} rows one claim takes, on top of {@code limit}. */
+    int TELEGRAM_CLAIM_CAP = 10;
+
     /**
-     * Atomically claims up to {@code limit} rows whose {@code status} is {@code PENDING} and
+     * Atomically claims up to {@code limit} rows (plus at most {@value #TELEGRAM_CLAIM_CAP} {@code INAPP_TELEGRAM}
+     * rows on top) whose {@code status} is {@code PENDING} and
      * flips them to {@link OutboxStatus#PROCESSING} in the SAME statement, ordered by
      * {@code created_at} ascending (oldest-first fairness WITHIN each class).
      *
@@ -45,6 +49,11 @@ public interface NotificationOutboxRepository extends JpaRepository<Notification
      * immediately, exactly as before. The predicate is a row filter on the same
      * {@code idx_outbox_pending} walk, not a new sort key, so the branch stays index-ordered. Push
      * rows are never deferred this way, so the push branch is unchanged.
+     *
+     * <p><b>Telegram capped, on top (phase 772, D19).</b> At most {@value #TELEGRAM_CLAIM_CAP}
+     * {@code INAPP_TELEGRAM} rows are claimed per call, on top of {@code limit}, so an e-mail backlog cannot shut
+     * Telegram out. They come between push and the rest in the result: handing one to its own executor takes no
+     * time, while an e-mail or SMS send can block for seconds.
      *
      * <p><strong>Why the status flip must be atomic with the claim (MEDIUM concurrency fix).</strong>
      * The previous version of this query was a plain {@code SELECT ... FOR UPDATE SKIP LOCKED} that
@@ -80,7 +89,8 @@ public interface NotificationOutboxRepository extends JpaRepository<Notification
      * then only joins the already-fixed, already-locked id set, so it can never touch more than
      * {@code limit} rows regardless of concurrent activity.
      *
-     * <p>The outer {@code SELECT ... ORDER BY (event_type = 'INAPP_PUSH') DESC, created_at ASC} re-sorts (push first, so a hung e-mail provider cannot delay push) the result, because
+     * <p>The outer {@code SELECT} re-sorts the result (push, Telegram, others; oldest first within each), so a hung
+     * e-mail provider cannot delay push or Telegram, because
      * PostgreSQL does not guarantee that an {@code UPDATE ... RETURNING} preserves the order of the
      * driving CTE.
      *
@@ -111,8 +121,10 @@ public interface NotificationOutboxRepository extends JpaRepository<Notification
      * {@code MethodValidationPostProcessor} to enforce these constraints at call time,
      * raising {@link jakarta.validation.ConstraintViolationException} on violation.
      *
-     * @param limit maximum number of rows to claim in one batch (must be in {@code [1, 500]}; recommend 50–200)
-     * @return claimed rows — now in {@link OutboxStatus#PROCESSING} — in oldest-first order; never {@code null}, may be empty
+     * @param limit maximum number of push, e-mail and other rows to claim in one batch (must be in {@code [1, 500]};
+     *              recommend 50–200); Telegram rows come on top
+     * @return claimed rows — now in {@link OutboxStatus#PROCESSING} — push, Telegram, others, oldest first within each;
+     *         never {@code null}, may be empty
      */
     @Transactional(propagation = Propagation.MANDATORY)
     @Query(value = """
@@ -129,16 +141,29 @@ public interface NotificationOutboxRepository extends JpaRepository<Notification
             SELECT id
               FROM notification_outbox
              WHERE status = 'PENDING'
-               AND event_type <> 'INAPP_PUSH'
+               AND event_type NOT IN ('INAPP_PUSH', 'INAPP_TELEGRAM')
                AND (not_before IS NULL OR not_before <= now())
              ORDER BY created_at ASC
              LIMIT GREATEST(:limit - (SELECT count(*) FROM push_candidates), 0)
+               FOR UPDATE SKIP LOCKED
+        ),
+        telegram_candidates AS MATERIALIZED (
+            SELECT id
+              FROM notification_outbox
+             WHERE status = 'PENDING'
+               AND event_type = 'INAPP_TELEGRAM'
+               AND (not_before IS NULL OR not_before <= now())
+             ORDER BY created_at ASC
+             LIMIT (""" + TELEGRAM_CLAIM_CAP + """
+             )
                FOR UPDATE SKIP LOCKED
         ),
         candidates AS (
             SELECT id FROM push_candidates
             UNION ALL
             SELECT id FROM other_candidates
+            UNION ALL
+            SELECT id FROM telegram_candidates
         ),
         claimed AS (
             UPDATE notification_outbox n
@@ -148,7 +173,8 @@ public interface NotificationOutboxRepository extends JpaRepository<Notification
              WHERE n.id = c.id
             RETURNING n.*
         )
-        SELECT * FROM claimed ORDER BY (event_type = 'INAPP_PUSH') DESC, created_at ASC
+        SELECT * FROM claimed
+         ORDER BY CASE event_type WHEN 'INAPP_PUSH' THEN 0 WHEN 'INAPP_TELEGRAM' THEN 1 ELSE 2 END, created_at ASC
         """, nativeQuery = true)
     List<NotificationOutboxEntry> claimPendingBatch(@Param("limit") @Min(1) @Max(500) int limit);
 
@@ -187,6 +213,9 @@ public interface NotificationOutboxRepository extends JpaRepository<Notification
      * "poison" entry that crashes the worker every time it is dispatched would loop
      * claim → crash → reclaim forever instead of ever reaching the dead-letter state.
      *
+     * <p>A stranded {@code INAPP_TELEGRAM} row goes straight to {@code DEAD} (phase 772, D18): it may already have
+     * been handed to Telegram, and nothing is repeated after that.
+     *
      * <p>No {@code FOR UPDATE SKIP LOCKED} needed here: this is a single {@code UPDATE} statement,
      * and PostgreSQL re-evaluates each matched row's {@code WHERE} clause after acquiring its row
      * lock (EvalPlanQual) — so a second, truly-concurrent reclaimer naturally finds zero rows for
@@ -201,7 +230,8 @@ public interface NotificationOutboxRepository extends JpaRepository<Notification
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     @Query(value = """
         UPDATE notification_outbox
-           SET status = CASE WHEN attempts + 1 >= :maxAttempts THEN 'DEAD' ELSE 'PENDING' END,
+           SET status = CASE WHEN event_type = 'INAPP_TELEGRAM' OR attempts + 1 >= :maxAttempts
+                             THEN 'DEAD' ELSE 'PENDING' END,
                attempts = attempts + 1,
                last_error = :reclaimMessage,
                updated_at = now()

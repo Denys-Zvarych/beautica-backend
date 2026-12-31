@@ -86,6 +86,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("GuestMessageRoutingIT — phase 408 Telegram-when-linked, SMS otherwise")
 class GuestMessageRoutingIT extends AbstractWalkInBookingSmsIT {
 
+    /** Only ends a hung test; no product promise, so it is generous. */
+    private static final Duration AWAIT_LIMIT = Duration.ofSeconds(30);
+
     /** Obviously fake, built (not literal) so secret scanners do not fire. */
     static final String BOT_TOKEN = "123456789:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
     static final String WEBHOOK_SECRET = "it-routing-secret-0123456789abcdef0123456789abcdef";
@@ -556,7 +559,7 @@ class GuestMessageRoutingIT extends AbstractWalkInBookingSmsIT {
 
         assertThat(readJson(linked.getBody()).path("text").asText()).startsWith("Тепер усі сповіщення");
         assertThat(linkStatusAndChat()).as("the link itself still succeeds").isEqualTo("ACTIVE/" + ALLOWED_CHAT);
-        Awaitility.await().atMost(Duration.ofSeconds(10)).until(() -> logMessages().stream()
+        Awaitility.await().atMost(AWAIT_LIMIT).until(() -> logMessages().stream()
                 .anyMatch(line -> line.contains("event=telegram_booking_details result=NOTHING_TO_CONFIRM")));
         assertThat(telegramRequests()).as("a cancelled booking is never «confirmed» to the guest").isEmpty();
         TURBOSMS.verify(0, postRequestedFor(urlEqualTo(TURBOSMS_PATH)));
@@ -577,7 +580,7 @@ class GuestMessageRoutingIT extends AbstractWalkInBookingSmsIT {
         ExecutorService sweeper = Executors.newSingleThreadExecutor();
         try {
             Future<?> sweep = sweeper.submit(reminderJob::sweepTwoHour);
-            Awaitility.await().atMost(Duration.ofSeconds(10)).until(() -> !telegramRequests().isEmpty());
+            Awaitility.await().atMost(AWAIT_LIMIT).until(() -> !telegramRequests().isEmpty());
 
             link(LINK_PHONE, RELINKED_CHAT);
             sweep.get(20, TimeUnit.SECONDS);
@@ -855,7 +858,7 @@ class GuestMessageRoutingIT extends AbstractWalkInBookingSmsIT {
 
     /** The post-link details message is scheduled {@code SEND_DELAY} after the webhook reply (real scheduler). */
     private void awaitTelegramRequests(int count) {
-        Awaitility.await().atMost(Duration.ofSeconds(10)).until(() -> telegramRequests().size() >= count);
+        Awaitility.await().atMost(AWAIT_LIMIT).until(() -> telegramRequests().size() >= count);
     }
 
     private List<LoggedRequest> telegramRequests() {

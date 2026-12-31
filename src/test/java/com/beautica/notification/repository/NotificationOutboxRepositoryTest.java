@@ -155,6 +155,83 @@ class NotificationOutboxRepositoryTest extends AbstractDataJpaTest {
         assertThat(claimed).extracting(NotificationOutboxEntry::getId).containsExactly(p1, p2, e1, e2);
     }
 
+    // ── Telegram rows capped, on top, after push (phase 772 D19) ─────────────────────────
+
+    @Test
+    @DisplayName("60 older Telegram rows + 1 newer e-mail: exactly 10 Telegram rows are claimed, and the e-mail comes last")
+    void should_claimTenTelegramRowsThenEmail_when_telegramBacklogAhead() {
+        Instant t0 = Instant.parse("2026-01-01T10:00:00Z");
+        for (int i = 0; i < 60; i++) {
+            insertOutboxRow(UUID.randomUUID(), OutboxEventType.INAPP_TELEGRAM, "PENDING", t0.plusSeconds(i));
+        }
+        UUID emailId = UUID.randomUUID();
+        insertOutboxRow(emailId, OutboxEventType.NEW_BOOKING, "PENDING", t0.plusSeconds(100));
+
+        List<NotificationOutboxEntry> claimed = repo.claimPendingBatch(50);
+
+        assertThat(claimed).hasSize(11);
+        assertThat(claimed.get(10).getId()).isEqualTo(emailId);
+        assertThat(claimed.subList(0, 10))
+                .allSatisfy(e -> assertThat(e.getEventType()).isEqualTo(OutboxEventType.INAPP_TELEGRAM));
+    }
+
+    @Test
+    @DisplayName("order is push, Telegram, others; a deferred Telegram row is not claimed")
+    void should_orderPushTelegramThenOthers_when_batchMixed() {
+        Instant t0 = Instant.parse("2026-01-01T10:00:00Z");
+        UUID deferred = UUID.randomUUID();
+        insertOutboxRow(deferred, OutboxEventType.INAPP_TELEGRAM, "PENDING", t0.minusSeconds(5));
+        repo.deferPendingRow(deferred, 15);
+        UUID telegram = UUID.randomUUID();
+        insertOutboxRow(telegram, OutboxEventType.INAPP_TELEGRAM, "PENDING", t0);
+        UUID secondTelegram = UUID.randomUUID();
+        insertOutboxRow(secondTelegram, OutboxEventType.INAPP_TELEGRAM, "PENDING", t0.plusSeconds(1));
+        UUID push = UUID.randomUUID();
+        insertOutboxRow(push, OutboxEventType.INAPP_PUSH, "PENDING", t0.plusSeconds(2));
+        UUID email = UUID.randomUUID();
+        insertOutboxRow(email, OutboxEventType.NEW_BOOKING, "PENDING", t0.plusSeconds(3));
+
+        List<NotificationOutboxEntry> claimed = repo.claimPendingBatch(3);
+
+        assertThat(claimed).extracting(NotificationOutboxEntry::getId).containsExactly(push, telegram, secondTelegram, email);
+    }
+
+    @Test
+    @DisplayName("50 pending e-mails do not shut Telegram out: 2 Telegram rows come on top")
+    void should_claimTelegramOnTop_when_emailsFillTheBatch() {
+        Instant t0 = Instant.parse("2026-01-01T10:00:00Z");
+        for (int i = 0; i < 50; i++) {
+            insertOutboxRow(UUID.randomUUID(), OutboxEventType.NEW_BOOKING, "PENDING", t0.plusSeconds(i));
+        }
+        insertOutboxRow(UUID.randomUUID(), OutboxEventType.INAPP_TELEGRAM, "PENDING", t0.plusSeconds(100));
+        insertOutboxRow(UUID.randomUUID(), OutboxEventType.INAPP_TELEGRAM, "PENDING", t0.plusSeconds(101));
+
+        List<NotificationOutboxEntry> claimed = repo.claimPendingBatch(50);
+
+        assertThat(claimed).hasSize(52);
+        assertThat(claimed.subList(0, 2))
+                .allSatisfy(e -> assertThat(e.getEventType()).isEqualTo(OutboxEventType.INAPP_TELEGRAM));
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED) // reclaim commits on its own transaction
+    @DisplayName("a stranded INAPP_TELEGRAM row is dead-lettered by reclaim, never requeued")
+    void should_setToDead_when_strandedTelegramRowReclaimed() {
+        Instant t0 = Instant.parse("2026-01-01T10:00:00Z");
+        UUID telegram = UUID.randomUUID();
+        UUID email = UUID.randomUUID();
+        insertOutboxRow(telegram, OutboxEventType.INAPP_TELEGRAM, "PROCESSING", t0);
+        insertOutboxRow(email, OutboxEventType.NEW_BOOKING, "PROCESSING", t0);
+
+        repo.reclaimStaleProcessingRows(t0.plusSeconds(60), 3, "test-reclaim");
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT status FROM notification_outbox WHERE id = ?", String.class, telegram)).isEqualTo("DEAD");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT status FROM notification_outbox WHERE id = ?", String.class, email)).isEqualTo("PENDING");
+        jdbcTemplate.update("DELETE FROM notification_outbox");
+    }
+
     // ── SMS-backpressure deferral (phase 390 D11) ─────────────────────────────
 
     @Test

@@ -1,5 +1,6 @@
 package com.beautica.notification.inapp.service;
 
+import com.beautica.notification.telegram.account.TelegramAccountFanOut;
 import com.beautica.auth.Role;
 import com.beautica.booking.entity.Booking;
 import com.beautica.booking.enums.BookingSource;
@@ -85,7 +86,7 @@ class InAppNotificationServiceTest {
     @BeforeEach
     void setUp() {
         InAppRecipientResolver resolver = new InAppRecipientResolver(userRepository);
-        service = new InAppNotificationService(repository, salonRepository, resolver, false);
+        service = new InAppNotificationService(repository, salonRepository, resolver, false, TelegramAccountFanOut.off());
 
         ownerId = UUID.randomUUID();
         masterUserId = UUID.randomUUID();
@@ -112,7 +113,7 @@ class InAppNotificationServiceTest {
     @DisplayName("pushEnabled=true routes a per-event write to the push twin and never the plain insert")
     void should_useWithPushTwin_when_pushEnabledEventWrite() {
         service = new InAppNotificationService(
-                repository, salonRepository, new InAppRecipientResolver(userRepository), true);
+                repository, salonRepository, new InAppRecipientResolver(userRepository), true, TelegramAccountFanOut.off());
         Booking booking = org.mockito.Mockito.mock(Booking.class);
         org.mockito.Mockito.lenient().when(booking.getId()).thenReturn(UUID.randomUUID());
         org.mockito.Mockito.lenient().when(booking.getMaster()).thenReturn(master);
@@ -121,8 +122,8 @@ class InAppNotificationServiceTest {
 
         service.notifyBookingEvent(InAppNotificationType.BOOKING_CREATED, booking, clientId);
 
-        org.mockito.Mockito.verify(repository).insertForRecipientsWithPush(
-                eq("BOOKING_CREATED"), any(), any(), any(), any(), any(), any());
+        org.mockito.Mockito.verify(repository).insertForRecipientsWithFanOut(
+                eq("BOOKING_CREATED"), any(), any(), any(), any(), any(), any(), eq(true), eq(false));
         org.mockito.Mockito.verify(repository, org.mockito.Mockito.never()).insertForRecipients(
                 any(), any(), any(), any(), any(), any(), any());
     }
@@ -133,15 +134,15 @@ class InAppNotificationServiceTest {
         UUID bookingId = UUID.randomUUID();
         InAppRecipientResolver resolver = new InAppRecipientResolver(userRepository);
 
-        new InAppNotificationService(repository, salonRepository, resolver, true)
+        new InAppNotificationService(repository, salonRepository, resolver, true, TelegramAccountFanOut.off())
                 .notifyClientOnlyBulk(InAppNotificationType.BOOKING_CANCELLED_SALON_CLOSED, List.of(bookingId), null);
-        new InAppNotificationService(repository, salonRepository, resolver, true)
+        new InAppNotificationService(repository, salonRepository, resolver, true, TelegramAccountFanOut.off())
                 .notifyProviderSetBulk(InAppNotificationType.BOOKING_CANCELLED_BY_CLIENT, List.of(bookingId), null);
-        new InAppNotificationService(repository, salonRepository, resolver, false)
+        new InAppNotificationService(repository, salonRepository, resolver, false, TelegramAccountFanOut.off())
                 .notifyClientOnlyBulk(InAppNotificationType.BOOKING_CANCELLED_SALON_CLOSED, List.of(bookingId), null);
 
-        org.mockito.Mockito.verify(repository).insertClientOnlyBulkWithPush(
-                eq("BOOKING_CANCELLED_SALON_CLOSED"), any(), any());
+        org.mockito.Mockito.verify(repository).insertClientOnlyBulkWithFanOut(
+                eq("BOOKING_CANCELLED_SALON_CLOSED"), any(), any(), eq(true), eq(false));
         org.mockito.Mockito.verify(repository).insertProviderSetBulkWithPush(
                 eq("BOOKING_CANCELLED_BY_CLIENT"), any(), any());
         org.mockito.Mockito.verify(repository).insertClientOnlyBulk(
@@ -373,7 +374,7 @@ class InAppNotificationServiceTest {
     void should_usePushTwin_when_pushEnabledReminderBulkWrite() {
         // Arrange
         service = new InAppNotificationService(
-                repository, salonRepository, new InAppRecipientResolver(userRepository), true);
+                repository, salonRepository, new InAppRecipientResolver(userRepository), true, TelegramAccountFanOut.off());
         UUID bookingId = UUID.randomUUID();
         OffsetDateTime startsAt = OffsetDateTime.parse("2026-11-15T10:30:00Z");
 
@@ -381,9 +382,9 @@ class InAppNotificationServiceTest {
         service.notifyBookingRemindersBulk(List.of(reminderFeedTarget(bookingId, clientId, salonId, startsAt)));
 
         // Assert
-        verify(repository, times(1)).insertEventRowsBulkWithPush(eq("BOOKING_REMINDER"), eq(new UUID[] {clientId}),
+        verify(repository, times(1)).insertEventRowsBulkWithFanOut(eq("BOOKING_REMINDER"), eq(new UUID[] {clientId}),
                 eq(new UUID[] {bookingId}), eq(new UUID[] {null}), eq(new UUID[] {salonId}),
-                eq(new String[] {"BOOKING_REMINDER:" + bookingId + ":" + startsAt.toEpochSecond()}));
+                eq(new String[] {"BOOKING_REMINDER:" + bookingId + ":" + startsAt.toEpochSecond()}), eq(true), eq(false));
         verify(repository, never()).insertEventRowsBulk(any(), any(), any(), any(), any(), any());
     }
 
@@ -451,7 +452,7 @@ class InAppNotificationServiceTest {
     void should_usePushTwin_when_pushEnabledTwoHourReminderBulkWrite() {
         // Arrange
         service = new InAppNotificationService(
-                repository, salonRepository, new InAppRecipientResolver(userRepository), true);
+                repository, salonRepository, new InAppRecipientResolver(userRepository), true, TelegramAccountFanOut.off());
         UUID bookingId = UUID.randomUUID();
         OffsetDateTime startsAt = OffsetDateTime.parse("2026-11-15T10:30:00Z");
 
@@ -460,9 +461,9 @@ class InAppNotificationServiceTest {
                 ReminderKind.H2);
 
         // Assert
-        verify(repository, times(1)).insertEventRowsBulkWithPush(eq("BOOKING_REMINDER"), eq(new UUID[] {clientId}),
+        verify(repository, times(1)).insertEventRowsBulkWithFanOut(eq("BOOKING_REMINDER"), eq(new UUID[] {clientId}),
                 eq(new UUID[] {bookingId}), eq(new UUID[] {null}), eq(new UUID[] {salonId}),
-                eq(new String[] {"BOOKING_REMINDER:" + bookingId + ":" + startsAt.toEpochSecond() + ":H2"}));
+                eq(new String[] {"BOOKING_REMINDER:" + bookingId + ":" + startsAt.toEpochSecond() + ":H2"}), eq(true), eq(false));
         verify(repository, never()).insertEventRowsBulk(any(), any(), any(), any(), any(), any());
     }
 
@@ -702,7 +703,7 @@ class InAppNotificationServiceTest {
     @DisplayName("pushEnabled=true routes a request decision to the push twin and never the plain insert")
     void should_useWithPushTwin_when_pushEnabledRequestDecision() {
         service = new InAppNotificationService(
-                repository, salonRepository, new InAppRecipientResolver(userRepository), true);
+                repository, salonRepository, new InAppRecipientResolver(userRepository), true, TelegramAccountFanOut.off());
         UUID requesterId = UUID.randomUUID();
         com.beautica.service.entity.PlatformCategory category =
                 com.beautica.service.entity.PlatformCategory.ofPendingRequest(
@@ -839,7 +840,7 @@ class InAppNotificationServiceTest {
     @DisplayName("pushEnabled=true routes the merged moderation write to its push twin")
     void should_usePushTwin_when_pushEnabledModerationOutcome() {
         service = new InAppNotificationService(
-                repository, salonRepository, new InAppRecipientResolver(userRepository), true);
+                repository, salonRepository, new InAppRecipientResolver(userRepository), true, TelegramAccountFanOut.off());
 
         service.notifyModerationOutcome(new ModerationOutcome(ReportTargetType.SALON_PROFILE,
                 ReportResolution.ACTIONED, UUID.randomUUID(), Set.of(UUID.randomUUID()), null, null));
@@ -907,7 +908,7 @@ class InAppNotificationServiceTest {
                 BookingSource.LINK);
         InAppNotificationRepository perEventRepo = org.mockito.Mockito.mock(InAppNotificationRepository.class);
         InAppNotificationService perEvent = new InAppNotificationService(
-                perEventRepo, salonRepository, new InAppRecipientResolver(userRepository), false);
+                perEventRepo, salonRepository, new InAppRecipientResolver(userRepository), false, TelegramAccountFanOut.off());
         perEvent.notifyBookingEvent(InAppNotificationType.BOOKING_DECLINED, standalone, ownerId);
         perEvent.notifyVisitEvent(InAppNotificationType.BOOKING_DECLINED, appointmentId, visitItem, ownerId);
 
@@ -984,7 +985,7 @@ class InAppNotificationServiceTest {
     @DisplayName("pushEnabled=true routes the bulk event write to its push twin and never the plain insert")
     void should_usePushTwin_when_pushEnabledBulkEventWrite() {
         service = new InAppNotificationService(
-                repository, salonRepository, new InAppRecipientResolver(userRepository), true);
+                repository, salonRepository, new InAppRecipientResolver(userRepository), true, TelegramAccountFanOut.off());
         UUID bookingId = UUID.randomUUID();
         Booking booking = bookingWith(bookingId, userWithId(clientId), master, salon, BookingSource.APP);
 
@@ -992,8 +993,8 @@ class InAppNotificationServiceTest {
                 List.of(InAppNotificationService.BookingEventTarget.forBooking(booking)), ownerId);
 
         ArgumentCaptor<UUID[]> recipients = ArgumentCaptor.forClass(UUID[].class);
-        verify(repository, times(1)).insertEventRowsBulkWithPush(eq("BOOKING_DECLINED"), recipients.capture(),
-                any(), any(), any(), any());
+        verify(repository, times(1)).insertEventRowsBulkWithFanOut(eq("BOOKING_DECLINED"), recipients.capture(),
+                any(), any(), any(), any(), eq(true), eq(false));
         assertThat(recipients.getValue()).containsExactlyInAnyOrder(clientId, masterUserId);
         verify(repository, never()).insertEventRowsBulk(any(), any(), any(), any(), any(), any());
     }
@@ -1012,5 +1013,37 @@ class InAppNotificationServiceTest {
             rows.add(Map.entry(ids.getValue()[i], types.getValue()[i]));
         }
         return rows;
+    }
+
+    // ── Phase 772 (D15) — the Telegram half of the fan-out ───────────────────────
+
+    private Booking appBooking() {
+        return bookingWith(UUID.randomUUID(), userWithId(clientId), master, salon, BookingSource.APP);
+    }
+
+    @Test
+    @DisplayName("push off but a Telegram role on: the fan-out runs with push=false, telegram=true")
+    void should_useFanOut_when_pushOffAndTelegramRoleSet() {
+        service = new InAppNotificationService(repository, salonRepository,
+                new InAppRecipientResolver(userRepository), false,
+                TelegramAccountFanOut.forRoles(Set.of(com.beautica.auth.Role.CLIENT)));
+
+        service.notifyBookingEvent(InAppNotificationType.BOOKING_CREATED, appBooking(), null);
+
+        verify(repository).insertForRecipientsWithFanOut(eq("BOOKING_CREATED"), any(), any(), any(), any(), any(),
+                any(), eq(false), eq(true));
+    }
+
+    @Test
+    @DisplayName("an event outside the allow-list never asks for a Telegram row")
+    void should_passTelegramFalse_when_typeNotAllowListed() {
+        service = new InAppNotificationService(repository, salonRepository,
+                new InAppRecipientResolver(userRepository), false,
+                TelegramAccountFanOut.forRoles(Set.of(com.beautica.auth.Role.CLIENT)));
+
+        service.notifyBookingEvent(InAppNotificationType.BOOKING_NOT_COMPLETED, appBooking(), ownerId);
+
+        verify(repository).insertForRecipientsWithFanOut(eq("BOOKING_NOT_COMPLETED"), any(), any(), any(), any(),
+                any(), any(), eq(false), eq(false));
     }
 }

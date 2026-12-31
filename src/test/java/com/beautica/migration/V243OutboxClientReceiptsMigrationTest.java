@@ -29,7 +29,7 @@ class V243OutboxClientReceiptsMigrationTest extends AbstractIntegrationTest {
     private static final Pattern QUOTED = Pattern.compile("'([A-Z_]+)'");
 
     @Test
-    @DisplayName("the CHECK lists exactly the OutboxEventType values (fourteen prior + the two receipt types)")
+    @DisplayName("the CHECK lists exactly the OutboxEventType values (sixteen up to V243 + the two of V290)")
     void should_listExactlyTheEnumValues_when_constraintRead() {
         // Act
         String def = jdbcTemplate.queryForObject("""
@@ -41,7 +41,7 @@ class V243OutboxClientReceiptsMigrationTest extends AbstractIntegrationTest {
         Set<String> listed = QUOTED.matcher(def).results().map(r -> r.group(1)).collect(Collectors.toSet());
         Set<String> enumValues = Arrays.stream(OutboxEventType.values()).map(Enum::name).collect(Collectors.toSet());
         assertThat(listed).as("chk_outbox_event values, def=%s", def)
-                .hasSize(16)
+                .hasSize(18)
                 .contains("CLIENT_CANCEL_RECEIPT", "CLIENT_RESCHEDULE_RECEIPT")
                 .containsExactlyInAnyOrderElementsOf(enumValues);
     }

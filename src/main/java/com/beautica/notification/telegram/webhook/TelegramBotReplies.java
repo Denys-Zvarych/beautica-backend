@@ -27,7 +27,7 @@ public final class TelegramBotReplies {
     static final String ASK_PHONE = "Щоб отримувати нагадування про запис тут, підтвердьте номер телефону, який ви "
             + "вказали під час запису: натисніть «Поділитися номером» нижче.";
     static final String LINKED = "Тепер усі сповіщення про ваш запис у Beautica ви отримуватимете тут: нагадування "
-            + "та зміни від майстра чи салону. Підтвердження запису й коди й надалі приходять SMS. Щоб знову "
+            + "та зміни від майстра чи салону. Коди підтвердження й надалі приходять SMS. Щоб знову "
             + "отримувати повідомлення SMS, натисніть «Відписатися від Telegram» або надішліть /stop.";
     static final String INVALID_LINK = "Посилання недійсне або застаріло. Відкрийте його знову зі сторінки запису на "
             + "beautica.app. Поки що сповіщення надходитимуть SMS.";
@@ -35,9 +35,19 @@ public final class TelegramBotReplies {
             + "Сповіщення надходитимуть SMS. Якщо ви записувалися з іншого номера, відкрийте посилання з телефону з "
             + "Telegram на тому самому номері.";
     static final String NOT_OWN_CONTACT = "Будь ласка, поділіться саме своїм номером — кнопкою «Поділитися номером».";
-    static final String STOPPED = "Telegram-сповіщення вимкнено. Надалі ми надсилатимемо SMS.";
+    static final String STOPPED = "Telegram-сповіщення вимкнено. Повідомлення про записи без акаунта надходитимуть SMS.";
     static final String HELP = "Це бот сповіщень Beautica. Щоб підключити його, на сторінці запису на beautica.app "
-            + "оберіть «Telegram». /stop — повернутися до SMS.";
+            + "оберіть «Telegram». /stop вимикає сповіщення тут.";
+    // Phase 772 D14 — the account-link texts.
+    static final String ACCOUNT_ASK_PHONE = "Сюди надходитимуть сповіщення про всі ваші записи в Beautica та зміни в "
+            + "них. Щоб підключити, підтвердьте номер телефону, який ви вказали під час запису: натисніть «Поділитися "
+            + "номером» нижче.";
+    static final String ACCOUNT_LINKED = "Готово! Сюди надходитимуть сповіщення про всі ваші записи в Beautica та "
+            + "зміни в них. Щоб вимкнути, натисніть «Відписатися від Telegram» або надішліть /stop.";
+    static final String ACCOUNT_MISMATCH = "Цей номер не збігається з номером у записі, тому Telegram не підключено.";
+    static final String ACCOUNT_INVALID_LINK = "Посилання недійсне або застаріло. Відкрийте його знову зі сторінки "
+            + "запису на beautica.app.";
+    static final String CHAT_REPLACED = "Підключено інший чат, тому сповіщення про записи сюди більше не надходять.";
     /**
      * Not in D5: the answer to a 3 s {@code lock_timeout} in {@code claim} / {@code proveContact} (405). Answered
      * 200 with this copy instead of a 5xx, so Telegram does not redeliver into the same contention.
@@ -84,6 +94,22 @@ public final class TelegramBotReplies {
 
     static Reply stopped(long chatId) {
         return new Reply(SEND_MESSAGE, chatId, STOPPED, REMOVE_KEYBOARD);
+    }
+
+    static Reply accountAskPhone(long chatId) {
+        return new Reply(SEND_MESSAGE, chatId, ACCOUNT_ASK_PHONE, SHARE_PHONE_KEYBOARD);
+    }
+
+    static Reply accountLinked(long chatId) {
+        return new Reply(SEND_MESSAGE, chatId, ACCOUNT_LINKED, UNLINK_KEYBOARD);
+    }
+
+    static Reply accountInvalidLink(long chatId) {
+        return new Reply(SEND_MESSAGE, chatId, ACCOUNT_INVALID_LINK, REMOVE_KEYBOARD);
+    }
+
+    static Reply accountMismatch(long chatId) {
+        return new Reply(SEND_MESSAGE, chatId, ACCOUNT_MISMATCH, REMOVE_KEYBOARD);
     }
 
     /** R-HELP with the keyboard left as it is. */

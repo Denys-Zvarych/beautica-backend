@@ -4,6 +4,7 @@ import com.beautica.common.util.PlaceholderPhone;
 import com.beautica.config.BookingSmsProperties;
 import com.beautica.config.TelegramProperties;
 import com.beautica.notification.sms.SmsService;
+import com.beautica.notification.telegram.TelegramEntityGuard;
 import com.beautica.notification.telegram.TelegramMessenger;
 import com.beautica.notification.telegram.TelegramNotAllowListedException;
 import com.beautica.notification.telegram.TelegramRecipientGoneException;
@@ -120,8 +121,9 @@ public class GuestMessageRouter {
     }
 
     /**
-     * Delivers one fully rendered guest message on the guest's channel. The Telegram text is the SMS text,
-     * unchanged (D4). The caller has already applied any night rule (D5).
+     * Delivers one fully rendered guest message on the guest's channel. The Telegram text is the SMS text (D4) and
+     * reads the same; only {@link TelegramEntityGuard} adds invisible word joiners so user-written names are not
+     * tappable. SMS, also as the fallback, gets the text byte for byte. The caller has already applied any night rule (D5).
      *
      * <p>CLI-135: a placeholder phone ({@code PlaceholderPhone}) is never messaged — the gate applies to every booking
      * source (fail-closed; this seam has no booking source).
@@ -181,7 +183,7 @@ public class GuestMessageRouter {
             log.warn("event=guest_message kind={} warning=inside_transaction", TELEGRAM_ONLY_KIND);
         }
         try {
-            telegramMessenger.sendWaiting(chatId, text);
+            telegramMessenger.sendWaiting(chatId, TelegramEntityGuard.defuse(text));
             return true;
         } catch (RuntimeException e) {
             log.warn("event=guest_message kind={} channel={} result=DROPPED cause={}", TELEGRAM_ONLY_KIND,
@@ -192,7 +194,7 @@ public class GuestMessageRouter {
 
     private void deliverViaTelegram(GuestMessageKind kind, ActiveLink link, String phoneE164, String text) {
         try {
-            telegramMessenger.sendWaiting(link.chatId(), text);
+            telegramMessenger.sendWaiting(link.chatId(), TelegramEntityGuard.defuse(text));
         } catch (TelegramRecipientGoneException e) {
             // SMS first (audit-fix cycle 2): the guest is not kept waiting on the link write; the link is blocked
             // afterwards whatever the SMS outcome (finally), so a failing SMS still never leaves a dead chat ACTIVE.

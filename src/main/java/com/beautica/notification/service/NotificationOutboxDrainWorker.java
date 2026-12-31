@@ -12,6 +12,8 @@ import com.beautica.notification.repository.NotificationOutboxRepository;
 import com.beautica.notification.sms.SmsBackpressureException;
 import com.beautica.notification.sms.SmsDeliveryAmbiguousException;
 import com.beautica.notification.sms.SmsDeliveryException;
+import com.beautica.notification.telegram.account.TelegramAccountDispatcher;
+import com.beautica.user.security.TelegramLinkedMailer;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
@@ -147,6 +149,8 @@ public class NotificationOutboxDrainWorker {
     private final InAppPushDispatcher inAppPushDispatcher;
     private final MeterRegistry meterRegistry;
     private final RequestDecisionLoader requestDecisionLoader;
+    private final TelegramLinkedMailer telegramLinkedMailer;
+    private final TelegramAccountDispatcher telegramDispatcher;
 
     /**
      * Self-proxy reference so that {@link #drain()} (and {@link #persistResults(List)}, for
@@ -292,7 +296,10 @@ public class NotificationOutboxDrainWorker {
                 // REQUEST_DECIDED's is the requester's user id (phase 491).
                 .filter(e -> e.getEventType() != OutboxEventType.INVITE
                         && e.getEventType() != OutboxEventType.INAPP_PUSH
-                        && e.getEventType() != OutboxEventType.REQUEST_DECIDED)
+                        && e.getEventType() != OutboxEventType.REQUEST_DECIDED
+                        // Phase 772: a feed-row id / a user id, not a booking id.
+                        && e.getEventType() != OutboxEventType.INAPP_TELEGRAM
+                        && e.getEventType() != OutboxEventType.TELEGRAM_LINKED_EMAIL)
                 .map(NotificationOutboxEntry::getAggregateId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
@@ -314,10 +321,24 @@ public class NotificationOutboxDrainWorker {
         Map<UUID, InAppPushDispatcher.PushPlan> pushPlans = Map.of();
         String pushPrepareError = null;
         try {
-            pushPlans = inAppPushDispatcher.prepare(inAppPushIds(batch));
+            pushPlans = inAppPushDispatcher.prepare(feedRowIds(batch, OutboxEventType.INAPP_PUSH));
         } catch (RuntimeException e) {
             pushPrepareError = e.getClass().getSimpleName();
             log.warn("INAPP_PUSH prepare failed, failing only the push entries of this batch: {}", pushPrepareError);
+        }
+
+        // Phase 772: the Telegram twin of the push block; a failure fails only the Telegram entries (D19).
+        Map<UUID, TelegramAccountDispatcher.Plan> telegramPlans = Map.of();
+        String telegramPrepareError = null;
+        var telegramIds = feedRowIds(batch, OutboxEventType.INAPP_TELEGRAM);
+        if (!telegramIds.isEmpty()) {
+            try {
+                telegramPlans = telegramDispatcher.prepare(telegramIds);
+            } catch (RuntimeException e) {
+                telegramPrepareError = e.getClass().getSimpleName();
+                log.warn("INAPP_TELEGRAM prepare failed, failing only the Telegram entries of this batch: {}",
+                        telegramPrepareError);
+            }
         }
 
         // Fourth pre-load (phase 491): the decided requests + recipients of every REQUEST_DECIDED entry,
@@ -342,13 +363,16 @@ public class NotificationOutboxDrainWorker {
         int deferredSmsRows = 0;
         boolean pushSaturated = false;
         boolean smsSaturated = false;
+        boolean telegramSaturated = false;
         int deferredEmailRows = 0;
         for (int i = 0; i < batch.size(); i++) {
             NotificationOutboxEntry entry = batch.get(i);
             boolean isPush = entry.getEventType() == OutboxEventType.INAPP_PUSH;
             boolean isSyncSms = entry.getEventType() == OutboxEventType.INVITE;
+            // Phase 772 (D19): a Telegram row never trips, resets or waits for the e-mail and SMS breakers.
+            boolean isTelegram = entry.getEventType() == OutboxEventType.INAPP_TELEGRAM;
             // isSmsRow is in-memory (pre-loaded booking): checked once a breaker/saturation flag is up, or on success.
-            if (emailBreakerTripped && !isPush && !isSyncSms && !isSmsRow(entry, bookingCache)) {
+            if (emailBreakerTripped && !isPush && !isTelegram && !isSyncSms && !isSmsRow(entry, bookingCache)) {
                 // E-mail breaker open: not a delivery failure, so no attempt is counted. SMS rows (INVITE,
                 // guest-SMS booking rows) never touch the relay, so they keep going (B520 audit-fix cycle 3).
                 results.add(new EntryResult(entry, OutboxStatus.PENDING, entry.getAttempts(), entry.getLastError()));
@@ -370,21 +394,29 @@ public class NotificationOutboxDrainWorker {
                 results.add(failedAttempt(entry, pushPrepareError));
                 continue;
             }
+            if (telegramPrepareError != null && isTelegram) {
+                results.add(failedAttempt(entry, telegramPrepareError));
+                continue;
+            }
+            if (telegramSaturated && isTelegram) {
+                results.add(EntryResult.deferred(entry));
+                continue;
+            }
             if (decisionLoadError != null && entry.getEventType() == OutboxEventType.REQUEST_DECIDED) {
                 results.add(failedAttempt(entry, decisionLoadError));
                 continue;
             }
             if (smsSaturated && isSmsRow(entry, bookingCache)) {
                 // SMS pool already pushed back this tick: defer without resubmitting — no attempt counted.
-                results.add(EntryResult.smsDeferred(entry));
+                results.add(EntryResult.deferred(entry));
                 continue;
             }
             try {
-                dispatch(entry, bookingCache, visitSiblings, pushPlans, decisions);
+                dispatch(entry, bookingCache, visitSiblings, pushPlans, telegramPlans, decisions);
                 results.add(new EntryResult(entry, OutboxStatus.SENT, entry.getAttempts(), null));
                 if (isSyncSms) {
                     consecutiveSmsFailures = 0;
-                } else if (!isPush && !isSmsRow(entry, bookingCache)) {
+                } else if (!isPush && !isTelegram && !isSmsRow(entry, bookingCache)) {
                     // A guest-SMS booking row never touched the relay, so its success says nothing about e-mail
                     // health; it resets neither counter (its async SMS outcome is not observed here).
                     consecutiveEmailFailures = 0;
@@ -404,7 +436,7 @@ public class NotificationOutboxDrainWorker {
                 log.warn("SMS executor backpressure at outbox entry [{}] — deferring remaining SMS entries "
                         + "without counting an attempt: {}", entry.getId(), e.getClass().getSimpleName());
                 smsSaturated = true;
-                results.add(EntryResult.smsDeferred(entry));
+                results.add(EntryResult.deferred(entry));
             } catch (RejectedExecutionException e) {
                 // Spring's TaskRejectedException (what @Async actually throws) extends it.
                 // NOTE: this catch is not push-specific — a RejectedExecutionException from ANY
@@ -417,6 +449,12 @@ public class NotificationOutboxDrainWorker {
                 // burst, so this entry and every not-yet-dispatched one go back to PENDING with their
                 // attempts untouched, and the rest of the batch is NOT dispatched — the next tick
                 // retries them once the executor has drained.
+                if (isTelegram) {
+                    // Its own bounded executor: wait out the defer window without counting an attempt.
+                    telegramSaturated = true;
+                    results.add(EntryResult.deferred(entry));
+                    continue;
+                }
                 if (isPush) {
                     // Push rows are claimed first; a full push executor must not stall the e-mail rows
                     // behind them. Defer only the push rows (this one and the later ones) and keep going.
@@ -534,10 +572,10 @@ public class NotificationOutboxDrainWorker {
         }
     }
 
-    /** The feed-row ids of the batch's {@code INAPP_PUSH} entries (their {@code aggregate_id}). */
-    private static List<UUID> inAppPushIds(List<NotificationOutboxEntry> batch) {
+    /** The feed-row ids ({@code aggregate_id}) of the batch's entries of one feed-row event type. */
+    private static List<UUID> feedRowIds(List<NotificationOutboxEntry> batch, OutboxEventType type) {
         return batch.stream()
-                .filter(e -> e.getEventType() == OutboxEventType.INAPP_PUSH)
+                .filter(e -> e.getEventType() == type)
                 .map(NotificationOutboxEntry::getAggregateId)
                 .filter(Objects::nonNull)
                 .distinct()
@@ -598,7 +636,7 @@ public class NotificationOutboxDrainWorker {
 
     /**
      * Lightweight value object carrying dispatch outcome for one outbox entry. {@code deferClaim}
-     * marks an SMS-backpressure deferral whose claim eligibility {@link #persistOne} pushes
+     * marks an SMS- or Telegram-backpressure deferral whose claim eligibility {@link #persistOne} pushes
      * {@link #SMS_BACKPRESSURE_DEFER_SECONDS} into the future (phase 390 D11); {@code false} for
      * every other outcome, which therefore persists exactly as before.
      */
@@ -610,7 +648,7 @@ public class NotificationOutboxDrainWorker {
         }
 
         /** Back to PENDING, attempts and last error untouched, claimable again only after the defer window. */
-        static EntryResult smsDeferred(NotificationOutboxEntry entry) {
+        static EntryResult deferred(NotificationOutboxEntry entry) {
             return new EntryResult(entry, OutboxStatus.PENDING, entry.getAttempts(), entry.getLastError(), true);
         }
     }
@@ -669,6 +707,7 @@ public class NotificationOutboxDrainWorker {
     private void dispatch(NotificationOutboxEntry entry, Map<UUID, Booking> bookingCache,
                           Map<UUID, List<Booking>> visitSiblings,
                           Map<UUID, InAppPushDispatcher.PushPlan> pushPlans,
+                          Map<UUID, TelegramAccountDispatcher.Plan> telegramPlans,
                           RequestDecisionLoader.Snapshot decisions) {
         switch (entry.getEventType()) {
             // The two visit-aware events: one outbox row describes the WHOLE visit, so the sibling
@@ -738,6 +777,14 @@ public class NotificationOutboxDrainWorker {
                 }
             }
             case INVITE -> dispatchStaffInvite(entry);
+            case TELEGRAM_LINKED_EMAIL -> telegramLinkedMailer.send(entry.getAggregateId());
+            // Phase 772: one Telegram message for one feed row; no plan is a counted skip (row SENT).
+            case INAPP_TELEGRAM -> {
+                TelegramAccountDispatcher.Plan plan = telegramPlans.get(entry.getAggregateId());
+                if (plan != null) {
+                    telegramDispatcher.dispatch(plan);
+                }
+            }
         }
     }
 

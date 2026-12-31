@@ -23,6 +23,17 @@ public final class SecurityNoticeExpectedCopy {
     /** Email subject of the step-up lockout notice. */
     public static final String EMAIL_SUBJECT_STEP_UP_LOCKOUT = "Beautica: забагато невдалих спроб пароля";
 
+    /** Push / feed title of {@code SECURITY_TELEGRAM_LINKED} (phase 772 D11). */
+    public static final String PUSH_TITLE_TELEGRAM_LINKED = "Telegram підключено";
+
+    /** Email body of the Telegram-connected notice; the support line follows it. */
+    public static final String EMAIL_BODY_TELEGRAM_LINKED = "До вашого акаунта Beautica підключено Telegram: "
+            + "сповіщення про ваші записи надходитимуть і туди. Щоб вимкнути, надішліть /stop боту. Якщо це не ви, "
+            + "змініть номер телефону в застосунку: Налаштування → Вхід і безпека. Telegram одразу вимкнеться.";
+
+    /** Email subject of the Telegram-connected notice. */
+    public static final String EMAIL_SUBJECT_TELEGRAM_LINKED = "Beautica: Telegram підключено";
+
     /** The AUTH-D19 line closing every channel's notice. */
     public static final String SUPPORT_LINE = "Якщо це не ви — зверніться в підтримку.";
 

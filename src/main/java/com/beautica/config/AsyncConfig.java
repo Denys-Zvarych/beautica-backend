@@ -88,6 +88,11 @@ import org.springframework.security.task.DelegatingSecurityContextTaskExecutor;
  *                                    task + key counts. 20 s covers one worst-case purge chunk (~15 s:
  *                                    2 s connect + 5 s read, 1 s pause, again).
  * total (sequential worst)    200 s  (9 pools; + 30 s SchedulingConfig = 230 s, see RailwayConfigTest)
+ *
+ * not in the sum (no drain)
+ * telegramAccountExecutor    none    phase 772 account Telegram messages of the outbox drain; 1 thread, queue 50,
+ *                                    AbortPolicy. Rows not handed over stay PENDING; the few handed over but not
+ *                                    sent are lost in Telegram only, the feed row stays.
  * </pre>
  * Outbox-driven work (invite/booking email, push fan-out) is re-queued by the outbox drain worker on the
  * next boot unless the hand-off was already accepted (push: see
@@ -1098,6 +1103,41 @@ public class AsyncConfig implements AsyncConfigurer {
     @Bean(name = "telegramDetailsExecutor")
     @Profile("test")
     public TaskExecutor syncTelegramDetailsExecutor() {
+        return new SyncTaskExecutor();
+    }
+
+    /** {@link #telegramAccountExecutor()} sizing (phase 772, D19). */
+    static final int TELEGRAM_ACCOUNT_POOL_SIZE = 1;
+    static final int TELEGRAM_ACCOUNT_QUEUE_CAPACITY = 50;
+
+    /**
+     * Pool of the account Telegram messages of the outbox drain ({@code TelegramAccountDispatcher}). Its own bean so
+     * Telegram never takes a thread from push, e-mail or SMS. {@code AbortPolicy}: a refused row waits in the outbox
+     * without counting an attempt. No drain on shutdown (delivery is at most once), so nothing is added to the
+     * shutdown budget. No security-context wrapper. {@code @Profile("!test")} — see
+     * {@link #syncTelegramAccountExecutor()}.
+     */
+    @Bean(name = "telegramAccountExecutor")
+    @Profile("!test")
+    public TaskExecutor telegramAccountExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(TELEGRAM_ACCOUNT_POOL_SIZE);
+        executor.setMaxPoolSize(TELEGRAM_ACCOUNT_POOL_SIZE);
+        executor.setAllowCoreThreadTimeOut(true);
+        executor.setKeepAliveSeconds(60);
+        executor.setQueueCapacity(TELEGRAM_ACCOUNT_QUEUE_CAPACITY);
+        executor.setThreadNamePrefix("telegram-account-");
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.AbortPolicy());
+        executor.setTaskDecorator(taskContextDecorator());
+        executor.setWaitForTasksToCompleteOnShutdown(false);
+        executor.initialize();
+        return executor;
+    }
+
+    /** Test-profile counterpart of {@link #telegramAccountExecutor()}: inline, same bean name. */
+    @Bean(name = "telegramAccountExecutor")
+    @Profile("test")
+    public TaskExecutor syncTelegramAccountExecutor() {
         return new SyncTaskExecutor();
     }
 

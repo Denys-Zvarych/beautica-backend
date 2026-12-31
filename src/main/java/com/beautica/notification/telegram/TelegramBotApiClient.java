@@ -115,7 +115,7 @@ public class TelegramBotApiClient implements TelegramMessenger {
         if (refusal.isPresent()) {
             String cause = refusal.get().name().toLowerCase(Locale.ROOT);
             log.warn("event=telegram_send outcome=transient status={} cause={}", NO_STATUS, cause);
-            throw new TelegramDeliveryException("Telegram send refused before request: " + cause);
+            throw new TelegramSendRejectedException("Telegram send refused before request: " + cause);
         }
         try {
             post(chatId, text);
@@ -170,7 +170,10 @@ public class TelegramBotApiClient implements TelegramMessenger {
         }
         failure().http(status).reason(failureReason(status, json)).detail(description).log(log);
         log.warn("event=telegram_send outcome=transient status={}", status);
-        throw new TelegramDeliveryException("Telegram sendMessage failed: HTTP " + status + " (" + description + ")");
+        String failed = "Telegram sendMessage failed: HTTP " + status + " (" + description + ")";
+        throw status == TOO_MANY_REQUESTS
+                ? new TelegramSendRejectedException(failed)
+                : new TelegramDeliveryException(failed);
     }
 
     /**

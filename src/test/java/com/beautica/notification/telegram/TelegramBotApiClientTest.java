@@ -221,7 +221,7 @@ class TelegramBotApiClientTest {
                 + "\"parameters\":{\"retry_after\":5}}");
 
         assertThatThrownBy(() -> client.send(CHAT_ID, TEXT))
-                .isInstanceOf(TelegramDeliveryException.class).hasMessageContaining("429");
+                .isExactlyInstanceOf(TelegramSendRejectedException.class).hasMessageContaining("429");
     }
 
     @Test
@@ -279,7 +279,7 @@ class TelegramBotApiClientTest {
         }
 
         assertThatThrownBy(() -> client.send(CHAT_ID, TEXT))
-                .isInstanceOf(TelegramDeliveryException.class).hasMessageContaining("rate_limited");
+                .isExactlyInstanceOf(TelegramSendRejectedException.class).hasMessageContaining("rate_limited");
 
         wireMock.verify(TelegramSendGate.BURST_CAPACITY, postRequestedFor(urlEqualTo(PATH)));
     }
@@ -339,7 +339,7 @@ class TelegramBotApiClientTest {
         clock.advance(Duration.ofMillis(4999));
 
         assertThatThrownBy(() -> client.send(CHAT_ID, TEXT))
-                .isInstanceOf(TelegramDeliveryException.class).hasMessageContaining("backoff");
+                .isExactlyInstanceOf(TelegramSendRejectedException.class).hasMessageContaining("backoff");
         wireMock.verify(0, anyRequestedFor(anyUrl()));
 
         clock.advance(Duration.ofMillis(1));
@@ -382,7 +382,7 @@ class TelegramBotApiClientTest {
         clock.advance(Duration.ofSeconds(1));
 
         assertThatThrownBy(() -> capped.send(CHAT_ID, TEXT))
-                .isInstanceOf(TelegramDeliveryException.class).hasMessageContaining("concurrency");
+                .isExactlyInstanceOf(TelegramSendRejectedException.class).hasMessageContaining("concurrency");
 
         wireMock.verify(1, postRequestedFor(urlEqualTo(PATH)));
     }

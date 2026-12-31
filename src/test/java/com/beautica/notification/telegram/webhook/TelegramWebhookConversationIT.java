@@ -48,7 +48,8 @@ import static org.assertj.core.api.Assertions.assertThat;
         TelegramLinkTestSupport.BOT_USERNAME_PROPERTY,
         TelegramWebhookTestSupport.ENABLED_PROPERTY,
         TelegramWebhookTestSupport.CAPTURE_MODE_PROPERTY,
-        TelegramWebhookTestSupport.SECRET_PROPERTY})
+        TelegramWebhookTestSupport.SECRET_PROPERTY,
+        com.beautica.notification.telegram.account.TelegramAccountTestSupport.ROLES_PROPERTY})
 @DisplayName("TelegramWebhookController — end-to-end conversations and abuse cases (phase 406 QA)")
 class TelegramWebhookConversationIT extends AbstractIntegrationTest {
 
@@ -59,6 +60,8 @@ class TelegramWebhookConversationIT extends AbstractIntegrationTest {
 
     @Autowired private TestRestTemplate restTemplate;
     @Autowired private TelegramLinkService linkService;
+    @Autowired private com.beautica.notification.telegram.account.TelegramAccountLinkService accountLinks;
+    @Autowired private com.beautica.notification.telegram.account.TelegramAccountSendRules sendRules;
     @Autowired private MutableTestClock clock;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private ObjectMapper objectMapper;
@@ -223,6 +226,133 @@ class TelegramWebhookConversationIT extends AbstractIntegrationTest {
 
             assertThat(tokenState(token)).isEqualTo("LINKED");
             assertThat(linkService.statusForPhone(GUEST_PHONE)).isEqualTo(LinkStatus.ACTIVE);
+        }
+    }
+
+    @Nested
+    @DisplayName("account links (phase 772)")
+    class AccountLinks {
+
+        private com.beautica.notification.telegram.account.TelegramAccountTestSupport accounts;
+        private com.beautica.notification.telegram.account.TelegramAccountTestSupport.Client client;
+
+        @BeforeEach
+        void account() {
+            clock.set(java.time.Instant.now());
+            accounts = new com.beautica.notification.telegram.account.TelegramAccountTestSupport(
+                    jdbcTemplate, passwordEncoder);
+            client = accounts.client();
+        }
+
+        private String accountToken() {
+            var page = accountLinks.offeredPage(com.beautica.booking.domain.CancelTokenHasher
+                    .hash(accounts.booking(client).cancelToken())).orElseThrow();
+            return com.beautica.notification.telegram.account.TelegramAccountTestSupport.rawToken(
+                    accountLinks.issueForBookingPage(page).orElseThrow().url());
+        }
+
+        private ResponseEntity<String> share() {
+            return webhook.post(contact(GUEST_CHAT, client.contact(), GUEST_CHAT));
+        }
+
+        @Test
+        @DisplayName("start, share, second start, /stop: exact texts and keyboards")
+        void should_connectAndStop_when_accountConversation() throws Exception {
+            String token = accountToken();
+
+            assertShareKeyboard(reply(webhook.post(text(GUEST_CHAT, "/start " + token)), GUEST_CHAT,
+                    "Сюди надходитимуть сповіщення про всі ваші записи в Beautica та зміни в них. Щоб підключити, "
+                            + "підтвердьте номер телефону, який ви вказали під час запису: натисніть «Поділитися "
+                            + "номером» нижче."));
+            String connected = "Готово! Сюди надходитимуть сповіщення про всі ваші записи в Beautica та зміни в них. "
+                    + "Щоб вимкнути, натисніть «Відписатися від Telegram» або надішліть /stop.";
+            assertUnlinkKeyboard(reply(share(), GUEST_CHAT, connected));
+            reply(webhook.post(text(GUEST_CHAT, "/start " + token)), GUEST_CHAT, connected);
+
+            assertRemoveKeyboard(reply(webhook.post(text(GUEST_CHAT, "/stop")), GUEST_CHAT,
+                    "Telegram-сповіщення вимкнено. Повідомлення про записи без акаунта надходитимуть SMS."));
+            assertThat(accounts.links(client.id())).isZero();
+            reply(webhook.post(text(GUEST_CHAT, "/start " + token)), GUEST_CHAT,
+                    "Посилання недійсне або застаріло. Відкрийте його знову зі сторінки запису на beautica.app.");
+        }
+
+        @Test
+        @DisplayName("a wrong number connects nothing")
+        void should_replyMismatch_when_otherNumberShared() throws Exception {
+            webhook.post(text(GUEST_CHAT, "/start " + accountToken()));
+
+            reply(webhook.post(contact(GUEST_CHAT, "380990000000", GUEST_CHAT)), GUEST_CHAT,
+                    "Цей номер не збігається з номером у записі, тому Telegram не підключено.");
+
+            assertThat(accounts.links(client.id())).isZero();
+        }
+
+        @Test
+        @DisplayName("/stop between Start and the share: nothing is linked")
+        void should_linkNothing_when_stoppedBeforeShare() throws Exception {
+            webhook.post(text(GUEST_CHAT, "/start " + accountToken()));
+            webhook.post(text(GUEST_CHAT, "/stop"));
+
+            reply(share(), GUEST_CHAT, TelegramBotReplies.HELP);
+
+            assertThat(accounts.links(client.id())).isZero();
+        }
+
+        @Test
+        @DisplayName("guest Start then account Start: the share links only the account")
+        void should_linkOnlyNewer_when_accountStartFollowsGuestStart() throws Exception {
+            String guest = issueToken();
+            String account = accountToken();
+            webhook.post(text(GUEST_CHAT, "/start " + guest));
+            webhook.post(text(GUEST_CHAT, "/start " + account));
+
+            share();
+            webhook.post(contact(GUEST_CHAT, GUEST_CONTACT, GUEST_CHAT));
+
+            assertThat(accounts.links(client.id())).isEqualTo(1);
+            assertThat(linkCount()).isZero();
+        }
+
+        @Test
+        @DisplayName("account Start then guest Start: the share links only the guest, the account token is gone")
+        void should_linkOnlyNewer_when_guestStartFollowsAccountStart() throws Exception {
+            String account = accountToken();
+            String guest = issueToken();
+            webhook.post(text(GUEST_CHAT, "/start " + account));
+            webhook.post(text(GUEST_CHAT, "/start " + guest));
+
+            reply(webhook.post(contact(GUEST_CHAT, GUEST_CONTACT, GUEST_CHAT)), GUEST_CHAT, TelegramBotReplies.LINKED);
+
+            assertThat(accounts.tokens(client.id())).isZero();
+            assertThat(accounts.links(client.id())).isZero();
+        }
+
+        @Test
+        @DisplayName("/stop with a guest link and an account link drops both; with neither, the same text")
+        void should_dropBothLinks_when_stopInChatWithGuestAndAccountLink() throws Exception {
+            linkGuest();
+            webhook.post(text(GUEST_CHAT, "/start " + accountToken()));
+            share();
+            assertThat(accounts.links(client.id())).isEqualTo(1);
+            assertThat(linkCount()).isEqualTo(1);
+
+            reply(webhook.post(text(GUEST_CHAT, "/stop")), GUEST_CHAT, TelegramBotReplies.STOPPED);
+
+            assertThat(accounts.links(client.id())).isZero();
+            assertThat(linkCount()).isZero();
+            reply(webhook.post(text(GUEST_CHAT, "/stop")), GUEST_CHAT, TelegramBotReplies.STOPPED);
+        }
+
+        @Test
+        @DisplayName("block and unblock toggle the account link")
+        void should_blockAndRestore_when_membershipChanges() throws Exception {
+            webhook.post(text(GUEST_CHAT, "/start " + accountToken()));
+            share();
+
+            assertNoReply(webhook.post(membership(GUEST_CHAT, "kicked")));
+            assertThat(sendRules.works(client.id())).isFalse();
+            assertNoReply(webhook.post(membership(GUEST_CHAT, "member")));
+            assertThat(sendRules.works(client.id())).isTrue();
         }
     }
 

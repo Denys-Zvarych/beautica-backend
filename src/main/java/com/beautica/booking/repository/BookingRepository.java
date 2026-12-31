@@ -3,6 +3,7 @@ package com.beautica.booking.repository;
 import com.beautica.common.util.PlaceholderPhone;
 import com.beautica.common.repository.TransactionLockTimeout;
 import com.beautica.booking.dto.GuestCancelTokenTarget;
+import com.beautica.booking.dto.GuestVisitItem;
 import com.beautica.booking.entity.Booking;
 import com.beautica.booking.enums.BookingStatus;
 import com.beautica.booking.enums.CancellationReason;
@@ -2952,6 +2953,30 @@ public interface BookingRepository extends JpaRepository<Booking, UUID>, Booking
             """)
     Optional<GuestCancelTokenTarget> findGuestVisitTokenTargetByCancelTokenHash(
             @Param("cancelTokenHash") String cancelTokenHash);
+
+    /**
+     * Phase 772 — every booking of the visit behind a cancel-token hash (header hash, or a standalone booking's),
+     * with client, source, own status and start, in start order. Two indexed branches, one statement.
+     */
+    @Query("""
+            SELECT new com.beautica.booking.dto.GuestVisitItem(
+                       b.id, a.bookingSource, b.status, b.startsAt, b.client.id)
+              FROM Booking b
+              JOIN b.appointment a
+             WHERE a.cancelTokenHash = :cancelTokenHash
+             ORDER BY b.startsAt ASC, b.id ASC
+            """)
+    List<GuestVisitItem> findVisitItemsByHeaderCancelTokenHash(@Param("cancelTokenHash") String cancelTokenHash);
+
+    /** The standalone-booking half of {@link #findVisitItemsByHeaderCancelTokenHash}. */
+    @Query("""
+            SELECT new com.beautica.booking.dto.GuestVisitItem(
+                       b.id, b.bookingSource, b.status, b.startsAt, b.client.id)
+              FROM Booking b
+             WHERE b.cancelTokenHash = :cancelTokenHash
+               AND b.appointment IS NULL
+            """)
+    List<GuestVisitItem> findStandaloneVisitItemsByCancelTokenHash(@Param("cancelTokenHash") String cancelTokenHash);
 
     /**
      * Atomically consumes a cancel token: flips a still-{@code CONFIRMED} guest booking

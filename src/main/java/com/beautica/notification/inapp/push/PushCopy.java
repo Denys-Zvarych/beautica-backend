@@ -36,6 +36,11 @@ public final class PushCopy {
     /** Shown when the recipient lost access or any param the template needs is missing. */
     static final String GENERIC_BODY = "Відкрийте застосунок, щоб переглянути деталі";
 
+    /** Whether {@link #body} had to fall back: something the template needs is missing. */
+    public static boolean isGenericBody(String body) {
+        return GENERIC_BODY.equals(body);
+    }
+
     /**
      * Cap for every name that reaches a lock screen. Counterpart names can be guest-controlled
      * (an unauthenticated LINK booking sets the client name a provider sees) and the dispatcher
@@ -141,6 +146,8 @@ public final class PushCopy {
             case SECURITY_IDENTITY_UNLINKED -> "Спосіб входу відключено";
             // B689 (D16) — the mobile ARB title must match (M690).
             case SECURITY_STEP_UP_LOCKOUT -> "Забагато невдалих спроб пароля";
+            // Phase 772 (D11) — the mobile ARB title must match (M775).
+            case SECURITY_TELEGRAM_LINKED -> "Telegram підключено";
         };
     }
 

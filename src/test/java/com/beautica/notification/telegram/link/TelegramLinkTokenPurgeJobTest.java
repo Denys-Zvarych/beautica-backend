@@ -56,7 +56,7 @@ class TelegramLinkTokenPurgeJobTest {
     @DisplayName("run purges tokens expired before now − 1 day, batch 1000 × 100")
     void should_purgeWithOneDayCutoffAndBatch1000_when_run() {
         TelegramLinkTokenPurgeJob job = new TelegramLinkTokenPurgeJob(retentionService, backstop,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                org.mockito.Mockito.mock(com.beautica.notification.telegram.account.TelegramAccountRetentionService.class), Clock.fixed(NOW, ZoneOffset.UTC));
 
         job.run();
 
@@ -69,7 +69,7 @@ class TelegramLinkTokenPurgeJobTest {
         Scheduled scheduled = TelegramLinkTokenPurgeJob.class.getMethod("sweepOrphanLinks")
                 .getAnnotation(Scheduled.class);
         TelegramLinkTokenPurgeJob job = new TelegramLinkTokenPurgeJob(retentionService, backstop,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                org.mockito.Mockito.mock(com.beautica.notification.telegram.account.TelegramAccountRetentionService.class), Clock.fixed(NOW, ZoneOffset.UTC));
 
         job.sweepOrphanLinks();
 
