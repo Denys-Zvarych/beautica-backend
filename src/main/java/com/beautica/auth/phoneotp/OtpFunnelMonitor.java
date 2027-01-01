@@ -1,5 +1,7 @@
 package com.beautica.auth.phoneotp;
 
+import com.beautica.common.observability.ExternalCallFailure;
+import com.beautica.common.observability.WatchState;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
@@ -7,6 +9,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Iterator;
@@ -25,8 +30,13 @@ import java.util.Set;
  *   <li>{@code otp-send-spike}: delivered sends of the last hour above {@value #SPIKE_FACTOR}× the hourly mean of
  *       the 23 h before it.</li>
  * </ul>
- * Every rule needs at least {@value #MIN_SENDS} sends in the hour (no alert on a quiet night). In memory, per
+ * These three need at least {@value #MIN_SENDS} sends in the hour (no alert on a quiet night). In memory, per
  * instance, lost on restart (single Railway instance). Logs carry counts only — never a phone, never a code.
+ *
+ * <p>Phase 788 (REL-39) — a fourth check without that minimum, read from {@code phone_otps} so it survives a restart:
+ * none of the {@value #RECENT_NUMBERS} most recent different numbers that were sent a code confirmed one
+ * ({@code service=otp reason=none_confirmed}), at most once per {@link #NONE_CONFIRMED_COOLDOWN}, the cooldown kept in
+ * {@code watch_state}.
  */
 @Component
 public class OtpFunnelMonitor {
@@ -39,6 +49,12 @@ public class OtpFunnelMonitor {
     static final int MAX_ERROR_SHARE_PERCENT = 20;
     static final int MIN_VERIFY_RATIO_PERCENT = 30;
     static final int SPIKE_FACTOR = 3;
+    static final int RECENT_NUMBERS = 3;
+    static final Duration CODE_WINDOW = Duration.ofHours(24);
+    /** D4: a code younger than this is not yet a failure (it lives 10 min); a confirmed one counts at once (D7). */
+    static final Duration FRESH_CODE = Duration.ofMinutes(20);
+    static final Duration NONE_CONFIRMED_COOLDOWN = Duration.ofHours(6);
+    static final String NONE_CONFIRMED_ROW = "otp:none_confirmed";
     private static final Set<String> SEND_ERROR_RESULTS = Set.of(
             PhoneOtpService.SendResult.PROVIDER_ERROR.tag(), PhoneOtpService.SendResult.AMBIGUOUS.tag());
 
@@ -47,16 +63,37 @@ public class OtpFunnelMonitor {
     }
 
     private final MeterRegistry meterRegistry;
+    private final PhoneOtpRepository phoneOtpRepository;
+    private final WatchState watchState;
+    private final Clock clock;
     private final Deque<Snapshot> history = new ArrayDeque<>();
 
-    public OtpFunnelMonitor(MeterRegistry meterRegistry) {
+    public OtpFunnelMonitor(MeterRegistry meterRegistry, PhoneOtpRepository phoneOtpRepository,
+                            WatchState watchState, Clock clock) {
         this.meterRegistry = meterRegistry;
+        this.phoneOtpRepository = phoneOtpRepository;
+        this.watchState = watchState;
+        this.clock = clock;
     }
 
     @Scheduled(fixedDelayString = "${app.otp-funnel-monitor.fixed-delay-ms:600000}",
             initialDelayString = "${app.otp-funnel-monitor.fixed-delay-ms:600000}")
     public void evaluate() {
         record(readTotals());
+        checkNoneConfirmed();
+    }
+
+    private void checkNoneConfirmed() {
+        Instant now = clock.instant();
+        var recent = phoneOtpRepository.recentNumbers(now.minus(CODE_WINDOW), now.minus(FRESH_CODE), RECENT_NUMBERS);
+        if (recent.getNumbers() < RECENT_NUMBERS || recent.getConfirmed() > 0
+                || !watchState.claimAlert(NONE_CONFIRMED_ROW, now, NONE_CONFIRMED_COOLDOWN)) {
+            return;
+        }
+        ExternalCallFailure.of("otp", "funnel")
+                .reason("none_confirmed")
+                .detail("numbers=" + recent.getNumbers() + " confirmed=" + recent.getConfirmed())
+                .log(log);
     }
 
     /** Package-private seam: appends one snapshot and evaluates the rules against the kept history. */
