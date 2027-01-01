@@ -941,6 +941,11 @@ class MasterControllerTest {
                 .andExpect(status().isBadRequest());
     }
 
+    /** Relative to today on the clock the controller's calendar bounds read ({@code LocalDate.now()}). */
+    private static String calendarDay(int daysFromToday) {
+        return LocalDate.now().plusDays(daysFromToday).toString();
+    }
+
     // ── GET /me/calendar — protected ─────────────────────────────────────────
 
     @Test
@@ -955,8 +960,8 @@ class MasterControllerTest {
 
         log.debug("Act: GET {}/me/calendar as SALON_MASTER with valid range", MASTERS_URL);
         mockMvc.perform(get(MASTERS_URL + "/me/calendar")
-                        .param("from", "2027-01-01")
-                        .param("to", "2027-01-15")
+                        .param("from", calendarDay(0))
+                        .param("to", calendarDay(14))
                         .with(authenticatedAs(masterUserId, "smaster@beautica.test", Role.SALON_MASTER))
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk());
@@ -969,8 +974,8 @@ class MasterControllerTest {
 
         log.debug("Act: GET {}/me/calendar with range > 31 days — must be rejected with 400", MASTERS_URL);
         mockMvc.perform(get(MASTERS_URL + "/me/calendar")
-                        .param("from", "2027-01-01")
-                        .param("to", "2027-03-01")
+                        .param("from", calendarDay(0))
+                        .param("to", calendarDay(59))
                         .with(authenticatedAs(masterUserId, "smaster@beautica.test", Role.SALON_MASTER))
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isBadRequest());
@@ -1065,8 +1070,8 @@ class MasterControllerTest {
         log.debug("Act: GET {}/me/calendar when masterService.getMasterByUserId throws NotFoundException",
                 MASTERS_URL);
         mockMvc.perform(get(MASTERS_URL + "/me/calendar")
-                        .param("from", "2027-01-01")
-                        .param("to", "2027-01-15")
+                        .param("from", calendarDay(0))
+                        .param("to", calendarDay(14))
                         .with(authenticatedAs(masterUserId, "smaster@beautica.test", Role.SALON_MASTER))
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isNotFound());
