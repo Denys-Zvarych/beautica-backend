@@ -24,6 +24,9 @@ import java.util.regex.Pattern;
  *       the boot guard refuses ENFORCE below the first limited-use build (AUTH-D29).</li>
  *   <li>{@code jwks-url} — Google's App Check JWKS; prod must use the default (fingerprint rule
  *       {@code prod-app-check-jwks-url}). ITs point it at a WireMock stub.</li>
+ *   <li>{@code alarm.*} (phase 786) — when refusals raise a Sentry event: {@code threshold} (known build),
+ *       {@code threshold-no-build}, {@code window} of one streak, {@code cooldown} between two alarms of one build.
+ *       Each must be above zero, whatever the mode.</li>
  * </ul>
  *
  * <p>Boot validation ({@link #afterPropertiesSet}): a mode other than OFF needs a numeric project number and at
@@ -49,8 +52,68 @@ public class AppCheckProperties implements InitializingBean {
     private Duration connectTimeout = Duration.ofSeconds(2);
     private Duration readTimeout = Duration.ofSeconds(3);
 
+    private final Alarm alarm = new Alarm();
+
+    /** Phase 786 (D3, D5, D6) — limits of the refusal alarm. */
+    public static class Alarm {
+        private int threshold = 3;
+        private int thresholdNoBuild = 30;
+        private Duration window = Duration.ofHours(72);
+        private Duration cooldown = Duration.ofHours(6);
+
+        public int getThreshold() {
+            return threshold;
+        }
+
+        public void setThreshold(int threshold) {
+            this.threshold = threshold;
+        }
+
+        public int getThresholdNoBuild() {
+            return thresholdNoBuild;
+        }
+
+        public void setThresholdNoBuild(int thresholdNoBuild) {
+            this.thresholdNoBuild = thresholdNoBuild;
+        }
+
+        public Duration getWindow() {
+            return window;
+        }
+
+        public void setWindow(Duration window) {
+            this.window = window;
+        }
+
+        public Duration getCooldown() {
+            return cooldown;
+        }
+
+        public void setCooldown(Duration cooldown) {
+            this.cooldown = cooldown;
+        }
+
+        private void requirePositive() {
+            requirePositive("threshold", threshold > 0);
+            requirePositive("threshold-no-build", thresholdNoBuild > 0);
+            requirePositive("window", window != null && window.isPositive());
+            requirePositive("cooldown", cooldown != null && cooldown.isPositive());
+        }
+
+        private static void requirePositive(String key, boolean positive) {
+            if (!positive) {
+                throw new IllegalStateException("app.auth.app-check.alarm." + key + " must be above zero");
+            }
+        }
+    }
+
+    public Alarm getAlarm() {
+        return alarm;
+    }
+
     @Override
     public void afterPropertiesSet() {
+        alarm.requirePositive();
         if (mode == null) {
             throw new IllegalStateException("app.auth.app-check.mode must be OFF, LOG_ONLY or ENFORCE");
         }

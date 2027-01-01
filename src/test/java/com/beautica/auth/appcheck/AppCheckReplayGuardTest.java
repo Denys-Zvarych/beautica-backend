@@ -1,6 +1,8 @@
 package com.beautica.auth.appcheck;
 
 import com.beautica.common.exception.IdentityException;
+import com.beautica.common.observability.RefusalAlarm;
+import com.beautica.config.ClientVersionProperties;
 import com.beautica.config.appcheck.AppCheckMode;
 import com.beautica.config.appcheck.AppCheckProperties;
 import io.micrometer.core.instrument.Counter;
@@ -22,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /** Phone-first hardening B9 (AUTH-D27 d) — the {@code jti} replay rule of {@link AppCheckGuard} per replay mode. */
@@ -32,9 +35,10 @@ class AppCheckReplayGuardTest {
     private static final String ROUTE = "/api/v1/auth/register/phone/otp/send";
     private static final Instant NOW = Instant.parse("2026-11-19T10:00:00Z");
     private static final AppCheckVerifier.Verification VALID_WITH_JTI =
-            new AppCheckVerifier.Verification(AppCheckVerifier.Result.VALID, "jti-1", NOW.plusSeconds(300));
+            new AppCheckVerifier.Verification(AppCheckVerifier.Result.VALID, "jti-1", NOW.plusSeconds(300), AppCheckTestTokens.APP_ID);
     private static final AppCheckVerifier.Verification VALID_WITHOUT_JTI =
-            new AppCheckVerifier.Verification(AppCheckVerifier.Result.VALID, null, NOW.plusSeconds(300));
+            new AppCheckVerifier.Verification(AppCheckVerifier.Result.VALID, null, NOW.plusSeconds(300),
+                    AppCheckTestTokens.APP_ID);
 
     @Mock
     private AppCheckVerifier verifier;
@@ -46,7 +50,9 @@ class AppCheckReplayGuardTest {
         properties.setMode(AppCheckMode.ENFORCE);
         properties.setReplayMode(replayMode);
         return new AppCheckGuard(verifier, properties, meterRegistry,
-                new AppCheckReplayStore(Clock.fixed(NOW, ZoneOffset.UTC)));
+                new AppCheckReplayStore(Clock.fixed(NOW, ZoneOffset.UTC)), mock(RefusalAlarm.class),
+                new ClientVersionProperties(new ClientVersionProperties.Android(0, 0, "https://play.google.com/x"),
+                        null));
     }
 
     private static MockHttpServletRequest request() {
@@ -103,7 +109,8 @@ class AppCheckReplayGuardTest {
     @DisplayName("replay mode ENFORCE — distinct jtis are all accepted")
     void should_acceptDistinctJtis_when_replayModeEnforce() {
         when(verifier.verifyToken(any())).thenReturn(VALID_WITH_JTI,
-                new AppCheckVerifier.Verification(AppCheckVerifier.Result.VALID, "jti-2", NOW.plusSeconds(300)));
+                new AppCheckVerifier.Verification(AppCheckVerifier.Result.VALID, "jti-2", NOW.plusSeconds(300),
+                        AppCheckTestTokens.APP_ID));
         AppCheckGuard guard = guard(AppCheckMode.ENFORCE);
 
         guard.check(request());

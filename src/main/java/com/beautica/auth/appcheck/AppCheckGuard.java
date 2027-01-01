@@ -1,6 +1,9 @@
 package com.beautica.auth.appcheck;
 
 import com.beautica.common.exception.IdentityException;
+import com.beautica.common.observability.RefusalAlarm;
+import com.beautica.common.web.RequestIdFilter;
+import com.beautica.config.ClientVersionProperties;
 import com.beautica.config.appcheck.AppCheckMode;
 import com.beautica.config.appcheck.AppCheckProperties;
 import io.micrometer.core.instrument.Counter;
@@ -8,13 +11,12 @@ import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.slf4j.MDC;
 import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.servlet.HandlerMapping;
 
-import java.time.Clock;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
@@ -36,6 +38,10 @@ import java.util.concurrent.ConcurrentMap;
  * ({@link AppCheckReplayStore}); a second use is judged by its own mode {@code app.auth.app-check.replay-mode}:
  * OFF ignore, LOG_ONLY count {@code result=replay} + WARN and pass, ENFORCE 403 {@code APP_CHECK_FAILED}. In ENFORCE a
  * valid token without {@code jti} counts as invalid. Applies only while the main mode is not OFF.
+ *
+ * <p>Phase 786 (D7) — every checked request also reports at most ONE decision to {@link RefusalAlarm}: accepted (a
+ * proof only when the replay store saw the first use), refused (also in LOG_ONLY), or neither (a reused token let
+ * through in replay LOG_ONLY).
  */
 @Component
 public class AppCheckGuard {
@@ -43,6 +49,11 @@ public class AppCheckGuard {
     public static final String HEADER = "X-Firebase-AppCheck";
     public static final String METRIC = "appcheck.verify";
     private static final String UNKNOWN_ENDPOINT = "unknown";
+    /** D4: Play builds above LATEST that may already run on the Internal track. */
+    private static final int BUILD_HEADROOM = 5;
+    /** D4: the plausible range while no latest build is configured. */
+    private static final int UNCONFIGURED_MIN_BUILD = 1;
+    private static final int UNCONFIGURED_MAX_BUILD = 1000;
 
     private static final Logger log = LoggerFactory.getLogger(AppCheckGuard.class);
 
@@ -55,18 +66,18 @@ public class AppCheckGuard {
     private record CounterKey(AppCheckVerifier.Result result, String endpoint, AppCheckMode mode) {
     }
 
-    /** Pre-hardening test constructor: a private replay store on the system clock. */
-    public AppCheckGuard(AppCheckVerifier verifier, AppCheckProperties properties, MeterRegistry meterRegistry) {
-        this(verifier, properties, meterRegistry, new AppCheckReplayStore(Clock.systemUTC()));
-    }
+    private final RefusalAlarm refusalAlarm;
+    private final ClientVersionProperties.Android androidBuilds;
 
-    @Autowired
     public AppCheckGuard(AppCheckVerifier verifier, AppCheckProperties properties, MeterRegistry meterRegistry,
-                         AppCheckReplayStore replayStore) {
+                         AppCheckReplayStore replayStore, RefusalAlarm refusalAlarm,
+                         ClientVersionProperties clientVersion) {
         this.verifier = verifier;
         this.properties = properties;
         this.meterRegistry = meterRegistry;
         this.replayStore = replayStore;
+        this.refusalAlarm = refusalAlarm;
+        this.androidBuilds = clientVersion.android();
     }
 
     /**
@@ -86,6 +97,7 @@ public class AppCheckGuard {
             return;
         }
         log.warn("app-check rejected reason={} endpoint={} mode={}", result.tag(), endpoint, mode);
+        refused(result);
         if (mode == AppCheckMode.LOG_ONLY) {
             return;
         }
@@ -117,6 +129,7 @@ public class AppCheckGuard {
         AppCheckVerifier.Result result = verifier.verify(null);
         count(result, UNKNOWN_ENDPOINT, mode);
         log.warn("app-check rejected reason={} endpoint={} mode={}", result.tag(), UNKNOWN_ENDPOINT, mode);
+        refused(result);
         if (mode == AppCheckMode.ENFORCE) {
             throw new IdentityException(IdentityException.Code.APP_CHECK_FAILED);
         }
@@ -126,6 +139,7 @@ public class AppCheckGuard {
     private void checkReplay(AppCheckVerifier.Verification verification, String endpoint, AppCheckMode mode) {
         AppCheckMode replayMode = properties.getReplayMode();
         if (replayMode == AppCheckMode.OFF) {
+            accepted(verification, endpoint, mode, false);
             return;
         }
         String jti = verification.jti();
@@ -133,19 +147,58 @@ public class AppCheckGuard {
             if (replayMode == AppCheckMode.ENFORCE) {
                 count(AppCheckVerifier.Result.INVALID, endpoint, mode);
                 log.warn("app-check rejected reason=missing-jti endpoint={} mode={}", endpoint, replayMode);
+                refused(AppCheckVerifier.Result.INVALID);
                 throw new IdentityException(IdentityException.Code.APP_CHECK_FAILED);
             }
+            accepted(verification, endpoint, mode, false);
             return;
         }
         if (replayStore.markFirstUse(jti, verification.expiresAt())) {
+            accepted(verification, endpoint, mode, true);
             return;
         }
         count(AppCheckVerifier.Result.REPLAY, endpoint, mode);
         log.warn("app-check rejected reason={} endpoint={} mode={}",
                 AppCheckVerifier.Result.REPLAY.tag(), endpoint, replayMode);
         if (replayMode == AppCheckMode.ENFORCE) {
+            refused(AppCheckVerifier.Result.REPLAY);
             throw new IdentityException(IdentityException.Code.APP_CHECK_FAILED);
         }
+    }
+
+    /** D8: a good token leaves a trace; {@code firstUse} makes it a proof for its app id. */
+    private void accepted(AppCheckVerifier.Verification verification, String endpoint, AppCheckMode mode,
+                          boolean firstUse) {
+        String build = currentBuild();
+        log.info("app-check accepted endpoint={} build={} mode={}", endpoint, build, mode);
+        refusalAlarm.accepted(build, firstUse ? verification.appId() : null);
+    }
+
+    private void refused(AppCheckVerifier.Result result) {
+        refusalAlarm.refused(currentBuild(), result.tag());
+    }
+
+    /** D4: the build number of {@code X-App-Version} when plausible, else {@value RefusalAlarm#OTHER_BUILD}. */
+    private String currentBuild() {
+        String version = MDC.get(RequestIdFilter.APP_VERSION_MDC_KEY);
+        int plus = version == null ? -1 : version.lastIndexOf('+');
+        if (plus < 0) {
+            return RefusalAlarm.OTHER_BUILD;
+        }
+        try {
+            int build = Integer.parseInt(version.substring(plus + 1));
+            return isPlausible(build) ? Integer.toString(build) : RefusalAlarm.OTHER_BUILD;
+        } catch (NumberFormatException e) {
+            return RefusalAlarm.OTHER_BUILD;
+        }
+    }
+
+    private boolean isPlausible(int build) {
+        int latest = androidBuilds.latestVersionCode();
+        if (latest == 0) {
+            return build >= UNCONFIGURED_MIN_BUILD && build <= UNCONFIGURED_MAX_BUILD;
+        }
+        return build >= androidBuilds.minVersionCode() && build <= (long) latest + BUILD_HEADROOM;
     }
 
     private void count(AppCheckVerifier.Result result, String endpoint, AppCheckMode mode) {

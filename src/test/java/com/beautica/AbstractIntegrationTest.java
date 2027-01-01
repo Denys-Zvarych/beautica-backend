@@ -84,6 +84,8 @@ public abstract class AbstractIntegrationTest {
         // Phase 395 (V207) / 396 (V208): content_reports.reporter_user_id FK -> users(id) ON DELETE SET NULL; no FK
         // points at it. Deleted explicitly before users so cleanup does not rely on the FK action (§O-7).
         jdbcTemplate.execute("DELETE FROM content_reports");
+        // Phase 786 (V288): watch_state has no FK in either direction; cleared so streaks never leak between tests.
+        jdbcTemplate.execute("DELETE FROM watch_state");
         // Phase 414 (V218): moderation_action_tokens has no FK in either direction (polymorphic target, like
         // content_reports); deleted explicitly so no live link leaks between tests (§O-7).
         jdbcTemplate.execute("DELETE FROM moderation_action_tokens");

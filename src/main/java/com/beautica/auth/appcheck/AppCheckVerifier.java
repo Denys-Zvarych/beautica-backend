@@ -76,12 +76,12 @@ public class AppCheckVerifier {
 
     /**
      * One verification: the outcome, and for a {@link Result#VALID} token its {@code jti} (may be {@code null} when
-     * the token carries none) and {@code exp}.
+     * the token carries none), {@code exp} and app id ({@code sub}, one of the allowed ids).
      */
-    public record Verification(Result result, String jti, Instant expiresAt) {
+    public record Verification(Result result, String jti, Instant expiresAt, String appId) {
 
         static Verification of(Result result) {
-            return new Verification(result, null, null);
+            return new Verification(result, null, null, null);
         }
     }
 
@@ -107,7 +107,8 @@ public class AppCheckVerifier {
                 return Verification.of(Result.INVALID);
             }
             Date exp = claims.getExpiration();
-            return new Verification(Result.VALID, claims.getId(), exp == null ? null : exp.toInstant());
+            return new Verification(Result.VALID, claims.getId(), exp == null ? null : exp.toInstant(),
+                    claims.getSubject());
         } catch (AppCheckKeysUnavailableException e) {
             return Verification.of(Result.UNAVAILABLE);
         } catch (JwtException | IllegalArgumentException e) {

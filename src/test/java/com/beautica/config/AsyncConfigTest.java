@@ -49,6 +49,23 @@ class AsyncConfigTest {
 
     private final AsyncConfig asyncConfig = new AsyncConfig();
 
+    @Test
+    @DisplayName("786 D9: watchStateExecutor is one thread, a queue of 200, AbortPolicy, never the caller")
+    void should_useOneThreadAndBoundedQueue_when_watchStateExecutorBuilt() {
+        ThreadPoolTaskExecutor executor = (ThreadPoolTaskExecutor) asyncConfig.watchStateExecutor();
+        try {
+            ThreadPoolExecutor pool = executor.getThreadPoolExecutor();
+
+            assertThat(pool.getCorePoolSize()).isEqualTo(1);
+            assertThat(pool.getMaximumPoolSize()).isEqualTo(1);
+            assertThat(pool.getQueue().remainingCapacity()).isEqualTo(200);
+            assertThat(pool.getRejectedExecutionHandler()).isInstanceOf(ThreadPoolExecutor.AbortPolicy.class);
+            assertThat(executor.getThreadNamePrefix()).isEqualTo("watch-state-");
+        } finally {
+            executor.shutdown();
+        }
+    }
+
     @Nested
     @DisplayName("emailExecutor bean")
     class EmailExecutor {
