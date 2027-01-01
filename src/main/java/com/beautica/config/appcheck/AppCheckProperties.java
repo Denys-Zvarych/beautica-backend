@@ -29,8 +29,10 @@ import java.util.regex.Pattern;
  *       Each must be above zero, whatever the mode.</li>
  * </ul>
  *
- * <p>Boot validation ({@link #afterPropertiesSet}): a mode other than OFF needs a numeric project number and at
- * least one non-blank app id, so a half-configured environment fails at deploy, not on the first registration.
+ * <p>Boot validation ({@link #afterPropertiesSet}): ENFORCE needs a numeric project number and at least one app id,
+ * each {@code 1:<project number>:android|ios:<hex, lower case>} of that project (phase 793 D13, D20), so a
+ * half-configured environment fails at deploy. LOG_ONLY, the emergency lever, starts with any of these wrong (D22) and
+ * {@code AppCheckProofs} raises the ERROR. A blank {@code jwks-url} stops the start in every mode but OFF.
  */
 @ConfigurationProperties(prefix = "app.auth.app-check")
 public class AppCheckProperties implements InitializingBean {
@@ -123,17 +125,37 @@ public class AppCheckProperties implements InitializingBean {
         if (mode == AppCheckMode.OFF) {
             return;
         }
-        if (projectNumber == null || !PROJECT_NUMBER.matcher(projectNumber.strip()).matches()) {
-            throw new IllegalStateException("app.auth.app-check.project-number (APP_AUTH_APP_CHECK_PROJECT_NUMBER) "
-                    + "must be the numeric Firebase project number when app.auth.app-check.mode is " + mode);
-        }
-        if (appIds == null || appIds.stream().allMatch(id -> id == null || id.isBlank())) {
-            throw new IllegalStateException("app.auth.app-check.app-ids (APP_AUTH_APP_CHECK_APP_IDS) must list at "
-                    + "least one Firebase app id when app.auth.app-check.mode is " + mode);
-        }
         if (jwksUrl == null || jwksUrl.isBlank()) {
             throw new IllegalStateException("app.auth.app-check.jwks-url must be set when the mode is " + mode);
         }
+        if (mode == AppCheckMode.ENFORCE) {
+            requireUsableForEnforce();
+        }
+    }
+
+    private void requireUsableForEnforce() {
+        if (!hasUsableProjectNumber()) {
+            throw new IllegalStateException("app.auth.app-check.project-number (APP_AUTH_APP_CHECK_PROJECT_NUMBER) "
+                    + "must be the numeric Firebase project number when app.auth.app-check.mode is " + mode);
+        }
+        if (allowedAppIds().isEmpty()) {
+            throw new IllegalStateException("app.auth.app-check.app-ids (APP_AUTH_APP_CHECK_APP_IDS) must list at "
+                    + "least one Firebase app id when app.auth.app-check.mode is " + mode);
+        }
+        if (!malformedAppIds().isEmpty()) {
+            throw new IllegalStateException("app.auth.app-check.app-ids (APP_AUTH_APP_CHECK_APP_IDS) has an entry "
+                    + "that is not 1:<project number>:android|ios:<hex> of project " + projectNumber.strip());
+        }
+    }
+
+    public boolean hasUsableProjectNumber() {
+        return projectNumber != null && PROJECT_NUMBER.matcher(projectNumber.strip()).matches();
+    }
+
+    /** The allowed app ids that are not a Firebase app id of the configured project; needs a usable project number. */
+    public List<String> malformedAppIds() {
+        Pattern appId = Pattern.compile("1:" + Pattern.quote(projectNumber.strip()) + ":(android|ios):[0-9a-f]+");
+        return allowedAppIds().stream().filter(id -> !appId.matcher(id).matches()).toList();
     }
 
     /** {@code https://firebaseappcheck.googleapis.com/<project-number>}. */

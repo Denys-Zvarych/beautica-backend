@@ -21,7 +21,7 @@ public class RefusalAlarm {
     /** The build of a request whose app version is absent or implausible. */
     public static final String OTHER_BUILD = "other";
     static final String NAME_PREFIX = "app-check:";
-    static final String PROOF_PREFIX = "app-check-proof:";
+    public static final String PROOF_PREFIX = "app-check-proof:";
 
     private static final Logger log = LoggerFactory.getLogger(RefusalAlarm.class);
 
@@ -39,10 +39,11 @@ public class RefusalAlarm {
     public void accepted(String build, String provenAppId) {
         Instant at = clock.instant();
         watchState.submit(() -> {
-            watchState.countOk(NAME_PREFIX + build, at);
+            // 793 D23: the proof first, so a failing build count cannot lose it.
             if (provenAppId != null) {
                 watchState.countOk(PROOF_PREFIX + provenAppId, at);
             }
+            watchState.countOk(NAME_PREFIX + build, at);
         });
     }
 

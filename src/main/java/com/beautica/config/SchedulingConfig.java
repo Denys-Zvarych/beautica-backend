@@ -38,13 +38,15 @@ public class SchedulingConfig {
      * sequential {@code REQUIRES_NEW} batches) holding the other thread. Not yet
      * {@code @ConfigurationProperties}-driven: no other knob on this bean is either, and a plain
      * constant is simpler than adding a one-field config class for a single ops-tunable number that
-     * has never needed tuning in this codebase. There are now 31 {@code @Scheduled} methods in {@code src/main/java}
+     * has never needed tuning in this codebase. There are now 33 {@code @Scheduled} methods in {@code src/main/java}
      * (grep {@code ^\s*@Scheduled}), including {@code PrivateBlobPurgeRetryJob} (5-minute fixed delay, R2 call outside
      * any transaction), {@code DbLatencyMonitor} (phase 667, 60 s fixed delay, short write probe) and
      * {@code OutboxBacklogMonitor} (phase 668, 60 s fixed delay, one read-only query, 5 s timeout) and
      * {@code SmsClubBalanceMonitor} (phase 669, daily 09:00 Europe/Kyiv cron, one short HTTP read, smsclub mode only);
      * and {@code SecondEdgePurgeJob} (phase 771, 10 s fixed delay, in-memory look only; the Cloudflare calls run on
-     * {@code blobPurgeExecutor}); pool size unchanged.
+     * {@code blobPurgeExecutor}); and {@code AppCheckProofs} (phase 793, every minute while App Check is not OFF: at
+     * most one read and one claim statement, a granted claim adds three reads, an unconfirmed proof one read and one
+     * write; it replaced the hourly {@code AppCheckLogOnlyAlarm}); pool size unchanged.
      */
     private static final int SCHEDULER_POOL_SIZE = 4;
 

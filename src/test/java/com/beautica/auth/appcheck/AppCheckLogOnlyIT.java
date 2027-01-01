@@ -4,6 +4,7 @@ import com.beautica.auth.registration.AbstractPhoneIdentityIT;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import io.micrometer.core.instrument.MeterRegistry;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -48,6 +49,12 @@ class AppCheckLogOnlyIT extends AbstractPhoneIdentityIT {
     @DynamicPropertySource
     static void jwksUrl(DynamicPropertyRegistry registry) {
         registry.add("app.auth.app-check.jwks-url", () -> "http://localhost:" + JWKS.port() + JWKS_PATH);
+    }
+
+    /** Phase 793: LOG_ONLY never blocks, proven or not; start from the usual state of a live environment. */
+    @BeforeEach
+    void startProven() {
+        AppCheckProofTestSupport.prove(jdbcTemplate, appCheckProofs);
     }
 
     private double counter(String result) {

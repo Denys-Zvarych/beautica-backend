@@ -13,6 +13,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.RejectedExecutionException;
 
@@ -57,6 +58,21 @@ public class WatchState {
             RETURNING w.streak, w.last_ok_at,
                 (SELECT max(f.last_ok_at) FROM watch_state f WHERE f.name LIKE ?) AS family_last_ok_at
             """;
+
+    /** Phase 793 D17 — the claim of an alarm without a streak; a row comes back when it is granted. */
+    private static final String CLAIM_ALERT_NO_STREAK = """
+            INSERT INTO watch_state AS w (name, last_alert_at) VALUES (?, ?)
+            ON CONFLICT (name) DO UPDATE SET last_alert_at = EXCLUDED.last_alert_at
+            WHERE w.last_alert_at IS NULL OR w.last_alert_at <= ?
+            RETURNING w.name
+            """;
+
+    private static final String SELECT_ROW =
+            "SELECT name, last_ok_at, streak, streak_started_at, last_refused_at FROM watch_state ";
+
+    /** One row as read; the instants are {@code null} when never. */
+    public record Row(String name, Instant lastOkAt, int streak, Instant streakStartedAt, Instant lastRefusedAt) {
+    }
 
     /**
      * The right to raise one alarm.
@@ -108,6 +124,30 @@ public class WatchState {
     public Optional<Alert> claimAlert(String name, String familyPrefix, int limit, Instant at, Duration cooldown) {
         return jdbc.query(CLAIM_ALERT, WatchState::alertOf,
                 utc(at), name, limit, utc(at.minus(cooldown)), familyPrefix + "%").stream().findFirst();
+    }
+
+    /**
+     * Takes the right to alarm about {@code name}, no streak needed: granted when none was taken within
+     * {@code cooldown}.
+     */
+    public boolean claimAlert(String name, Instant at, Duration cooldown) {
+        return !jdbc.query(CLAIM_ALERT_NO_STREAK, (row, index) -> row.getString("name"),
+                name, utc(at), utc(at.minus(cooldown))).isEmpty();
+    }
+
+    /** The row of {@code name}; a failed read throws. */
+    public Optional<Row> row(String name) {
+        return jdbc.query(SELECT_ROW + "WHERE name = ?", WatchState::rowOf, name).stream().findFirst();
+    }
+
+    /** Every row whose name starts with {@code prefix} (no LIKE wildcards in it); a failed read throws. */
+    public List<Row> rows(String prefix) {
+        return jdbc.query(SELECT_ROW + "WHERE name LIKE ?", WatchState::rowOf, prefix + "%");
+    }
+
+    private static Row rowOf(ResultSet row, int index) throws SQLException {
+        return new Row(row.getString("name"), instantOf(row, "last_ok_at"), row.getInt("streak"),
+                instantOf(row, "streak_started_at"), instantOf(row, "last_refused_at"));
     }
 
     private static Alert alertOf(ResultSet row, int index) throws SQLException {

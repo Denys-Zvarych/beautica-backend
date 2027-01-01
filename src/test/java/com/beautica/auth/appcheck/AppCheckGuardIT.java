@@ -21,6 +21,7 @@ import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import io.jsonwebtoken.JwtBuilder;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -112,6 +113,12 @@ class AppCheckGuardIT extends AbstractPhoneIdentityIT {
     @DynamicPropertySource
     static void jwksUrl(DynamicPropertyRegistry registry) {
         registry.add("app.auth.app-check.jwks-url", () -> "http://localhost:" + JWKS.port() + JWKS_PATH);
+    }
+
+    /** Phase 793: this class tests a check that blocks, so it starts from "proven". */
+    @BeforeEach
+    void startProven() {
+        AppCheckProofTestSupport.prove(jdbcTemplate, appCheckProofs);
     }
 
     /** Waits until every queued count is written (one FIFO thread), so none lands in the next test. */
@@ -424,6 +431,7 @@ class AppCheckGuardIT extends AbstractPhoneIdentityIT {
     @Test
     @DisplayName("786: a valid token is counted as a pass of its build and leaves the proof row of its app id")
     void should_writeProofRow_when_validTokenFirstUse() {
+        AppCheckProofTestSupport.clear(jdbcTemplate, appCheckProofs);
         HttpHeaders headers = new HttpHeaders();
         headers.set(AppCheckGuard.HEADER, AppCheckTestTokens.token(Instant.now(), b -> b.id("proof-jti")));
         headers.set(RequestIdFilter.APP_VERSION_HEADER, APP_VERSION);
@@ -452,7 +460,8 @@ class AppCheckGuardIT extends AbstractPhoneIdentityIT {
             assertThat(withoutRequestId(refused)).isEqualTo(baseline);
             assertThat(logs.list).filteredOn(e -> e.getLevel() == Level.WARN).hasSize(1);
 
-            ResponseEntity<String> accepted = sendWithToken(newPhone(), AppCheckTestTokens.valid(Instant.now()));
+            ResponseEntity<String> accepted = sendWithToken(newPhone(),
+                    AppCheckTestTokens.token(Instant.now(), b -> b.id(UUID.randomUUID().toString())));
             drainWatchState();
             assertThat(accepted.getStatusCode()).as("body: %s", accepted.getBody()).isEqualTo(HttpStatus.OK);
             assertThat(withoutRequestId(accepted)).isEqualTo(okBaseline);
@@ -498,7 +507,8 @@ class AppCheckGuardIT extends AbstractPhoneIdentityIT {
             assertThat(withoutRequestId(refused)).isEqualTo(baseline);
             assertThat(logs.list).filteredOn(e -> e.getLevel() == Level.WARN).hasSize(1);
 
-            ResponseEntity<String> accepted = sendWithToken(newPhone(), AppCheckTestTokens.valid(Instant.now()));
+            ResponseEntity<String> accepted = sendWithToken(newPhone(),
+                    AppCheckTestTokens.token(Instant.now(), b -> b.id(UUID.randomUUID().toString())));
 
             assertThat(accepted.getStatusCode()).as("body: %s", accepted.getBody()).isEqualTo(HttpStatus.OK);
             assertThat(withoutRequestId(accepted)).isEqualTo(okBaseline);

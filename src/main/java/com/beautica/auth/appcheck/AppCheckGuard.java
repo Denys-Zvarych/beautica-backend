@@ -35,9 +35,15 @@ import java.util.concurrent.ConcurrentMap;
  * cardinality), so the counters are cached per tag triple instead of rebuilt per request. Logs name the reason and endpoint only — never the token, never the phone.
  *
  * <p>Phone-first hardening (AUTH-D27 d) — a VALID token's {@code jti} is remembered until its {@code exp}
- * ({@link AppCheckReplayStore}); a second use is judged by its own mode {@code app.auth.app-check.replay-mode}:
- * OFF ignore, LOG_ONLY count {@code result=replay} + WARN and pass, ENFORCE 403 {@code APP_CHECK_FAILED}. In ENFORCE a
- * valid token without {@code jti} counts as invalid. Applies only while the main mode is not OFF.
+ * ({@link AppCheckReplayStore}) in every reuse mode; a second use is judged by its own mode
+ * {@code app.auth.app-check.replay-mode}: OFF ignore, LOG_ONLY count {@code result=replay} + WARN and pass, ENFORCE 403
+ * {@code APP_CHECK_FAILED}. In replay ENFORCE a valid token without {@code jti} counts as invalid. The reuse check has
+ * its own switch: once proven, replay ENFORCE answers 403 also while the main mode is LOG_ONLY (AUTH-54). Applies only
+ * while the main mode is not OFF. Phase 793 D19: a first use is a proof in every reuse mode, a token without
+ * {@code jti} never is.
+ *
+ * <p>Phase 793 — nothing is blocked until this environment has accepted one good token ({@link AppCheckProofs}): until
+ * then every refusal below (the reuse check too) passes, and is counted as let through.
  *
  * <p>Phase 786 (D7) — every checked request also reports at most ONE decision to {@link RefusalAlarm}: accepted (a
  * proof only when the replay store saw the first use), refused (also in LOG_ONLY), or neither (a reused token let
@@ -63,21 +69,34 @@ public class AppCheckGuard {
     private final AppCheckReplayStore replayStore;
     private final ConcurrentMap<CounterKey, Counter> counters = new ConcurrentHashMap<>();
 
+    /** D19: what a good token is worth as a proof; the last field of the accepted line. */
+    private enum ProofUse {
+        YES("yes"), REUSED("reused"), NO_JTI("no_jti");
+
+        private final String tag;
+
+        ProofUse(String tag) {
+            this.tag = tag;
+        }
+    }
+
     private record CounterKey(AppCheckVerifier.Result result, String endpoint, AppCheckMode mode) {
     }
 
     private final RefusalAlarm refusalAlarm;
     private final ClientVersionProperties.Android androidBuilds;
+    private final AppCheckProofs proofs;
 
     public AppCheckGuard(AppCheckVerifier verifier, AppCheckProperties properties, MeterRegistry meterRegistry,
                          AppCheckReplayStore replayStore, RefusalAlarm refusalAlarm,
-                         ClientVersionProperties clientVersion) {
+                         ClientVersionProperties clientVersion, AppCheckProofs proofs) {
         this.verifier = verifier;
         this.properties = properties;
         this.meterRegistry = meterRegistry;
         this.replayStore = replayStore;
         this.refusalAlarm = refusalAlarm;
         this.androidBuilds = clientVersion.android();
+        this.proofs = proofs;
     }
 
     /**
@@ -98,7 +117,8 @@ public class AppCheckGuard {
         }
         log.warn("app-check rejected reason={} endpoint={} mode={}", result.tag(), endpoint, mode);
         refused(result);
-        if (mode == AppCheckMode.LOG_ONLY) {
+        if (mode == AppCheckMode.LOG_ONLY || !proofs.isProven()) {
+            proofs.letThrough();
             return;
         }
         throw new IdentityException(result == AppCheckVerifier.Result.UNAVAILABLE
@@ -130,31 +150,37 @@ public class AppCheckGuard {
         count(result, UNKNOWN_ENDPOINT, mode);
         log.warn("app-check rejected reason={} endpoint={} mode={}", result.tag(), UNKNOWN_ENDPOINT, mode);
         refused(result);
-        if (mode == AppCheckMode.ENFORCE) {
+        if (mode == AppCheckMode.ENFORCE && proofs.isProven()) {
             throw new IdentityException(IdentityException.Code.APP_CHECK_FAILED);
         }
+        proofs.letThrough();
     }
 
-    /** AUTH-D27 (d) — the replay rule for a VALID token, under {@code replay-mode}. */
+    /** AUTH-D27 (d) — the replay rule for a VALID token, under {@code replay-mode}; the first use is recorded in all. */
     private void checkReplay(AppCheckVerifier.Verification verification, String endpoint, AppCheckMode mode) {
         AppCheckMode replayMode = properties.getReplayMode();
-        if (replayMode == AppCheckMode.OFF) {
-            accepted(verification, endpoint, mode, false);
-            return;
-        }
         String jti = verification.jti();
         if (jti == null || jti.isBlank()) {
-            if (replayMode == AppCheckMode.ENFORCE) {
-                count(AppCheckVerifier.Result.INVALID, endpoint, mode);
-                log.warn("app-check rejected reason=missing-jti endpoint={} mode={}", endpoint, replayMode);
-                refused(AppCheckVerifier.Result.INVALID);
+            proofs.sawNoJti();
+            if (replayMode != AppCheckMode.ENFORCE) {
+                accepted(verification, endpoint, mode, ProofUse.NO_JTI);
+                return;
+            }
+            count(AppCheckVerifier.Result.INVALID, endpoint, mode);
+            log.warn("app-check rejected reason=missing-jti endpoint={} mode={}", endpoint, replayMode);
+            refused(AppCheckVerifier.Result.INVALID);
+            if (proofs.isProven()) {
                 throw new IdentityException(IdentityException.Code.APP_CHECK_FAILED);
             }
-            accepted(verification, endpoint, mode, false);
+            proofs.letThrough();
             return;
         }
         if (replayStore.markFirstUse(jti, verification.expiresAt())) {
-            accepted(verification, endpoint, mode, true);
+            accepted(verification, endpoint, mode, ProofUse.YES);
+            return;
+        }
+        if (replayMode == AppCheckMode.OFF) {
+            accepted(verification, endpoint, mode, ProofUse.REUSED);
             return;
         }
         count(AppCheckVerifier.Result.REPLAY, endpoint, mode);
@@ -162,16 +188,26 @@ public class AppCheckGuard {
                 AppCheckVerifier.Result.REPLAY.tag(), endpoint, replayMode);
         if (replayMode == AppCheckMode.ENFORCE) {
             refused(AppCheckVerifier.Result.REPLAY);
-            throw new IdentityException(IdentityException.Code.APP_CHECK_FAILED);
+            if (proofs.isProven()) {
+                throw new IdentityException(IdentityException.Code.APP_CHECK_FAILED);
+            }
+        }
+        // 793 D7: a reused token counts only while the check is open (LOG_ONLY, or nothing proven).
+        if (mode == AppCheckMode.LOG_ONLY || !proofs.isProven()) {
+            proofs.letThrough();
         }
     }
 
-    /** D8: a good token leaves a trace; {@code firstUse} makes it a proof for its app id. */
+    /** D8: a good token leaves a trace; only a first use makes it a proof for its app id. */
     private void accepted(AppCheckVerifier.Verification verification, String endpoint, AppCheckMode mode,
-                          boolean firstUse) {
+                          ProofUse proofUse) {
         String build = currentBuild();
-        log.info("app-check accepted endpoint={} build={} mode={}", endpoint, build, mode);
-        refusalAlarm.accepted(build, firstUse ? verification.appId() : null);
+        log.info("app-check accepted endpoint={} build={} mode={} proof={}", endpoint, build, mode, proofUse.tag);
+        boolean proves = proofUse == ProofUse.YES;
+        refusalAlarm.accepted(build, proves ? verification.appId() : null);
+        if (proves) {
+            proofs.prove(verification.appId());
+        }
     }
 
     private void refused(AppCheckVerifier.Result result) {

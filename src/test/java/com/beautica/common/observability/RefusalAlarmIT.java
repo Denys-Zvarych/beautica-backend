@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.task.SyncTaskExecutor;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.Clock;
@@ -31,6 +32,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.spy;
 
 /**
  * Phase 786 (REL-37) — the refusal alarm on real PostgreSQL with a moving clock. The alarm writes inline here
@@ -213,6 +218,19 @@ class RefusalAlarmIT extends AbstractIntegrationTest {
 
         refuse(RefusalAlarm.OTHER_BUILD, 28);
         assertThat(errors()).as("nor the unknown-build reason").hasSize(3);
+    }
+
+    @Test
+    @DisplayName("793 D23: the count of the build throws, the proof row is there")
+    void should_keepProofRow_when_buildCountThrows() {
+        WatchState broken = spy(new WatchState(jdbcTemplate, new SyncTaskExecutor()));
+        doThrow(new DataAccessResourceFailureException("down")).when(broken)
+                .countOk(eq("app-check:24"), any(Instant.class));
+
+        new RefusalAlarm(broken, new AppCheckProperties(), clock).accepted("24", "app-1");
+
+        assertThat(jdbcTemplate.queryForList("SELECT name FROM watch_state", String.class))
+                .containsExactly("app-check-proof:app-1");
     }
 
     @RepeatedTest(20)

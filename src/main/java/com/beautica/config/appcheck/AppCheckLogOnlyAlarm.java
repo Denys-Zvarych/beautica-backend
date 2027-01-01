@@ -1,40 +1,30 @@
 package com.beautica.config.appcheck;
 
+import com.beautica.common.observability.ExternalCallFailure;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Profile;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-
-import java.util.concurrent.TimeUnit;
 
 /**
  * B514 (AUTH-54) — prod may run App Check in {@code LOG_ONLY} as the incident lever, but it must never be left on
- * silently: while the mode is {@code LOG_ONLY} this logs {@link #LOG_ONLY_ALERT} at ERROR right after start-up and
- * then once per hour (an ERROR line is a Sentry event = an alert). {@code EnvironmentFingerprintGuard} logs the same
- * line at boot, before the context (and Sentry) is up. Prod only — staging may run any mode quietly.
+ * silently. Phase 793 (D6): while it is on, {@code AppCheckProofs} raises this every 6 hours (service
+ * {@code app-check}, reason {@code log_only}); the bean exists on prod only, so staging may run any mode quietly.
  */
 @Component
 @Profile("prod & !staging")
 public class AppCheckLogOnlyAlarm {
 
-    /** Names the rule and the env var only — never a token or a phone. */
-    public static final String LOG_ONLY_ALERT = "rule prod-app-check-log-only: app.auth.app-check.mode "
-            + "(APP_AUTH_APP_CHECK_MODE) is LOG_ONLY in prod — SMS endpoints accept requests without a valid App Check "
-            + "token; switch back to ENFORCE once the incident is over";
-
     private static final Logger log = LoggerFactory.getLogger(AppCheckLogOnlyAlarm.class);
 
-    private final AppCheckProperties properties;
+    /** D9: the code does not check that a good token is newer than the repair; the line says it. */
+    private static final String BACK_TO_ENFORCE = "ENFORCE only if last_ok is newer than the repair; ";
 
-    public AppCheckLogOnlyAlarm(AppCheckProperties properties) {
-        this.properties = properties;
-    }
-
-    @Scheduled(fixedRate = 1, timeUnit = TimeUnit.HOURS)
-    public void alertWhileLogOnly() {
-        if (properties.getMode() == AppCheckMode.LOG_ONLY) {
-            log.error(LOG_ONLY_ALERT);
-        }
+    /** @param detail ages and counts only — never a token, a phone or a whole app id */
+    public void raise(String detail) {
+        ExternalCallFailure.of("app-check", "proof")
+                .reason("log_only")
+                .detail(BACK_TO_ENFORCE + detail)
+                .log(log);
     }
 }

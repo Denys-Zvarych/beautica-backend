@@ -18,6 +18,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.MDC;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -26,6 +27,9 @@ import org.springframework.web.servlet.HandlerMapping;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Optional;
+import java.util.stream.IntStream;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
@@ -33,6 +37,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -54,11 +60,14 @@ class AppCheckGuardTest {
     @Mock
     private RefusalAlarm refusalAlarm;
 
+    /** Phase 793: the existing cases start from "proven". */
+    private AppCheckProofs proofs = AppCheckProofTestSupport.standIn(true);
+
     private AppCheckGuard newGuard(AppCheckProperties properties, AppCheckReplayStore replayStore,
                                    int minBuild, int latestBuild) {
         return new AppCheckGuard(verifier, properties, meterRegistry, replayStore, refusalAlarm,
                 new ClientVersionProperties(new ClientVersionProperties.Android(minBuild, latestBuild,
-                        "https://play.google.com/store/apps/details?id=com.beautica.app"), null));
+                        "https://play.google.com/store/apps/details?id=com.beautica.app"), null), proofs);
     }
 
     private AppCheckGuard newGuard(AppCheckProperties properties) {
@@ -231,7 +240,7 @@ class AppCheckGuardTest {
                 UNAVAILABLE  OFF      REFUSED
                 UNAVAILABLE  LOG_ONLY REFUSED
                 UNAVAILABLE  ENFORCE  REFUSED
-                VALID_FIRST  OFF      ACCEPTED
+                VALID_FIRST  OFF      PROOF
                 VALID_FIRST  LOG_ONLY PROOF
                 VALID_FIRST  ENFORCE  PROOF
                 VALID_NO_JTI OFF      ACCEPTED
@@ -284,5 +293,123 @@ class AppCheckGuardTest {
         }
 
         verify(refusalAlarm).refused(build, "missing");
+    }
+
+    // ── 793: blocks only once proven ───────────────────────────────────────
+
+    /** What the guard does with the request, and whether it counts as let through or proves. */
+    private enum Answer { PASS, OPEN, BLOCK, PROVE }
+
+    /** Columns: main mode OFF, LOG_ONLY, ENFORCE, each not proven then proven. */
+    static Stream<Arguments> proofTable() {
+        String table = """
+                MISSING      OFF      PASS PASS OPEN  OPEN  OPEN  BLOCK
+                MISSING      LOG_ONLY PASS PASS OPEN  OPEN  OPEN  BLOCK
+                MISSING      ENFORCE  PASS PASS OPEN  OPEN  OPEN  BLOCK
+                INVALID      OFF      PASS PASS OPEN  OPEN  OPEN  BLOCK
+                INVALID      LOG_ONLY PASS PASS OPEN  OPEN  OPEN  BLOCK
+                INVALID      ENFORCE  PASS PASS OPEN  OPEN  OPEN  BLOCK
+                UNAVAILABLE  OFF      PASS PASS OPEN  OPEN  OPEN  BLOCK
+                UNAVAILABLE  LOG_ONLY PASS PASS OPEN  OPEN  OPEN  BLOCK
+                UNAVAILABLE  ENFORCE  PASS PASS OPEN  OPEN  OPEN  BLOCK
+                VALID_FIRST  OFF      PASS PASS PROVE PROVE PROVE PROVE
+                VALID_FIRST  LOG_ONLY PASS PASS PROVE PROVE PROVE PROVE
+                VALID_FIRST  ENFORCE  PASS PASS PROVE PROVE PROVE PROVE
+                VALID_NO_JTI OFF      PASS PASS PASS  PASS  PASS  PASS
+                VALID_NO_JTI LOG_ONLY PASS PASS PASS  PASS  PASS  PASS
+                VALID_NO_JTI ENFORCE  PASS PASS OPEN  BLOCK OPEN  BLOCK
+                VALID_REUSED OFF      PASS PASS PASS  PASS  PASS  PASS
+                VALID_REUSED LOG_ONLY PASS PASS OPEN  OPEN  OPEN  PASS
+                VALID_REUSED ENFORCE  PASS PASS OPEN  BLOCK OPEN  BLOCK
+                """;
+        return table.lines().map(line -> line.split("\\s+")).flatMap(row -> IntStream.range(0, 6)
+                .mapToObj(column -> Arguments.of(row[0], AppCheckMode.valueOf(row[1]),
+                        AppCheckMode.values()[column / 2], column % 2 == 1, Answer.valueOf(row[2 + column]))));
+    }
+
+    @ParameterizedTest(name = "{0}, replay {1}, mode {2}, proven {3} -> {4}")
+    @MethodSource("proofTable")
+    @DisplayName("793 D1: every result x reuse mode x mode x proven: blocks only when proven, counts what passes open")
+    void should_blockOnlyWhenProven_when_requestChecked(String token, AppCheckMode replayMode, AppCheckMode mode,
+                                                        boolean proven, Answer expected) {
+        proofs = AppCheckProofTestSupport.standIn(proven);
+        AppCheckProperties properties = new AppCheckProperties();
+        properties.setMode(mode);
+        properties.setReplayMode(replayMode);
+        AppCheckReplayStore replayStore = new AppCheckReplayStore(Clock.systemUTC());
+        if (token.equals("VALID_REUSED")) {
+            replayStore.markFirstUse("jti", EXPIRES);
+        }
+        if (mode != AppCheckMode.OFF) {
+            when(verifier.verifyToken(any())).thenReturn(switch (token) {
+                case "VALID_FIRST", "VALID_REUSED" -> new AppCheckVerifier.Verification(
+                        AppCheckVerifier.Result.VALID, "jti", EXPIRES, "app-1");
+                case "VALID_NO_JTI" -> new AppCheckVerifier.Verification(
+                        AppCheckVerifier.Result.VALID, null, EXPIRES, "app-1");
+                default -> verification(AppCheckVerifier.Result.valueOf(token));
+            });
+        }
+        AppCheckGuard subject = newGuard(properties, replayStore, 0, 0);
+
+        if (expected == Answer.BLOCK) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> subject.check(request()))
+                    .isInstanceOf(IdentityException.class);
+        } else {
+            org.assertj.core.api.Assertions.assertThatCode(() -> subject.check(request())).doesNotThrowAnyException();
+        }
+
+        verify(proofs, times(expected == Answer.OPEN ? 1 : 0)).letThrough();
+        verify(proofs, times(expected == Answer.PROVE ? 1 : 0)).prove(anyString());
+        verify(proofs, times(token.equals("VALID_NO_JTI") && mode != AppCheckMode.OFF ? 1 : 0)).sawNoJti();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = AppCheckVerifier.Result.class, names = {"MISSING", "INVALID"})
+    @DisplayName("793: ENFORCE and not proven: the request passes and still counts as refused for 786")
+    void should_countAsRefused_when_notProvenAndLetThrough(AppCheckVerifier.Result result) {
+        proofs = AppCheckProofTestSupport.standIn(false);
+        when(verifier.verifyToken(any())).thenReturn(verification(result));
+
+        guardIn(AppCheckMode.ENFORCE).check(request());
+
+        verify(refusalAlarm).refused("other", result.tag());
+        verify(proofs).letThrough();
+    }
+
+    @Test
+    @DisplayName("793: checkCurrentRequest without a bound request passes and is counted while not proven")
+    void should_passAndCount_when_noRequestBoundAndNotProven() {
+        proofs = AppCheckProofTestSupport.standIn(false);
+        when(verifier.verify(null)).thenReturn(AppCheckVerifier.Result.MISSING);
+
+        guardIn(AppCheckMode.ENFORCE).checkCurrentRequest();
+
+        verify(proofs).letThrough();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"sub", "exp"})
+    @DisplayName("793 D18: a signed token without sub or without exp is INVALID, nothing thrown, no proof")
+    void should_makeNoProof_when_signedTokenLacksSubOrExp(String claim) {
+        Instant now = Instant.parse("2027-01-02T10:00:00Z");
+        AppCheckJwks jwks = mock(AppCheckJwks.class);
+        when(jwks.keyFor(AppCheckTestTokens.KID)).thenReturn(Optional.of(AppCheckTestTokens.publicKey()));
+        AppCheckVerifier real = AppCheckTestTokens.verifier(jwks, Clock.fixed(now, ZoneOffset.UTC));
+        String token = AppCheckTestTokens.token(now, builder -> claim.equals("sub")
+                ? builder.subject(null).id("jti")
+                : builder.expiration(null).id("jti"));
+        AppCheckProperties properties = new AppCheckProperties();
+        properties.setMode(AppCheckMode.ENFORCE);
+        AppCheckGuard subject = new AppCheckGuard(real, properties, meterRegistry,
+                new AppCheckReplayStore(Clock.systemUTC()), refusalAlarm,
+                new ClientVersionProperties(new ClientVersionProperties.Android(0, 0, "https://play.google.com/x"),
+                        null), proofs);
+        MockHttpServletRequest request = request();
+        request.addHeader(AppCheckGuard.HEADER, token);
+
+        assertThat(real.verify(token)).isEqualTo(AppCheckVerifier.Result.INVALID);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> subject.check(request))
+                .isInstanceOf(IdentityException.class);
+        verify(proofs, times(0)).prove(anyString());
     }
 }

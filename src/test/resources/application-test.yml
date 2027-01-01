@@ -36,6 +36,10 @@ app:
   auth:
     app-check:
       mode: "OFF"
+      # B793 (D21) — the minute job stays quiet in tests; they call tick().
+      proof-job:
+        interval-ms: 3600000
+        initial-delay-ms: 3600000
     social:
       # B689 (D8) — adoption on in tests.
       google-email-adoption: true
