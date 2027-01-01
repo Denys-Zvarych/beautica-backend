@@ -37,19 +37,22 @@ EXPOSE 8080
 # on a 512 MB Railway container in both cases — fixed by 32a3799, re-introduced by Phase 12.
 # SerialGC + explicit heap cap proved stable under that old 512 MB assumption and is kept; the
 # Phase 367 memory budget below supersedes the 512 MB premise (Hobby has no 512 MB cap).
-# Memory budget (Phase 367 audit): heap 256m + metaspace <=256m + code cache <=64m = 576m of JVM-managed
-# regions BEFORE thread stacks, direct buffers and GC/native overhead. That would not fit a hard 512 MB
-# container, but Railway Hobby does not impose one: docs.railway.com/pricing/plans lists Hobby at up to
-# 48 GB RAM / 48 vCPU per service (usage-billed ceiling, not a 512 MB cap), so the ceilings below are
-# MAXIMA, not reservations, and real metaspace use (measured 2026-12-29 on Boot 4.2.1 after load: 155 MiB
-# used, 159 MiB committed; R2, Sentry and FCM not included) leaves ample headroom.
-# MaxMetaspaceSize is therefore deliberately NOT lowered. Do not go below 192m without a new measurement;
-# the service needs a memory limit of 1 GB or more (phase 753).
+# Memory budget (phase 757 D13): heap 512m + metaspace <=256m + code cache <=64m + about 40m for thread
+# stacks = about 870 MB, about 1 030 MB with every thread stack full, plus direct buffers and GC/native
+# overhead. The ceilings are MAXIMA, not reservations; Railway has no 512 MB cap on this plan
+# (docs.railway.com/pricing/plans) and bills the memory really used.
+# Why 512m: with 256m, two dated and two cold undated searches at the candidate cap filled the heap
+# (20 to 23 full collections). -Xms512m equals -Xmx512m, so the young generation has its full size from the
+# start and the heap never resizes (with -Xms256m one of 12 load rounds missed its time limit). The process
+# therefore stays near that level when idle too.
+# Metaspace (measured 2026-12-29 on Boot 4.2.1 after load: 155 MiB used, 159 MiB committed; R2, Sentry and
+# FCM not included) has ample headroom. MaxMetaspaceSize is deliberately NOT lowered; do not go below 192m
+# without a new measurement. The service needs a memory limit of 1.5 GB or more.
 ENTRYPOINT ["java", \
   "-XX:+UseSerialGC", \
   "-XX:+ExitOnOutOfMemoryError", \
-  "-Xms128m", \
-  "-Xmx256m", \
+  "-Xms512m", \
+  "-Xmx512m", \
   "-XX:MaxMetaspaceSize=256m", \
   "-XX:ReservedCodeCacheSize=64m", \
   "-Djava.security.egd=file:/dev/./urandom", \

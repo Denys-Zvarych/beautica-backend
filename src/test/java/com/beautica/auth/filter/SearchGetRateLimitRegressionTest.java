@@ -208,9 +208,9 @@ class SearchGetRateLimitRegressionTest {
     }
 
     @Test
-    @DisplayName("should_chargeBaseCost_when_pageParamIsAbsentBlankNegativeOrUnparsable")
-    void should_chargeBaseCost_when_pageParamIsAbsentBlankNegativeOrUnparsable() throws Exception {
-        // An absent / blank / negative / unparsable page is NOT a deep page: malformed
+    @DisplayName("should_chargeBaseCost_when_pageParamIsAbsentBlankOrNegative")
+    void should_chargeBaseCost_when_pageParamIsAbsentBlankOrNegative() throws Exception {
+        // An absent / blank / negative page is NOT a deep page: malformed
         // paging is rejected by the DTO's own @PositiveOrZero / @Max / result-window
         // constraints, not by the throttle, so the filter charges the base cost.
         assertThat(countAllowedBefore429(realFilter(), MASTERS_PATH, null))
@@ -222,9 +222,16 @@ class SearchGetRateLimitRegressionTest {
         assertThat(countAllowedBefore429(realFilter(), MASTERS_PATH, "-3"))
                 .as("negative page → base cost (page > 0 is the deep-page test)")
                 .isEqualTo(EXPECTED_CAPACITY);
-        assertThat(countAllowedBefore429(realFilter(), MASTERS_PATH, "not-a-number"))
-                .as("unparsable page → base cost; the request will 400 in validation")
-                .isEqualTo(EXPECTED_CAPACITY);
+    }
+
+    @Test
+    @DisplayName("should_chargeDeepPageCost_when_pageParamCannotBeReadByTheFilter (0x5 binds as 5)")
+    void should_chargeDeepPageCost_when_pageParamCannotBeReadByTheFilter() throws Exception {
+        for (String page : new String[] {"0x5", "#5", "1 0", "not-a-number"}) {
+            assertThat(countAllowedBefore429(realFilter(), MASTERS_PATH, page))
+                    .as("page=%s → deep-page cost: the binder may read it as a deep page", page)
+                    .isEqualTo(EXPECTED_CAPACITY / DEEP_PAGE_TOKEN_COST);
+        }
     }
 
     @Test

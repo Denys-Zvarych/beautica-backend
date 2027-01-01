@@ -609,6 +609,25 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.error(ServiceUnavailableMessages.PORTFOLIO_BUSY));
     }
 
+    /** 503 + {@code Retry-After} for a dated search that cannot be computed now (phase 757 D6). */
+    @ExceptionHandler(SearchBusyException.class)
+    public ResponseEntity<ApiResponse<Void>> handleSearchBusy(SearchBusyException ex) {
+        logBusiness(ex);
+        return ResponseEntity
+                .status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header("Retry-After", String.valueOf(ex.getRetryAfterSeconds()))
+                .body(ApiResponse.error(ServiceUnavailableMessages.SEARCH_BUSY));
+    }
+
+    /** 429 for the phase-757 per-account dated-search budget; no budget figures echoed. */
+    @ExceptionHandler(SearchRateLimitedException.class)
+    public ResponseEntity<ApiResponse<Void>> handleSearchRateLimited(SearchRateLimitedException ex) {
+        return ResponseEntity
+                .status(HttpStatus.TOO_MANY_REQUESTS)
+                .header("Retry-After", String.valueOf(ex.getRetryAfterSeconds()))
+                .body(ApiResponse.error("Too many requests — please slow down"));
+    }
+
     /**
      * 400 for a rejected Turnstile verification (phase 382 D3): the fixed "Verification failed" text,
      * which {@link #handleBusiness}'s genericised BAD_REQUEST branch ("Invalid request") would replace.

@@ -180,7 +180,7 @@ class BookingReminderJobTwoHourTest {
             assertThat(r.phoneE164()).isEqualTo("+380501111111");
             // This master has no address and the row no sealed token: two lines.
             assertThat(r.text()).isEqualTo(GuestMessageExpectedCopy.reminder2h(
-                    booking.getStartsAt(), "Марія Левченко", null, null));
+                    booking.getStartsAt(), "Марія Левченко", null));
         });
         verify(bookingRepository).claimTwoHourRemindersByIds(any());
         verify(bookingRepository, never()).claimRemindersByIds(any());
@@ -421,7 +421,7 @@ class BookingReminderJobTwoHourTest {
                 transactionManager, org.mockito.Mockito.mock(com.beautica.common.security.ReviewAccountWall.class));
     }
 
-    // ── phase 693 copy: provider line, optional address and link lines, one reminder per visit ──────────
+    // ── phase 693 copy: provider line, optional address line, one reminder per visit ──────────
 
     @Test
     @DisplayName("phase 435: an independent master's reminder names the master and their own address")
@@ -439,7 +439,7 @@ class BookingReminderJobTwoHourTest {
 
         // Assert
         assertThat(publishedEvent().reminders()).singleElement().satisfies(r -> assertThat(r.text()).isEqualTo(
-                GuestMessageExpectedCopy.reminder2h(booking.getStartsAt(), "Марія Левченко", "Хуторівка 40А", null)));
+                GuestMessageExpectedCopy.reminder2h(booking.getStartsAt(), "Марія Левченко", "Хуторівка 40А")));
     }
 
     @Test
@@ -459,7 +459,7 @@ class BookingReminderJobTwoHourTest {
 
         // Assert
         assertThat(publishedEvent().reminders()).singleElement().satisfies(r -> assertThat(r.text()).isEqualTo(
-                GuestMessageExpectedCopy.reminder2h(booking.getStartsAt(), "Beauty Room, Марія Левченко", "Хрещатик 10", null)));
+                GuestMessageExpectedCopy.reminder2h(booking.getStartsAt(), "Beauty Room, Марія Левченко", "Хрещатик 10")));
     }
 
     @Test
@@ -477,7 +477,7 @@ class BookingReminderJobTwoHourTest {
 
         // Assert
         assertThat(publishedEvent().reminders()).singleElement().satisfies(r -> assertThat(r.text()).isEqualTo(
-                GuestMessageExpectedCopy.reminder2h(booking.getStartsAt(), "Beauty Room, Марія Левченко", null, null)));
+                GuestMessageExpectedCopy.reminder2h(booking.getStartsAt(), "Beauty Room, Марія Левченко", null)));
     }
 
     @Test
@@ -501,13 +501,13 @@ class BookingReminderJobTwoHourTest {
         // Assert
         assertThat(publishedEvent().reminders()).singleElement().satisfies(r -> assertThat(r.text())
                 .isEqualTo(GuestMessageExpectedCopy.reminder2h(
-                        items.get(1).getStartsAt(), "Марія Левченко", null, null))
+                        items.get(1).getStartsAt(), "Марія Левченко", null))
                 .doesNotContain("та ще", "Манікюр"));
     }
 
     @Test
-    @DisplayName("phase 693: a sealed-token reminder renders the address (no note) and the short own-page link")
-    void should_appendCancelLine_when_tokenSealed() {
+    @DisplayName("phase 693: a sealed-token reminder renders the address (no note) and NO cancel link")
+    void should_omitCancelLine_when_tokenSealed() {
         // Arrange
         Salon salon = Salon.builder().id(UUID.randomUUID()).name("Beauty Room").street("Хрещатик").buildingNo("10")
                 .locationNote("вхід з двору").isActive(true).build();
@@ -524,13 +524,13 @@ class BookingReminderJobTwoHourTest {
 
         // Assert
         assertThat(publishedEvent().reminders()).singleElement().satisfies(r -> assertThat(r.text()).isEqualTo(
-                GuestMessageExpectedCopy.reminder2h(booking.getStartsAt(), "Beauty Room, Марія Левченко", "Хрещатик 10", 
-                        "https://beautica.app/c/" + booking.getCancelToken().value())));
+                GuestMessageExpectedCopy.reminder2h(booking.getStartsAt(), "Beauty Room, Марія Левченко", "Хрещатик 10"))
+                .doesNotContain("Скасувати", "/c/"));
     }
 
     @Test
-    @DisplayName("phase 435: a visit reminder links the VISIT header's token — a legacy UUID one on /c/ too")
-    void should_linkVisitHeaderToken_when_visitReminded() {
+    @DisplayName("phase 435: a visit reminder carries no link even when the VISIT header's token is sealed")
+    void should_omitCancelLine_when_visitHeaderTokenSealed() {
         // Arrange
         UUID headerToken = UUID.randomUUID();
         Booking lead = guestBooking("+380501111111", MIDDAY_KYIV.plus(Duration.ofHours(2)),
@@ -547,7 +547,7 @@ class BookingReminderJobTwoHourTest {
 
         // Assert
         assertThat(publishedEvent().reminders()).singleElement().satisfies(r -> assertThat(r.text())
-                .endsWith("\nСкасувати: https://beautica.app/c/" + headerToken));
+                .doesNotContain("Скасувати", "/c/", headerToken.toString()));
     }
 
     private static final com.beautica.booking.crypto.GuestCancelTokenCipher CIPHER =

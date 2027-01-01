@@ -1,6 +1,7 @@
 package com.beautica.booking;
 
 import com.beautica.AbstractIntegrationTest;
+import com.beautica.common.exception.GlobalExceptionHandler;
 import com.beautica.common.BookingWindow;
 import com.beautica.config.TestSecurityConfig;
 import tools.jackson.databind.JsonNode;
@@ -36,12 +37,12 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <h2>The blind spot this closes</h2>
  * Sub-15-minute reschedule was exercised only CLIENT-initiated
- * ({@link BookingRescheduleGuardChainIT#should_return400_when_rescheduleTargetsTimeInsideLeadTimeWindow()},
+ * ({@link BookingRescheduleGuardChainIT#should_answer409LikeTakenTime_when_rescheduleTargetsTimeInsideLeadTimeWindow()},
  * the former {@code AppointmentRescheduleIT:254}), and every provider-initiated reschedule test used a
  * {@code plusDays(2)}-class target far above BOTH floors
  * ({@link BookingProviderRescheduleIT}). Reverting the fix therefore left the whole scoped suite
  * green. Each test below drives a provider token at a target only ~5 minutes out, so it fails
- * {@code 400} if the validator dispatch is reverted and {@code 409 "Slot not available"} if the
+ * {@code 409} if the validator dispatch is reverted and {@code 409 "Slot not available"} if the
  * slot-guard dispatch is reverted — the two layers are individually falsifiable from here.
  *
  * <h2>All three call sites, individually</h2>
@@ -50,10 +51,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code AppointmentTransitionService#rescheduleAppointmentItem} independently, so a per-site
  * regression must be individually catchable — one test per route, never one representative.
  *
- * <h2>Why the past-dated floor is pinned in a UNIT test, not here</h2>
- * {@code RescheduleBookingRequest.newStartsAt} carries {@code @Future}, so a past instant is rejected
- * at the controller boundary and never reaches {@code validateStaff}. An HTTP-level "past → 400" test
- * would stay green even if the relaxed floor were removed entirely — coverage theater. That pin lives
+ * <h2>The past-dated floor</h2>
+ * The request DTOs carry no {@code @Future} (phase 779), so a past instant reaches
+ * {@code validateStaff}: a provider gets 400, while a client gets 409 from the client floor. Also pinned
  * in {@code BookingStartsAtValidatorTest.ProviderFloor#should_rejectPastStart_when_initiatedByProvider}.
  *
  * <h2>THE FIXTURE CONSTRAINT — read before editing (grid alignment)</h2>
@@ -118,8 +118,8 @@ class ProviderNearNowRescheduleIT extends AbstractIntegrationTest {
 
     @Test
     @DisplayName("PATCH /bookings/{id}/reschedule — the provider moves a booking to ~5 minutes from now: "
-            + "200 and the row ACTUALLY moves (400 if the validator dispatch reverts, 409 if the slot "
-            + "guard's does)")
+            + "200 and the row ACTUALLY moves (409 if the validator dispatch or the slot "
+            + "guard's reverts)")
     void should_moveBooking_when_providerReschedulesToUnderFifteenMinutesFromNow() throws Exception {
         Fixture f = seedStandaloneBooking("nearnow-booking");
         NearNow near = NearNow.forBlockOf(SERVICE_MINUTES);
@@ -184,15 +184,15 @@ class ProviderNearNowRescheduleIT extends AbstractIntegrationTest {
     /**
      * The client-initiated counterpart for the PER-ITEM route specifically. The plain-booking route
      * already carries this pin
-     * ({@link BookingRescheduleGuardChainIT#should_return400_when_rescheduleTargetsTimeInsideLeadTimeWindow()})
+     * ({@link BookingRescheduleGuardChainIT#should_answer409LikeTakenTime_when_rescheduleTargetsTimeInsideLeadTimeWindow()})
      * and is deliberately not duplicated here; the per-item
      * route had none, and without it a mutation that relaxes the floor for EVERY actor — rather than
      * dispatching on one — would pass every other test in this class.
      */
     @Test
     @DisplayName("PATCH /appointments/{id}/services/{bookingId}/reschedule — a CLIENT moving the same "
-            + "leg to ~5 minutes from now still gets 400 and the row does not move")
-    void should_return400_when_clientReschedulesItemToUnderFifteenMinutesFromNow() throws Exception {
+            + "leg to ~5 minutes from now still gets 409 and the row does not move")
+    void should_return409_when_clientReschedulesItemToUnderFifteenMinutesFromNow() throws Exception {
         Fixture f = seedVisit("nearnow-item-client", 2);
         UUID moving = f.bookingIds().get(1);
         OffsetDateTime before = dbStartsAt(moving);
@@ -205,19 +205,34 @@ class ProviderNearNowRescheduleIT extends AbstractIntegrationTest {
 
         assertThat(resp.getStatusCode())
                 .as("the 15-minute floor is untouched for a CLIENT-initiated move — body: %s", resp.getBody())
-                .isEqualTo(HttpStatus.BAD_REQUEST);
-        // The domain message is deliberately REDACTED to "Invalid request" for every BusinessException
-        // 400 (GlobalExceptionHandler:152), so the wire cannot discriminate WHICH 400 this is. The
-        // discriminator is the pair: the provider test above sends an equally near-now instant on the
-        // same route and gets 200 — only the actor differs.
+                .isEqualTo(HttpStatus.CONFLICT);
+        // The domain message is redacted to the generic conflict text for every BusinessException 409, so the
+        // wire cannot discriminate WHICH 409 this is. The discriminator is the pair: the provider test above
+        // sends an equally near-now instant on the same route and gets 200 — only the actor differs.
         JsonNode body = objectMapper.readTree(resp.getBody());
         assertThat(body.path("success").asBoolean(true)).isFalse();
         assertThat(body.path("message").asText())
-                .as("the redacted 400 shape must be preserved — no floor value echoed back")
-                .isEqualTo("Invalid request");
+                .as("the redacted 409 shape must be preserved — no floor value echoed back")
+                .isEqualTo(GlobalExceptionHandler.GENERIC_CONFLICT_MESSAGE);
         assertThat(dbStartsAt(moving).toInstant())
                 .as("a rejected reschedule must leave the row exactly where it was")
                 .isEqualTo(before.toInstant());
+    }
+
+    // ── 4. a past start from a provider stays 400 ─────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("PATCH /bookings/{id}/reschedule — a provider sending a past start gets 400, row unchanged")
+    void should_return400_when_providerReschedulesIntoThePast() throws Exception {
+        Fixture f = seedStandaloneBooking("past-provider");
+        UUID bookingId = f.bookingIds().get(0);
+        OffsetDateTime before = dbStartsAt(bookingId);
+
+        ResponseEntity<String> resp = patch(BOOKINGS_URL + "/" + bookingId + "/reschedule",
+                f.masterToken(), OffsetDateTime.now(KYIV).minusSeconds(1));
+
+        assertThat(resp.getStatusCode()).as(resp.getBody()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(dbStartsAt(bookingId).toInstant()).isEqualTo(before.toInstant());
     }
 
     // ── fixture: the near-now, on-grid target ─────────────────────────────────────────────────────

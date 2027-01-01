@@ -40,7 +40,7 @@ class MasterSearchRequestTest {
                 minRating,
                 null,        // page
                 null,        // size
-                null);       // serviceTypeSlugs
+                null, null, null);       // serviceTypeSlugs
     }
 
     @Test

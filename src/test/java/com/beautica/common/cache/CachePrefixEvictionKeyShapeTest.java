@@ -104,6 +104,7 @@ import static org.mockito.Mockito.when;
                 // constructor change the same way.
                 com.beautica.common.cache.UserProfileCacheEvictor.class,
                 SlotCalculationService.class,
+                BookabilitySearchCacheEvictor.class,
                 MasterService.class,
                 DashboardService.class
         },

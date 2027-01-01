@@ -2210,10 +2210,11 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
      * right value for availability behind carrier-grade NAT (see {@link #SEARCH_CAPACITY}).
      *
      * <p>Reads the {@code page} query parameter directly. Safe here: the branch is GET-only, so
-     * {@code getParameter} cannot consume a request body, and an absent / unparsable / negative
-     * value falls back to the cheap first-page charge — the DTO's own {@code @PositiveOrZero} /
-     * {@code @Max} / result-window constraints are what reject malformed paging, not this
-     * filter. The reachable window is bounded by {@code SearchResultWindow} (10 000 rows), so
+     * {@code getParameter} cannot consume a request body. An absent, blank or negative value is
+     * charged the cheap first-page price. A value {@code Long.parseLong} cannot read is charged the
+     * deep-page price (phase 757 D8): Spring's binder also accepts {@code 0x5}, {@code #5} and
+     * {@code 1 0}, so "unreadable here" does not mean "first page there". Rejecting malformed
+     * paging stays the job of the DTO's own constraints, not of this filter. The reachable window is bounded by {@code SearchResultWindow} (10 000 rows), so
      * the deep-page population this surcharges is itself finite.</p>
      */
     private static long searchTokenCost(HttpServletRequest request) {
@@ -2226,8 +2227,8 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
                     ? SEARCH_TOKENS_DEEP_PAGE
                     : SEARCH_TOKENS_FIRST_PAGE;
         } catch (NumberFormatException ex) {
-            // Unparsable page — the request will 400 in validation; charge the base cost.
-            return SEARCH_TOKENS_FIRST_PAGE;
+            // Unreadable here, maybe a deep page to the binder (0x5): charge the deep price.
+            return SEARCH_TOKENS_DEEP_PAGE;
         }
     }
 

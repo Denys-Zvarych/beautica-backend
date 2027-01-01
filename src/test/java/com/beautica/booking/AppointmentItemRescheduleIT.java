@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.beautica.AbstractIntegrationTest;
 import com.beautica.config.TestSecurityConfig;
+import com.beautica.support.ParityRequestId;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import java.time.OffsetDateTime;
@@ -123,6 +124,32 @@ class AppointmentItemRescheduleIT extends AbstractIntegrationTest {
         assertThat(appointmentStatus(v.id()))
                 .as("the header status is untouched by a per-item move — it stays CONFIRMED")
                 .isEqualTo("CONFIRMED");
+    }
+
+    @Test
+    @DisplayName("client moves one leg to 5 minutes ahead — the 409 body of a taken time, every leg unchanged")
+    void should_answer409LikeTakenTime_when_itemMovedUnderFifteenMinutesAhead() throws Exception {
+        assertItemMoveRefusedLikeTakenTime("lead", OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(5));
+    }
+
+    @Test
+    @DisplayName("client moves one leg into the past — the 409 body of a taken time, every leg unchanged")
+    void should_answer409LikeTakenTime_when_itemMovedIntoThePast() throws Exception {
+        assertItemMoveRefusedLikeTakenTime("past", OffsetDateTime.now(ZoneOffset.UTC).minusSeconds(1));
+    }
+
+    private void assertItemMoveRefusedLikeTakenTime(String tag, OffsetDateTime lateStart) throws Exception {
+        Visit v = seedContiguousVisit(tag, 2, futureStart());
+        List<ItemRow> before = itemRows(v.id());
+        UUID moving = before.get(1).id();
+        ResponseEntity<String> taken = reschedule(v.clientToken(), v.id(), moving, before.get(0).startsAt());
+        assertThat(taken.getStatusCode()).as(taken.getBody()).isEqualTo(HttpStatus.CONFLICT);
+
+        ResponseEntity<String> late = reschedule(v.clientToken(), v.id(), moving, lateStart);
+
+        assertThat(late.getStatusCode()).as(late.getBody()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(late.getBody()).isEqualTo(taken.getBody());
+        assertThat(itemRows(v.id())).as("no leg moved").isEqualTo(before);
     }
 
     // ── 2. Gap tolerance + the header endsAt = max(endsAt) recompute (phase 30.7 D1) ────────────────
@@ -418,6 +445,25 @@ class AppointmentItemRescheduleIT extends AbstractIntegrationTest {
         assertThat(dbStatus(elapsedLeg)).isEqualTo("CONFIRMED");
     }
 
+    @Test
+    @DisplayName("moving the ELAPSED leg into the past still answers BOOKING_ALREADY_ELAPSED — the elapsed "
+            + "guard runs before the start-time floor")
+    void should_answerElapsedCode_when_elapsedLegIsMovedIntoThePast() throws Exception {
+        OffsetDateTime pastAnchor = OffsetDateTime.now(ZoneOffset.UTC).minusHours(3).withNano(0);
+        OffsetDateTime futureAnchor = futureStart();
+        Visit v = seedVisitWithWindows("elapsed-past", List.of(
+                new Window(pastAnchor, pastAnchor.plusHours(1)),
+                new Window(futureAnchor, futureAnchor.plusHours(1))));
+        UUID elapsedLeg = itemRows(v.id()).get(0).id();
+
+        ResponseEntity<String> resp = reschedule(
+                v.clientToken(), v.id(), elapsedLeg, OffsetDateTime.now(ZoneOffset.UTC).minusSeconds(1));
+
+        assertThat(resp.getStatusCode()).as(resp.getBody()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(objectMapper.readTree(resp.getBody()).path("data").path("code").asText())
+                .isEqualTo("BOOKING_ALREADY_ELAPSED");
+    }
+
     // ── 7. Status preconditions (D7) ────────────────────────────────────────────────────────────────
 
     @Test
@@ -677,7 +723,7 @@ class AppointmentItemRescheduleIT extends AbstractIntegrationTest {
 
     private ResponseEntity<String> reschedule(
             String token, UUID appointmentId, UUID bookingId, OffsetDateTime newStartsAt) {
-        HttpHeaders headers = fixtures.bearerHeaders(token);
+        HttpHeaders headers = ParityRequestId.on(fixtures.bearerHeaders(token));
         String body = "{\"newStartsAt\":\"" + newStartsAt + "\"}";
         return restTemplate.exchange(
                 APPOINTMENTS_URL + "/" + appointmentId + "/services/" + bookingId + "/reschedule",

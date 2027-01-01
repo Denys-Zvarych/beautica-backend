@@ -455,6 +455,64 @@ class ProviderClientControllerIT extends AbstractIntegrationTest {
     }
 
     @Test
+    @DisplayName("SRCH-60: registered and guest names are found whatever apostrophe is stored or typed — "
+            + "salon and independent master")
+    void should_filterByName_when_apostropheDiffers() throws Exception {
+        Salon s = fx.salon();
+        Independent solo = fx.independent();
+        fx.booking(s.masterId(), s.salonId(), fx.client("Мар\u2019яна", "Мороз"), "COMPLETED", fx.at(-5));
+        fx.guestBooking(s.masterId(), s.salonId(), "LINK", GUEST_PHONE, "Дар\u02BCя", "Лис", "COMPLETED", fx.at(-4));
+        fx.booking(s.masterId(), s.salonId(), fx.client("Уляна", "В'юнко"), "COMPLETED", fx.at(-3));
+        fx.booking(solo.masterId(), null, fx.client("Мар\u02BCяна", "Соло"), "COMPLETED", fx.at(-5));
+        fx.guestBooking(solo.masterId(), null, "LINK", GUEST_PHONE, "Дар\u2019я", "Соло", "COMPLETED", fx.at(-4));
+        String salonUrl = SALON_URL.formatted(s.salonId());
+        String owner = fx.token(s.ownerEmail());
+        String independent = fx.token(solo.email());
+
+        for (String form : List.of("'", "\u2019", "\u02BC", "\u2018", "\u00B4")) {
+            assertThat(names(search(owner, salonUrl, "Мар" + form + "яна"))).as(form)
+                    .containsExactly("Мар\u2019яна Мороз");
+            assertThat(names(search(owner, salonUrl, "Дар" + form + "я Лис"))).as(form)
+                    .containsExactly("Дар\u02BCя Лис");
+            assertThat(names(search(owner, salonUrl, "в" + form + "юнко"))).as(form)
+                    .containsExactly("Уляна В'юнко");
+            assertThat(names(search(independent, ME_URL, "Мар" + form + "яна"))).as(form)
+                    .containsExactly("Мар\u02BCяна Соло");
+            assertThat(names(search(independent, ME_URL, "Дар" + form + "я"))).as(form)
+                    .containsExactly("Дар\u2019я Соло");
+        }
+        assertThat(names(search(owner, salonUrl, "Мар'і"))).isEmpty();
+        assertThat(names(search(owner, salonUrl, "Мар'_"))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("SRCH-60: 5 stored × 5 typed forms, registered and guest clients — all ten, never «Маряна»")
+    void should_findAllTenClients_when_anyOfFiveFormsStoredAndTyped() throws Exception {
+        Salon s = fx.salon();
+        List<String> forms = List.of("'", "\u2019", "\u02BC", "\u2018", "\u00B4");
+        for (int i = 0; i < forms.size(); i++) {
+            String first = "Мар" + forms.get(i) + "яна";
+            fx.booking(s.masterId(), s.salonId(), fx.client(first, "Реєстр" + i), "COMPLETED", fx.at(-2 * i - 2));
+            fx.guestBooking(s.masterId(), s.salonId(), "LINK", "+38050111220" + i, first, "Гість" + i,
+                    "COMPLETED", fx.at(-2 * i - 3));
+        }
+        String url = SALON_URL.formatted(s.salonId());
+        String owner = fx.token(s.ownerEmail());
+
+        for (String typed : forms) {
+            ResponseEntity<String> response = fx.get(owner, url + "?q={q}", "Мар" + typed + "яна");
+
+            assertThat(rows(response)).as(typed).hasSize(10);
+            assertThat(json(response).path("data").path("totalElements").asInt()).as(typed).isEqualTo(10);
+        }
+        assertThat(search(owner, url, "Маряна")).isEmpty();
+    }
+
+    private static List<String> names(List<JsonNode> rows) {
+        return rows.stream().map(r -> r.path("displayName").asText()).toList();
+    }
+
+    @Test
     @DisplayName("16: 45 clients page 20/20/5, totalElements 45; size=500 is clamped to 50")
     void should_page_when_manyClients() throws Exception {
         Salon s = fx.salon();

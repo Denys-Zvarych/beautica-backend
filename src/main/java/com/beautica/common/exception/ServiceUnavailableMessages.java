@@ -16,6 +16,7 @@ public final class ServiceUnavailableMessages {
     public static final String OTP_SEND_FAILED = "Could not send the verification code";
     public static final String PORTFOLIO_BUSY = "Portfolio is busy, please retry";
     public static final String TURNSTILE_UNAVAILABLE = "Verification is temporarily unavailable, please retry";
+    public static final String SEARCH_BUSY = "Search is busy, please retry";
 
     /** Returned for any 503 whose message is not on the allow-list. */
     public static final String GENERIC = "Service temporarily unavailable";
@@ -26,7 +27,8 @@ public final class ServiceUnavailableMessages {
             SUPPORT_NOT_CONFIGURED,
             OTP_SEND_FAILED,
             PORTFOLIO_BUSY,
-            TURNSTILE_UNAVAILABLE);
+            TURNSTILE_UNAVAILABLE,
+            SEARCH_BUSY);
 
     private ServiceUnavailableMessages() {
     }

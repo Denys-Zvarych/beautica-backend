@@ -212,14 +212,16 @@ class SearchCacheResolverTest {
     // ── the four cache names and the routing map ───────────────────────────────
 
     @Test
-    @DisplayName("the browse -> :q routing map covers BOTH surfaces, and the *_ALL lists carry both halves for blanket eviction")
+    @DisplayName("the browse -> :q routing map covers BOTH surfaces, and the *_ALL lists carry every page cache for blanket eviction")
     void should_registerBothHalvesOfEachSurface() {
         assertThat(SearchCacheNames.MASTERS_ALL)
                 .as("blanket eviction iterates these lists; a missing half leaves a stale row "
                         + "reachable through the other cache")
-                .containsExactly(SearchCacheNames.MASTERS_BROWSE, SearchCacheNames.MASTERS_QUERY);
+                .containsExactly(SearchCacheNames.MASTERS_BROWSE, SearchCacheNames.MASTERS_QUERY,
+                        SearchCacheNames.MASTERS_DATED);
         assertThat(SearchCacheNames.SALONS_ALL)
-                .containsExactly(SearchCacheNames.SALONS_BROWSE, SearchCacheNames.SALONS_QUERY);
+                .containsExactly(SearchCacheNames.SALONS_BROWSE, SearchCacheNames.SALONS_QUERY,
+                        SearchCacheNames.SALONS_DATED);
 
         assertThat(cacheNames(resolver.resolveCaches(
                 context(SearchCacheNames.MASTERS_BROWSE, masterRequest("x-executable-query")))))
@@ -232,11 +234,11 @@ class SearchCacheResolverTest {
     // ── fixtures ──────────────────────────────────────────────────────────────
 
     private static MasterSearchRequest masterRequest(String q) {
-        return new MasterSearchRequest(null, q, null, null, null, null, null, 0, 20, null);
+        return new MasterSearchRequest(null, q, null, null, null, null, null, 0, 20, null, null, null);
     }
 
     private static SalonSearchRequest salonRequest(String q) {
-        return new SalonSearchRequest(null, q, null, null, null, null, null, 0, 20, null);
+        return new SalonSearchRequest(null, q, null, null, null, null, null, 0, 20, null, null, null);
     }
 
     private static List<String> cacheNames(Collection<? extends Cache> caches) {

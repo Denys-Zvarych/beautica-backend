@@ -213,17 +213,17 @@ class SearchServiceTest {
 
     // MasterSearchRequest field order: (location, q, category, sort, minPrice, maxPrice, minRating, page, size, serviceTypeSlugs)
     private static MasterSearchRequest emptyRequest() {
-        return new MasterSearchRequest(null, null, null, null, null, null, null, 0, 20, null);
+        return new MasterSearchRequest(null, null, null, null, null, null, null, 0, 20, null, null, null);
     }
 
     private static MasterSearchRequest cityRequest() {
         return new MasterSearchRequest(
-                new LocationFilter(CITY_ID, null), null, null, null, null, null, null, 0, 20, null);
+                new LocationFilter(CITY_ID, null), null, null, null, null, null, null, 0, 20, null, null, null);
     }
 
     private static MasterSearchRequest districtRequest() {
         return new MasterSearchRequest(
-                new LocationFilter(CITY_ID, DISTRICT_ID), null, null, null, null, null, null, 0, 20, null);
+                new LocationFilter(CITY_ID, DISTRICT_ID), null, null, null, null, null, null, 0, 20, null, null, null);
     }
 
     private static MasterSearchRequest fullRequest() {
@@ -237,7 +237,7 @@ class SearchServiceTest {
                 new BigDecimal("4.5"),
                 0,
                 20,
-                null
+                null, null, null
         );
     }
 
@@ -302,10 +302,10 @@ class SearchServiceTest {
     @DisplayName("B590: the salon candidate query (which gates every salon result) carries the viewer's side")
     void should_carryViewerSideInSalonCandidateQuery_when_searchingSalons() {
         when(reviewViewerSide.reviewMasterIds()).thenReturn(java.util.Set.of(FLAGGED_MASTER));
-        service.searchSalons(new SalonSearchRequest(null, null, null, null, null, null, null, 0, 20, null),
+        service.searchSalons(new SalonSearchRequest(null, null, null, null, null, null, null, 0, 20, null, null, null),
                 PageRequest.of(0, 20));
         when(reviewViewerSide.reviewViewer()).thenReturn(true);
-        service.searchSalons(new SalonSearchRequest(null, null, null, null, null, null, null, 0, 20, null),
+        service.searchSalons(new SalonSearchRequest(null, null, null, null, null, null, null, 0, 20, null, null, null),
                 PageRequest.of(0, 20));
 
         List<String> candidates = candidateSqlOf(2);
@@ -355,7 +355,7 @@ class SearchServiceTest {
                 eq(CITY_ID), any(), any(), any(), any(), any(), anyString(), anyInt(), anyLong(), any(), any()))
                 .thenReturn(stubRows);
         SalonSearchRequest request = new SalonSearchRequest(new LocationFilter(CITY_ID, null), null, null, null,
-                null, null, BigDecimal.ZERO, 0, 20, null);
+                null, null, BigDecimal.ZERO, 0, 20, null, null, null);
 
         service.searchSalons(request, PageRequest.of(0, 20));
 
@@ -697,7 +697,7 @@ class SearchServiceTest {
         LocationFilter filter =
                 (cityId == null && districtId == null) ? null : new LocationFilter(cityId, districtId);
         // SalonSearchRequest: (location, q, category, sort, minPrice, maxPrice, page, size, serviceTypeSlugs)
-        return new SalonSearchRequest(filter, null, null, null, null, null, null, 0, 20, null);
+        return new SalonSearchRequest(filter, null, null, null, null, null, null, 0, 20, null, null, null);
     }
 
     /**
@@ -796,7 +796,7 @@ class SearchServiceTest {
                 .thenReturn(stubRows);
         SalonSearchRequest request = new SalonSearchRequest(
                 new LocationFilter(CITY_ID, null), null, null, null,
-                new BigDecimal("100.00"), null, null, 0, 20, null);
+                new BigDecimal("100.00"), null, null, 0, 20, null, null, null);
 
         service.searchSalons(request, PageRequest.of(0, 20));
 
@@ -859,7 +859,7 @@ class SearchServiceTest {
                 null, null, null, null,
                 new BigDecimal("500.00"),
                 new BigDecimal("100.00"),
-                null, 0, 20, null
+                null, 0, 20, null, null, null
         );
 
         assertThatThrownBy(() -> service.searchMasters(request, PageRequest.of(0, 20)))
@@ -874,7 +874,7 @@ class SearchServiceTest {
     void should_normalizeCategoryCase_before_bindingParameter() {
         stubNativeQueries(List.of(), 0L);
         MasterSearchRequest request = new MasterSearchRequest(
-                null, null, "manicure", null, null, null, null, 0, 20, null);
+                null, null, "manicure", null, null, null, null, 0, 20, null, null, null);
 
         service.searchMasters(request, PageRequest.of(0, 20));
 
@@ -887,7 +887,7 @@ class SearchServiceTest {
     void should_convertMinRatingToScaleTwo_before_binding() {
         stubNativeQueries(List.of(), 0L);
         MasterSearchRequest request = new MasterSearchRequest(
-                null, null, null, null, null, null, new BigDecimal("4.5"), 0, 20, null);
+                null, null, null, null, null, null, new BigDecimal("4.5"), 0, 20, null, null, null);
 
         service.searchMasters(request, PageRequest.of(0, 20));
 
@@ -907,7 +907,7 @@ class SearchServiceTest {
                 null, null, null, null,
                 new BigDecimal("1.0"),      // scale 1 — must become 1.00
                 new BigDecimal("500"),       // scale 0 — must become 500.00
-                null, 0, 20, null);
+                null, 0, 20, null, null, null);
 
         service.searchMasters(request, PageRequest.of(0, 20));
 
@@ -936,7 +936,7 @@ class SearchServiceTest {
         stubNativeQueries(List.of(), 0L);
         MasterSearchRequest request = new MasterSearchRequest(
                 null, null, null, null,
-                new BigDecimal("200.00"), new BigDecimal("500.00"), null, 0, 20, null);
+                new BigDecimal("200.00"), new BigDecimal("500.00"), null, 0, 20, null, null, null);
 
         service.searchMasters(request, PageRequest.of(0, 20));
 
@@ -969,7 +969,7 @@ class SearchServiceTest {
         stubNativeQueries(List.of(), 0L);
         MasterSearchRequest request = new MasterSearchRequest(
                 null, null, "MANICURE", null,
-                new BigDecimal("100.00"), new BigDecimal("300.00"), null, 0, 20, null);
+                new BigDecimal("100.00"), new BigDecimal("300.00"), null, 0, 20, null, null, null);
 
         service.searchMasters(request, PageRequest.of(0, 20));
 
@@ -1053,7 +1053,7 @@ class SearchServiceTest {
         stubNativeQueries(List.of(), 0L);
 
         service.searchMasters(
-                new MasterSearchRequest(null, null, "MANICURE", null, null, null, null, 0, 20, null),
+                new MasterSearchRequest(null, null, "MANICURE", null, null, null, null, 0, 20, null, null, null),
                 PageRequest.of(0, 20));
 
         String dataSql = sqlCaptor.getAllValues().get(0);
@@ -1143,7 +1143,7 @@ class SearchServiceTest {
         when(serviceTypeSlugResolver.resolve(List.of("nail-service-manicure")))
                 .thenReturn(List.of(Optional.of(new ServiceTypeMatch(typeId, "Манікюр"))));
         SalonSearchRequest request = new SalonSearchRequest(
-                null, null, null, null, null, null, null, 0, 20, List.of("nail-service-manicure"));
+                null, null, null, null, null, null, null, 0, 20, List.of("nail-service-manicure"), null, null);
 
         service.searchSalons(request, PageRequest.of(0, 20));
 
@@ -1176,7 +1176,7 @@ class SearchServiceTest {
         stubNativeQueries(List.of(), 0L);
         when(platformCategoryLabelResolver.selectableLabels()).thenReturn(List.of(LASH_EXTENSIONS));
         MasterSearchRequest request = new MasterSearchRequest(
-                null, "Нарощення вій", null, null, null, null, null, 0, 20, null);
+                null, "Нарощення вій", null, null, null, null, null, 0, 20, null, null, null);
 
         service.searchMasters(request, PageRequest.of(0, 20));
 
@@ -1204,7 +1204,7 @@ class SearchServiceTest {
         stubNativeQueries(List.of(), 0L);
         when(platformCategoryLabelResolver.selectableLabels()).thenReturn(List.of(LASH_EXTENSIONS));
         MasterSearchRequest request = new MasterSearchRequest(
-                null, "Нарощення вій", null, null, null, null, null, 0, 20, null);
+                null, "Нарощення вій", null, null, null, null, null, 0, 20, null, null, null);
 
         service.searchMasters(request, PageRequest.of(0, 20));
 
@@ -1229,7 +1229,7 @@ class SearchServiceTest {
         stubNativeQueries(List.of(), 0L);
         when(platformCategoryLabelResolver.selectableLabels()).thenReturn(List.of(LASH_EXTENSIONS));
         MasterSearchRequest request = new MasterSearchRequest(
-                null, "кова", null, null, null, null, null, 0, 20, null);
+                null, "кова", null, null, null, null, null, 0, 20, null, null, null);
 
         service.searchMasters(request, PageRequest.of(0, 20));
 
@@ -1257,7 +1257,7 @@ class SearchServiceTest {
                 // Shares «нарощ…» only as a different word stem — no token containment.
                 new PlatformCategoryLabel("HAIR_EXTENSIONS", "Нарощування волосся")));
         MasterSearchRequest request = new MasterSearchRequest(
-                null, "нарощення вій", null, null, null, null, null, 0, 20, null);
+                null, "нарощення вій", null, null, null, null, null, 0, 20, null, null, null);
 
         service.searchMasters(request, PageRequest.of(0, 20));
 
@@ -1275,7 +1275,7 @@ class SearchServiceTest {
         stubNativeQueries(List.of(), 0L);
         when(platformCategoryLabelResolver.selectableLabels()).thenReturn(List.of(LASH_EXTENSIONS));
         MasterSearchRequest request = new MasterSearchRequest(
-                null, "Нарощення вій", null, null, null, null, null, 0, 20, null);
+                null, "Нарощення вій", null, null, null, null, null, 0, 20, null, null, null);
 
         service.searchMasters(request, PageRequest.of(0, 20));
 
@@ -1294,7 +1294,7 @@ class SearchServiceTest {
         stubNativeQueries(List.of(), 0L);
         when(platformCategoryLabelResolver.selectableLabels()).thenReturn(List.of(LASH_EXTENSIONS));
         SalonSearchRequest request = new SalonSearchRequest(
-                null, "Нарощення вій", null, null, null, null, null, 0, 20, null);
+                null, "Нарощення вій", null, null, null, null, null, 0, 20, null, null, null);
 
         service.searchSalons(request, PageRequest.of(0, 20));
 
@@ -1317,13 +1317,80 @@ class SearchServiceTest {
     void should_keepSalonStaticProjection_when_qMatchesNoCategory() {
         when(platformCategoryLabelResolver.selectableLabels()).thenReturn(List.of(LASH_EXTENSIONS));
         SalonSearchRequest request = new SalonSearchRequest(
-                null, "кова", null, null, null, null, null, 0, 20, null);
+                null, "кова", null, null, null, null, null, 0, 20, null, null, null);
 
         service.searchSalons(request, PageRequest.of(0, 20));
 
         verify(entityManager, never()).createNativeQuery(anyString());
         verify(salonRepository).findByIsActiveTrueNoPriceAsProjection(
                 any(), any(), any(), any(), isNull(), anyString(), anyInt(), anyLong(), any(), any());
+    }
+
+    @Test
+    @DisplayName("SRCH-60: without an apostrophe the SQL and the binds carry no ILIKE ANY")
+    void should_bindPlainString_when_qHasNoApostrophe() {
+        stubNativeQueries(List.of(), 0L);
+
+        service.searchMasters(
+                new MasterSearchRequest(null, "кератин", null, null, null, null, null, 0, 20, null, null, null),
+                PageRequest.of(0, 20));
+
+        assertThat(sqlCaptor.getAllValues().get(0)).contains("sd.name ILIKE :q0").doesNotContain("ILIKE ANY");
+        verify(dataQuery).setParameter("q0", "%кератин%");
+    }
+
+    @Test
+    @DisplayName("SRCH-60: only the apostrophe token is bound as an array of five, in the typed-independent form")
+    void should_bindFivePatterns_when_oneTokenHasApostrophe() {
+        stubNativeQueries(List.of(), 0L);
+
+        service.searchMasters(
+                new MasterSearchRequest(null, "лами об\u02BCєм", null, null, null, null, null, 0, 20,
+                        null, null, null),
+                PageRequest.of(0, 20));
+
+        assertThat(sqlCaptor.getAllValues().get(0))
+                .contains("u.first_name ILIKE :q0")
+                .contains("u.first_name ILIKE ANY (:q1)")
+                .contains("sd.name ILIKE ANY (:q1)")
+                .doesNotContain("ILIKE :q1")
+                .doesNotContain("ILIKE ANY (:q0)");
+        verify(dataQuery).setParameter("q0", "%лами%");
+        verify(dataQuery).setParameter("q1", new String[]{
+                "%об'єм%", "%об\u2019єм%", "%об\u02BCєм%", "%об\u2018єм%", "%об\u00B4єм%"});
+    }
+
+    @Test
+    @DisplayName("SRCH-60: a salon q with an apostrophe leaves the static queries for the dynamic builder")
+    void should_routeSalonSearchToDynamicBuilder_when_qHasApostrophe() {
+        stubNativeQueries(List.of(), 0L);
+
+        service.searchSalons(
+                new SalonSearchRequest(
+                        null, "об'єм", null, null, null, null, null, 0, 20, null, null, null),
+                PageRequest.of(0, 20));
+
+        verifyNoInteractions(salonRepository);
+        assertThat(sqlCaptor.getAllValues().get(0))
+                .contains("sdq.name ILIKE ANY (:q0)")
+                .contains("sd3.name ILIKE ANY (:q0)")
+                .doesNotContain("ILIKE :q0");
+    }
+
+    @Test
+    @DisplayName("a word the index cannot serve (а'') gets no per-word pre-filter; the exact condition still tests it")
+    void should_skipPreFilter_when_wordIsNotServable() {
+        stubNativeQueries(List.of(), 0L);
+
+        service.searchMasters(
+                new MasterSearchRequest(null, "манікюр а''", null, null, null, null, null, 0, 20, null, null, null),
+                PageRequest.of(0, 20));
+
+        assertThat(sqlCaptor.getAllValues().get(0))
+                .contains("u.last_name ILIKE :q0 OR EXISTS (")
+                .doesNotContain("u.last_name ILIKE ANY (:q1) OR EXISTS (")
+                .contains("(u.first_name ILIKE ANY (:q1) OR u.last_name ILIKE ANY (:q1))")
+                .contains("OR sdg.name ILIKE ANY (:q1)");
     }
 
     @Test
@@ -1355,7 +1422,7 @@ class SearchServiceTest {
     void should_pairOwnerTypeWithOwnerId_onEveryServiceSurface_when_singleTokenQ() {
         stubNativeQueries(List.of(), 0L);
         MasterSearchRequest request = new MasterSearchRequest(
-                null, "кератин", null, null, null, null, null, 0, 20, null);
+                null, "кератин", null, null, null, null, null, 0, 20, null, null, null);
 
         service.searchMasters(request, PageRequest.of(0, 20));
 
@@ -1380,7 +1447,7 @@ class SearchServiceTest {
     void should_pairOwnerTypeWithOwnerId_onEveryServiceSurface_when_twoTokenQ() {
         stubNativeQueries(List.of(), 0L);
         MasterSearchRequest request = new MasterSearchRequest(
-                null, "ботокс волосся", null, null, null, null, null, 0, 20, null);
+                null, "ботокс волосся", null, null, null, null, null, 0, 20, null, null, null);
 
         service.searchMasters(request, PageRequest.of(0, 20));
 
@@ -1402,10 +1469,10 @@ class SearchServiceTest {
         stubNativeQueries(List.of(), 0L);
 
         service.searchMasters(
-                new MasterSearchRequest(null, "кератин", null, null, null, null, null, 0, 20, null),
+                new MasterSearchRequest(null, "кератин", null, null, null, null, null, 0, 20, null, null, null),
                 PageRequest.of(0, 20));
         service.searchMasters(
-                new MasterSearchRequest(null, "ботокс волосся", null, null, null, null, null, 0, 20, null),
+                new MasterSearchRequest(null, "ботокс волосся", null, null, null, null, null, 0, 20, null, null, null),
                 PageRequest.of(0, 20));
 
         assertThat(sqlCaptor.getAllValues().get(0))
@@ -1425,7 +1492,7 @@ class SearchServiceTest {
         stubNativeQueries(List.of(), 0L);
 
         service.searchMasters(
-                new MasterSearchRequest(null, "кератин", null, null, null, null, null, 0, 20, null),
+                new MasterSearchRequest(null, "кератин", null, null, null, null, null, 0, 20, null, null, null),
                 PageRequest.of(0, 20));
 
         assertThat(sqlCaptor.getAllValues().get(0))
@@ -1448,7 +1515,7 @@ class SearchServiceTest {
         // return null and NPE, so this test fails loudly rather than silently if the
         // early return is ever removed.
         MasterSearchRequest request = new MasterSearchRequest(
-                null, "Ру", null, null, null, null, null, 0, 20, null);
+                null, "Ру", null, null, null, null, null, 0, 20, null, null, null);
 
         Page<MasterSearchResult> result = service.searchMasters(request, PageRequest.of(0, 20));
 
@@ -1464,7 +1531,7 @@ class SearchServiceTest {
     @DisplayName("a below-minimum-length q on /search/salons issues NO database statement and never reaches the repository")
     void should_notTouchDatabase_when_salonQBelowMinimumLength() {
         SalonSearchRequest request = new SalonSearchRequest(
-                null, "Ру", null, null, null, null, null, 0, 20, null);
+                null, "Ру", null, null, null, null, null, 0, 20, null, null, null);
 
         Page<SalonSearchResult> result = service.searchSalons(request, PageRequest.of(0, 20));
 
@@ -1501,7 +1568,7 @@ class SearchServiceTest {
                 .thenReturn(List.<Object[]>of(probeRow));
 
         SalonSearchRequest request = new SalonSearchRequest(
-                null, null, null, null, null, null, null, 9, 20, List.of("nail-service-manicure"));
+                null, null, null, null, null, null, null, 9, 20, List.of("nail-service-manicure"), null, null);
 
         Page<SalonSearchResult> result = service.searchSalons(request, PageRequest.of(9, 20));
 
@@ -1554,7 +1621,7 @@ class SearchServiceTest {
     void should_addIlikePredicate_when_qProvided() {
         stubNativeQueries(List.of(), 0L);
         MasterSearchRequest request = new MasterSearchRequest(
-                null, "olena", null, null, null, null, null, 0, 20, null);
+                null, "olena", null, null, null, null, null, 0, 20, null, null, null);
 
         service.searchMasters(request, PageRequest.of(0, 20));
 
@@ -1574,7 +1641,7 @@ class SearchServiceTest {
     void should_bindEscapedContainsPattern_when_qHasLikeWildcards() {
         stubNativeQueries(List.of(), 0L);
         MasterSearchRequest request = new MasterSearchRequest(
-                null, "50%_off", null, null, null, null, null, 0, 20, null);
+                null, "50%_off", null, null, null, null, null, 0, 20, null, null, null);
 
         service.searchMasters(request, PageRequest.of(0, 20));
 
@@ -1652,7 +1719,7 @@ class SearchServiceTest {
     void should_orderByPriceAsc_when_sortPriceAsc() {
         stubNativeQueries(List.of(), 0L);
         MasterSearchRequest request = new MasterSearchRequest(
-                null, null, null, SearchSort.PRICE_ASC, null, null, null, 0, 20, null);
+                null, null, null, SearchSort.PRICE_ASC, null, null, null, 0, 20, null, null, null);
 
         service.searchMasters(request, PageRequest.of(0, 20));
 
@@ -1665,7 +1732,7 @@ class SearchServiceTest {
     void should_orderByPriceDesc_when_sortPriceDesc() {
         stubNativeQueries(List.of(), 0L);
         MasterSearchRequest request = new MasterSearchRequest(
-                null, null, null, SearchSort.PRICE_DESC, null, null, null, 0, 20, null);
+                null, null, null, SearchSort.PRICE_DESC, null, null, null, 0, 20, null, null, null);
 
         service.searchMasters(request, PageRequest.of(0, 20));
 
@@ -1678,7 +1745,7 @@ class SearchServiceTest {
     void should_orderByReviewsDesc_when_sortReviewsDesc() {
         stubNativeQueries(List.of(), 0L);
         MasterSearchRequest request = new MasterSearchRequest(
-                null, null, null, SearchSort.REVIEWS_DESC, null, null, null, 0, 20, null);
+                null, null, null, SearchSort.REVIEWS_DESC, null, null, null, 0, 20, null, null, null);
 
         service.searchMasters(request, PageRequest.of(0, 20));
 
@@ -1708,7 +1775,7 @@ class SearchServiceTest {
                 .thenReturn(stubRows);
         SalonSearchRequest request = new SalonSearchRequest(
                 new LocationFilter(CITY_ID, null), "glow", null, null,
-                new BigDecimal("100.00"), new BigDecimal("500.00"), null, 0, 20, null);
+                new BigDecimal("100.00"), new BigDecimal("500.00"), null, 0, 20, null, null, null);
 
         service.searchSalons(request, PageRequest.of(0, 20));
 
@@ -1735,7 +1802,7 @@ class SearchServiceTest {
                 .thenReturn(stubRows);
         SalonSearchRequest request = new SalonSearchRequest(
                 new LocationFilter(CITY_ID, null), null, null, SearchSort.PRICE_ASC,
-                null, null, null, 0, 20, null);
+                null, null, null, 0, 20, null, null, null);
 
         service.searchSalons(request, PageRequest.of(0, 20));
 
@@ -1805,7 +1872,7 @@ class SearchServiceTest {
         when(serviceTypeSlugResolver.resolve(List.of("nail-service-manicure")))
                 .thenReturn(List.of(Optional.of(new ServiceTypeMatch(typeId, "Манікюр"))));
         MasterSearchRequest request = new MasterSearchRequest(
-                null, null, null, null, null, null, null, 0, 20, List.of("nail-service-manicure"));
+                null, null, null, null, null, null, null, 0, 20, List.of("nail-service-manicure"), null, null);
 
         service.searchMasters(request, PageRequest.of(0, 20));
 
@@ -1890,7 +1957,7 @@ class SearchServiceTest {
         when(serviceTypeSlugResolver.resolve(List.of("nail-service-manicure")))
                 .thenReturn(List.of(Optional.of(new ServiceTypeMatch(typeId, "Манікюр"))));
         SalonSearchRequest request = new SalonSearchRequest(
-                null, null, null, null, null, null, null, 0, 20, List.of("nail-service-manicure"));
+                null, null, null, null, null, null, null, 0, 20, List.of("nail-service-manicure"), null, null);
 
         service.searchSalons(request, PageRequest.of(0, 20));
 
@@ -1911,7 +1978,7 @@ class SearchServiceTest {
     void should_gateFreeTextMatchOnStrictAssignments_when_masterQueryActive() {
         stubNativeQueries(List.of(), 0L);
         MasterSearchRequest request = new MasterSearchRequest(
-                null, "манікюр", null, null, null, null, null, 0, 20, null);
+                null, "манікюр", null, null, null, null, null, 0, 20, null, null, null);
 
         service.searchMasters(request, PageRequest.of(0, 20));
 
@@ -1931,7 +1998,7 @@ class SearchServiceTest {
         when(strictBookableResolver.resolveCandidateQuery(candidateSql.capture(), candidateParams.capture(),
                 eq("salons"))).thenReturn(StrictBookableResolver.StrictBookableSet.EMPTY);
         SalonSearchRequest request = new SalonSearchRequest(new LocationFilter(CITY_ID, null), "Aura", "NAILS",
-                SearchSort.PRICE_ASC, new BigDecimal("100"), new BigDecimal("900"), null, 0, 20, null);
+                SearchSort.PRICE_ASC, new BigDecimal("100"), new BigDecimal("900"), null, 0, 20, null, null, null);
 
         service.searchSalons(request, PageRequest.of(0, 20));
 
@@ -1965,7 +2032,7 @@ class SearchServiceTest {
         when(serviceTypeSlugResolver.resolve(List.of("nail-service-manicure")))
                 .thenReturn(List.of(Optional.of(new ServiceTypeMatch(typeId, "Манікюр"))));
         SalonSearchRequest request = new SalonSearchRequest(
-                null, null, null, null, null, null, null, 0, 20, List.of("nail-service-manicure"));
+                null, null, null, null, null, null, null, 0, 20, List.of("nail-service-manicure"), null, null);
 
         service.searchSalons(request, PageRequest.of(0, 20));
 

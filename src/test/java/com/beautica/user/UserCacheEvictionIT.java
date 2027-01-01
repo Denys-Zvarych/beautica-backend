@@ -168,7 +168,7 @@ class UserCacheEvictionIT extends AbstractIntegrationTest {
         //        entry under the real @Cacheable key in search:masters:browse ──────────────
         log.debug("Arrange: run an unfiltered discovery search to populate search:masters:browse");
         MasterSearchRequest searchRequest =
-                new MasterSearchRequest(null, null, null, null, null, null, null, null, null, null);
+                new MasterSearchRequest(null, null, null, null, null, null, null, null, null, null, null, null);
         transactionTemplate.execute(status ->
                 searchService.searchMasters(searchRequest, PageRequest.of(0, 20)));
 
@@ -177,7 +177,7 @@ class UserCacheEvictionIT extends AbstractIntegrationTest {
         // eviction has to clear both — warming only the browse half would let a
         // one-cache-only regression pass.
         MasterSearchRequest freeTextRequest =
-                new MasterSearchRequest(null, "Bondarenko", null, null, null, null, null, null, null, null);
+                new MasterSearchRequest(null, "Bondarenko", null, null, null, null, null, null, null, null, null, null);
         transactionTemplate.execute(status ->
                 searchService.searchMasters(freeTextRequest, PageRequest.of(0, 20)));
 

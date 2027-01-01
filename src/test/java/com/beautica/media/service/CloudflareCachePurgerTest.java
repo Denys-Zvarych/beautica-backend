@@ -174,12 +174,12 @@ class CloudflareCachePurgerTest {
     }
 
     @Test
-    @DisplayName("should_warnAtStartup_when_purgeDisabledWhileR2Enabled")
-    void should_warnAtStartup_when_purgeDisabledWhileR2Enabled() {
+    @DisplayName("should_logError_when_r2OnAndTokenMissing")
+    void should_logError_when_r2OnAndTokenMissing() {
         new CloudflareCachePurger(props("", "", Duration.ofSeconds(5)), true, meters, RestClient.builder(), SHORT_RETRY, clock);
 
         assertThat(logAppender.list).anySatisfy(e -> {
-            assertThat(e.getLevel()).isEqualTo(Level.WARN);
+            assertThat(e.getLevel()).isEqualTo(Level.ERROR);
             assertThat(e.getFormattedMessage()).contains("up to 7 d");
         });
     }
@@ -411,6 +411,153 @@ class CloudflareCachePurgerTest {
 
         wireMock.verify(1, postRequestedFor(urlEqualTo(PATH)));
         assertThat(counter(CloudflareCachePurger.PURGED_METRIC)).isEqualTo(2.0);
+    }
+
+    // ── phase 771: second clearing ───────────────────────────────────────────
+
+    private List<String> dueAfter(CloudflareCachePurger purger, Duration wait) {
+        clock.advance(wait);
+        return purger.secondPurges().takeDue(20_000).stream().map(SecondPurgeQueue.Entry::url).toList();
+    }
+
+    @Test
+    @DisplayName("the 90 seconds are counted from the end of a slow first clearing")
+    void should_count90SecondsFromTheEnd_when_firstClearingIsSlow() {
+        stubStatus(200, OK_BODY);
+        wireMock.addMockServiceRequestListener((request, response) -> clock.advance(Duration.ofSeconds(30)));
+        CloudflareCachePurger purger = purger();
+
+        purger.purgeUrls(List.of(URL_A));
+
+        assertThat(dueAfter(purger, Duration.ofSeconds(89))).isEmpty();
+        assertThat(dueAfter(purger, Duration.ofSeconds(1))).containsExactly(URL_A);
+    }
+
+    @Test
+    @DisplayName("sent, failed and skipped addresses are all queued for a second clearing")
+    void should_queueForSecondClearing_when_sentFailedOrSkipped() {
+        CloudflareCachePurger succeeded = purger();
+        stubStatus(200, OK_BODY);
+        succeeded.purgeUrls(List.of(URL_A));
+        CloudflareCachePurger failed = purger();
+        stubStatus(500, OUTAGE_BODY);
+        failed.purgeUrls(List.of(URL_A));
+        CloudflareCachePurger skipping = purger();
+        tripBreakerFor(skipping, "https://media.beautica.app/trip.jpg");
+        skipping.purgeUrls(List.of(URL_B));
+        clock.advance(SecondPurgeQueue.DELAY);
+
+        assertThat(succeeded.secondPurges().takeDue(10))
+                .extracting(SecondPurgeQueue.Entry::url, SecondPurgeQueue.Entry::confirmed)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(URL_A, 1));
+        assertThat(failed.secondPurges().takeDue(10)).extracting(SecondPurgeQueue.Entry::confirmed).containsExactly(0);
+        assertThat(skipping.secondPurges().takeDue(10))
+                .filteredOn(entry -> entry.url().equals(URL_B))
+                .extracting(SecondPurgeQueue.Entry::confirmed).containsExactly(0);
+    }
+
+    @Test
+    @DisplayName("nothing is queued when clearing is disabled or there is no address")
+    void should_queueNothing_when_disabledOrEmpty() {
+        CloudflareCachePurger disabled = purger(ZONE, "");
+        CloudflareCachePurger enabled = purger();
+
+        disabled.purgeUrls(List.of(URL_A));
+        enabled.purgeUrls(List.of());
+
+        assertThat(disabled.secondPurges().size()).isZero();
+        assertThat(enabled.secondPurges().size()).isZero();
+    }
+
+    @Test
+    @DisplayName("failed second clearings do not hold up a first clearing")
+    void should_stillSendFirstClearing_when_secondClearingsFailedThreeTimes() {
+        stubStatus(503, OUTAGE_BODY);
+        CloudflareCachePurger purger = purger();
+        for (int i = 0; i < PurgeCircuitBreaker.FAILURE_THRESHOLD; i++) {
+            purger.purgeAgain(List.of(URL_A), true, () -> true);
+        }
+        stubStatus(200, OK_BODY);
+        wireMock.resetRequests();
+
+        purger.purgeUrls(List.of(URL_B));
+
+        wireMock.verify(1, postRequestedFor(urlEqualTo(PATH)));
+    }
+
+    @Test
+    @DisplayName("failed first clearings do not hold up a second clearing")
+    void should_stillSendSecondClearing_when_firstClearingsFailedThreeTimes() {
+        stubStatus(503, OUTAGE_BODY);
+        CloudflareCachePurger purger = purger();
+        tripBreaker(purger);
+        stubStatus(200, OK_BODY);
+        wireMock.resetRequests();
+
+        assertThat(purger.purgeAgain(List.of(URL_B), true, () -> true)).isEmpty();
+
+        wireMock.verify(1, postRequestedFor(urlEqualTo(PATH)));
+    }
+
+    @Test
+    @DisplayName("addresses skipped by an opening breaker are reported as not confirmed")
+    void should_reportSkippedUrls_when_breakerOpensMidway() {
+        stubStatus(503, OUTAGE_BODY);
+        List<String> urls = IntStream.range(0, 500).mapToObj(i -> "https://media.beautica.app/k-" + i + ".jpg").toList();
+        CloudflareCachePurger purger = purger();
+
+        List<String> notConfirmed = purger.purgeAgain(urls, false, () -> true);
+
+        assertThat(notConfirmed).containsExactlyElementsOf(urls);
+        wireMock.verify(PurgeCircuitBreaker.FAILURE_THRESHOLD, postRequestedFor(urlEqualTo(PATH)));
+        assertThat(purger.secondPurges().size()).as("purgeAgain queues nothing by itself").isZero();
+    }
+
+    @Test
+    @DisplayName("a full queue still sends the first clearing and logs the second as lost")
+    void should_logLost_when_queueFull() {
+        stubStatus(200, OK_BODY);
+        CloudflareCachePurger purger = purger();
+        purger.secondPurges().add(IntStream.range(0, SecondPurgeQueue.CAPACITY).mapToObj(i -> "q-" + i).toList(), true);
+
+        purger.purgeUrls(List.of(URL_A, URL_B));
+
+        wireMock.verify(1, postRequestedFor(urlEqualTo(PATH)));
+        assertThat(logAppender.list).extracting(ILoggingEvent::getFormattedMessage)
+                .contains("event=cdn_second_purge_lost urls=2 reason=queue_full");
+    }
+
+    @Test
+    @DisplayName("a closed queue still sends the first clearing and logs the second as lost")
+    void should_logLost_when_closed() {
+        stubStatus(200, OK_BODY);
+        CloudflareCachePurger purger = purger();
+        purger.secondPurges().close();
+
+        purger.purgeUrls(List.of(URL_A));
+
+        wireMock.verify(1, postRequestedFor(urlEqualTo(PATH)));
+        assertThat(logAppender.list).extracting(ILoggingEvent::getFormattedMessage)
+                .contains("event=cdn_second_purge_lost urls=1 reason=shutdown");
+    }
+
+    @Test
+    @DisplayName("an address inside the Cloudflare error text does not reach the log")
+    void should_logNoAddress_when_cloudflareErrorTextContainsOne() {
+        String url = "https://media.beautica.app/portfolio/salons/11111111-2222-3333-4444-555555555555/photo.jpg";
+        stubStatus(400, "{\"success\":false,\"errors\":[{\"code\":1012,\"message\":\"bad file " + url + "\"}]}");
+
+        purger().purgeUrls(List.of(url));
+
+        assertThat(logAppender.list).isNotEmpty().allSatisfy(e -> assertThat(e.getFormattedMessage())
+                .doesNotContain("11111111-2222-3333-4444-555555555555"));
+    }
+
+    private void tripBreakerFor(CloudflareCachePurger purger, String url) {
+        stubStatus(503, OUTAGE_BODY);
+        for (int i = 0; i < PurgeCircuitBreaker.FAILURE_THRESHOLD; i++) {
+            purger.purgeUrls(List.of(url));
+        }
     }
 
     /** {@value PurgeCircuitBreaker#FAILURE_THRESHOLD} single-URL chunks, each failing twice (attempt + retry). */

@@ -596,7 +596,8 @@ class GlobalExceptionHandlerTest {
                 "Support channel is not configured",
                 "Could not send the verification code",
                 "Portfolio is busy, please retry",
-                "Verification is temporarily unavailable, please retry");
+                "Verification is temporarily unavailable, please retry",
+                "Search is busy, please retry");
     }
 
     @Test
@@ -2197,5 +2198,27 @@ class GlobalExceptionHandlerTest {
                 .distinct().toList();
 
         org.assertj.core.api.Assertions.assertThat(bodies).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("757: a busy dated search is 503 with Retry-After 2 and the fixed message")
+    void should_return503WithRetryAfter_when_searchIsBusy() {
+        var response = handler.handleSearchBusy(new SearchBusyException());
+
+        org.assertj.core.api.Assertions.assertThat(response.getStatusCode().value()).isEqualTo(503);
+        org.assertj.core.api.Assertions.assertThat(response.getHeaders().getFirst("Retry-After")).isEqualTo("2");
+        org.assertj.core.api.Assertions.assertThat(response.getBody().message())
+                .isEqualTo(ServiceUnavailableMessages.SEARCH_BUSY);
+    }
+
+    @Test
+    @DisplayName("757: the dated-search budget is 429 with Retry-After and a generic message")
+    void should_return429WithRetryAfter_when_searchIsRateLimited() {
+        var response = handler.handleSearchRateLimited(new SearchRateLimitedException(17));
+
+        org.assertj.core.api.Assertions.assertThat(response.getStatusCode().value()).isEqualTo(429);
+        org.assertj.core.api.Assertions.assertThat(response.getHeaders().getFirst("Retry-After")).isEqualTo("17");
+        org.assertj.core.api.Assertions.assertThat(response.getBody().message())
+                .isEqualTo("Too many requests — please slow down");
     }
 }

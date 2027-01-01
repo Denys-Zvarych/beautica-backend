@@ -1,7 +1,6 @@
 package com.beautica.booking.dto;
 
 import com.beautica.booking.service.SlotCalculationService;
-import jakarta.validation.constraints.Future;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -26,9 +25,9 @@ import java.util.UUID;
  *   per-id master-service lookups.
  * @param startsAt the visit start (= the first service's start); each subsequent service starts when
  *   the previous one ends (duration + its own {@code bufferMinutesAfter}, D4). Typed as
- *   {@link ZonedDateTime} exactly like {@link CreateBookingRequest#startsAt()}. Validated with
- *   {@code @Future} using the default Bean Validation clock; {@code AppointmentService} additionally
- *   enforces the authoritative lead-time / max-window bounds via the injected {@link java.time.Clock}.
+ *   {@link ZonedDateTime} exactly like {@link CreateBookingRequest#startsAt()}. The lead-time /
+ *   max-window bounds are enforced only by {@code AppointmentService} via the injected
+ *   {@link java.time.Clock}: too close or past is a 409, beyond the horizon a 400.
  * @param idempotencyKey optional client-supplied dedup key. {@code @Pattern} (not merely
  *   {@code @Size}) so {@code " a"} and {@code "a"} map to the same bucket (§L).
  * @param clientComment optional booking-creation note for the whole visit — same {@code @Size} +
@@ -51,7 +50,6 @@ public record CreateAppointmentRequest(
         List<@NotNull(message = "Service ID must not be null") UUID> masterServiceIds,
 
         @NotNull(message = "Start time is required")
-        @Future(message = "Start time must be in the future")
         ZonedDateTime startsAt,
 
         @Size(max = 64, message = "Idempotency key must be at most 64 characters")

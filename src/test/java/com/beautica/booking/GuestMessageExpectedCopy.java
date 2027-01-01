@@ -53,9 +53,9 @@ public final class GuestMessageExpectedCopy {
         return reminder("завтра", start, providerLine, address, cancelUrl);
     }
 
-    /** Phase 693 — the 2h reminder; see {@link #reminder24h}. */
-    public static String reminder2h(OffsetDateTime start, String providerLine, String address, String cancelUrl) {
-        return reminder("сьогодні", start, providerLine, address, cancelUrl);
+    /** The 2h reminder; see {@link #reminder24h}. No cancel link: under 2h before the visit it is useless (GST-35). */
+    public static String reminder2h(OffsetDateTime start, String providerLine, String address) {
+        return reminder("сьогодні", start, providerLine, address, null);
     }
 
     private static String reminder(String day, OffsetDateTime start, String providerLine, String address,

@@ -86,11 +86,24 @@ public final class SearchCacheNames {
      */
     public static final String SALONS_TOTAL = "search:salons:total";
 
+    /**
+     * Pages and totals of search by day or period (phase 757 D7), apart from the undated ones so that many
+     * periods cannot push out browse pages, text search or their totals. Read and written by
+     * {@code DatedSearchService} (pages) and {@code SearchService} (totals).
+     */
+    public static final String MASTERS_DATED = "search:masters:dated";
+
+    public static final String SALONS_DATED = "search:salons:dated";
+
+    public static final String MASTERS_DATED_TOTAL = "search:masters:dated-total";
+
+    public static final String SALONS_DATED_TOTAL = "search:salons:dated-total";
+
     /** Every master-discovery cache — iterate this for blanket eviction. */
-    public static final List<String> MASTERS_ALL = List.of(MASTERS_BROWSE, MASTERS_QUERY);
+    public static final List<String> MASTERS_ALL = List.of(MASTERS_BROWSE, MASTERS_QUERY, MASTERS_DATED);
 
     /** Every salon-discovery cache — iterate this for blanket eviction. */
-    public static final List<String> SALONS_ALL = List.of(SALONS_BROWSE, SALONS_QUERY);
+    public static final List<String> SALONS_ALL = List.of(SALONS_BROWSE, SALONS_QUERY, SALONS_DATED);
 
     /**
      * Maps the cache declared on the {@code @Cacheable} annotation (always the
