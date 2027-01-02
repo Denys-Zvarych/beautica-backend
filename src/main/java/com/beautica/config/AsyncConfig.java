@@ -27,17 +27,17 @@ import org.springframework.security.task.DelegatingSecurityContextTaskExecutor;
 /**
  * Async executors and their shutdown budget.
  *
- * <h4>Shutdown budget — sequential worst case ~200 s</h4>
+ * <h4>Shutdown budget — sequential worst case ~205 s</h4>
  * <p>Each pool drains in its own {@code destroy()}, and Spring runs those calls SEQUENTIALLY, so the
  * worst case is the SUM of every {@code awaitTerminationSeconds} (an idle pool returns at once; the sum
- * is reached only when every pool is still busy). The nine pools in the table below, in table order:
- * 30+20+35+5+20+30+30+10+20 = 200 s. Adding the 30 s {@code SchedulingConfig} scheduler grace gives the
- * 230 s grace sum {@code RailwayConfigTest} computes from every {@code *_SHUTDOWN_GRACE_SECONDS} constant.
+ * is reached only when every pool is still busy). The ten pools in the table below, in table order:
+ * 30+20+35+5+20+30+30+10+20+5 = 205 s. Adding the 30 s {@code SchedulingConfig} scheduler grace gives the
+ * 235 s grace sum {@code RailwayConfigTest} computes from every {@code *_SHUTDOWN_GRACE_SECONDS} constant.
  *
  * <p><b>The deploy platform's SIGTERM→SIGKILL window must be at least this worst case.</b> A shorter
  * window kills the JVM mid-drain, losing the non-recoverable work below AND the abandonment report. On
  * Railway this is the service variable {@code RAILWAY_DEPLOYMENT_DRAINING_SECONDS} (&ge; this sum + the 30 s
- * scheduler grace ({@code SchedulingConfig}) + 2 lifecycle phases + margin = (200 + 30) + 2&times;20 + 20 = 290;
+ * scheduler grace ({@code SchedulingConfig}) + 2 lifecycle phases + margin = (205 + 30) + 2&times;20 + 20 = 295;
  * pinned by {@code RailwayConfigTest}). The push pool must drain before {@code FirebaseConfig} is destroyed
  * ({@code @DependsOn}, see {@code AsyncConfigShutdownOrderingTest}).
  *
@@ -92,7 +92,9 @@ import org.springframework.security.task.DelegatingSecurityContextTaskExecutor;
  *                                    dangling pointer), same policy as a failed delete; reported at WARN with
  *                                    task + key counts. 20 s covers one worst-case purge chunk (~15 s:
  *                                    2 s connect + 5 s read, 1 s pause, again).
- * total (sequential worst)    200 s  (9 pools; + 30 s SchedulingConfig = 230 s, see RailwayConfigTest)
+ * watchStateExecutor            5 s  phase 786: one-statement writes of alarm counts (watch_state); cut = a
+ *                                    few counts lost, the next refusal counts again.
+ * total (sequential worst)    205 s  (10 pools; + 30 s SchedulingConfig = 235 s, see RailwayConfigTest)
  *
  * not in the sum (no drain)
  * telegramAccountExecutor    none    phase 772 account Telegram messages of the outbox drain; 1 thread, queue 50,
@@ -134,6 +136,10 @@ public class AsyncConfig implements AsyncConfigurer {
      * drain — see {@link #smsReminderExecutor()}.
      */
     static final int REMINDER_SHUTDOWN_GRACE_SECONDS = 30;
+
+    /** Phase 786 — {@link #watchStateExecutor()} sizing and grace. */
+    static final int WATCH_STATE_SHUTDOWN_GRACE_SECONDS = 5;
+    static final int WATCH_STATE_QUEUE_CAPACITY = 200;
 
     /**
      * Webapp-classloader propagation shared by the three SecurityContext-wrapped pools: lets
@@ -1110,6 +1116,27 @@ public class AsyncConfig implements AsyncConfigurer {
     @Profile("test")
     public TaskExecutor syncTelegramDetailsExecutor() {
         return new SyncTaskExecutor();
+    }
+
+    /**
+     * Phase 786 (D9) — the one thread that writes {@code watch_state}, so a count is never written on the request
+     * thread or inside its transaction. A full queue rejects ({@code AbortPolicy}) and {@code WatchState} drops the
+     * count with a WARN. No {@code test}-profile stand-in on purpose: the off-thread write is the contract under
+     * test. The decorator copies the logging MDC only: no request data goes into the alarm's Sentry event.
+     */
+    @Bean(name = "watchStateExecutor")
+    public TaskExecutor watchStateExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(1);
+        executor.setQueueCapacity(WATCH_STATE_QUEUE_CAPACITY);
+        executor.setThreadNamePrefix("watch-state-");
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.AbortPolicy());
+        executor.setTaskDecorator(mdcPropagatingDecorator());
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(WATCH_STATE_SHUTDOWN_GRACE_SECONDS);
+        executor.initialize();
+        return executor;
     }
 
     /** {@link #telegramAccountExecutor()} sizing (phase 772, D19). */

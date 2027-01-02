@@ -2533,4 +2533,122 @@ class AuthRateLimitFilterTest {
             assertThat(chain.getRequest()).isNotNull();
         }
     }
+
+    // ==========================================================================
+    @Nested
+    @DisplayName("phase 794 D1: every limit records its refusal once, under its own name")
+    class EveryLimitRecordsItsRefusal {
+
+        /** How to reach each bucket cache of the filter: {name, method, path}. */
+        private static final java.util.Map<String, String[]> SAMPLES = samples();
+
+        private static java.util.Map<String, String[]> samples() {
+            var samples = new java.util.LinkedHashMap<String, String[]>();
+            String id = "3f2b6a1e-1c1d-4e5f-9a2b-7c8d9e0f1a2b";
+            add(samples, "registerBuckets", "REGISTER", "POST", "/api/v1/auth/register");
+            add(samples, "loginBuckets", "LOGIN", "POST", "/api/v1/auth/login");
+            add(samples, "refreshBuckets", "REFRESH", "POST", "/api/v1/auth/refresh");
+            add(samples, "verifyEmailBuckets", "VERIFY_EMAIL", "POST", "/api/v1/auth/verify-email");
+            add(samples, "resendVerificationBuckets", "RESEND_VERIFICATION", "POST",
+                    "/api/v1/auth/resend-verification");
+            add(samples, "forgotPasswordBuckets", "FORGOT_PASSWORD", "POST", "/api/v1/auth/forgot-password");
+            add(samples, "verifyPasswordResetOtpBuckets", "VERIFY_PASSWORD_RESET_OTP", "POST",
+                    "/api/v1/auth/verify-password-reset-otp");
+            add(samples, "resetPasswordBuckets", "RESET_PASSWORD", "POST", "/api/v1/auth/reset-password");
+            add(samples, "changePasswordOtpBuckets", "CHANGE_PASSWORD_OTP", "POST",
+                    "/api/v1/users/me/change-password/request-otp");
+            add(samples, "slotsBuckets", "SLOTS", "GET", "/api/v1/masters/" + id + "/slots");
+            add(samples, "deviceTokenBuckets", "DEVICE_TOKEN", "POST", "/api/v1/devices/token");
+            add(samples, "mediaUploadBuckets", "MEDIA_UPLOAD", "POST", "/api/v1/media/avatar");
+            add(samples, "portfolioUploadIpBuckets", "PORTFOLIO_UPLOAD_IP", "POST", "/api/v1/media/portfolio");
+            add(samples, "profileUpdateBuckets", "PROFILE_UPDATE", "PATCH", "/api/v1/users/me");
+            add(samples, "categoryRequestBuckets", "CATEGORY_REQUEST", "POST", "/api/v1/service-categories/requests");
+            add(samples, "suggestServiceTypeBuckets", "SUGGEST_SERVICE_TYPE", "POST", "/api/v1/service-types/suggest");
+            add(samples, "bulkServiceSetupBuckets", "BULK_SERVICE_SETUP", "POST",
+                    "/api/v1/independent-masters/me/services/bulk");
+            add(samples, "serviceWriteBuckets", "SERVICE_WRITE", "POST", "/api/v1/independent-masters/me/services");
+            add(samples, "supportContactBuckets", "SUPPORT_CONTACT", "POST", "/api/v1/support/contact");
+            add(samples, "otpSendBuckets", "OTP_SEND", "POST", "/api/v1/book/otp/send");
+            add(samples, "otpVerifyBuckets", "OTP_VERIFY", "POST", "/api/v1/book/otp/verify");
+            add(samples, "guestBookingBuckets", "GUEST_BOOKING", "POST", "/api/v1/book/some-slug/booking");
+            add(samples, "cancelPostBuckets", "CANCEL_BOOKING", "POST", "/api/v1/book/cancel/" + id);
+            add(samples, "cancelInfoBuckets", "CANCEL_INFO", "GET", "/api/v1/book/cancel/" + id);
+            add(samples, "guestAvailabilityBuckets", "GUEST_AVAILABILITY", "GET", "/api/v1/book/some-slug/availability");
+            add(samples, "guestInfoBuckets", "GUEST_INFO", "GET", "/api/v1/book/some-slug/info");
+            add(samples, "reviewInviteGetBuckets", "REVIEW_INVITE_READ", "GET", "/api/v1/public/review-invites/tok");
+            add(samples, "reviewInvitePostBuckets", "REVIEW_INVITE_WRITE", "POST", "/api/v1/public/review-invites/tok");
+            add(samples, "searchBuckets", "SEARCH", "GET", "/api/v1/search/masters");
+            add(samples, "settlementSearchBuckets", "SETTLEMENT_SEARCH", "GET", "/api/v1/settlements");
+            add(samples, "searchSuggestionBuckets", "SEARCH_SUGGESTIONS", "GET", "/api/v1/search/suggestions");
+            add(samples, "inviteValidateBuckets", "INVITE_VALIDATE", "GET", "/api/v1/auth/invite/validate");
+            add(samples, "inviteAcceptBuckets", "INVITE_ACCEPT", "POST", "/api/v1/auth/invite/accept");
+            add(samples, "catalogueBrowseBuckets", "CATALOGUE_BROWSE", "GET", "/api/v1/app/config");
+            add(samples, "inviteBuckets", "INVITE", "POST", "/api/v1/auth/invite");
+            add(samples, "reviewDecisionBuckets", "REVIEW_DECISION", "POST",
+                    "/api/v1/service-categories/requests/approve");
+            add(samples, "reviewPageBuckets", "REVIEW_PAGE", "GET", "/api/v1/service-types/suggestions/review");
+            add(samples, "salonInviteBuckets", "SALON_INVITE", "POST", "/api/v1/salons/" + id + "/invite");
+            add(samples, "logoutBuckets", "LOGOUT", "POST", "/api/v1/auth/logout");
+            add(samples, "removeAdminBuckets", "REMOVE_ADMIN", "DELETE", "/api/v1/salons/" + id + "/admins/" + id);
+            add(samples, "rotateStaffBuckets", "ROTATE_STAFF", "PATCH", "/api/v1/masters/" + id + "/salon");
+            add(samples, "moderationActionPageBuckets", "MODERATION_PAGE", "GET", "/api/v1/moderation/actions/tok");
+            add(samples, "moderationActionDecisionBuckets", "MODERATION_DECISION", "POST",
+                    "/api/v1/moderation/actions/confirm");
+            add(samples, "telegramLinkIssueBuckets", "TELEGRAM_LINK_ISSUE", "POST",
+                    "/api/v1/book/telegram/link-token");
+            add(samples, "telegramLinkReadBuckets", "TELEGRAM_LINK_READ", "POST", "/api/v1/book/telegram/status");
+            add(samples, "appleNonceBuckets", "APPLE_NONCE", "POST", "/api/v1/auth/social/apple/nonce");
+            add(samples, "appleNotificationBuckets", "APPLE_NOTIFICATION", "POST", "/api/v1/auth/apple/notifications");
+            add(samples, "socialSignInBuckets", "SOCIAL_SIGNIN", "POST", "/api/v1/auth/social/google");
+            return samples;
+        }
+
+        private static void add(java.util.Map<String, String[]> samples, String field, String name, String method,
+                                String path) {
+            samples.put(field, new String[]{name, method, path});
+        }
+
+        /** The list of limits is the filter's own: every bucket-cache field it declares. */
+        private static java.util.List<String> bucketFields() {
+            return java.util.Arrays.stream(AuthRateLimitFilter.class.getDeclaredFields())
+                    .filter(field -> LoadingCache.class.isAssignableFrom(field.getType()))
+                    .map(java.lang.reflect.Field::getName)
+                    .toList();
+        }
+
+        @Test
+        @DisplayName("each bucket of the filter: one refusal, one record, its name, the resolved address")
+        void should_recordOnceUnderItsName_when_anyBucketRefuses() throws Exception {
+            assertThat(SAMPLES.keySet()).as("a bucket added to the filter needs a name and a sample request here")
+                    .containsExactlyInAnyOrderElementsOf(bucketFields());
+
+            for (String field : bucketFields()) {
+                String[] sample = SAMPLES.get(field);
+                AuthRateLimitFilter target = AuthRateLimitFilterTestFactory.withBuckets(java.util.Map.of());
+                RateLimitRefusals refusals = org.mockito.Mockito.mock(RateLimitRefusals.class);
+                org.springframework.test.util.ReflectionTestUtils.setField(target, "rateLimitRefusals", refusals);
+                org.springframework.test.util.ReflectionTestUtils.setField(target, field, emptyBuckets());
+                var request = new MockHttpServletRequest(sample[1], sample[2]);
+                request.setRemoteAddr(REMOTE_ADDR);
+                var response = new MockHttpServletResponse();
+
+                target.doFilterInternal(request, response, new MockFilterChain());
+
+                assertThat(response.getStatus()).as(field).isEqualTo(429);
+                assertThat(response.getHeader("Retry-After")).as("%s Retry-After", field).isNotNull();
+                verify(refusals).record(RateLimitName.valueOf(sample[0]), REMOTE_ADDR);
+                org.mockito.Mockito.verifyNoMoreInteractions(refusals);
+            }
+        }
+
+        private static LoadingCache<String, Bucket> emptyBuckets() {
+            return com.github.benmanes.caffeine.cache.Caffeine.newBuilder().build(key -> Bucket.builder()
+                    .addLimit(io.github.bucket4j.BandwidthBuilder.builder()
+                            .capacity(1)
+                            .refillIntervally(1, java.time.Duration.ofHours(1))
+                            .initialTokens(0)
+                            .build())
+                    .build());
+        }
+    }
 }

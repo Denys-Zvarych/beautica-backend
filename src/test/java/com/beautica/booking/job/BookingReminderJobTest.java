@@ -1,5 +1,6 @@
 package com.beautica.booking.job;
 
+import com.beautica.common.observability.JobHeartbeatsTestSupport;
 import com.beautica.booking.GuestMessageExpectedCopy;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
@@ -60,6 +61,8 @@ class BookingReminderJobTest {
     @Mock private com.beautica.notification.inapp.service.InAppNotificationService inAppNotificationService;
 
     private BookingReminderJob job;
+    private final com.beautica.common.observability.WatchState watchState =
+            org.mockito.Mockito.mock(com.beautica.common.observability.WatchState.class);
     private io.micrometer.core.instrument.simple.SimpleMeterRegistry meters;
     private ListAppender<ILoggingEvent> logAppender;
     private Logger jobLogger;
@@ -71,7 +74,7 @@ class BookingReminderJobTest {
         job = new BookingReminderJob(bookingRepository, new BookingSmsProperties(), events, clock,
                 meters, com.beautica.booking.crypto.GuestCancelTokenCipherFixtures.testPageLinks("https://beautica.app"),
                 new RegisteredBookingReminderSweep(bookingRepository, outboxService, inAppNotificationService),
-                transactionManager, wall);
+                transactionManager, wall, JobHeartbeatsTestSupport.heartbeats(watchState));
         logAppender = new ListAppender<>();
         logAppender.start();
         jobLogger = (Logger) LoggerFactory.getLogger(BookingReminderJob.class);
@@ -285,7 +288,7 @@ class BookingReminderJobTest {
                 Clock.fixed(OffsetDateTime.parse("2026-06-01T10:00:00Z").toInstant(), ZoneOffset.UTC),
                 new io.micrometer.core.instrument.simple.SimpleMeterRegistry(), com.beautica.booking.crypto.GuestCancelTokenCipherFixtures.testPageLinks("https://beautica.app"),
                 new RegisteredBookingReminderSweep(bookingRepository, outboxService, inAppNotificationService),
-                transactionManager, org.mockito.Mockito.mock(com.beautica.common.security.ReviewAccountWall.class));
+                transactionManager, org.mockito.Mockito.mock(com.beautica.common.security.ReviewAccountWall.class), JobHeartbeatsTestSupport.heartbeats());
         Booking walkIn = walkInBooking("+380503333335", "Акція! пишіть на example.test");
         when(bookingRepository.findGuestBookingsForReminder(any(), any(), org.mockito.ArgumentMatchers.eq(true)))
                 .thenReturn(List.of(walkIn));
@@ -515,6 +518,8 @@ class BookingReminderJobTest {
                 BookingReminderJob.OUTCOME_REGISTERED_FAILED).count()).isEqualTo(1.0);
         assertThat(logAppender.list).anySatisfy(e -> assertThat(e.getFormattedMessage())
                 .contains("IllegalStateException").doesNotContain("secret").doesNotContain("+380"));
+        // Phase 795 D4 — a run with a failed leg is not a finished run.
+        org.mockito.Mockito.verifyNoInteractions(watchState);
         verifyNoInteractions(outboxService, inAppNotificationService);
     }
 
@@ -552,6 +557,14 @@ class BookingReminderJobTest {
 
     /** The pinned sweep tick — the claim instant every enqueued row carries. */
     private static final java.time.Instant CLAIM_TICK = java.time.Instant.parse("2026-06-01T10:00:00Z");
+
+    @Test
+    @DisplayName("795: a run with both legs done is recorded as finished")
+    void should_recordHeartbeat_when_bothLegsSucceed() {
+        job.sendReminders();
+
+        verify(watchState).countOk(org.mockito.ArgumentMatchers.eq("job:" + BookingReminderJob.HEARTBEAT_24H), any());
+    }
 
     private static BookingRepository.RegisteredReminderCandidate candidate(UUID id) {
         return new RegisteredCandidate(id, OffsetDateTime.parse("2026-06-02T10:00:00Z"),

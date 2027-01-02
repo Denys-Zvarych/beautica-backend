@@ -29,7 +29,7 @@ class V243OutboxClientReceiptsMigrationTest extends AbstractIntegrationTest {
     private static final Pattern QUOTED = Pattern.compile("'([A-Z_]+)'");
 
     @Test
-    @DisplayName("the CHECK lists exactly the OutboxEventType values (sixteen up to V243 + the two of V290)")
+    @DisplayName("the CHECK lists exactly the OutboxEventType values (sixteen up to V243 + the two of V291)")
     void should_listExactlyTheEnumValues_when_constraintRead() {
         // Act
         String def = jdbcTemplate.queryForObject("""

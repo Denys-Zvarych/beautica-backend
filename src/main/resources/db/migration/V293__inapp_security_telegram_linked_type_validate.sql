@@ -1,6 +1,6 @@
 -- non-destructive
--- Reason: validates the four V291 NOT VALID CHECKs, which every existing row satisfies (V291 only added the SECURITY_TELEGRAM_LINKED literal and branch).
--- Phase 772 — VALIDATE half of the V291 NOT VALID / VALIDATE split (V285 + V286 house style).
+-- Reason: validates the four V292 NOT VALID CHECKs, which every existing row satisfies (V292 only added the SECURITY_TELEGRAM_LINKED literal and branch).
+-- Phase 772 — VALIDATE half of the V292 NOT VALID / VALIDATE split (V285 + V286 house style).
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '5min';
 

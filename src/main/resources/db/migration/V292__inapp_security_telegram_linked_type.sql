@@ -1,5 +1,5 @@
 -- non-destructive
--- Reason: strictly looser than V285's CHECKs (adds SECURITY_TELEGRAM_LINKED only); NOT VALID here, validated in V292.
+-- Reason: strictly looser than V285's CHECKs (adds SECURITY_TELEGRAM_LINKED only); NOT VALID here, validated in V293.
 -- Phase 772 (D11) — one table per file.
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '60s';

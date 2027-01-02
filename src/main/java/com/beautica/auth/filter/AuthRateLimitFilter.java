@@ -1686,12 +1686,12 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         // (/reviews, /opt-out) on a shared POST bucket. No other route starts with this prefix.
         if (path.startsWith(REVIEW_INVITE_PATH_PREFIX)) {
             if (isGetOrHead(method)) {
-                applyRateLimit(request, response, filterChain, reviewInviteGetBuckets,
+                applyRateLimit(request, response, filterChain, RateLimitName.REVIEW_INVITE_READ, reviewInviteGetBuckets,
                         REVIEW_INVITE_RETRY_AFTER_SECONDS, 1L, resolveGuestInfoBucketKey(request));
                 return;
             }
             if (HttpMethod.POST.matches(method)) {
-                applyRateLimit(request, response, filterChain, reviewInvitePostBuckets,
+                applyRateLimit(request, response, filterChain, RateLimitName.REVIEW_INVITE_WRITE, reviewInvitePostBuckets,
                         REVIEW_INVITE_RETRY_AFTER_SECONDS, 1L, resolveBucketKey(request));
                 return;
             }
@@ -1701,7 +1701,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         // the POST-only branch so DELETE is also covered.
         if (DEVICE_TOKEN_PATH.equals(path)
                 && (HttpMethod.POST.matches(method) || HttpMethod.DELETE.matches(method))) {
-            applyRateLimit(request, response, filterChain, deviceTokenBuckets, RETRY_AFTER_SECONDS);
+            applyRateLimit(request, response, filterChain, RateLimitName.DEVICE_TOKEN, deviceTokenBuckets, RETRY_AFTER_SECONDS);
             return;
         }
 
@@ -1722,14 +1722,14 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         // BookingRateLimitFilter); a photo POST carries a 5 MB image, the same abuse profile as a portfolio upload.
         if (((HttpMethod.POST.matches(method) || HttpMethod.DELETE.matches(method)) && isPortfolioWritePath(path))
                 || isClientNoteWrite(method, path)) {
-            applyRateLimit(request, response, filterChain, portfolioUploadIpBuckets,
+            applyRateLimit(request, response, filterChain, RateLimitName.PORTFOLIO_UPLOAD_IP, portfolioUploadIpBuckets,
                     PORTFOLIO_UPLOAD_RETRY_AFTER_FALLBACK_SECONDS, 1L, resolveBucketKey(request));
             return;
         }
         if ((HttpMethod.POST.matches(method) || HttpMethod.DELETE.matches(method))
                 && (path.startsWith(MEDIA_PATH_PREFIX) || isSalonImagePath(path)
                         || isServicePhotoPath(path))) {
-            applyRateLimit(request, response, filterChain, mediaUploadBuckets, RETRY_AFTER_SECONDS);
+            applyRateLimit(request, response, filterChain, RateLimitName.MEDIA_UPLOAD, mediaUploadBuckets, RETRY_AFTER_SECONDS);
             return;
         }
 
@@ -1741,7 +1741,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         if (isGetOrHead(method)
                 && path.startsWith(MASTER_AVAILABILITY_PATH_PREFIX)
                 && (path.endsWith(SLOTS_PATH_SUFFIX) || path.endsWith(WORKING_DAYS_PATH_SUFFIX))) {
-            applyRateLimit(request, response, filterChain, slotsBuckets, RETRY_AFTER_SECONDS);
+            applyRateLimit(request, response, filterChain, RateLimitName.SLOTS, slotsBuckets, RETRY_AFTER_SECONDS);
             return;
         }
 
@@ -1765,13 +1765,13 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         if (isGetOrHead(method)
                 && path.startsWith(GUEST_BOOKING_PATH_PREFIX)
                 && path.endsWith(GUEST_AVAILABILITY_PATH_SUFFIX)) {
-            applyRateLimit(request, response, filterChain, guestAvailabilityBuckets, RETRY_AFTER_SECONDS);
+            applyRateLimit(request, response, filterChain, RateLimitName.GUEST_AVAILABILITY, guestAvailabilityBuckets, RETRY_AFTER_SECONDS);
             return;
         }
         if (isGetOrHead(method)
                 && path.startsWith(GUEST_BOOKING_PATH_PREFIX)
                 && path.endsWith(GUEST_BOOKABLE_DAYS_PATH_SUFFIX)) {
-            applyRateLimit(request, response, filterChain, guestAvailabilityBuckets, RETRY_AFTER_SECONDS,
+            applyRateLimit(request, response, filterChain, RateLimitName.GUEST_AVAILABILITY, guestAvailabilityBuckets, RETRY_AFTER_SECONDS,
                     bookableDaysTokenCost(request));
             return;
         }
@@ -1783,7 +1783,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         if (isGetOrHead(method)
                 && path.startsWith(GUEST_BOOKING_PATH_PREFIX)
                 && (path.endsWith(GUEST_INFO_PATH_SUFFIX) || path.endsWith(GUEST_REVIEWS_PATH_SUFFIX))) {
-            applyRateLimit(request, response, filterChain, guestInfoBuckets, RETRY_AFTER_SECONDS, 1L,
+            applyRateLimit(request, response, filterChain, RateLimitName.GUEST_INFO, guestInfoBuckets, RETRY_AFTER_SECONDS, 1L,
                     resolveGuestInfoBucketKey(request));
             return;
         }
@@ -1799,7 +1799,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         // SearchSuggestionsGetRateLimitRegressionTest's carve-out test must go red.
         if (isGetOrHead(method)
                 && path.equals(SEARCH_SUGGESTIONS_PATH)) {
-            applyRateLimit(request, response, filterChain, searchSuggestionBuckets, RETRY_AFTER_SECONDS);
+            applyRateLimit(request, response, filterChain, RateLimitName.SEARCH_SUGGESTIONS, searchSuggestionBuckets, RETRY_AFTER_SECONDS);
             return;
         }
 
@@ -1814,7 +1814,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         // with it for the same 240-token budget (Phase 331).
         if (isGetOrHead(method)
                 && path.startsWith(SEARCH_PATH_PREFIX)) {
-            applyRateLimit(request, response, filterChain, searchBuckets, RETRY_AFTER_SECONDS,
+            applyRateLimit(request, response, filterChain, RateLimitName.SEARCH, searchBuckets, RETRY_AFTER_SECONDS,
                     searchTokenCost(request));
             return;
         }
@@ -1827,7 +1827,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         // matches /search/**'s cap and why it is nevertheless a SEPARATE bucket).
         if (isGetOrHead(method)
                 && path.equals(SETTLEMENT_SEARCH_PATH)) {
-            applyRateLimit(request, response, filterChain, settlementSearchBuckets,
+            applyRateLimit(request, response, filterChain, RateLimitName.SETTLEMENT_SEARCH, settlementSearchBuckets,
                     RETRY_AFTER_SECONDS);
             return;
         }
@@ -1895,7 +1895,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
                 filterChain.doFilter(request, response);
                 return;
             }
-            applyRateLimit(request, response, filterChain, catalogueBrowseBuckets, RETRY_AFTER_SECONDS);
+            applyRateLimit(request, response, filterChain, RateLimitName.CATALOGUE_BROWSE, catalogueBrowseBuckets, RETRY_AFTER_SECONDS);
             return;
         }
 
@@ -1912,7 +1912,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
                         || USER_ME_PATH.equals(path)
                         || IM_LOCALITY_PATH.equals(path)
                         || MASTERS_ME_PROFILE_PATH.equals(path))) {
-            applyRateLimit(request, response, filterChain, profileUpdateBuckets, RETRY_AFTER_SECONDS);
+            applyRateLimit(request, response, filterChain, RateLimitName.PROFILE_UPDATE, profileUpdateBuckets, RETRY_AFTER_SECONDS);
             return;
         }
 
@@ -1924,7 +1924,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
                 && (BULK_IM_SERVICES_PATH.equals(path)
                         || (path.startsWith(BULK_SALON_SERVICES_PREFIX)
                                 && path.endsWith(BULK_SALON_SERVICES_SUFFIX)))) {
-            applyRateLimit(request, response, filterChain, bulkServiceSetupBuckets, RETRY_AFTER_SECONDS);
+            applyRateLimit(request, response, filterChain, RateLimitName.BULK_SERVICE_SETUP, bulkServiceSetupBuckets, RETRY_AFTER_SECONDS);
             return;
         }
 
@@ -1942,7 +1942,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
                 && (IM_SINGLE_SERVICE_PATH.equals(path)
                         || (path.startsWith(SALON_SINGLE_SERVICE_PREFIX)
                                 && path.endsWith(SALON_SINGLE_SERVICE_SUFFIX)))) {
-            applyRateLimit(request, response, filterChain, serviceWriteBuckets, RETRY_AFTER_SECONDS);
+            applyRateLimit(request, response, filterChain, RateLimitName.SERVICE_WRITE, serviceWriteBuckets, RETRY_AFTER_SECONDS);
             return;
         }
 
@@ -1955,7 +1955,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         // ONE bucket with the creates by design — same class of single-item catalogue write.
         if ((HttpMethod.PATCH.matches(method) || HttpMethod.DELETE.matches(method))
                 && path.startsWith(SERVICE_DEF_WRITE_PATH_PREFIX)) {
-            applyRateLimit(request, response, filterChain, serviceWriteBuckets, RETRY_AFTER_SECONDS);
+            applyRateLimit(request, response, filterChain, RateLimitName.SERVICE_WRITE, serviceWriteBuckets, RETRY_AFTER_SECONDS);
             return;
         }
 
@@ -1969,7 +1969,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         if (HttpMethod.POST.matches(method)
                 && path.startsWith(SALON_INVITE_PATH_PREFIX)
                 && path.endsWith(SALON_INVITE_PATH_SUFFIX)) {
-            applyRateLimit(request, response, filterChain, salonInviteBuckets, RETRY_AFTER_SECONDS);
+            applyRateLimit(request, response, filterChain, RateLimitName.SALON_INVITE, salonInviteBuckets, RETRY_AFTER_SECONDS);
             return;
         }
 
@@ -1981,7 +1981,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         // Cap: 10 / 15 min per IP.
         if (HttpMethod.POST.matches(method)
                 && path.startsWith(CANCEL_POST_PATH_PREFIX)) {
-            applyRateLimit(request, response, filterChain, cancelPostBuckets,
+            applyRateLimit(request, response, filterChain, RateLimitName.CANCEL_BOOKING, cancelPostBuckets,
                     CANCEL_POST_RETRY_AFTER_SECONDS);
             return;
         }
@@ -1992,7 +1992,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         // HEAD is routed by Spring to the @GetMapping handler, so it is throttled identically.
         if (isGetOrHead(method)
                 && path.startsWith(CANCEL_POST_PATH_PREFIX)) {
-            applyRateLimit(request, response, filterChain, cancelInfoBuckets, RETRY_AFTER_SECONDS);
+            applyRateLimit(request, response, filterChain, RateLimitName.CANCEL_INFO, cancelInfoBuckets, RETRY_AFTER_SECONDS);
             return;
         }
 
@@ -2000,13 +2000,13 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         // overlap: none of these ends in /booking). link-token on its own bucket; status + unlink share one. Keyed per
         // IPv6 /64 like the review-invite routes, so one host cannot rotate addresses inside its prefix.
         if (HttpMethod.POST.matches(method) && TELEGRAM_LINK_TOKEN_PATH.equals(path)) {
-            applyRateLimit(request, response, filterChain, telegramLinkIssueBuckets,
+            applyRateLimit(request, response, filterChain, RateLimitName.TELEGRAM_LINK_ISSUE, telegramLinkIssueBuckets,
                     TELEGRAM_LINK_RETRY_AFTER_SECONDS, 1L, resolveBucketKey(request));
             return;
         }
         if (HttpMethod.POST.matches(method)
                 && (TELEGRAM_LINK_STATUS_PATH.equals(path) || TELEGRAM_LINK_UNLINK_PATH.equals(path))) {
-            applyRateLimit(request, response, filterChain, telegramLinkReadBuckets,
+            applyRateLimit(request, response, filterChain, RateLimitName.TELEGRAM_LINK_READ, telegramLinkReadBuckets,
                     TELEGRAM_LINK_RETRY_AFTER_SECONDS, 1L, resolveBucketKey(request));
             return;
         }
@@ -2020,7 +2020,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         if (HttpMethod.POST.matches(method)
                 && path.startsWith(GUEST_BOOKING_PATH_PREFIX)
                 && path.endsWith(GUEST_BOOKING_PATH_SUFFIX)) {
-            applyRateLimit(request, response, filterChain, guestBookingBuckets,
+            applyRateLimit(request, response, filterChain, RateLimitName.GUEST_BOOKING, guestBookingBuckets,
                     GUEST_BOOKING_RETRY_AFTER_SECONDS);
             return;
         }
@@ -2032,7 +2032,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         if (HttpMethod.DELETE.matches(method)
                 && path.startsWith(REMOVE_ADMIN_PATH_PREFIX)
                 && path.contains(REMOVE_ADMIN_PATH_SEGMENT)) {
-            applyRateLimit(request, response, filterChain, removeAdminBuckets, RETRY_AFTER_SECONDS);
+            applyRateLimit(request, response, filterChain, RateLimitName.REMOVE_ADMIN, removeAdminBuckets, RETRY_AFTER_SECONDS);
             return;
         }
 
@@ -2050,7 +2050,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
                         && path.endsWith(ROTATE_STAFF_SALON_PATH_SUFFIX))
                     || (path.startsWith(ROTATE_MASTER_SALON_PATH_PREFIX)
                         && path.endsWith(ROTATE_STAFF_SALON_PATH_SUFFIX)))) {
-            applyRateLimit(request, response, filterChain, rotateStaffBuckets, RETRY_AFTER_SECONDS);
+            applyRateLimit(request, response, filterChain, RateLimitName.ROTATE_STAFF, rotateStaffBuckets, RETRY_AFTER_SECONDS);
             return;
         }
 
@@ -2061,7 +2061,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         // every other GET in the app still falls through unmatched, exactly as before; this rule
         // can only ever match the one literal path. See INVITE_VALIDATE_CAPACITY for sizing.
         if (isGetOrHead(method) && INVITE_VALIDATE_PATH.equals(path)) {
-            applyRateLimit(request, response, filterChain, inviteValidateBuckets, RETRY_AFTER_SECONDS);
+            applyRateLimit(request, response, filterChain, RateLimitName.INVITE_VALIDATE, inviteValidateBuckets, RETRY_AFTER_SECONDS);
             return;
         }
 
@@ -2069,11 +2069,11 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         // prefix), then any other GET/HEAD under the prefix (the token page). Both answer 429 as an HTML page.
         if (path.startsWith(MODERATION_ACTION_PAGE_PATH_PREFIX)) {
             if (HttpMethod.POST.matches(method) && MODERATION_ACTION_CONFIRM_PATH.equals(path)) {
-                applyHtmlRateLimit(request, response, filterChain, moderationActionDecisionBuckets);
+                applyHtmlRateLimit(request, response, filterChain, RateLimitName.MODERATION_DECISION, moderationActionDecisionBuckets);
                 return;
             }
             if (isGetOrHead(method)) {
-                applyHtmlRateLimit(request, response, filterChain, moderationActionPageBuckets);
+                applyHtmlRateLimit(request, response, filterChain, RateLimitName.MODERATION_PAGE, moderationActionPageBuckets);
                 return;
             }
         }
@@ -2087,7 +2087,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         if (isGetOrHead(method)
                 && (path.startsWith(CATEGORY_REVIEW_PAGE_PATH_PREFIX)
                     || SUGGESTION_REVIEW_PAGE_PATH.equals(path))) {
-            applyRateLimit(request, response, filterChain, reviewPageBuckets,
+            applyRateLimit(request, response, filterChain, RateLimitName.REVIEW_PAGE, reviewPageBuckets,
                     REVIEW_PAGE_RETRY_AFTER_SECONDS);
             return;
         }
@@ -2098,82 +2098,92 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         }
 
         LoadingCache<String, Bucket> cache;
+        RateLimitName limit;
 
         int retryAfterSeconds = RETRY_AFTER_SECONDS;
 
         if (REGISTER_PATH.equals(path) || REGISTER_IM_PATH.equals(path) || SOCIAL_REGISTER_PATH.equals(path)) {
             cache = registerBuckets;
+            limit = RateLimitName.REGISTER;
         } else if (SOCIAL_APPLE_NONCE_PATH.equals(path)) {
-            if (applyRateLimit(request, response, filterChain, appleNonceBuckets,
-                    SOCIAL_SIGNIN_RETRY_AFTER_SECONDS, 1L, resolveBucketKey(request))) {
-                rateLimitRefusals.record("apple_nonce");
-            }
+            applyRateLimit(request, response, filterChain, RateLimitName.APPLE_NONCE, appleNonceBuckets,
+                    SOCIAL_SIGNIN_RETRY_AFTER_SECONDS, 1L, resolveBucketKey(request));
             return;
         } else if (APPLE_NOTIFICATIONS_PATH.equals(path)) {
-            if (applyRateLimit(request, response, filterChain, appleNotificationBuckets,
-                    APPLE_NOTIFICATION_RETRY_AFTER_SECONDS, 1L, resolveBucketKey(request))) {
-                rateLimitRefusals.record("apple_notification");
-            }
+            applyRateLimit(request, response, filterChain, RateLimitName.APPLE_NOTIFICATION, appleNotificationBuckets,
+                    APPLE_NOTIFICATION_RETRY_AFTER_SECONDS, 1L, resolveBucketKey(request));
             return;
         } else if (SOCIAL_GOOGLE_PATH.equals(path) || SOCIAL_APPLE_PATH.equals(path)) {
-            if (applyRateLimit(request, response, filterChain, socialSignInBuckets,
-                    SOCIAL_SIGNIN_RETRY_AFTER_SECONDS, 1L, resolveBucketKey(request))) {
-                rateLimitRefusals.record("social_signin");
-            }
+            applyRateLimit(request, response, filterChain, RateLimitName.SOCIAL_SIGNIN, socialSignInBuckets,
+                    SOCIAL_SIGNIN_RETRY_AFTER_SECONDS, 1L, resolveBucketKey(request));
             return;
         } else if (LOGIN_PATH.equals(path) || SOCIAL_LINK_LOGIN_PATH.equals(path)) {
             // AUTH-D27 (e): the same per-/64 key the AUTH-08 lockout uses.
-            applyRateLimit(request, response, filterChain, loginBuckets,
+            applyRateLimit(request, response, filterChain, RateLimitName.LOGIN, loginBuckets,
                     RETRY_AFTER_SECONDS, 1L, resolveBucketKey(request));
             return;
         } else if (REFRESH_PATH.equals(path)) {
             cache = refreshBuckets;
+            limit = RateLimitName.REFRESH;
         } else if (VERIFY_EMAIL_PATH.equals(path) || USER_EMAIL_VERIFY_PATH.equals(path)) {
             cache = verifyEmailBuckets;
+            limit = RateLimitName.VERIFY_EMAIL;
             retryAfterSeconds = VERIFY_EMAIL_RETRY_AFTER_SECONDS;
         } else if (RESEND_VERIFICATION_PATH.equals(path) || USER_EMAIL_REQUEST_CODE_PATH.equals(path)) {
             cache = resendVerificationBuckets;
+            limit = RateLimitName.RESEND_VERIFICATION;
         } else if (FORGOT_PASSWORD_PATH.equals(path)) {
             cache = forgotPasswordBuckets;
+            limit = RateLimitName.FORGOT_PASSWORD;
             retryAfterSeconds = FORGOT_PASSWORD_RETRY_AFTER_SECONDS;
         } else if (VERIFY_PASSWORD_RESET_OTP_PATH.equals(path)) {
             cache = verifyPasswordResetOtpBuckets;
+            limit = RateLimitName.VERIFY_PASSWORD_RESET_OTP;
             retryAfterSeconds = VERIFY_PASSWORD_RESET_OTP_RETRY_AFTER_SECONDS;
         } else if (RESET_PASSWORD_PATH.equals(path)) {
             cache = resetPasswordBuckets;
+            limit = RateLimitName.RESET_PASSWORD;
             retryAfterSeconds = FORGOT_PASSWORD_RETRY_AFTER_SECONDS;
         } else if (CHANGE_PASSWORD_OTP_PATH.equals(path)) {
             cache = changePasswordOtpBuckets;
+            limit = RateLimitName.CHANGE_PASSWORD_OTP;
             retryAfterSeconds = FORGOT_PASSWORD_RETRY_AFTER_SECONDS;
         } else if (INVITE_PATH.equals(path)) {
             cache = inviteBuckets;
+            limit = RateLimitName.INVITE;
         } else if (INVITE_ACCEPT_PATH.equals(path)) {
             cache = inviteAcceptBuckets;
+            limit = RateLimitName.INVITE_ACCEPT;
             retryAfterSeconds = INVITE_ACCEPT_RETRY_AFTER_SECONDS;
         } else if (LOGOUT_PATH.equals(path)) {
             cache = logoutBuckets;
+            limit = RateLimitName.LOGOUT;
         } else if (REVIEW_DECISION_PATHS.contains(path)) {
             cache = reviewDecisionBuckets;
+            limit = RateLimitName.REVIEW_DECISION;
             retryAfterSeconds = REVIEW_DECISION_RETRY_AFTER_SECONDS;
         } else if (CATEGORY_REQUEST_PATH.equals(path)) {
             cache = categoryRequestBuckets;
+            limit = RateLimitName.CATEGORY_REQUEST;
             retryAfterSeconds = CATEGORY_REQUEST_RETRY_AFTER_SECONDS;
         } else if (SUGGEST_SERVICE_TYPE_PATH.equals(path)) {
             cache = suggestServiceTypeBuckets;
+            limit = RateLimitName.SUGGEST_SERVICE_TYPE;
             retryAfterSeconds = SUGGEST_SERVICE_TYPE_RETRY_AFTER_SECONDS;
         } else if (SUPPORT_CONTACT_PATH.equals(path)) {
             cache = supportContactBuckets;
+            limit = RateLimitName.SUPPORT_CONTACT;
             retryAfterSeconds = SUPPORT_CONTACT_RETRY_AFTER_SECONDS;
         } else if (OTP_SEND_PATH.equals(path) || REGISTER_OTP_SEND_PATH.equals(path)
                 || USER_PHONE_OTP_SEND_PATH.equals(path)) {
             // Keyed per IPv6 /64 like the review-invite and Telegram-link routes: one host rotating the low 64 bits
             // of its address must not mint a fresh 3-SMS budget per address. IPv4 keys are unchanged.
-            applyRateLimit(request, response, filterChain, otpSendBuckets,
+            applyRateLimit(request, response, filterChain, RateLimitName.OTP_SEND, otpSendBuckets,
                     OTP_SEND_RETRY_AFTER_SECONDS, 1L, resolveBucketKey(request));
             return;
         } else if (OTP_VERIFY_PATH.equals(path) || REGISTER_OTP_VERIFY_PATH.equals(path)
                 || USER_PHONE_OTP_VERIFY_PATH.equals(path)) {
-            applyRateLimit(request, response, filterChain, otpVerifyBuckets,
+            applyRateLimit(request, response, filterChain, RateLimitName.OTP_VERIFY, otpVerifyBuckets,
                     OTP_VERIFY_RETRY_AFTER_SECONDS, 1L, resolveBucketKey(request));
             return;
         } else {
@@ -2181,7 +2191,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             return;
         }
 
-        applyRateLimit(request, response, filterChain, cache, retryAfterSeconds);
+        applyRateLimit(request, response, filterChain, limit, cache, retryAfterSeconds);
     }
 
     /**
@@ -2379,24 +2389,28 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     private void applyRateLimit(HttpServletRequest request,
                                 HttpServletResponse response,
                                 FilterChain filterChain,
+                                RateLimitName limit,
                                 LoadingCache<String, Bucket> cache,
                                 int retryAfterSeconds) throws ServletException, IOException {
-        applyRateLimit(request, response, filterChain, cache, retryAfterSeconds, 1L);
+        applyRateLimit(request, response, filterChain, limit, cache, retryAfterSeconds, 1L);
     }
 
     private void applyRateLimit(HttpServletRequest request,
                                 HttpServletResponse response,
                                 FilterChain filterChain,
+                                RateLimitName limit,
                                 LoadingCache<String, Bucket> cache,
                                 int retryAfterSeconds,
                                 long tokens) throws ServletException, IOException {
-        applyRateLimit(request, response, filterChain, cache, retryAfterSeconds, tokens, resolveBucketKey(request));
+        applyRateLimit(request, response, filterChain, limit, cache, retryAfterSeconds, tokens,
+                resolveBucketKey(request));
     }
 
-    /** @return {@code true} when the bucket refused (the 429 is written); a downstream 429 is not a refusal. */
-    private boolean applyRateLimit(HttpServletRequest request,
+    /** The one place a JSON 429 of this filter comes from: every refusal is recorded here (phase 794 D1). */
+    private void applyRateLimit(HttpServletRequest request,
                                 HttpServletResponse response,
                                 FilterChain filterChain,
+                                RateLimitName limit,
                                 LoadingCache<String, Bucket> cache,
                                 int retryAfterSeconds,
                                 long tokens,
@@ -2409,22 +2423,25 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         ConsumptionProbe probe = bucket.tryConsumeAndReturnRemaining(tokens);
         if (probe.isConsumed()) {
             filterChain.doFilter(request, response);
-            return false;
+            return;
         }
+        rateLimitRefusals.record(limit, bucketKey);
         writeTooManyRequests(response, computeRetryAfterSeconds(probe, retryAfterSeconds));
-        return true;
     }
 
     /** Per-IP limit whose 429 is the HTML page (phase 414 moderation-action routes). */
     private void applyHtmlRateLimit(HttpServletRequest request,
                                     HttpServletResponse response,
                                     FilterChain filterChain,
+                                    RateLimitName limit,
                                     LoadingCache<String, Bucket> cache) throws ServletException, IOException {
-        ConsumptionProbe probe = cache.get(resolveBucketKey(request)).tryConsumeAndReturnRemaining(1L);
+        String bucketKey = resolveBucketKey(request);
+        ConsumptionProbe probe = cache.get(bucketKey).tryConsumeAndReturnRemaining(1L);
         if (probe.isConsumed()) {
             filterChain.doFilter(request, response);
             return;
         }
+        rateLimitRefusals.record(limit, bucketKey);
         response.setStatus(429);
         response.setContentType("text/html;charset=UTF-8");
         response.setHeader("X-Content-Type-Options", "nosniff");

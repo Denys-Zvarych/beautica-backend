@@ -1,5 +1,7 @@
 package com.beautica.booking.closure;
 
+import com.beautica.common.observability.JobHeartbeats;
+import com.beautica.common.observability.JobHeartbeatsTestSupport;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -29,7 +31,8 @@ class ClosureReminderJobTest {
 
     private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
             .withBean(Clock.class, () -> Clock.fixed(FIXED_INSTANT, ZoneOffset.UTC))
-            .withBean(ClosureReminderClaimService.class, () -> mock(ClosureReminderClaimService.class));
+            .withBean(ClosureReminderClaimService.class, () -> mock(ClosureReminderClaimService.class))
+            .withBean(JobHeartbeats.class, JobHeartbeatsTestSupport::heartbeats);
 
     // -------------------------------------------------------------------------
     // Kill switch — bean presence/absence
@@ -73,7 +76,7 @@ class ClosureReminderJobTest {
     void should_computeWindow_when_defaultsUsed() {
         ClosureReminderProperties props = new ClosureReminderProperties();
         Clock clock = Clock.fixed(FIXED_INSTANT, ZoneOffset.UTC);
-        ClosureReminderJob job = new ClosureReminderJob(mock(ClosureReminderClaimService.class), props, clock);
+        ClosureReminderJob job = new ClosureReminderJob(mock(ClosureReminderClaimService.class), props, clock, JobHeartbeatsTestSupport.heartbeats());
         OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
 
         ClosureReminderWindow window = job.resolveWindow();
@@ -154,7 +157,7 @@ class ClosureReminderJobTest {
         ClosureReminderProperties props = new ClosureReminderProperties();
         props.setLookbackMax(Duration.ofDays(90));
         Clock clock = Clock.fixed(FIXED_INSTANT, ZoneOffset.UTC);
-        ClosureReminderJob job = new ClosureReminderJob(mock(ClosureReminderClaimService.class), props, clock);
+        ClosureReminderJob job = new ClosureReminderJob(mock(ClosureReminderClaimService.class), props, clock, JobHeartbeatsTestSupport.heartbeats());
         OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC);
 
         ClosureReminderWindow window = job.resolveWindow();

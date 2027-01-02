@@ -1,5 +1,6 @@
 package com.beautica.booking.job;
 
+import com.beautica.common.observability.JobHeartbeatsTestSupport;
 import com.beautica.booking.GuestMessageExpectedCopy;
 import com.beautica.booking.entity.Booking;
 import com.beautica.booking.event.GuestRemindersDueEvent;
@@ -414,11 +415,56 @@ class BookingReminderJobTwoHourTest {
     }
 
 
+    private final com.beautica.common.observability.WatchState watchState =
+            org.mockito.Mockito.mock(com.beautica.common.observability.WatchState.class);
+
+    private static final String HEARTBEAT_ROW = "job:" + BookingReminderJob.HEARTBEAT_2H;
+
+    @Test
+    @DisplayName("795 D15: a night run writes nothing")
+    void should_notRecordHeartbeat_when_nightRun() {
+        jobAt(Instant.parse("2026-06-01T20:00:00Z")).sweepTwoHour();
+
+        org.mockito.Mockito.verifyNoInteractions(watchState);
+    }
+
+    @Test
+    @DisplayName("795 D15: a daytime run writes")
+    void should_recordHeartbeat_when_daytimeRun() {
+        jobAt(MIDDAY_KYIV).sweepTwoHour();
+
+        verify(watchState).countOk(org.mockito.ArgumentMatchers.eq(HEARTBEAT_ROW), any());
+    }
+
+    @Test
+    @DisplayName("795 D15: switched off, a night run writes")
+    void should_recordHeartbeat_when_switchedOffAtNight() {
+        properties.getReminder2h().setEnabled(false);
+
+        jobAt(Instant.parse("2026-06-01T20:00:00Z")).sweepTwoHour();
+
+        verify(watchState).countOk(org.mockito.ArgumentMatchers.eq(HEARTBEAT_ROW), any());
+    }
+
+    @Test
+    @DisplayName("795: the registered leg throws: same guest leg and ERROR path, no heartbeat")
+    void should_notRecordHeartbeat_when_registeredLegThrows() {
+        when(bookingRepository.findRegisteredBookingsForTwoHourReminder(any(), any(), any()))
+                .thenThrow(new IllegalStateException("boom"));
+
+        jobAt(MIDDAY_KYIV).sweepTwoHour();
+
+        verify(bookingRepository).findGuestBookingsForTwoHourReminder(any(), any(), anyBoolean(), any());
+        assertThat(meters.get(BookingReminderJob.REMINDER_METRIC).tag("outcome", BookingReminderJob.OUTCOME_REGISTERED_FAILED)
+                .counter().count()).isEqualTo(1.0);
+        org.mockito.Mockito.verifyNoInteractions(watchState);
+    }
+
     private BookingReminderJob jobAt(Instant now) {
         return new BookingReminderJob(bookingRepository, properties, events, Clock.fixed(now, ZoneOffset.UTC), meters,
                 com.beautica.booking.crypto.GuestCancelTokenCipherFixtures.testPageLinks("https://beautica.app"),
                 new RegisteredBookingReminderSweep(bookingRepository, outboxService, inAppNotificationService),
-                transactionManager, org.mockito.Mockito.mock(com.beautica.common.security.ReviewAccountWall.class));
+                transactionManager, org.mockito.Mockito.mock(com.beautica.common.security.ReviewAccountWall.class), JobHeartbeatsTestSupport.heartbeats(watchState));
     }
 
     // ── phase 693 copy: provider line, optional address line, one reminder per visit ──────────

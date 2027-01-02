@@ -74,7 +74,7 @@ class RequestDecisionOpenApiContractIT extends AbstractIntegrationTest {
                 "SECURITY_PASSWORD_RESET", // phone-first hardening AUTH-D26 a (V256/V257)
                 "SECURITY_IDENTITY_LINKED", "SECURITY_IDENTITY_UNLINKED", // B672 (V280/V281)
                 "SECURITY_STEP_UP_LOCKOUT", // B689 (V285/V286)
-                "SECURITY_TELEGRAM_LINKED") // B772 (V291/V292) — appended last
+                "SECURITY_TELEGRAM_LINKED") // B772 (V292/V293) — appended last
                 .hasSize(27);
     }
 

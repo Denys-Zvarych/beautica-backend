@@ -19,7 +19,7 @@ CREATE INDEX idx_tg_account_links_blocked ON telegram_account_links(status_chang
 CREATE TABLE telegram_account_link_tokens (
     token_hash      bytea       PRIMARY KEY,
     user_id         uuid        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    booking_id      uuid, -- foreign key in V289
+    booking_id      uuid, -- foreign key in V290
     expires_at      timestamptz NOT NULL,
     claimed_chat_id bigint,
     claimed_at      timestamptz,

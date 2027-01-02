@@ -3,6 +3,8 @@ package com.beautica.contract;
 import com.beautica.auth.JwtTokenProvider;
 import com.beautica.auth.Role;
 import com.beautica.booking.BookingTestFixtures;
+import com.beautica.common.observability.WatchState;
+import com.beautica.dashboard.ops.DailyMailState;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -11,6 +13,7 @@ import org.springframework.boot.health.registry.HealthContributorRegistry;
 import org.springframework.boot.health.actuate.endpoint.HealthEndpointGroup;
 import org.springframework.boot.health.actuate.endpoint.HealthEndpointGroups;
 import org.springframework.boot.resttestclient.TestRestTemplate;
+import org.springframework.core.task.SyncTaskExecutor;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -18,6 +21,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -29,7 +33,7 @@ import java.util.stream.StreamSupport;
 class ActuatorSurfaceIT extends AbstractBaselineSurfaceIT {
 
     private static final List<String> PATHS = List.of("/actuator", "/actuator/health", "/actuator/health/deploy",
-            "/actuator/health/liveness", "/actuator/health/readiness", "/actuator/health/db", "/actuator/env",
+            "/actuator/health/daily", "/actuator/health/liveness", "/actuator/health/readiness", "/actuator/health/db", "/actuator/env",
             "/actuator/metrics", "/actuator/info", "/actuator/loggers", "/actuator/heapdump");
 
     @Autowired
@@ -50,6 +54,9 @@ class ActuatorSurfaceIT extends AbstractBaselineSurfaceIT {
     @Autowired
     private PasswordEncoder passwordEncoder;
 
+    @Autowired
+    private DailyMailState dailyMailState;
+
     @Test
     @DisplayName("should show only health and deploy status when actuator paths are asked")
     void should_showOnlyStatus_when_actuatorPathsAreAsked() {
@@ -58,6 +65,9 @@ class ActuatorSurfaceIT extends AbstractBaselineSurfaceIT {
                 .createUser(email, Role.CLIENT.name(), null);
         String token = jwtTokenProvider.generateAccessToken(userId, email, Role.CLIENT);
         List<String> lines = new ArrayList<>();
+        // Phase 795: "daily" is UP only after an accepted mail; give it one so the recording does not depend on age.
+        new WatchState(jdbcTemplate, new SyncTaskExecutor()).countOk("daily-mail", Instant.now());
+        dailyMailState.refresh();
 
         for (String path : PATHS) {
             lines.add("GET " + path + " anonymous -> " + answer(path, null));

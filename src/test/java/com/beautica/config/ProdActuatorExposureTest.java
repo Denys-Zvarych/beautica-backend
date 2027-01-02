@@ -74,7 +74,22 @@ class ProdActuatorExposureTest {
             assertThat(health.getShowComponents())
                     .isIn(null, org.springframework.boot.actuate.endpoint.Show.NEVER);
             assertThat(deploy.getInclude()).containsExactly("*");
-            assertThat(deploy.getExclude()).containsExactly("outboxBacklog");
+            assertThat(deploy.getExclude()).containsExactlyInAnyOrder("outboxBacklog", "dailyMail");
+        });
+    }
+
+    @Test
+    @DisplayName("should_showNothingForDailyGroup_when_noTestProfile")
+    void should_showNothingForDailyGroup_when_noTestProfile() {
+        runner().run(ctx -> {
+            var daily = Binder.get(ctx.getEnvironment())
+                    .bind("management.endpoint.health", HealthEndpointProperties.class).get()
+                    .getGroup().get("daily");
+
+            assertThat(daily).as("daily group").isNotNull();
+            assertThat(daily.getInclude()).containsExactly("dailyMail");
+            assertThat(daily.getShowDetails()).isEqualTo(org.springframework.boot.actuate.endpoint.Show.NEVER);
+            assertThat(daily.getShowComponents()).isEqualTo(org.springframework.boot.actuate.endpoint.Show.NEVER);
         });
     }
 }

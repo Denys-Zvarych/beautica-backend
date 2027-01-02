@@ -52,6 +52,13 @@ public final class BookingRateLimitFilterTestFactory {
 
         private final Map<Slot, LoadingCache<String, Bucket>> overrides = new EnumMap<>(Slot.class);
 
+        private com.beautica.auth.filter.RateLimitRefusals refusals;
+
+        public Builder refusals(com.beautica.auth.filter.RateLimitRefusals refusals) {
+            this.refusals = refusals;
+            return this;
+        }
+
         public Builder with(Slot slot, LoadingCache<String, Bucket> buckets) {
             overrides.put(slot, buckets);
             return this;
@@ -73,7 +80,7 @@ public final class BookingRateLimitFilterTestFactory {
                     slot(Slot.CATALOGUE_BROWSE_AUTHENTICATED_IP), slot(Slot.BOOKING_LINK_MUTATION),
                     slot(Slot.PROVIDER_CLIENT_READ), slot(Slot.FAVORITES_READ), slot(Slot.PORTFOLIO_UPLOAD),
                     slot(Slot.CLIENT_NOTE_WRITE), slot(Slot.IDENTITY_WRITE), slot(Slot.ACCOUNT_TELEGRAM_LINK),
-                    slot(Slot.ACCOUNT_TELEGRAM_SWITCH_OFF), slot(Slot.ACCOUNT_TELEGRAM_READ), CLIENT_IPS, objectMapper);
+                    slot(Slot.ACCOUNT_TELEGRAM_SWITCH_OFF), slot(Slot.ACCOUNT_TELEGRAM_READ), CLIENT_IPS, objectMapper, refusals);
         }
 
         /** Same buckets, but the filter is a pass-through that never throttles (for security-matcher wiring tests). */

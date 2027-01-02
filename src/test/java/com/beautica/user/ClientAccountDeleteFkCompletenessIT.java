@@ -133,7 +133,7 @@ class ClientAccountDeleteFkCompletenessIT extends AbstractIntegrationTest {
         jdbcTemplate.update("INSERT INTO content_reports (id, reporter_user_id, target_type, target_id, reason, comment) "
                 + "VALUES (?, ?, 'SALON_PROFILE', ?, 'OTHER', 'Підозрілий профіль')", reportId, clientId, salon.salonId());
 
-        // telegram_account_links / telegram_account_link_tokens.user_id (V288 CASCADE, phase 772)
+        // telegram_account_links / telegram_account_link_tokens.user_id (V289 CASCADE, phase 772)
         jdbcTemplate.update("INSERT INTO telegram_account_links (user_id, phone_hash, chat_id, status, linked_at, "
                 + "status_changed_at) VALUES (?, ?, 77260001, 'ACTIVE', NOW(), NOW())", clientId, new byte[32]);
         jdbcTemplate.update("INSERT INTO telegram_account_link_tokens (token_hash, user_id, expires_at) "

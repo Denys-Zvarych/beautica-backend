@@ -17,12 +17,12 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * Phase 772 (D1) — the one Telegram chat of one account ({@code telegram_account_links}, V288). Read model only: rows
+ * Phase 772 (D1) — the one Telegram chat of one account ({@code telegram_account_links}, V289). Read model only: rows
  * are written by {@link TelegramAccountLinkRepository}. {@code chatId} and {@code userId} are never logged together.
  * No external storage; the row cascades with its user.
  */
 @Entity
-// idx_tg_account_links_blocked (status_changed_at) WHERE status = 'BLOCKED' is PARTIAL (V288); not mirrored here.
+// idx_tg_account_links_blocked (status_changed_at) WHERE status = 'BLOCKED' is PARTIAL (V289); not mirrored here.
 @Table(name = "telegram_account_links",
         uniqueConstraints = @UniqueConstraint(name = "ux_tg_account_links_chat", columnNames = "chat_id"))
 @Getter

@@ -1,8 +1,12 @@
 package com.beautica.common.observability;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import io.sentry.SentryEvent;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -10,6 +14,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -265,4 +270,222 @@ class ExternalCallSentryThrottleTest {
             return now;
         }
     }
+
+    /** Phase 795 D2 — the throttle with a watch table that writes inline. */
+    @SuppressWarnings("unchecked")
+    private ExternalCallSentryThrottle counting(WatchState table) {
+        org.mockito.Mockito.doAnswer(invocation -> {
+            invocation.getArgument(0, Runnable.class).run();
+            return null;
+        }).when(table).submit(org.mockito.ArgumentMatchers.any());
+        org.springframework.beans.factory.ObjectProvider<WatchState> provider =
+                org.mockito.Mockito.mock(org.springframework.beans.factory.ObjectProvider.class);
+        org.mockito.Mockito.when(provider.getIfAvailable()).thenReturn(table);
+        return new ExternalCallSentryThrottle(clock, SentryEventCapture.DEFAULT_LIMITS, provider);
+    }
+
+    @Test
+    @DisplayName("each event passed on adds 1 to alarm:<service>; a dropped one adds nothing")
+    void should_countAlarm_when_eventForwarded() {
+        WatchState table = org.mockito.Mockito.mock(WatchState.class);
+        ExternalCallSentryThrottle throttle = counting(table);
+        int limit = SentryEventCapture.DEFAULT_LIMITS.maxEventsPerWindow();
+
+        for (int i = 0; i < limit + 3; i++) {
+            throttle.apply(externalEvent("fcm", "unregistered"));
+        }
+
+        org.mockito.Mockito.verify(table, org.mockito.Mockito.times(limit)).countOk("alarm:fcm", T0);
+    }
+
+    @Test
+    @DisplayName("the monthly test alarm is forwarded but not counted")
+    void should_notCount_when_selfTest() {
+        WatchState table = org.mockito.Mockito.mock(WatchState.class);
+        ExternalCallSentryThrottle throttle = counting(table);
+
+        SentryEvent result = throttle.apply(externalEvent("monitor", "monthly_test"));
+
+        assertThat(result).isNotNull();
+        org.mockito.Mockito.verifyNoInteractions(table);
+    }
+
+
+    @Test
+    @DisplayName("795: a failing alarm count never costs the event")
+    @SuppressWarnings("unchecked")
+    void should_returnEvent_when_countingThrows() {
+        org.springframework.beans.factory.ObjectProvider<WatchState> provider =
+                org.mockito.Mockito.mock(org.springframework.beans.factory.ObjectProvider.class);
+        org.mockito.Mockito.when(provider.getIfAvailable()).thenThrow(new IllegalStateException("closing"));
+        SentryEvent event = externalEvent("fcm", "unregistered");
+
+        SentryEvent result = new ExternalCallSentryThrottle(clock, SentryEventCapture.DEFAULT_LIMITS, provider)
+                .apply(event);
+
+        assertThat(result).isSameAs(event);
+    }
+
+    // Phase 794 D13 — the daily limit.
+
+    /** {@code rounds} times: {@code perKey} events of each reason, then 10 minutes. */
+    private int forwardedInRounds(int rounds, int perKey, String... reasons) {
+        int forwarded = 0;
+        for (int round = 0; round < rounds; round++) {
+            for (String reason : reasons) {
+                forwarded += forwardedOf(perKey, "svc", reason);
+            }
+            clock.advance(Duration.ofMinutes(10));
+        }
+        return forwarded;
+    }
+
+    @Test
+    @DisplayName("D13: 5 every 10 min: 20 pass in 40 min, never more than 25 in 24 h, under 800 in 30 days")
+    void should_capOneReason_when_itFailsJustBelowTheWindow() {
+        int perDay = 144;
+        int[] passed = new int[30 * perDay];
+        for (int step = 0; step < passed.length; step++) {
+            passed[step] = forwardedOf(5, "fcm", "timeout");
+            clock.advance(Duration.ofMinutes(10));
+        }
+
+        assertThat(Arrays.stream(passed, 0, 4).sum()).isEqualTo(20);
+        assertThat(Arrays.stream(passed, 4, 32).sum()).isZero();
+        assertThat(passed[33]).isEqualTo(1);
+        for (int from = 0; from + perDay <= passed.length; from++) {
+            assertThat(Arrays.stream(passed, from, from + perDay).sum()).isLessThanOrEqualTo(25);
+        }
+        assertThat(Arrays.stream(passed).sum()).isLessThan(800);
+    }
+
+    @Test
+    @DisplayName("D13: 3 reasons share 40 repeats; a new fourth reason still passes")
+    void should_shareTheRepeats_when_manyReasonsFail() {
+        assertThat(forwardedInRounds(6, 5, "a", "b", "c")).isEqualTo(3 + 40);
+
+        assertThat(forwardedOf(5, "svc", "d")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("D13: one event every 6 h passes, also with the 40 used up")
+    void should_passEvery6h_when_repeatsAreUsedUp() {
+        forwardedInRounds(6, 5, "a", "b", "c");
+
+        for (int i = 0; i < 8; i++) {
+            clock.advance(Duration.ofHours(6));
+            assertThat(forwardedOf(1, "svc", "a")).isEqualTo(1);
+        }
+    }
+
+    @Test
+    @DisplayName("D13: 4 h 59 min after the last one sent is cut, 5 h passes")
+    void should_passAfterFiveQuietHours() {
+        forwardedInRounds(4, 5, "a");
+        clock.advance(Duration.ofHours(5).minusMinutes(11));
+
+        assertThat(forwardedOf(1, "svc", "a")).isZero();
+        clock.advance(Duration.ofMinutes(1));
+        assertThat(forwardedOf(1, "svc", "a")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("D13: cut events give one WARN per reason in 24 h and their number is on the next event")
+    void should_warnOnceAndCarryTheNumber_when_cut() {
+        Logger logger = (Logger) LoggerFactory.getLogger(ExternalCallSentryThrottle.class);
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        logger.addAppender(logs);
+        try {
+            forwardedInRounds(6, 5, "a");
+            clock.advance(Duration.ofHours(5));
+
+            SentryEvent next = throttle.apply(externalEvent("svc", "a"));
+
+            assertThat(next.getTag(ExternalCallSentryThrottle.TAG_SUPPRESSED)).isEqualTo("10");
+            assertThat(logs.list).extracting(ILoggingEvent::getFormattedMessage)
+                    .containsExactly("sentry events cut service=svc reason=a by=reason");
+        } finally {
+            logger.detachAppender(logs);
+        }
+    }
+
+    @Test
+    @DisplayName("D13: events cut by the daily limit still fill the window, so it doubles")
+    void should_doubleTheWindow_when_theDailyLimitCuts() {
+        List<Long> lengths = new ArrayList<>();
+
+        for (int round = 0; round < 6; round++) {
+            lengths.add(saturateAndElapse(throttle) / 60_000);
+        }
+
+        assertThat(lengths).containsExactly(10L, 20L, 40L, 80L, 160L, 320L);
+    }
+
+    private static SentryEvent untaggedEvent(Throwable failure) {
+        SentryEvent event = new SentryEvent(failure);
+        event.setLogger("com.beautica.common.exception.GlobalExceptionHandler");
+        return event;
+    }
+
+    private static Throwable thrownAt(String method) {
+        IllegalStateException failure = new IllegalStateException("text " + System.nanoTime());
+        failure.setStackTrace(new StackTraceElement[] {
+                new StackTraceElement("org.springframework.X", "run", null, 1),
+                new StackTraceElement("com.beautica.booking.BookingService", method, null, 2)});
+        return failure;
+    }
+
+    @Test
+    @DisplayName("D13: errors without tags: 20 of one place pass, another place passes, grouping untouched")
+    void should_capErrorsWithoutTags_byPlace() {
+        int forwarded = 0;
+        for (int i = 0; i < 1_000; i++) {
+            forwarded += throttle.apply(untaggedEvent(thrownAt("create"))) != null ? 1 : 0;
+        }
+
+        SentryEvent other = throttle.apply(untaggedEvent(thrownAt("cancel")));
+
+        assertThat(forwarded).isEqualTo(20);
+        assertThat(other).isNotNull();
+        assertThat(other.getFingerprints()).isNull();
+        assertThat(throttle.trackedKeys()).isZero();
+    }
+
+    @Test
+    @DisplayName("D13: 50 threads on 50 reasons: 50 first events and exactly 40 repeats")
+    void should_notExceedTheRepeats_when_threadsRace() throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(50);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            List<Future<Integer>> calls = new ArrayList<>();
+            for (int t = 0; t < 50; t++) {
+                String reason = "reason_" + t;
+                calls.add(pool.submit(() -> {
+                    start.await();
+                    return forwardedOf(5, "svc", reason);
+                }));
+            }
+            start.countDown();
+            int forwarded = 0;
+            for (Future<Integer> call : calls) {
+                forwarded += call.get(30, TimeUnit.SECONDS);
+            }
+            assertThat(forwarded).isEqualTo(90);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    @DisplayName("D13: a fault inside lets the event pass")
+    void should_passTheEvent_when_somethingInsideThrows() {
+        Clock broken = org.mockito.Mockito.mock(Clock.class);
+        org.mockito.Mockito.when(broken.millis()).thenThrow(new IllegalStateException("clock"));
+        SentryEvent event = externalEvent("fcm", "unavailable");
+
+        assertThat(new ExternalCallSentryThrottle(broken, SentryEventCapture.DEFAULT_LIMITS).apply(event))
+                .isSameAs(event);
+    }
 }
+

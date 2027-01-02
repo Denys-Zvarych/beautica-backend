@@ -137,14 +137,14 @@ public enum OutboxEventType {
 
     /**
      * Phase 772 (D15) — one Telegram message for one feed row ({@code aggregate_id} = the feed row id). Admitted by
-     * V290; written by the feed fan-out statements of {@code InAppNotificationRepository}, sent by
+     * V291; written by the feed fan-out statements of {@code InAppNotificationRepository}, sent by
      * {@code TelegramAccountDispatcher}. At most once: a stranded row is dead-lettered.
      */
     INAPP_TELEGRAM,
 
     /**
      * Phase 772 (D11) — the security-notice e-mail of a new account Telegram link; {@code aggregate_id} = the user id,
-     * no payload. Widened into the CHECK by V290.
+     * no payload. Widened into the CHECK by V291.
      */
     TELEGRAM_LINKED_EMAIL
 }

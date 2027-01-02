@@ -38,13 +38,19 @@ public class SchedulingConfig {
      * sequential {@code REQUIRES_NEW} batches) holding the other thread. Not yet
      * {@code @ConfigurationProperties}-driven: no other knob on this bean is either, and a plain
      * constant is simpler than adding a one-field config class for a single ops-tunable number that
-     * has never needed tuning in this codebase. There are now 31 {@code @Scheduled} methods in {@code src/main/java}
+     * has never needed tuning in this codebase. There are now 38 {@code @Scheduled} annotations in {@code src/main/java}
      * (grep {@code ^\s*@Scheduled}), including {@code PrivateBlobPurgeRetryJob} (5-minute fixed delay, R2 call outside
      * any transaction), {@code DbLatencyMonitor} (phase 667, 60 s fixed delay, short write probe) and
      * {@code OutboxBacklogMonitor} (phase 668, 60 s fixed delay, one read-only query, 5 s timeout) and
      * {@code SmsClubBalanceMonitor} (phase 669, daily 09:00 Europe/Kyiv cron, one short HTTP read, smsclub mode only);
      * and {@code SecondEdgePurgeJob} (phase 771, 10 s fixed delay, in-memory look only; the Cloudflare calls run on
-     * {@code blobPurgeExecutor}); pool size unchanged.
+     * {@code blobPurgeExecutor}); and {@code AppCheckProofs} (phase 793, every minute while App Check is not OFF: at
+     * most one read and one claim statement, a granted claim adds three reads, an unconfirmed proof one read and one
+     * write; it replaced the hourly {@code AppCheckLogOnlyAlarm}); pool size unchanged. Phase 795 adds three: {@code DailyNumbersJob#tick} twice (every 15 min from 08:30
+     * to 11:45 Kyiv, at most one mail a day, sent in this thread: one Brevo call, far below the shutdown grace) and
+     * {@code DailyMailState#refresh} (60 s fixed delay, one primary-key read); and {@code SwitchedOffAlarm} (phase 791,
+     * prod only, a minute after start then daily, five in-memory checks); and {@code TelegramWebhookMonitor} (phase 789, 15 min
+     * fixed delay, one short HTTP read, returns at once unless Telegram is on and live), 38 in all.
      */
     private static final int SCHEDULER_POOL_SIZE = 4;
 

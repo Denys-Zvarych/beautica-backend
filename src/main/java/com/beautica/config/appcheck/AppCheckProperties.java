@@ -24,10 +24,15 @@ import java.util.regex.Pattern;
  *       the boot guard refuses ENFORCE below the first limited-use build (AUTH-D29).</li>
  *   <li>{@code jwks-url} — Google's App Check JWKS; prod must use the default (fingerprint rule
  *       {@code prod-app-check-jwks-url}). ITs point it at a WireMock stub.</li>
+ *   <li>{@code alarm.*} (phase 786) — when refusals raise a Sentry event: {@code threshold} (known build),
+ *       {@code threshold-no-build}, {@code window} of one streak, {@code cooldown} between two alarms of one build.
+ *       Each must be above zero, whatever the mode.</li>
  * </ul>
  *
- * <p>Boot validation ({@link #afterPropertiesSet}): a mode other than OFF needs a numeric project number and at
- * least one non-blank app id, so a half-configured environment fails at deploy, not on the first registration.
+ * <p>Boot validation ({@link #afterPropertiesSet}): ENFORCE needs a numeric project number and at least one app id,
+ * each {@code 1:<project number>:android|ios:<hex, lower case>} of that project (phase 793 D13, D20), so a
+ * half-configured environment fails at deploy. LOG_ONLY, the emergency lever, starts with any of these wrong (D22) and
+ * {@code AppCheckProofs} raises the ERROR. A blank {@code jwks-url} stops the start in every mode but OFF.
  */
 @ConfigurationProperties(prefix = "app.auth.app-check")
 public class AppCheckProperties implements InitializingBean {
@@ -49,8 +54,68 @@ public class AppCheckProperties implements InitializingBean {
     private Duration connectTimeout = Duration.ofSeconds(2);
     private Duration readTimeout = Duration.ofSeconds(3);
 
+    private final Alarm alarm = new Alarm();
+
+    /** Phase 786 (D3, D5, D6) — limits of the refusal alarm. */
+    public static class Alarm {
+        private int threshold = 3;
+        private int thresholdNoBuild = 30;
+        private Duration window = Duration.ofHours(72);
+        private Duration cooldown = Duration.ofHours(6);
+
+        public int getThreshold() {
+            return threshold;
+        }
+
+        public void setThreshold(int threshold) {
+            this.threshold = threshold;
+        }
+
+        public int getThresholdNoBuild() {
+            return thresholdNoBuild;
+        }
+
+        public void setThresholdNoBuild(int thresholdNoBuild) {
+            this.thresholdNoBuild = thresholdNoBuild;
+        }
+
+        public Duration getWindow() {
+            return window;
+        }
+
+        public void setWindow(Duration window) {
+            this.window = window;
+        }
+
+        public Duration getCooldown() {
+            return cooldown;
+        }
+
+        public void setCooldown(Duration cooldown) {
+            this.cooldown = cooldown;
+        }
+
+        private void requirePositive() {
+            requirePositive("threshold", threshold > 0);
+            requirePositive("threshold-no-build", thresholdNoBuild > 0);
+            requirePositive("window", window != null && window.isPositive());
+            requirePositive("cooldown", cooldown != null && cooldown.isPositive());
+        }
+
+        private static void requirePositive(String key, boolean positive) {
+            if (!positive) {
+                throw new IllegalStateException("app.auth.app-check.alarm." + key + " must be above zero");
+            }
+        }
+    }
+
+    public Alarm getAlarm() {
+        return alarm;
+    }
+
     @Override
     public void afterPropertiesSet() {
+        alarm.requirePositive();
         if (mode == null) {
             throw new IllegalStateException("app.auth.app-check.mode must be OFF, LOG_ONLY or ENFORCE");
         }
@@ -60,17 +125,37 @@ public class AppCheckProperties implements InitializingBean {
         if (mode == AppCheckMode.OFF) {
             return;
         }
-        if (projectNumber == null || !PROJECT_NUMBER.matcher(projectNumber.strip()).matches()) {
-            throw new IllegalStateException("app.auth.app-check.project-number (APP_AUTH_APP_CHECK_PROJECT_NUMBER) "
-                    + "must be the numeric Firebase project number when app.auth.app-check.mode is " + mode);
-        }
-        if (appIds == null || appIds.stream().allMatch(id -> id == null || id.isBlank())) {
-            throw new IllegalStateException("app.auth.app-check.app-ids (APP_AUTH_APP_CHECK_APP_IDS) must list at "
-                    + "least one Firebase app id when app.auth.app-check.mode is " + mode);
-        }
         if (jwksUrl == null || jwksUrl.isBlank()) {
             throw new IllegalStateException("app.auth.app-check.jwks-url must be set when the mode is " + mode);
         }
+        if (mode == AppCheckMode.ENFORCE) {
+            requireUsableForEnforce();
+        }
+    }
+
+    private void requireUsableForEnforce() {
+        if (!hasUsableProjectNumber()) {
+            throw new IllegalStateException("app.auth.app-check.project-number (APP_AUTH_APP_CHECK_PROJECT_NUMBER) "
+                    + "must be the numeric Firebase project number when app.auth.app-check.mode is " + mode);
+        }
+        if (allowedAppIds().isEmpty()) {
+            throw new IllegalStateException("app.auth.app-check.app-ids (APP_AUTH_APP_CHECK_APP_IDS) must list at "
+                    + "least one Firebase app id when app.auth.app-check.mode is " + mode);
+        }
+        if (!malformedAppIds().isEmpty()) {
+            throw new IllegalStateException("app.auth.app-check.app-ids (APP_AUTH_APP_CHECK_APP_IDS) has an entry "
+                    + "that is not 1:<project number>:android|ios:<hex> of project " + projectNumber.strip());
+        }
+    }
+
+    public boolean hasUsableProjectNumber() {
+        return projectNumber != null && PROJECT_NUMBER.matcher(projectNumber.strip()).matches();
+    }
+
+    /** The allowed app ids that are not a Firebase app id of the configured project; needs a usable project number. */
+    public List<String> malformedAppIds() {
+        Pattern appId = Pattern.compile("1:" + Pattern.quote(projectNumber.strip()) + ":(android|ios):[0-9a-f]+");
+        return allowedAppIds().stream().filter(id -> !appId.matcher(id).matches()).toList();
     }
 
     /** {@code https://firebaseappcheck.googleapis.com/<project-number>}. */

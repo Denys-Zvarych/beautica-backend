@@ -1,11 +1,13 @@
 package com.beautica.auth.social;
 
 import com.beautica.common.observability.ExternalCallFailure;
+import com.beautica.common.observability.SettingRefusalAlarm;
 import com.beautica.common.security.jwks.JwksHttpSource;
 import com.beautica.common.security.jwks.JwksKeyCache;
 import com.beautica.config.SocialAuthProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -30,10 +32,12 @@ public class GoogleTokenVerifier {
     private final OidcIdTokenVerifier verifier;
     private final OidcSpec spec;
     private final OidcSpec reauthSpec;
+    private final ProviderClientWatch watch;
 
     @Autowired
     public GoogleTokenVerifier(OidcIdTokenVerifier verifier, SocialAuthProperties properties,
-                               RestClient.Builder restClientBuilder, Clock clock) {
+                               RestClient.Builder restClientBuilder, Clock clock,
+                               ObjectProvider<SettingRefusalAlarm> alarm) {
         this(verifier, properties, clock, new JwksKeyCache("google",
                 JwksHttpSource.create(restClientBuilder, properties.google().jwksUrl(),
                         "app.auth.social.google", CONNECT_TIMEOUT, READ_TIMEOUT),
@@ -41,12 +45,18 @@ public class GoogleTokenVerifier {
                         .withLockWait(CONNECT_TIMEOUT.plus(READ_TIMEOUT).plusSeconds(1)),
                 clock,
                 e -> ExternalCallFailure.of("google", "jwks").reason(ExternalCallFailure.transportReason(e))
-                        .log(log, e)));
+                        .log(log, e)), alarm.getIfAvailable());
     }
 
     /** Test seam: a prepared key cache. */
     GoogleTokenVerifier(OidcIdTokenVerifier verifier, SocialAuthProperties properties, Clock clock,
                         JwksKeyCache keys) {
+        this(verifier, properties, clock, keys, null);
+    }
+
+    GoogleTokenVerifier(OidcIdTokenVerifier verifier, SocialAuthProperties properties, Clock clock,
+                        JwksKeyCache keys, SettingRefusalAlarm alarm) {
+        this.watch = new ProviderClientWatch(alarm, "google", properties.google().enabled());
         this.verifier = verifier;
         this.spec = new OidcSpec(ISSUERS, keys, properties.google().clientId(), properties.maxTokenAge(), null, clock);
         this.reauthSpec = spec.withMaxAge(properties.reauthMaxAge());
@@ -57,12 +67,12 @@ public class GoogleTokenVerifier {
      * @throws SocialProviderUnavailableException  Google's keys are unreachable and nothing is cached
      */
     public SocialProfile verify(String idToken) {
-        return profileOf(verifier.verify(idToken, spec));
+        return watch.watch(() -> profileOf(verifier.verify(idToken, spec)));
     }
 
     /** AUTH-108 step-up: as {@link #verify}, but the token must be at most {@code reauth-max-age} (5 min) old. */
     public SocialProfile verifyForReauth(String idToken) {
-        return profileOf(verifier.verify(idToken, reauthSpec));
+        return watch.watch(() -> profileOf(verifier.verify(idToken, reauthSpec)));
     }
 
     private static SocialProfile profileOf(VerifiedIdToken token) {

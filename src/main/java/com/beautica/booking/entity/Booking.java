@@ -406,7 +406,7 @@ public class Booking extends AuditableEntity {
     @Column(name = "guest_phone", length = 20)
     private String guestPhone;
 
-    // bookings.guest_page_sms_only (V293, phase 772 D30) is deliberately not mapped: the column default sets it for
+    // bookings.guest_page_sms_only (V294, phase 772 D30) is deliberately not mapped: the column default sets it for
     // every new row and only BookingRepository#markGuestPageSentToTelegram changes it, so no entity save can reset it.
 
     // ── Client-detachment snapshot (V162, phase 300 D4) ───────────────────────

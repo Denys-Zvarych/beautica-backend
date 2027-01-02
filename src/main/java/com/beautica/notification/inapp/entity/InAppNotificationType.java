@@ -70,7 +70,7 @@ public enum InAppNotificationType {
      * masked contact. Appended last.
      */
     SECURITY_STEP_UP_LOCKOUT,
-    /** Phase 772 (D11, V291) — a Telegram chat was linked to the account; no masked contact. Appended last. */
+    /** Phase 772 (D11, V292) — a Telegram chat was linked to the account; no masked contact. Appended last. */
     SECURITY_TELEGRAM_LINKED;
 
     /** B516 — the account security notices; each carries only {@code subject_user_id} (= the recipient). */

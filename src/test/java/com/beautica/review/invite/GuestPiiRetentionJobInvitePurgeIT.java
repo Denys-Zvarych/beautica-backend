@@ -28,10 +28,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * and then purges exactly the terminal invites whose clock is strictly before {@code now − 30 d}, across visit- and
  * booking-keyed rows, in several {@code LIMIT}-bounded batches — and nothing else.
  *
- * <p>The fixed {@code now} lies in 2027 and every seeded timestamp lies after the real wall clock, so a purge keyed
- * on wall time (instead of the job's injected {@link Clock}) would delete nothing and fail the test. Each boundary
- * row sits one second either side of the cutoff ({@code consumed_at} exactly AT the cutoff is kept: strict
- * {@code <}).
+ * <p>Everything a cutoff is compared with is seeded relative to the fixed {@code now}, never to the real date. The one
+ * exception is a {@code guest_pii_anonymised_at} stamp read by the ended-visit sweep: its 30-day lookback runs on the
+ * service's own (real) clock, so that stamp is the database's {@code NOW()}.
+ * Each boundary row sits one second either side of the cutoff ({@code consumed_at} exactly AT the cutoff is kept:
+ * strict {@code <}).
  *
  * <p>Same {@code @TestPropertySource} as {@code GuestReviewSubmitIT}, so the Spring context is shared.
  */
@@ -47,6 +48,11 @@ class GuestPiiRetentionJobInvitePurgeIT extends AbstractReviewInviteIT {
     private static final Instant NOW = Instant.parse("2027-06-15T03:27:00Z");
     private static final Instant CUTOFF = NOW.minus(GuestReviewRetentionService.INVITE_RETENTION);
     private static final Duration SECOND = Duration.ofSeconds(1);
+    /** Well before the 12-month anonymisation cutoff of the run at {@link #NOW}. */
+    private static final Instant DUE_AT =
+            NOW.atOffset(ZoneOffset.UTC).minusMonths(12).minusDays(30).toInstant();
+    /** Well after that cutoff. */
+    private static final Instant RECENT_AT = NOW.minus(Duration.ofDays(1));
     /** Batch of 2 with 5 due rows: the run needs three batches (2 + 2 + 1). */
     private static final GuestPiiRetentionProperties PROPERTIES =
             new GuestPiiRetentionProperties(true, "0 27 3 * * *", 12, 2, 50);
@@ -61,13 +67,31 @@ class GuestPiiRetentionJobInvitePurgeIT extends AbstractReviewInviteIT {
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
+    /** A recent item-less LINK visit header — never due for anonymisation at the fixed cutoff. */
     private UUID visit() {
-        return fixtures.linkVisit("COMPLETED", GUEST_PHONE, POLICY);
+        return createdAt(fixtures.linkVisit("COMPLETED", GUEST_PHONE, POLICY), RECENT_AT);
     }
 
-    /** A recent single LINK booking — never due for anonymisation at the fixed cutoff (2026-06-15). */
+    /** A recent single LINK booking — never due for anonymisation at the fixed cutoff. */
     private UUID booking() {
-        return fixtures.singleLinkBooking(masterId, masterServiceId, "COMPLETED", GUEST_PHONE, POLICY, 5);
+        return startedAt(singleBooking(), RECENT_AT);
+    }
+
+    private UUID singleBooking() {
+        return fixtures.singleLinkBooking(masterId, masterServiceId, "COMPLETED", GUEST_PHONE, POLICY, 0);
+    }
+
+    /** Moves a seeded 60-minute booking to {@code startsAt}; the fixtures only seed relative to the real now. */
+    private UUID startedAt(UUID bookingId, Instant startsAt) {
+        jdbcTemplate.update("UPDATE bookings SET starts_at = ?, ends_at = ? WHERE id = ?",
+                Timestamp.from(startsAt), Timestamp.from(startsAt.plus(Duration.ofHours(1))), bookingId);
+        return bookingId;
+    }
+
+    private UUID createdAt(UUID appointmentId, Instant createdAt) {
+        jdbcTemplate.update("UPDATE appointments SET created_at = ? WHERE id = ?",
+                Timestamp.from(createdAt), appointmentId);
+        return appointmentId;
     }
 
     private static byte[] hash32() {
@@ -108,9 +132,8 @@ class GuestPiiRetentionJobInvitePurgeIT extends AbstractReviewInviteIT {
     @DisplayName("one run: due booking anonymised (review «Гість», invite SKIPPED ANONYMISED) and exactly the 5 rows "
             + "1 s past the 30-day cutoff purged across both subjects in 3 batches; rows at/after the cutoff kept")
     void should_anonymiseThenPurgeExactlyDueRows_when_nightlyJobRunsWithFixedClock() {
-        // due for anonymisation at the fixed cutoff (now − 12 months = 2026-06-15): ended ~200 days before today
-        UUID dueBooking = fixtures.singleLinkBooking(masterId, masterServiceId, "COMPLETED", GUEST_PHONE, POLICY,
-                24 * 200);
+        // due for anonymisation: ended before the fixed cutoff (now − 12 months)
+        UUID dueBooking = startedAt(singleBooking(), DUE_AT);
         UUID dueReview = fixtures.review(dueBooking, null, masterId, "GUEST_LINK", "Марія Ш.");
         UUID dueInvite = unsent("booking_id", dueBooking, "SCHEDULED", NOW.minus(Duration.ofDays(1)));
         // purged: terminal clock one second before the cutoff
@@ -146,15 +169,13 @@ class GuestPiiRetentionJobInvitePurgeIT extends AbstractReviewInviteIT {
     void should_skipVisitInvites_when_headersAnonymisedBySweeps() {
         // ended sweep: its only item was anonymised earlier (inside the 30-day lookback) and ended before the cutoff
         UUID endedVisit = visit();
-        UUID endedItem = fixtures.visitItem(endedVisit, masterId, masterServiceId, "LINK", "COMPLETED", GUEST_PHONE,
-                24 * 200);
+        UUID endedItem = startedAt(fixtures.visitItem(endedVisit, masterId, masterServiceId, "LINK", "COMPLETED",
+                GUEST_PHONE, 0), DUE_AT);
         jdbcTemplate.update("UPDATE bookings SET guest_name = ?, guest_surname = NULL, guest_phone = NULL, "
-                        + "cancel_token_hash = NULL, guest_pii_anonymised_at = ? WHERE id = ?",
-                GuestPii.ANONYMISED_NAME, Timestamp.from(NOW.minus(Duration.ofHours(1))), endedItem);
-        // leftover sweep: an item-less header created before the cutoff (now − 12 months = 2026-06-15)
-        UUID leftoverVisit = visit();
-        jdbcTemplate.update("UPDATE appointments SET created_at = ? WHERE id = ?",
-                Timestamp.from(Instant.parse("2026-01-10T10:00:00Z")), leftoverVisit);
+                        + "cancel_token_hash = NULL, guest_pii_anonymised_at = NOW() WHERE id = ?",
+                GuestPii.ANONYMISED_NAME, endedItem);
+        // leftover sweep: an item-less header created before the cutoff (now − 12 months)
+        UUID leftoverVisit = createdAt(visit(), DUE_AT);
         UUID recentVisit = visit();
         Instant sendAfter = NOW.minus(Duration.ofDays(1));
         UUID endedInvite = unsent("appointment_id", endedVisit, "SCHEDULED", sendAfter);

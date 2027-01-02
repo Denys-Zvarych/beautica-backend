@@ -72,6 +72,7 @@ public class TelegramBotApiClient implements TelegramMessenger {
     private static final String SERVICE = "telegram";
     private static final String OP_SEND = "send";
     private static final int TOO_MANY_REQUESTS = 429;
+    static final String OVERSIZED_RESPONSE = "oversized_response";
     private static final Pattern CONTROL_CHARS = Pattern.compile("\\p{Cntrl}+");
 
     private final RestClient restClient;
@@ -197,17 +198,25 @@ public class TelegramBotApiClient implements TelegramMessenger {
                 : new TelegramDeliveryException(failed);
     }
 
-    /**
-     * Reads at most {@value #MAX_RESPONSE_BYTES} bytes. {@code null} when the body is empty or not JSON (a proxy's HTML
-     * 502, a 3xx) — the status then decides. A larger body is refused outright as transient.
-     */
+    /** As {@link #parse}; a body over the cap is refused outright as a transient send failure. */
     private static JsonNode readBounded(InputStream body) throws IOException {
-        byte[] bytes = body.readNBytes(MAX_RESPONSE_BYTES + 1);
-        if (bytes.length > MAX_RESPONSE_BYTES) {
-            failure().reason("oversized_response").log(log);
-            log.warn("event=telegram_send outcome=transient status={} cause=oversized_response", NO_STATUS);
+        Optional<byte[]> bytes = readAtMost(body);
+        if (bytes.isEmpty()) {
+            failure().reason(OVERSIZED_RESPONSE).log(log);
+            log.warn("event=telegram_send outcome=transient status={} cause={}", NO_STATUS, OVERSIZED_RESPONSE);
             throw new TelegramDeliveryException("Telegram response exceeds " + MAX_RESPONSE_BYTES + " bytes");
         }
+        return parse(bytes.get());
+    }
+
+    /** At most {@value #MAX_RESPONSE_BYTES} bytes; empty when the body is larger. */
+    static Optional<byte[]> readAtMost(InputStream body) throws IOException {
+        byte[] bytes = body.readNBytes(MAX_RESPONSE_BYTES + 1);
+        return bytes.length > MAX_RESPONSE_BYTES ? Optional.empty() : Optional.of(bytes);
+    }
+
+    /** {@code null} when empty or not JSON (a proxy's HTML 502, a 3xx) — the status then decides. */
+    static JsonNode parse(byte[] bytes) {
         if (bytes.length == 0) {
             return null;
         }
@@ -219,7 +228,7 @@ public class TelegramBotApiClient implements TelegramMessenger {
     }
 
     /** {@code rate_limited}, {@code unreadable_response} / {@code not_ok} for a 2xx, else {@code http_<status>}. */
-    private static String failureReason(int status, JsonNode json) {
+    static String failureReason(int status, JsonNode json) {
         if (status == TOO_MANY_REQUESTS) {
             return "rate_limited";
         }

@@ -2,6 +2,7 @@ package com.beautica.auth;
 
 import com.beautica.auth.phoneotp.PhoneOtpPurpose;
 import com.beautica.auth.phoneotp.PhoneOtpService;
+import com.beautica.common.observability.ExternalCallFailure;
 import com.beautica.config.PasswordResetOtpPolicyConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -87,7 +88,8 @@ public class PasswordResetSmsChannel {
         try {
             smsSendExecutor.execute(() -> sendQuietly(phoneE164, clientNet));
         } catch (RuntimeException rejected) {
-            log.warn("password-reset SMS hand-off refused: {}", rejected.getClass().getSimpleName());
+            ExternalCallFailure.of("sms", "password_reset").reason("handoff_refused")
+                    .detail(rejected.getClass().getSimpleName()).log(log);
         }
     }
 

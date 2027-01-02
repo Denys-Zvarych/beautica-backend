@@ -1,6 +1,7 @@
 package com.beautica.search.service;
 
 import com.beautica.auth.filter.AuthRateLimitFilter;
+import com.beautica.auth.filter.RateLimitName;
 import com.beautica.auth.filter.RateLimitRefusals;
 import com.beautica.common.exception.BusinessException;
 import com.beautica.common.exception.FieldValidationException;
@@ -102,7 +103,7 @@ class DatedSearchLimiterTest {
                 .isInstanceOfSatisfying(SearchRateLimitedException.class,
                         ex -> assertThat(ex.getRetryAfterSeconds()).isBetween(1L, 60L));
         limiter.consume(UUID.randomUUID());
-        verify(refusals).record("dated_search");
+        verify(refusals).record(RateLimitName.DATED_SEARCH, account.toString());
     }
 
     @Test

@@ -4,8 +4,11 @@ import com.beautica.common.exception.BusinessException;
 import com.beautica.common.exception.ServiceUnavailableMessages;
 import com.beautica.common.exception.TurnstileRejectedException;
 import com.beautica.common.observability.ExternalCallFailure;
+import com.beautica.common.observability.SettingRefusalAlarm;
 import com.beautica.config.OutboundTimeouts;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -49,12 +52,39 @@ public class TurnstileVerifier {
             Set.of("missing-input-secret", "invalid-input-secret", "bad-request", "internal-error");
     private static final String SERVICE = "turnstile";
     private static final String OP_VERIFY = "verify";
+    /** Phase 789 D1 — the page a streak belongs to; fixed words, independent of the configured actions. */
+    private static final String PAGE_OTP_SEND = "otp_send";
+    private static final String PAGE_REVIEW_SUBMIT = "review_submit";
+    /** Siteverify {@code error-codes} value that probably means a site key of another widget (phase 789 D1). */
+    private static final String INVALID_RESPONSE_CODE = "invalid-input-response";
+    private static final String WRONG_HOST = "wrong_host";
+    private static final String WRONG_ACTION = "wrong_action";
+    private static final String NO_GOOD_TOKEN = "no_good_token";
+    private static final List<String> ALARM_REASONS = List.of(WRONG_HOST, WRONG_ACTION, NO_GOOD_TOKEN);
+    static final int WRONG_HOST_LIMIT = 3;
+    static final int WRONG_ACTION_LIMIT = 10;
+    static final int NO_GOOD_TOKEN_LIMIT = 10;
 
     private final TurnstileProperties properties;
     private final RestClient restClient;
     private final Set<String> expectedHostnames;
+    /** {@code null} only for tests that do not watch the refusals. */
+    private final SettingRefusalAlarm alarm;
 
+    /** Test seam: no refusal alarm. */
     public TurnstileVerifier(RestClient.Builder restClientBuilder, TurnstileProperties properties) {
+        this(restClientBuilder, properties, (SettingRefusalAlarm) null);
+    }
+
+    @Autowired
+    public TurnstileVerifier(RestClient.Builder restClientBuilder, TurnstileProperties properties,
+                             ObjectProvider<SettingRefusalAlarm> alarm) {
+        this(restClientBuilder, properties, alarm.getIfAvailable());
+    }
+
+    TurnstileVerifier(RestClient.Builder restClientBuilder, TurnstileProperties properties,
+                      SettingRefusalAlarm alarm) {
+        this.alarm = alarm;
         this.properties = properties;
         this.expectedHostnames = Set.copyOf(properties.getExpectedHostnames());
         HttpClient httpClient = HttpClient.newBuilder()
@@ -76,7 +106,7 @@ public class TurnstileVerifier {
      * @throws BusinessException          (503) when siteverify cannot be reached or answered unusably
      */
     public void verify(String token, String remoteIp) {
-        verify(token, remoteIp, properties.getExpectedAction());
+        verify(token, remoteIp, properties.getExpectedAction(), PAGE_OTP_SEND);
     }
 
     /**
@@ -85,10 +115,10 @@ public class TurnstileVerifier {
      * {@code review_submit}, not {@code otp_send}).
      */
     public void verifyReviewInvite(String token, String remoteIp) {
-        verify(token, remoteIp, properties.getReviewExpectedAction());
+        verify(token, remoteIp, properties.getReviewExpectedAction(), PAGE_REVIEW_SUBMIT);
     }
 
-    private void verify(String token, String remoteIp, String expectedAction) {
+    private void verify(String token, String remoteIp, String expectedAction, String page) {
         if (!properties.isEnabled()) {
             return;
         }
@@ -103,15 +133,30 @@ public class TurnstileVerifier {
                     // Phase 441: a secret/request/provider-side code means the CALL failed, not the visitor → ERROR.
                     failure().http(HttpStatus.OK.value()).reason(code).detail(String.join(",", codes)).log(log));
             log.warn("turnstile rejected codes={}", codes);
+            if (codes.contains(INVALID_RESPONSE_CODE)
+                    && codes.stream().noneMatch(SERVICE_SIDE_ERROR_CODES::contains)) {
+                refused(page, NO_GOOD_TOKEN, NO_GOOD_TOKEN_LIMIT);
+            }
             throw new TurnstileRejectedException();
         }
         if (!expectedHostnames.isEmpty() && !expectedHostnames.contains(answer.hostname())) {
             log.warn("turnstile rejected reason=hostname-mismatch");
+            refused(page, WRONG_HOST, WRONG_HOST_LIMIT);
             throw new TurnstileRejectedException();
         }
         if (!expectedAction.isEmpty() && !expectedAction.equals(answer.action())) {
             log.warn("turnstile rejected reason=action-mismatch");
+            refused(page, WRONG_ACTION, WRONG_ACTION_LIMIT);
             throw new TurnstileRejectedException();
+        }
+        if (alarm != null) {
+            alarm.passed(SERVICE, page, ALARM_REASONS);
+        }
+    }
+
+    private void refused(String page, String reason, int limit) {
+        if (alarm != null) {
+            alarm.refused(SERVICE, page, reason, limit);
         }
     }
 

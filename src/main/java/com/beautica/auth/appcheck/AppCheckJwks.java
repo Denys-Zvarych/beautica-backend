@@ -1,9 +1,12 @@
 package com.beautica.auth.appcheck;
 
+import com.beautica.common.observability.ExternalCallFailure;
 import com.beautica.common.security.jwks.JwksHttpSource;
 import com.beautica.common.security.jwks.JwksKeyCache;
 import com.beautica.common.security.jwks.JwksUnavailableException;
 import com.beautica.config.appcheck.AppCheckProperties;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -19,10 +22,13 @@ import java.util.function.Supplier;
  * {@code app.auth.app-check.jwks-url} and kept for {@code jwks-cache-ttl} (6 h). B671 moved the fetch/cache logic
  * into {@link JwksKeyCache}; this class pins App Check's options: a FIXED TTL (the response's {@code Cache-Control}
  * is ignored), refetch floor {@code jwks-min-refetch-interval}, stale served for as long as fetches fail. Only a
- * failed fetch with NO key set at all is "unavailable" (→ 503 in ENFORCE).
+ * failed fetch with NO key set at all is "unavailable" (→ 503 in ENFORCE). Every failed fetch is an ERROR line of
+ * {@link ExternalCallFailure} (phase 786 D10: service {@code app-check}, operation {@code jwks}).
  */
 @Component
 public class AppCheckJwks {
+
+    private static final Logger log = LoggerFactory.getLogger(AppCheckJwks.class);
 
     private final JwksKeyCache cache;
 
@@ -45,7 +51,9 @@ public class AppCheckJwks {
         return new JwksKeyCache("app-check", source,
                 JwksKeyCache.Options.fixedTtl(properties.getJwksCacheTtl(), properties.getJwksMinRefetchInterval())
                         .withLockWait(properties.getConnectTimeout().plus(properties.getReadTimeout()).plusSeconds(1)),
-                clock);
+                clock,
+                e -> ExternalCallFailure.of("app-check", "jwks").reason(ExternalCallFailure.transportReason(e))
+                        .log(log, e));
     }
 
     /**

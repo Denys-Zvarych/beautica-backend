@@ -15,11 +15,11 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Phase 772 (D30) — V293 and V294 are expand only: rows that existed before stay empty, a booking inserted by any
- * build afterwards gets {@code true}. Own container, seeded under V292.
+ * Phase 772 (D30) — V294 and V295 are expand only: rows that existed before stay empty, a booking inserted by any
+ * build afterwards gets {@code true}. Own container, seeded under V293.
  */
-@DisplayName("V293 / V294 — guest page flag and SIM proof date (phase 772)")
-class V293V294MigrationTest {
+@DisplayName("V294 / V295 — guest page flag and SIM proof date (phase 772)")
+class V294V295MigrationTest {
 
     private static PostgreSQLContainer<?> postgres;
     private static JdbcTemplate jdbc;
@@ -28,18 +28,18 @@ class V293V294MigrationTest {
     private static int day;
 
     @BeforeAll
-    static void seedUnderV292AndMigrate() {
+    static void seedUnderV293AndMigrate() {
         postgres = new PostgreSQLContainer<>(TestPostgresImage.IMAGE);
         postgres.start();
         var dataSource = new DriverManagerDataSource(
                 postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
         jdbc = new JdbcTemplate(dataSource);
-        migrateTo(dataSource, "292");
+        migrateTo(dataSource, "293");
         ids = BookingMigrationFixtures.seedBookingGraph(jdbc);
         oldBooking = insertBooking();
         jdbc.update("INSERT INTO telegram_links (id, phone_hash, chat_id, status, linked_at, status_changed_at) "
                 + "VALUES (?, ?, 42, 'ACTIVE', now(), now())", UUID.randomUUID(), new byte[32]);
-        migrateTo(dataSource, "294");
+        migrateTo(dataSource, "295");
     }
 
     @AfterAll
@@ -51,7 +51,7 @@ class V293V294MigrationTest {
         Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").target(version).load().migrate();
     }
 
-    /** Names no column of V293, like the previous build. */
+    /** Names no column of V294, like the previous build. */
     private static UUID insertBooking() {
         UUID id = UUID.randomUUID();
         day++;

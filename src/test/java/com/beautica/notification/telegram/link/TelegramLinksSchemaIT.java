@@ -241,7 +241,7 @@ class TelegramLinksSchemaIT extends AbstractIntegrationTest {
     @ParameterizedTest(name = "{0} → no proof")
     @ValueSource(strings = {"booking_source = 'STAFF', created_by_user_id = (SELECT user_id FROM masters "
             + "WHERE id = bookings.master_id)", "guest_page_sms_only = false", "guest_page_sms_only = NULL"})
-    @DisplayName("V294 upsert: only a LINK booking whose page never reached a chat proves the number")
+    @DisplayName("V295 upsert: only a LINK booking whose page never reached a chat proves the number")
     void should_storeNoProof_when_bookingDoesNotProve(String change) {
         jdbcTemplate.update("UPDATE bookings SET " + change + " WHERE id = ?", bookingId);
 
@@ -249,7 +249,7 @@ class TelegramLinksSchemaIT extends AbstractIntegrationTest {
     }
 
     @Test
-    @DisplayName("V294 upsert: same chat keeps the later date, an empty one never wins; another chat takes its own")
+    @DisplayName("V295 upsert: same chat keeps the later date, an empty one never wins; another chat takes its own")
     void should_keepLaterDateOnlyInTheSameChat_when_upsertedAgain() {
         UUID older = bookingCreated("2026-01-01T10:00:00Z");
         UUID newer = bookingCreated("2026-03-01T10:00:00Z");

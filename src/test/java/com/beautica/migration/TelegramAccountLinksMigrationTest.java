@@ -13,7 +13,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@DisplayName("V288-V292 — account Telegram link tables, outbox and feed types (phase 772)")
+@DisplayName("V289-V293 — account Telegram link tables, outbox and feed types (phase 772)")
 class TelegramAccountLinksMigrationTest extends AbstractIntegrationTest {
 
     @Autowired private PasswordEncoder passwordEncoder;
