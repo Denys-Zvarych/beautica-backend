@@ -14,6 +14,8 @@ import com.google.firebase.messaging.MessagingErrorCode;
 import com.google.firebase.messaging.Notification;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
@@ -21,6 +23,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -44,6 +47,11 @@ public class PushNotificationService {
     private static final String APNS_PUSH_TYPE_ALERT = "alert";
     private static final String APNS_PRIORITY_IMMEDIATE = "10";
     private static final String APNS_SOUND_DEFAULT = "default";
+    private static final String TYPE_KEY = "type";
+    private static final String TOKEN_FIELD = "message.token";
+    /** Google's documented answer for a bad token names no field; this sentence is its only sign. Never logged. */
+    private static final String BAD_TOKEN_SENTENCE = "The registration token is not a valid FCM registration token";
+    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final FirebaseConfig.FirebaseSender firebaseSender;
     private final DeviceTokenRepository deviceTokenRepository;
@@ -112,6 +120,7 @@ public class PushNotificationService {
                 data != null ? data.get("notificationId") : null, tokens.size());
         if (tokens.isEmpty()) return;
         List<String> staleTokens = new ArrayList<>();
+        ExternalCallFailure refusedMessage = null;
         AndroidConfig androidConfig = androidConfig(data);
         ApnsConfig apnsConfig = apnsConfig(data);
         for (DeviceTokenRepository.DeviceTokenSummary token : tokens) {
@@ -129,11 +138,18 @@ public class PushNotificationService {
                 firebaseSender.send(message);
             } catch (FirebaseMessagingException e) {
                 MessagingErrorCode errorCode = e.getMessagingErrorCode();
-                if (errorCode == MessagingErrorCode.UNREGISTERED
-                        || errorCode == MessagingErrorCode.INVALID_ARGUMENT) {
+                if (errorCode == MessagingErrorCode.UNREGISTERED) {
                     staleTokens.add(token.getToken());
+                } else if (isInvalidArgument(e)) {
+                    // Phase 791 D2: Google uses this code for a bad token and for a bad message.
+                    Set<String> fields = namedFields(e);
+                    if (fields.equals(Set.of(TOKEN_FIELD))) {
+                        staleTokens.add(token.getToken());
+                    } else if (refusedMessage == null) {
+                        refusedMessage = invalidMessage(e, data, fields);
+                    }
                 } else {
-                    // Phase 441: every other FCM failure is ONE ERROR (Sentry). UNREGISTERED / INVALID_ARGUMENT above
+                    // Phase 441: every other FCM failure is ONE ERROR (Sentry). UNREGISTERED and a bad token above
                     // stay silent: a stale device token is routine cleanup (deleted below), not a service failure.
                     fcmFailure(token, e.getHttpResponse() == null ? null : e.getHttpResponse().getStatusCode())
                             .reason(fcmReason(e))
@@ -145,9 +161,53 @@ public class PushNotificationService {
                         .detail(ExternalCallFailure.rootCauseName(e)).log(log, e);
             }
         }
+        // One per send, not per device. No exception: Google's message repeats the refused value.
+        if (refusedMessage != null) {
+            refusedMessage.log(log);
+        }
         if (!staleTokens.isEmpty()) {
             deviceTokenRepository.deleteByUserIdAndTokenIn(userId, staleTokens);
         }
+    }
+
+    /** The SDK reads the messaging code from Google's FCM detail only; a refused field answer has none. */
+    private static boolean isInvalidArgument(FirebaseMessagingException e) {
+        MessagingErrorCode code = e.getMessagingErrorCode();
+        return code == MessagingErrorCode.INVALID_ARGUMENT
+                || code == null && e.getErrorCode() == ErrorCode.INVALID_ARGUMENT;
+    }
+
+    /**
+     * The fields Google's answer names, in its order; {@code message.token} alone for the documented bad-token answer;
+     * empty when the answer cannot be read. Never throws: it runs in the send loop's {@code catch}.
+     */
+    private static Set<String> namedFields(FirebaseMessagingException e) {
+        try {
+            JsonNode error = JSON.readTree(e.getHttpResponse().getContent()).path("error");
+            Set<String> fields = new LinkedHashSet<>();
+            for (JsonNode detail : error.path("details")) {
+                for (JsonNode violation : detail.path("fieldViolations")) {
+                    String field = violation.path("field").asString("");
+                    if (!field.isEmpty()) {
+                        fields.add(field);
+                    }
+                }
+            }
+            boolean badToken = fields.isEmpty() && BAD_TOKEN_SENTENCE.equals(error.path("message").asString(""));
+            return badToken ? Set.of(TOKEN_FIELD) : fields;
+        } catch (RuntimeException unreadable) {
+            return Set.of();
+        }
+    }
+
+    /** Type and first named field only; never a value, a token or Google's text. */
+    private static ExternalCallFailure invalidMessage(FirebaseMessagingException e, Map<String, String> data,
+                                                      Set<String> fields) {
+        String type = data == null ? null : data.get(TYPE_KEY);
+        ExternalCallFailure failure = ExternalCallFailure.of("fcm", "send").reason("invalid_message")
+                .detail("type=" + (type == null ? ExternalCallFailure.NONE : type)
+                        + " field=" + fields.stream().findFirst().orElse(ExternalCallFailure.NONE));
+        return e.getHttpResponse() == null ? failure : failure.http(e.getHttpResponse().getStatusCode());
     }
 
     /**

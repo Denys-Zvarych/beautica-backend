@@ -15,6 +15,8 @@ import com.google.auth.oauth2.GoogleCredentials;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.FirebaseOptions;
 import com.google.firebase.messaging.FirebaseMessaging;
+import com.google.firebase.messaging.FirebaseMessagingException;
+import com.google.firebase.messaging.Message;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
@@ -42,6 +44,8 @@ import java.util.UUID;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
@@ -49,6 +53,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -65,6 +70,48 @@ class FirebaseTransportTest {
     private static final String DEVICE_TOKEN = "device-one";
     private static final UUID USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
 
+    /** Example 1 (bad message) of https://firebase.google.com/docs/cloud-messaging/error-codes, word for word. */
+    private static final String BAD_MESSAGE = """
+            {
+              "error": {
+                "code": 400,
+                "message": "Invalid value at 'message.data[0].value' (TYPE_STRING), 12",
+                "status": "INVALID_ARGUMENT",
+                "details": [
+                  {
+                    "@type": "type.googleapis.com/google.rpc.BadRequest",
+                    "fieldViolations": [
+                      {
+                        "field": "message.data[0].value",
+                        "description": "Invalid value at 'message.data[0].value' (TYPE_STRING), 12"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+            """;
+
+    /** Example 2 (bad token) of the same page, word for word. */
+    private static final String BAD_TOKEN = """
+            {
+              "error": {
+                "code": 400,
+                "message": "The registration token is not a valid FCM registration token",
+                "status": "INVALID_ARGUMENT",
+                "details": [
+                  {
+                    "@type": "type.googleapis.com/google.firebase.fcm.v1.FcmError",
+                    "errorCode": "INVALID_ARGUMENT"
+                  }
+                ]
+               }
+            }
+            """;
+
+    private static final String BAD_MESSAGE_ERROR = "External call failed service=fcm op=send http=400 "
+            + "reason=invalid_message to=- detail=type=BOOKING_CREATED field=message.data[0].value";
+
     private static WireMockServer fcm;
 
     private final DeviceTokenRepository repository = mock(DeviceTokenRepository.class);
@@ -78,6 +125,20 @@ class FirebaseTransportTest {
     static void startFcm() {
         fcm = new WireMockServer(options().dynamicPort());
         fcm.start();
+        warmUpSdk();
+    }
+
+    /** One push before the first test: the SDK's cold start must not run against a test's 2 s timeout. */
+    private static void warmUpSdk() {
+        fcm.stubFor(post(anyUrl()).willReturn(accepted()));
+        FirebaseApp warmUp = app("warm-up", fcm.baseUrl(), "30s", "30s");
+        try {
+            FirebaseMessaging.getInstance(warmUp).send(Message.builder().setToken(DEVICE_TOKEN).build());
+        } catch (FirebaseMessagingException e) {
+            throw new IllegalStateException("the warm-up push failed", e);
+        } finally {
+            warmUp.delete();
+        }
     }
 
     @AfterAll
@@ -114,13 +175,115 @@ class FirebaseTransportTest {
     }
 
     @Test
-    @DisplayName("400 INVALID_ARGUMENT: the token is removed, nothing is logged as an error")
-    void should_deleteToken_when_fcmAnswersInvalidArgument() {
-        stub(fcmError(400, "INVALID_ARGUMENT", "INVALID_ARGUMENT"));
+    @DisplayName("Google's bad-token answer: the token is removed, nothing is logged as an error")
+    void should_deleteToken_when_fcmAnswersBadToken() {
+        stub(answer(BAD_TOKEN));
 
         push(fcm.baseUrl(), TIMEOUT, TIMEOUT);
 
         assertTokenDeletedSilently();
+    }
+
+    @Test
+    @DisplayName("Google's bad-token answer 6 times in a row: never an ERROR")
+    void should_neverLogError_when_badTokenAnswersRepeat() {
+        stub(answer(BAD_TOKEN));
+        PushNotificationService service = service(fcm.baseUrl(), TIMEOUT, TIMEOUT);
+
+        for (int i = 0; i < 6; i++) {
+            sendBooking(service, List.of(deviceToken));
+        }
+
+        verify(repository, times(6)).deleteByUserIdAndTokenIn(USER_ID, List.of(DEVICE_TOKEN));
+        assertThat(errors()).isEmpty();
+        assertAttempts(6);
+    }
+
+    @Test
+    @DisplayName("Google's bad-message answer: token kept, one ERROR with type and field, no exception, no value")
+    void should_keepTokenAndLogOneError_when_fcmAnswersBadMessage() {
+        stub(answer(BAD_MESSAGE));
+
+        sendBooking(service(fcm.baseUrl(), TIMEOUT, TIMEOUT), List.of(deviceToken));
+
+        verify(repository, never()).deleteByUserIdAndTokenIn(any(), any());
+        assertThat(errors()).containsExactly(BAD_MESSAGE_ERROR);
+        assertThat(logs.list).allSatisfy(event -> {
+            assertThat(event.getThrowableProxy()).isNull();
+            assertThat(event.getFormattedMessage()).doesNotContain("TYPE_STRING");
+        });
+        assertAttempts(1);
+    }
+
+    @Test
+    @DisplayName("a bad message to two devices of one send: one ERROR, nothing deleted")
+    void should_logOneError_when_badMessageGoesToTwoDevices() {
+        stub(answer(BAD_MESSAGE));
+        List<DeviceTokenRepository.DeviceTokenSummary> tokens = List.of(summary("phone"), summary("tablet"));
+        when(repository.findActiveTokenSummaryByUserId(USER_ID)).thenReturn(tokens);
+
+        sendBooking(service(fcm.baseUrl(), TIMEOUT, TIMEOUT), tokens);
+
+        verify(repository, never()).deleteByUserIdAndTokenIn(any(), any());
+        assertThat(errors()).containsExactly(BAD_MESSAGE_ERROR);
+        assertAttempts(2);
+    }
+
+    @Test
+    @DisplayName("a mix in one send: unregistered and bad token deleted, one ERROR for the bad message")
+    void should_handleEachToken_when_oneSendGetsAMixOfAnswers() {
+        List<DeviceTokenRepository.DeviceTokenSummary> tokens =
+                List.of(summary("gone"), summary("bad"), summary("refused"), summary("good"));
+        when(repository.findActiveTokenSummaryByUserId(USER_ID)).thenReturn(tokens);
+        stub(accepted());
+        stubFor("gone", fcmError(404, "NOT_FOUND", "UNREGISTERED"));
+        stubFor("bad", answer(BAD_TOKEN));
+        stubFor("refused", answer(BAD_MESSAGE));
+
+        sendBooking(service(fcm.baseUrl(), TIMEOUT, TIMEOUT), tokens);
+
+        verify(repository).deleteByUserIdAndTokenIn(USER_ID, List.of("gone", "bad"));
+        assertThat(errors()).containsExactly(BAD_MESSAGE_ERROR);
+        assertAttempts(4);
+    }
+
+    @Test
+    @DisplayName("the bad-token shape with another sentence: token kept, one ERROR with field=-")
+    void should_keepToken_when_badTokenSentenceIsAnother() {
+        stub(answer(BAD_TOKEN.replace("is not a valid", "is no valid")));
+
+        sendBooking(service(fcm.baseUrl(), TIMEOUT, TIMEOUT), List.of(deviceToken));
+
+        assertTokenKeptAndLogged("reason=invalid_message to=- detail=type=BOOKING_CREATED field=-");
+    }
+
+    @Test
+    @DisplayName("no log line at any level carries Google's text, the title, the body or the token")
+    void should_logNoTextAndNoToken_when_messageIsRefused() {
+        String refused = BAD_MESSAGE.replace("(TYPE_STRING), 12", "(TYPE_STRING), google-echo-7731");
+        String otherSentence = BAD_TOKEN.replace("is not a valid", "google-echo-7731 is no valid");
+        List<DeviceTokenRepository.DeviceTokenSummary> tokens =
+                List.of(summary("secret-token-a"), summary("secret-token-b"));
+        when(repository.findActiveTokenSummaryByUserId(USER_ID)).thenReturn(tokens);
+        stubFor("secret-token-a", answer(refused));
+        stubFor("secret-token-b", answer(otherSentence));
+        ch.qos.logback.classic.Level before = serviceLogger.getLevel();
+        serviceLogger.setLevel(Level.TRACE);
+
+        try {
+            service(fcm.baseUrl(), TIMEOUT, TIMEOUT).sendToDevices(USER_ID, tokens,
+                    "title-echo-7731", "body-echo-7731", Map.of("type", "BOOKING_CREATED"));
+        } finally {
+            serviceLogger.setLevel(before);
+        }
+
+        assertAttempts(2);
+        assertThat(errors()).containsExactly(BAD_MESSAGE_ERROR);
+        assertThat(logs.list).isNotEmpty().allSatisfy(event -> {
+            assertThat(event.getThrowableProxy()).isNull();
+            assertThat(event.getFormattedMessage() + event.getMDCPropertyMap())
+                    .doesNotContain("echo-7731", "secret-token", "registration token");
+        });
     }
 
     @Test
@@ -220,20 +383,53 @@ class FirebaseTransportTest {
     }
 
     private Duration push(String baseUrl, String connectTimeout, String readTimeout) {
-        var config = new FirebaseConfig();
-        ReflectionTestUtils.setField(config, "connectTimeout", connectTimeout);
-        ReflectionTestUtils.setField(config, "readTimeout", readTimeout);
-        FirebaseOptions built = config.buildOptions(new FakeCredentials());
-        app = FirebaseApp.initializeApp(built.toBuilder()
-                .setProjectId("beautica-test")
-                .setHttpTransport(new RedirectingTransport(built.getHttpTransport(), baseUrl))
-                .build(), "transport-test-" + UUID.randomUUID());
-        var service = new PushNotificationService(
-                FirebaseMessaging.getInstance(app)::send, repository, Clock.systemUTC());
+        PushNotificationService service = service(baseUrl, connectTimeout, readTimeout);
 
         long start = System.nanoTime();
         service.sendToDevices(USER_ID, List.of(deviceToken), "title", "body", Map.of());
         return Duration.ofNanos(System.nanoTime() - start);
+    }
+
+    private PushNotificationService service(String baseUrl, String connectTimeout, String readTimeout) {
+        app = app("transport-test-" + UUID.randomUUID(), baseUrl, connectTimeout, readTimeout);
+        return new PushNotificationService(FirebaseMessaging.getInstance(app)::send, repository, Clock.systemUTC());
+    }
+
+    private static FirebaseApp app(String name, String baseUrl, String connectTimeout, String readTimeout) {
+        var config = new FirebaseConfig();
+        ReflectionTestUtils.setField(config, "connectTimeout", connectTimeout);
+        ReflectionTestUtils.setField(config, "readTimeout", readTimeout);
+        FirebaseOptions built = config.buildOptions(new FakeCredentials());
+        return FirebaseApp.initializeApp(built.toBuilder()
+                .setProjectId("beautica-test")
+                .setHttpTransport(new RedirectingTransport(built.getHttpTransport(), baseUrl))
+                .build(), name);
+    }
+
+    private static void sendBooking(PushNotificationService service,
+                                    List<DeviceTokenRepository.DeviceTokenSummary> tokens) {
+        service.sendToDevices(USER_ID, tokens, "title", "body", Map.of("type", "BOOKING_CREATED"));
+    }
+
+    private static DeviceTokenRepository.DeviceTokenSummary summary(String token) {
+        DeviceTokenRepository.DeviceTokenSummary summary = mock(DeviceTokenRepository.DeviceTokenSummary.class);
+        when(summary.getToken()).thenReturn(token);
+        when(summary.getId()).thenReturn(UUID.randomUUID());
+        return summary;
+    }
+
+    private static void stubFor(String token, ResponseDefinitionBuilder response) {
+        fcm.stubFor(post(anyUrl()).atPriority(1)
+                .withRequestBody(matchingJsonPath("$.message.token", equalTo(token)))
+                .willReturn(response));
+    }
+
+    private static ResponseDefinitionBuilder accepted() {
+        return aResponse().withStatus(200).withBody("{\"name\":\"projects/beautica-test/messages/1\"}");
+    }
+
+    private static ResponseDefinitionBuilder answer(String body) {
+        return aResponse().withStatus(400).withHeader("Content-Type", "application/json").withBody(body);
     }
 
     private static boolean connectGetsNoAnswer(String host, int port) {

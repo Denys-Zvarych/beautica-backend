@@ -323,6 +323,73 @@ class AppCheckGuardIT extends AbstractPhoneIdentityIT {
         verify(otpSmsSender, never()).send(anyString(), anyString());
     }
 
+    // ── 796 D2: the good way of a password by SMS ──────────────────────────────
+
+    private static final String VERIFY_RESET_URL = "/api/v1/auth/verify-password-reset-otp";
+    private static final String RESET_URL = "/api/v1/auth/reset-password";
+    private static final String NEW_PASSWORD = "N3w!Passw0rd#x";
+
+    /** A token of its own (fresh jti) on top of {@code headers}, as the app sends a limited-use one. */
+    private static HttpHeaders withFreshToken(HttpHeaders headers) {
+        headers.set(AppCheckGuard.HEADER,
+                AppCheckTestTokens.token(Instant.now(), b -> b.id(UUID.randomUUID().toString())));
+        return headers;
+    }
+
+    private double validCount(String path) {
+        var counter = meterRegistry.find(AppCheckGuard.METRIC).tag("result", "valid").tag("mode", "ENFORCE")
+                .tag("endpoint", "POST " + path).counter();
+        return counter == null ? 0 : counter.count();
+    }
+
+    /** The code from the SMS, the reset ticket, the new password, then sign-in: only the new password works. */
+    private void finishPasswordBySms(String phone) {
+        ResponseEntity<String> verified =
+                post(VERIFY_RESET_URL, Map.of("identifier", phone, "code", lastCodeSentTo(phone)));
+        assertThat(verified.getStatusCode()).as("verify body: %s", verified.getBody()).isEqualTo(HttpStatus.OK);
+
+        ResponseEntity<String> reset = post(RESET_URL, Map.of(
+                "resetTicket", json(verified).at("/data/resetTicket").asText(), "newPassword", NEW_PASSWORD));
+
+        assertThat(reset.getStatusCode()).as("reset body: %s", reset.getBody()).isEqualTo(HttpStatus.OK);
+        ResponseEntity<String> login = post(LOGIN_URL, Map.of("identifier", phone, "password", NEW_PASSWORD));
+        assertThat(login.getStatusCode()).as("login body: %s", login.getBody()).isEqualTo(HttpStatus.OK);
+        assertThat(json(login).at("/data/accessToken").asText()).isNotBlank();
+        assertThat(post(LOGIN_URL, Map.of("identifier", phone, "password", PASSWORD)).getStatusCode())
+                .as("the old password is dead").isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    @DisplayName("796 D2: forgot by phone with a valid token -> SMS code -> new password -> sign-in with it")
+    void should_signInWithNewPassword_when_forgotBySmsWithValidToken() {
+        String phone = newPhone();
+        seedUser("CLIENT", null, false, phone, null);
+        double validBefore = validCount(FORGOT_URL);
+
+        ResponseEntity<String> forgot = post(FORGOT_URL, Map.of("identifier", phone), withFreshToken(new HttpHeaders()));
+
+        assertThat(forgot.getStatusCode()).as("forgot body: %s", forgot.getBody()).isEqualTo(HttpStatus.OK);
+        assertThat(validCount(FORGOT_URL)).as("the guard checked this request").isEqualTo(validBefore + 1);
+        assertThat(smsCountTo(phone)).isEqualTo(1);
+        finishPasswordBySms(phone);
+    }
+
+    @Test
+    @DisplayName("796 D2: change password by SMS with a valid token -> code -> new password -> sign-in with it")
+    void should_signInWithNewPassword_when_changePasswordBySmsWithValidToken() {
+        String phone = newPhone();
+        seedUser("CLIENT", null, false, phone, null);
+        String access = accessToken(phone);
+        double validBefore = validCount(CHANGE_OTP_URL);
+
+        ResponseEntity<String> request = post(CHANGE_OTP_URL, Map.of(), withFreshToken(bearer(access)));
+
+        assertThat(request.getStatusCode()).as("request body: %s", request.getBody()).isEqualTo(HttpStatus.OK);
+        assertThat(validCount(CHANGE_OTP_URL)).as("the guard checked this request").isEqualTo(validBefore + 1);
+        assertThat(smsCountTo(phone)).isEqualTo(1);
+        finishPasswordBySms(phone);
+    }
+
     // ── 786 (REL-37): the refusal alarm ─────────────────────────────────────
 
     private ResponseEntity<String> sendRefused(String phone, String appVersion) {
