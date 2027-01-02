@@ -2,17 +2,20 @@ package com.beautica.auth.social.apple;
 
 import com.beautica.auth.social.OidcIdTokenVerifier;
 import com.beautica.auth.social.OidcSpec;
+import com.beautica.auth.social.ProviderClientWatch;
 import com.beautica.auth.social.SocialProfile;
 import com.beautica.auth.social.SocialProvider;
 import com.beautica.auth.social.SocialTokenInvalidException;
 import com.beautica.auth.social.SocialTokenInvalidException.Reason;
 import com.beautica.auth.social.VerifiedIdToken;
 import com.beautica.common.observability.ExternalCallFailure;
+import com.beautica.common.observability.SettingRefusalAlarm;
 import com.beautica.common.security.jwks.JwksHttpSource;
 import com.beautica.common.security.jwks.JwksKeyCache;
 import com.beautica.config.SocialAuthProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
@@ -49,9 +52,12 @@ public class AppleTokenVerifier {
     private final Map<String, OidcSpec> reauthSpecs = new LinkedHashMap<>();
     private final Map<String, OidcSpec> notificationSpecs = new LinkedHashMap<>();
 
+    private final ProviderClientWatch watch;
+
     @org.springframework.beans.factory.annotation.Autowired
     public AppleTokenVerifier(OidcIdTokenVerifier verifier, SocialAuthProperties properties,
-                              RestClient.Builder restClientBuilder, Clock clock) {
+                              RestClient.Builder restClientBuilder, Clock clock,
+                              ObjectProvider<SettingRefusalAlarm> alarm) {
         this(verifier, properties, clock, new JwksKeyCache("apple",
                 JwksHttpSource.create(restClientBuilder, properties.apple().jwksUrl(),
                         "app.auth.social.apple", CONNECT_TIMEOUT, READ_TIMEOUT),
@@ -59,12 +65,19 @@ public class AppleTokenVerifier {
                         .withLockWait(CONNECT_TIMEOUT.plus(READ_TIMEOUT).plusSeconds(1)),
                 clock,
                 e -> ExternalCallFailure.of("apple", "jwks").reason(ExternalCallFailure.transportReason(e))
-                        .log(log, e)));
+                        .log(log, e)), alarm.getIfAvailable());
     }
 
     /** Test seam: a prepared key cache. */
     AppleTokenVerifier(OidcIdTokenVerifier verifier, SocialAuthProperties properties, Clock clock,
                        JwksKeyCache keys) {
+        this(verifier, properties, clock, keys, null);
+    }
+
+    AppleTokenVerifier(OidcIdTokenVerifier verifier, SocialAuthProperties properties, Clock clock,
+                       JwksKeyCache keys, SettingRefusalAlarm alarm) {
+        this.watch = new ProviderClientWatch(alarm, "apple",
+                properties.apple().enabled() && !properties.apple().clientIds().isEmpty());
         this.verifier = verifier;
         for (String clientId : properties.apple().clientIds()) {
             OidcSpec spec = new OidcSpec(ISSUERS, keys, clientId, properties.maxTokenAge(), null, clock);
@@ -83,7 +96,8 @@ public class AppleTokenVerifier {
      * @throws com.beautica.auth.social.SocialProviderUnavailableException Apple's keys are unreachable
      */
     public Verified verify(String identityToken, String expectedNonce) {
-        return firstAccepted(specs, spec -> verifier.verify(identityToken, spec.withExpectedNonce(expectedNonce)));
+        return watch.watch(() -> firstAccepted(specs,
+                spec -> verifier.verify(identityToken, spec.withExpectedNonce(expectedNonce))));
     }
 
     /** D4: the {@code id_token} of the code exchange — issued to {@code clientId}, no nonce required. */
@@ -92,12 +106,12 @@ public class AppleTokenVerifier {
         if (spec == null) {
             throw new SocialTokenInvalidException(Reason.AUD);
         }
-        return verified(verifier.verify(idToken, spec), clientId);
+        return watch.watch(() -> verified(verifier.verify(idToken, spec), clientId));
     }
 
     /** AUTH-108 step-up: at most {@code reauth-max-age} old, no nonce. */
     public SocialProfile verifyForReauth(String idToken) {
-        return firstAccepted(reauthSpecs, spec -> verifier.verify(idToken, spec)).profile();
+        return watch.watch(() -> firstAccepted(reauthSpecs, spec -> verifier.verify(idToken, spec)).profile());
     }
 
     /** D8: a notification JWT (no top-level {@code sub}), issued within the last 24 h. */

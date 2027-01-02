@@ -13,6 +13,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.RejectedExecutionException;
@@ -67,6 +69,9 @@ public class WatchState {
             RETURNING w.name
             """;
 
+    private static final String RELEASE_ALERT =
+            "UPDATE watch_state SET last_alert_at = NULL WHERE name = ? AND last_alert_at = ?";
+
     /** Phase 795 D4 — a job row starts at the time the job was first listed; an existing row is never touched. */
     private static final String CREATE_IF_MISSING =
             "INSERT INTO watch_state (name, last_ok_at) VALUES (?, ?) ON CONFLICT (name) DO NOTHING";
@@ -80,6 +85,10 @@ public class WatchState {
 
     private static final String SELECT_ROW =
             "SELECT name, last_ok_at, streak, streak_started_at, last_refused_at FROM watch_state ";
+
+    /** Phase 789 — a success without a row of its own: existing streaks end, no row is created. */
+    private static final String RESET_STREAKS = "UPDATE watch_state SET streak = 0, streak_started_at = NULL, "
+            + "last_ok_at = ? WHERE streak > 0 AND name IN (%s)";
 
     /** One row as read; the instants are {@code null} when never. */
     public record Row(String name, Instant lastOkAt, int streak, Instant streakStartedAt, Instant lastRefusedAt) {
@@ -106,18 +115,33 @@ public class WatchState {
         this.executor = executor;
     }
 
-    /** Queues {@code write} for the watch thread; never throws. */
-    public void submit(Runnable write) {
+    /**
+     * Queues {@code write} for the watch thread; never throws.
+     *
+     * @return {@code false} when the queue did not take it
+     */
+    public boolean submit(Runnable write) {
         try {
             executor.execute(() -> runQuietly(write));
+            return true;
         } catch (RejectedExecutionException e) {
             dropped(e);
+            return false;
         }
     }
 
     /** One success of {@code name}: the streak goes back to zero. */
     public void countOk(String name, Instant at) {
         jdbc.update(COUNT_OK, name, utc(at));
+    }
+
+    /** The streaks of {@code names} (not empty) go back to zero; a name without a row stays without one. */
+    public void resetStreaks(List<String> names, Instant at) {
+        List<Object> args = new ArrayList<>();
+        args.add(utc(at));
+        args.addAll(names);
+        jdbc.update(RESET_STREAKS.formatted(String.join(",", Collections.nCopies(names.size(), "?"))),
+                args.toArray());
     }
 
     /**
@@ -148,6 +172,13 @@ public class WatchState {
     public boolean claimAlert(String name, Instant at, Duration cooldown) {
         return !jdbc.query(CLAIM_ALERT_NO_STREAK, (row, index) -> row.getString("name"),
                 name, utc(at), utc(at.minus(cooldown))).isEmpty();
+    }
+
+    /**
+     * Phase 794 D10 — gives back the claim of {@code name} that was taken at {@code at}; a claim of another time stays.
+     */
+    public void releaseAlert(String name, Instant at) {
+        jdbc.update(RELEASE_ALERT, name, utc(at));
     }
 
     /** The row of {@code name}; a failed read throws. */

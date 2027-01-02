@@ -1,5 +1,6 @@
 package com.beautica.search.service;
 
+import com.beautica.auth.filter.RateLimitName;
 import com.beautica.auth.filter.RateLimitRefusals;
 import com.beautica.common.exception.SearchRateLimitedException;
 import com.github.benmanes.caffeine.cache.LoadingCache;
@@ -29,7 +30,7 @@ public class DatedSearchLimiter {
     public void consume(UUID accountId) {
         ConsumptionProbe probe = datedSearchBuckets.get(accountId.toString()).tryConsumeAndReturnRemaining(1);
         if (!probe.isConsumed()) {
-            rateLimitRefusals.record("dated_search");
+            rateLimitRefusals.record(RateLimitName.DATED_SEARCH, accountId.toString());
             long retryAfterSeconds = (probe.getNanosToWaitForRefill() + NANOS_PER_SECOND - 1) / NANOS_PER_SECOND;
             throw new SearchRateLimitedException(Math.max(1L, retryAfterSeconds));
         }

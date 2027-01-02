@@ -1,5 +1,6 @@
 package com.beautica.media.service;
 
+import com.beautica.common.observability.ExternalCallFailure;
 import com.beautica.config.AsyncConfig;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
@@ -36,6 +37,7 @@ public class SecondEdgePurgeJob {
     static final int MAX_URLS_PER_LOOK = 1000;
     static final Duration FLUSH_SEND_WINDOW = Duration.ofSeconds(10);
     private static final long LOOK_SECONDS = 10;
+    private static final String TRIES = "tries";
 
     private final CloudflareCachePurger purger;
     private final SecondPurgeQueue queue;
@@ -118,7 +120,7 @@ public class SecondEdgePurgeJob {
         SecondPurgeQueue.Settled settled = queue.settle(batch, new HashSet<>(notConfirmed));
         log.info("event=cdn_second_purge urls={} purged={} again={}",
                 batch.size(), batch.size() - notConfirmed.size(), settled.again());
-        logLost(settled.outOfTries(), "tries");
+        logLost(settled.outOfTries(), TRIES);
         logLost(settled.lostClosed(), "shutdown");
     }
 
@@ -141,7 +143,13 @@ public class SecondEdgePurgeJob {
     }
 
     private static void logLost(int urls, String reason) {
-        if (urls > 0) {
+        if (urls <= 0) {
+            return;
+        }
+        if (TRIES.equals(reason)) {
+            // Phase 791 D4: given up, so the removed photo may stay cached. "shutdown" is normal at each deploy.
+            ExternalCallFailure.of("cloudflare", "purge").reason("second_purge_lost").detail("urls=" + urls).log(log);
+        } else {
             log.warn("event=cdn_second_purge_lost urls={} reason={}", urls, reason);
         }
     }

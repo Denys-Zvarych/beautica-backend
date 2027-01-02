@@ -111,7 +111,7 @@ class AfterCommitBlobPurgerTest {
     }
 
     @Test
-    @DisplayName("a rejected submit is dropped and WARN-logged with a key COUNT, never a key, and never throws")
+    @DisplayName("a rejected submit is dropped with one ERROR carrying a key COUNT, never a key, and never throws")
     void should_logCountWithoutKeys_when_executorRejects() {
         TaskExecutor rejecting = task -> {
             throw new TaskRejectedException("full");
@@ -122,8 +122,12 @@ class AfterCommitBlobPurgerTest {
                 .doesNotThrowAnyException();
 
         verify(r2, never()).deleteFiles(anyCollection());
-        assertThat(logs.list).filteredOn(e -> e.getLevel() == Level.WARN).singleElement()
-                .satisfies(e -> assertThat(e.getFormattedMessage()).contains("keyCount=1").doesNotContain("secret-id"));
+        assertThat(logs.list).filteredOn(e -> e.getLevel() == Level.ERROR).singleElement()
+                .satisfies(e -> {
+                    assertThat(e.getFormattedMessage()).isEqualTo("External call failed service=r2 op=purge "
+                            + "http=- reason=purge_rejected to=- detail=context=test keys=1");
+                    assertThat(e.getThrowableProxy()).isNull();
+                });
     }
 
     @Test
@@ -232,7 +236,7 @@ class AfterCommitBlobPurgerTest {
     }
 
     @Test
-    @DisplayName("dispatchTask rejection is WARN-logged with the key count only, counted, and never throws")
+    @DisplayName("dispatchTask rejection is one ERROR with the key count only, counted, and never throws")
     void should_logCountAndCount_when_dispatchTaskRejected() {
         TaskExecutor rejecting = task -> {
             throw new TaskRejectedException("full");
@@ -242,8 +246,9 @@ class AfterCommitBlobPurgerTest {
         assertThatCode(() -> purger.dispatchTask(() -> { }, 4, "salon-purge")).doesNotThrowAnyException();
 
         assertThat(counter(AfterCommitBlobPurger.REJECTED_KEYS_METRIC)).isEqualTo(4.0);
-        assertThat(logs.list).filteredOn(e -> e.getLevel() == Level.WARN).singleElement()
-                .satisfies(e -> assertThat(e.getFormattedMessage()).contains("keyCount=4").contains("salon-purge"));
+        assertThat(logs.list).filteredOn(e -> e.getLevel() == Level.ERROR).singleElement()
+                .satisfies(e -> assertThat(e.getFormattedMessage()).contains("reason=purge_rejected")
+                        .endsWith("detail=context=salon-purge keys=4"));
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.beautica.config;
 
 import com.beautica.auth.filter.ClientIpResolver;
+import com.beautica.auth.filter.RateLimitRefusals;
 import com.beautica.booking.filter.BookingRateLimitFilter;
 import com.beautica.booking.service.ScheduleOverrideConflictService;
 import tools.jackson.databind.ObjectMapper;
@@ -1628,7 +1629,8 @@ public class RateLimitConfig {
     @Bean
     public BookingRateLimitFilter bookingRateLimitFilter(ObjectMapper objectMapper,
                                                         ObjectProvider<TimeMeter> portfolioTimeMeter,
-                                                        ClientIpResolver clientIpResolver) {
+                                                        ClientIpResolver clientIpResolver,
+                                                        ObjectProvider<RateLimitRefusals> rateLimitRefusals) {
         // Direct call (not a LoadingCache<String, Bucket> parameter): this class declares many
         // beans of that exact generic type, so injecting by type would be ambiguous and resolve
         // only by lucky parameter-name matching. @Configuration is CGLIB-proxied, so this returns
@@ -1640,7 +1642,8 @@ public class RateLimitConfig {
                 salonBoardReadBuckets(), notificationFeedBuckets(), catalogueBrowsePrincipalBuckets(),
                 catalogueBrowseBuckets(), catalogueBrowseAuthenticatedIpBuckets(), bookingLinkMutationBuckets(),
                 providerClientReadBuckets(), favoritesReadBuckets(), portfolioUploadUserBuckets(portfolioTimeMeter),
-                clientNoteWriteBuckets(portfolioTimeMeter), identityWriteUserBuckets(), clientIpResolver, objectMapper);
+                clientNoteWriteBuckets(portfolioTimeMeter), identityWriteUserBuckets(), clientIpResolver, objectMapper,
+                rateLimitRefusals.getIfAvailable());
     }
 
     /**

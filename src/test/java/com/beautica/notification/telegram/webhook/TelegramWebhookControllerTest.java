@@ -212,8 +212,8 @@ class TelegramWebhookControllerTest {
     }
 
     @Test
-    @DisplayName("an oversized body with no Content-Length (chunked) is refused 413 after reading at most cap+1 bytes")
-    void should_return413_when_chunkedBodyExceedsCapWithoutContentLength() throws Exception {
+    @DisplayName("an oversized body with no Content-Length (chunked) is dropped with 200 after reading at most cap+1 bytes")
+    void should_return200Empty_when_chunkedBodyExceedsCapWithoutContentLength() throws Exception {
         byte[] oversized = new byte[TelegramWebhookController.MAX_BODY_BYTES + 1];
         Arrays.fill(oversized, (byte) ' ');
         BodyTrackingRequest request = new BodyTrackingRequest(oversized, -1);
@@ -222,14 +222,14 @@ class TelegramWebhookControllerTest {
 
         ResponseEntity<Reply> response = controller.receive(request);
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).isNull();
         verifyNoInteractions(linkService);
     }
 
     @Test
-    @DisplayName("a declared Content-Length over the cap is refused 413 without opening the body")
-    void should_return413WithoutReadingBody_when_declaredLengthExceedsCap() throws Exception {
+    @DisplayName("a declared Content-Length over the cap is dropped with 200 without opening the body")
+    void should_return200WithoutReadingBody_when_declaredLengthExceedsCap() throws Exception {
         BodyTrackingRequest request = new BodyTrackingRequest(new byte[0],
                 TelegramWebhookController.MAX_BODY_BYTES + 1L);
         TelegramWebhookController controller =
@@ -237,7 +237,24 @@ class TelegramWebhookControllerTest {
 
         ResponseEntity<Reply> response = controller.receive(request);
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(request.bodyRead).isFalse();
+    }
+
+    @ParameterizedTest(name = "verifier outcome {0}")
+    @EnumSource(value = Outcome.class, names = {"REJECTED", "THROTTLED"})
+    @DisplayName("D9: an oversized body does not buy a 200 without the secret")
+    void should_checkTheSecretFirst_when_bodyOversized(Outcome outcome) throws Exception {
+        when(verifier.verify(any())).thenReturn(outcome);
+        BodyTrackingRequest request = new BodyTrackingRequest(new byte[0],
+                TelegramWebhookController.MAX_BODY_BYTES + 1L);
+        TelegramWebhookController controller =
+                new TelegramWebhookController(verifier, handler, objectMapper, new Semaphore(4));
+
+        ResponseEntity<Reply> response = controller.receive(request);
+
+        assertThat(response.getStatusCode()).isEqualTo(outcome == Outcome.REJECTED
+                ? HttpStatus.UNAUTHORIZED : HttpStatus.TOO_MANY_REQUESTS);
         assertThat(request.bodyRead).isFalse();
     }
 

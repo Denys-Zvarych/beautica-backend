@@ -2593,4 +2593,91 @@ class BookingRateLimitFilterTest {
 
         assertThat(firstAuthenticated.getStatus()).as("anonymous calls must not have drained any bucket").isEqualTo(200);
     }
+
+    // ── phase 794 D1: every limit records its refusal ────────────────────────────
+
+    @Test
+    @DisplayName("each bucket of the filter: one refusal, one record, under its own name")
+    void should_recordOnceUnderItsName_when_anyBucketRefuses() throws Exception {
+        UUID user = UUID.randomUUID();
+        String id = "3f2b6a1e-1c1d-4e5f-9a2b-7c8d9e0f1a2b";
+        var samples = new java.util.LinkedHashMap<Slot, Sample>();
+        samples.put(Slot.WRITE, new Sample("BOOKING_WRITE", "POST", CREATE_PATH, false));
+        samples.put(Slot.DECLINE, new Sample("BOOKING_DECLINE", "PATCH", "/api/v1/bookings/" + id + "/decline", false));
+        samples.put(Slot.SCHEDULE_OVERRIDE,
+                new Sample("SCHEDULE_WRITE", "PUT", "/api/v1/masters/" + id + "/overrides/2027-03-01", false));
+        samples.put(Slot.STAFF_SMS,
+                new Sample("STAFF_BOOKING_SMS", "POST", "/api/v1/masters/" + id + "/bookings", false));
+        samples.put(Slot.SELF_DELETE, new Sample("SELF_DELETE", "DELETE", "/api/v1/users/me", false));
+        samples.put(Slot.SALON_MASTER_SERVICES_READ, new Sample("SALON_MASTER_SERVICES_READ", "GET",
+                "/api/v1/salons/" + id + "/masters/" + id + "/services", false));
+        samples.put(Slot.SALON_BOARD_READ,
+                new Sample("SALON_BOARD_READ", "GET", "/api/v1/bookings/salon/" + id, false));
+        samples.put(Slot.NOTIFICATION_FEED, new Sample("NOTIFICATION_FEED", "GET", "/api/v1/notifications", false));
+        samples.put(Slot.CATALOGUE_BROWSE_PRINCIPAL,
+                new Sample("CATALOGUE_BROWSE_USER", "GET", "/api/v1/app/config", true));
+        samples.put(Slot.CATALOGUE_BROWSE, new Sample("CATALOGUE_BROWSE", "GET", "/api/v1/app/config", true));
+        samples.put(Slot.CATALOGUE_BROWSE_AUTHENTICATED_IP,
+                new Sample("CATALOGUE_BROWSE_SIGNED_IN_IP", "GET", "/api/v1/app/config", true));
+        samples.put(Slot.BOOKING_LINK_MUTATION,
+                new Sample("BOOKING_LINK", "POST", "/api/v1/booking-links/master/regenerate", false));
+        samples.put(Slot.PROVIDER_CLIENT_READ,
+                new Sample("PROVIDER_CLIENT_READ", "GET", "/api/v1/masters/me/clients", false));
+        samples.put(Slot.FAVORITES_READ, new Sample("FAVORITES_READ", "GET", "/api/v1/favorites", false));
+        samples.put(Slot.PORTFOLIO_UPLOAD,
+                new Sample("PORTFOLIO_UPLOAD_USER", "POST", "/api/v1/media/portfolio", false));
+        samples.put(Slot.CLIENT_NOTE_WRITE,
+                new Sample("CLIENT_NOTE_WRITE", "PUT", "/api/v1/bookings/" + id + "/client-note", false));
+        samples.put(Slot.IDENTITY_WRITE,
+                new Sample("IDENTITY_WRITE", "POST", "/api/v1/users/me/identities/google", false));
+        assertThat(samples.keySet()).as("a new bucket needs a name and a sample request here")
+                .containsExactlyInAnyOrder(Slot.values());
+        assertThat(java.util.Arrays.stream(BookingRateLimitFilter.class.getDeclaredFields())
+                .filter(field -> LoadingCache.class.isAssignableFrom(field.getType())).count())
+                .as("and a slot in the test factory").isEqualTo(Slot.values().length);
+
+        for (var entry : samples.entrySet()) {
+            Sample sample = entry.getValue();
+            var refusals = org.mockito.Mockito.mock(com.beautica.auth.filter.RateLimitRefusals.class);
+            BookingRateLimitFilter filter = BookingRateLimitFilterTestFactory.builder()
+                    .with(entry.getKey(), emptyBuckets()).refusals(refusals).build(OBJECT_MAPPER);
+            var token = new UsernamePasswordAuthenticationToken("m@test", null,
+                    List.of(new SimpleGrantedAuthority("ROLE_INDEPENDENT_MASTER")));
+            token.setDetails(user);
+            SecurityContextHolder.getContext().setAuthentication(token);
+            if (entry.getKey() == Slot.CATALOGUE_BROWSE) {
+                SecurityContextHolder.clearContext();
+            }
+            var request = new MockHttpServletRequest(sample.method(), sample.path());
+            request.setRemoteAddr("10.0.0.1");
+            if (sample.deferred()) {
+                request.setAttribute(
+                        com.beautica.auth.filter.AuthRateLimitFilter.CATALOGUE_BROWSE_DEFERRED_IP_KEY_ATTRIBUTE,
+                        "10.0.0.1");
+            }
+            var response = new MockHttpServletResponse();
+
+            filter.doFilterInternal(request, response, new MockFilterChain());
+
+            assertThat(response.getStatus()).as(entry.getKey().name()).isEqualTo(429);
+            assertThat(response.getHeader("Retry-After")).as("%s Retry-After", entry.getKey()).isNotNull();
+            var name = org.mockito.ArgumentCaptor.forClass(com.beautica.auth.filter.RateLimitName.class);
+            org.mockito.Mockito.verify(refusals).record(name.capture(), org.mockito.ArgumentMatchers.anyString());
+            assertThat(name.getValue().name()).as(entry.getKey().name()).isEqualTo(sample.name());
+            org.mockito.Mockito.verifyNoMoreInteractions(refusals);
+        }
+    }
+
+    private record Sample(String name, String method, String path, boolean deferred) {
+    }
+
+    private static LoadingCache<String, Bucket> emptyBuckets() {
+        return Caffeine.newBuilder().build(key -> Bucket.builder()
+                .addLimit(BandwidthBuilder.builder()
+                        .capacity(1)
+                        .refillIntervally(1, Duration.ofHours(1))
+                        .initialTokens(0)
+                        .build())
+                .build());
+    }
 }

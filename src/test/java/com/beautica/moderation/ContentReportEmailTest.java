@@ -95,14 +95,16 @@ class ContentReportEmailTest {
     @Test
     @DisplayName("blank SUPPORT_EMAIL → nothing dispatched (the DB row stays authoritative)")
     void should_skipEmail_when_supportInboxBlank() {
-        listener("").onContentReportCreated(event(ReportTargetType.SALON_PROFILE, false));
+        List<ILoggingEvent> logged = captureLog(ContentReportEmailListener.class,
+                () -> listener("").onContentReportCreated(event(ReportTargetType.SALON_PROFILE, false)));
 
         verifyNoInteractions(dispatcherMock);
+        assertThat(logged).singleElement().satisfies(line -> assertHandoffRefused(line, "support_email_missing"));
     }
 
     @Test
-    @DisplayName("saturated reportEmailExecutor → hand-off dropped with ONE WARN line, no stack, no exception")
-    void should_logSingleWarn_when_reportEmailExecutorRejects() {
+    @DisplayName("saturated reportEmailExecutor → hand-off dropped with ONE ERROR line, no stack, no exception")
+    void should_logSingleError_when_reportEmailExecutorRejects() {
         ContentReportCreatedEvent event = event(ReportTargetType.REVIEW, false);
         doThrow(new TaskRejectedException("Executor rejected task"))
                 .when(dispatcherMock).dispatch(anyString(), any());
@@ -110,12 +112,14 @@ class ContentReportEmailTest {
         List<ILoggingEvent> logged = captureLog(ContentReportEmailListener.class, () -> assertThatCode(
                 () -> listener("support@beautica.test").onContentReportCreated(event)).doesNotThrowAnyException());
 
-        assertThat(logged).singleElement().satisfies(line -> {
-            assertThat(line.getLevel()).isEqualTo(Level.WARN);
-            assertThat(line.getFormattedMessage())
-                    .contains(event.reportId().toString(), "reportEmailExecutor saturated");
-            assertThat(line.getThrowableProxy()).as("no stack trace").isNull();
-        });
+        assertThat(logged).singleElement().satisfies(line -> assertHandoffRefused(line, "executor_saturated"));
+    }
+
+    private static void assertHandoffRefused(ILoggingEvent line, String why) {
+        assertThat(line.getLevel()).isEqualTo(Level.ERROR);
+        assertThat(line.getFormattedMessage()).isEqualTo("External call failed service=mail op=content_report "
+                + "http=- reason=handoff_refused to=- detail=" + why);
+        assertThat(line.getThrowableProxy()).as("no stack trace").isNull();
     }
 
     // ── dispatcher: report-email thread ───────────────────────────────────────────────────────────

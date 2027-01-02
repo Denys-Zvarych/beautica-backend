@@ -1,5 +1,6 @@
 package com.beautica.media.service;
 
+import com.beautica.common.observability.ExternalCallFailure;
 import com.beautica.config.AsyncConfig;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -26,8 +27,8 @@ import java.util.function.Function;
  * {@link #purgeAfterCommit} MUST be called inside a transaction: with no active synchronization it SKIPS the
  * purge with a WARN (same rule as {@code AccountBlobPurgeRegistrar} and {@code SalonService}) — deleting
  * blobs for a write whose commit cannot be observed risks destroying objects a live row still points at.
- * Never throws: a rejected submit or a failed delete is an accepted orphan blob, logged at WARN with a key
- * COUNT only (keys embed user/entity UUIDs).
+ * Never throws: a rejected submit (ERROR {@code r2 / purge_rejected}) or a failed delete (WARN) is an
+ * accepted orphan blob, logged with a key COUNT only (keys embed user/entity UUIDs).
  *
  * <p><b>Observability (perf P-L4).</b> Every orphaned key is counted: {@value #REJECTED_KEYS_METRIC} by the
  * number of keys a rejected submit dropped, {@value #FAILED_KEYS_METRIC} by the number of keys R2 could not
@@ -166,7 +167,7 @@ public class AfterCommitBlobPurger {
      * Submits an arbitrary after-commit purge body to {@code blobPurgeExecutor} as ONE task — for purges that
      * must keep their own multi-step order (e.g. the salon purge: R2 batch first, THEN its REQUIRES_NEW DB
      * steps) yet must not run on the committing thread. Call from an {@code afterCommit} callback (or with no
-     * transaction). The task owns its own failure handling; a rejected submit is WARN-logged with
+     * transaction). The task owns its own failure handling; a rejected submit is logged as ERROR with
      * {@code keyCount} only and counted on {@value #REJECTED_KEYS_METRIC}. Never throws.
      *
      * @param task     the purge body; must not throw (it runs detached)
@@ -178,8 +179,9 @@ public class AfterCommitBlobPurger {
             executor.execute(new AsyncConfig.BlobPurgeTask(task, keyCount));
         } catch (TaskRejectedException ex) {
             rejectedKeys.increment(keyCount);
-            log.warn("Blob purge rejected by blobPurgeExecutor; blobs orphaned (context={}, keyCount={}, keys=[omitted])",
-                    context, keyCount);
+            // Phase 791 D3: the files stay in R2 for good, so this is an ERROR: context and count, never a key.
+            ExternalCallFailure.of("r2", "purge").reason("purge_rejected")
+                    .detail("context=" + context + " keys=" + keyCount).log(log);
         }
     }
 
