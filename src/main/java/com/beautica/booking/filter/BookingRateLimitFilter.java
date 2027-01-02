@@ -2,6 +2,8 @@ package com.beautica.booking.filter;
 
 import com.beautica.auth.Role;
 import com.beautica.auth.filter.AuthRateLimitFilter;
+import com.beautica.auth.filter.RateLimitName;
+import com.beautica.auth.filter.RateLimitRefusals;
 import com.beautica.auth.filter.ClientIpResolver;
 import com.beautica.common.ApiResponse;
 import tools.jackson.databind.ObjectMapper;
@@ -381,7 +383,10 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
     private final LoadingCache<String, Bucket> identityWriteUserBuckets;
     private final ClientIpResolver clientIpResolver;
     private final ObjectMapper objectMapper;
+    /** Phase 794 — {@code null} where no refusal is watched (the filter built alone). */
+    private final RateLimitRefusals rateLimitRefusals;
 
+    /** Without refusal recording. */
     public BookingRateLimitFilter(
             LoadingCache<String, Bucket> bookingWriteBuckets,
             LoadingCache<String, Bucket> bookingDeclineBuckets,
@@ -402,6 +407,36 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
             LoadingCache<String, Bucket> identityWriteUserBuckets,
             ClientIpResolver clientIpResolver,
             ObjectMapper objectMapper) {
+        this(bookingWriteBuckets, bookingDeclineBuckets, scheduleOverrideWriteBuckets, staffBookingSmsBuckets,
+                selfDeleteBuckets, salonMasterServicesReadBuckets, salonBoardReadBuckets, notificationFeedBuckets,
+                catalogueBrowsePrincipalBuckets, catalogueBrowseBuckets, catalogueBrowseAuthenticatedIpBuckets,
+                bookingLinkMutationBuckets, providerClientReadBuckets, favoritesReadBuckets,
+                portfolioUploadUserBuckets, clientNoteWriteBuckets, identityWriteUserBuckets,
+                clientIpResolver, objectMapper, null);
+    }
+
+    public BookingRateLimitFilter(
+            LoadingCache<String, Bucket> bookingWriteBuckets,
+            LoadingCache<String, Bucket> bookingDeclineBuckets,
+            LoadingCache<String, Bucket> scheduleOverrideWriteBuckets,
+            LoadingCache<String, Bucket> staffBookingSmsBuckets,
+            LoadingCache<String, Bucket> selfDeleteBuckets,
+            LoadingCache<String, Bucket> salonMasterServicesReadBuckets,
+            LoadingCache<String, Bucket> salonBoardReadBuckets,
+            LoadingCache<String, Bucket> notificationFeedBuckets,
+            LoadingCache<String, Bucket> catalogueBrowsePrincipalBuckets,
+            LoadingCache<String, Bucket> catalogueBrowseBuckets,
+            LoadingCache<String, Bucket> catalogueBrowseAuthenticatedIpBuckets,
+            LoadingCache<String, Bucket> bookingLinkMutationBuckets,
+            LoadingCache<String, Bucket> providerClientReadBuckets,
+            LoadingCache<String, Bucket> favoritesReadBuckets,
+            LoadingCache<String, Bucket> portfolioUploadUserBuckets,
+            LoadingCache<String, Bucket> clientNoteWriteBuckets,
+            LoadingCache<String, Bucket> identityWriteUserBuckets,
+            ClientIpResolver clientIpResolver,
+            ObjectMapper objectMapper,
+            RateLimitRefusals rateLimitRefusals) {
+        this.rateLimitRefusals = rateLimitRefusals;
         this.identityWriteUserBuckets = identityWriteUserBuckets;
         this.clientIpResolver = clientIpResolver;
         this.portfolioUploadUserBuckets = portfolioUploadUserBuckets;
@@ -433,7 +468,8 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
             return;
         }
         if (isPortfolioWrite(request)) {
-            applyGreedyUserLimit(portfolioUploadUserBuckets, request, response, filterChain);
+            applyGreedyUserLimit(
+                    RateLimitName.PORTFOLIO_UPLOAD_USER, portfolioUploadUserBuckets, request, response, filterChain);
             return;
         }
         if (isClientNoteWrite(request)) {
@@ -444,7 +480,8 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
             // B673 (D8, S1, S5): the ONLY identity limit, post-JWT, keyed (account, network): a session holder on another
             // network cannot drain the owner's budget. No pre-JWT per-IP bucket exists, so unauthenticated POSTs never
             // count here.
-            applyGreedyUserLimit(identityWriteUserBuckets, request, response, filterChain, identityBucketKey(request));
+            applyGreedyUserLimit(RateLimitName.IDENTITY_WRITE, identityWriteUserBuckets, request, response, filterChain,
+                    identityBucketKey(request));
             return;
         }
         BucketRoute route = selectRoute(request);
@@ -463,6 +500,7 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
         if (bucket.tryConsume(1)) {
             filterChain.doFilter(request, response);
         } else {
+            refused(route.limit(), userId.toString());
             writeTooManyRequests(response, route.retryAfterSeconds());
         }
     }
@@ -489,7 +527,8 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
             filterChain.doFilter(request, response);
             return;
         }
-        applyGreedyUserLimit(clientNoteWriteBuckets, request, response, filterChain);
+        applyGreedyUserLimit(
+                RateLimitName.CLIENT_NOTE_WRITE, clientNoteWriteBuckets, request, response, filterChain);
     }
 
     /** The caller's network: IPv6 /64 or IPv4, the same key the AUTH-08 login lockout uses. */
@@ -511,16 +550,16 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
      * media 429 (MED-53).
      */
     private void applyGreedyUserLimit(
-            LoadingCache<String, Bucket> buckets, HttpServletRequest request, HttpServletResponse response,
-            FilterChain filterChain)
+            RateLimitName limit, LoadingCache<String, Bucket> buckets, HttpServletRequest request,
+            HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
-        applyGreedyUserLimit(buckets, request, response, filterChain, null);
+        applyGreedyUserLimit(limit, buckets, request, response, filterChain, null);
     }
 
     /** {@code keySuffix} (nullable) narrows the bucket key to {@code <userId>:<keySuffix>}; null keeps {@code <userId>}. */
     private void applyGreedyUserLimit(
-            LoadingCache<String, Bucket> buckets, HttpServletRequest request, HttpServletResponse response,
-            FilterChain filterChain, String keySuffix)
+            RateLimitName limit, LoadingCache<String, Bucket> buckets, HttpServletRequest request,
+            HttpServletResponse response, FilterChain filterChain, String keySuffix)
             throws ServletException, IOException {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (!(auth != null && auth.getDetails() instanceof UUID userId)) {
@@ -532,6 +571,7 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
         if (probe.isConsumed()) {
             filterChain.doFilter(request, response);
         } else {
+            refused(limit, key);
             AuthRateLimitFilter.writeTooManyRequests(
                     response, AuthRateLimitFilter.computeRetryAfterSeconds(probe, PORTFOLIO_RETRY_AFTER_FALLBACK_SECONDS));
         }
@@ -570,11 +610,15 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
             String deferredIpKey) throws ServletException, IOException {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         boolean allowed;
+        RateLimitName refusedBy = RateLimitName.CATALOGUE_BROWSE;
+        String client = deferredIpKey;
         if (auth != null && auth.getDetails() instanceof UUID userId) {
             // Principal FIRST: a throttled account must not keep spending the shared per-IP ceiling
             // after its own bucket is empty (short-circuit leaves the ceiling untouched).
-            Bucket principalBucket = catalogueBrowsePrincipalBuckets.get(userId.toString());
+            client = userId.toString();
+            Bucket principalBucket = catalogueBrowsePrincipalBuckets.get(client);
             if (!principalBucket.tryConsume(1)) {
+                refusedBy = RateLimitName.CATALOGUE_BROWSE_USER;
                 allowed = false;
             } else if (catalogueBrowseAuthenticatedIpBuckets.get(deferredIpKey).tryConsume(1)) {
                 allowed = true;
@@ -583,6 +627,7 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
                 // not keep a legitimate user throttled after the ceiling refills. addTokens caps at
                 // capacity, so the refund can never over-credit.
                 principalBucket.addTokens(1);
+                refusedBy = RateLimitName.CATALOGUE_BROWSE_SIGNED_IN_IP;
                 allowed = false;
             }
         } else {
@@ -591,7 +636,14 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
         if (allowed) {
             filterChain.doFilter(request, response);
         } else {
+            refused(refusedBy, client);
             writeTooManyRequests(response, CATALOGUE_BROWSE_RETRY_AFTER_SECONDS);
+        }
+    }
+
+    private void refused(RateLimitName limit, String clientKey) {
+        if (rateLimitRefusals != null) {
+            rateLimitRefusals.record(limit, clientKey);
         }
     }
 
@@ -642,18 +694,17 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
         // DELETE /api/v1/users/me — the CLIENT self-deletion endpoint (Phase 300 perf finding 2).
         // See USERS_ME_PATH's javadoc for why this unrelated route lives in the booking filter.
         if (HttpMethod.DELETE.matches(method) && USERS_ME_PATH.equals(path)) {
-            return new BucketRoute(selfDeleteBuckets, SELF_DELETE_RETRY_AFTER_SECONDS);
+            return new BucketRoute(RateLimitName.SELF_DELETE, selfDeleteBuckets, SELF_DELETE_RETRY_AFTER_SECONDS);
         }
         // Phase 378 D10 — the four booking-link mutations share ONE per-user budget.
         if (isBookingLinkMutation(method, path)) {
-            return new BucketRoute(bookingLinkMutationBuckets, BOOKING_LINK_MUTATION_RETRY_AFTER_SECONDS);
+            return new BucketRoute(RateLimitName.BOOKING_LINK, bookingLinkMutationBuckets, BOOKING_LINK_MUTATION_RETRY_AFTER_SECONDS);
         }
         // GET /api/v1/salons/{salonId}/masters/{masterId}/services — the authenticated management
         // read (cycle-2 audit, B8). See SALON_MASTER_SERVICES_PREFIX for why a GET is throttled
         // here on the PRINCIPAL rather than in AuthRateLimitFilter on the IP.
         if (isGetOrHead(method) && isSalonMasterServicesReadPath(path)) {
-            return new BucketRoute(
-                    salonMasterServicesReadBuckets, SALON_MASTER_SERVICES_READ_RETRY_AFTER_SECONDS);
+            return new BucketRoute(RateLimitName.SALON_MASTER_SERVICES_READ, salonMasterServicesReadBuckets, SALON_MASTER_SERVICES_READ_RETRY_AFTER_SECONDS);
         }
         // The three expensive authenticated salon-board reads (the unthrottled salon-board reads
         // finding, backend-security 2026-09-20). Evaluated
@@ -661,28 +712,28 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
         // /api/v1/salons/ prefix; the two suffixes are disjoint, so the order is documentation of
         // intent rather than a correctness dependency.
         if (isGetOrHead(method) && isSalonBoardReadPath(path)) {
-            return new BucketRoute(salonBoardReadBuckets, SALON_BOARD_READ_RETRY_AFTER_SECONDS);
+            return new BucketRoute(RateLimitName.SALON_BOARD_READ, salonBoardReadBuckets, SALON_BOARD_READ_RETRY_AFTER_SECONDS);
         }
         // All four in-app notification feed endpoints (phase 334) share ONE bucket regardless of
         // HTTP method — GET (list, unread-count) and PATCH (mark read, mark all read) alike.
         if (isNotificationsPath(path)) {
-            return new BucketRoute(notificationFeedBuckets, NOTIFICATION_FEED_RETRY_AFTER_SECONDS);
+            return new BucketRoute(RateLimitName.NOTIFICATION_FEED, notificationFeedBuckets, NOTIFICATION_FEED_RETRY_AFTER_SECONDS);
         }
         // The twelve provider client reads (B507/B508/B526) share ONE per-user bucket.
         // Phase 622 audit-fix: the client-note block read (GET /bookings/{id}/client-note) runs the readable-notes
         // statement + presigns photo URLs, so it shares the same per-user budget as the client-list reads.
         if (isGetOrHead(method) && (isProviderClientReadPath(path) || AuthRateLimitFilter.isClientNoteBasePath(path))) {
-            return new BucketRoute(providerClientReadBuckets, PROVIDER_CLIENT_READ_RETRY_AFTER_SECONDS);
+            return new BucketRoute(RateLimitName.PROVIDER_CLIENT_READ, providerClientReadBuckets, PROVIDER_CLIENT_READ_RETRY_AFTER_SECONDS);
         }
         // The wish-list reads (GET only — toggling a favourite is two cheap statements and stays unthrottled).
         if (isGetOrHead(method) && isFavoritesPath(path)) {
-            return new BucketRoute(favoritesReadBuckets, FAVORITES_READ_RETRY_AFTER_SECONDS);
+            return new BucketRoute(RateLimitName.FAVORITES_READ, favoritesReadBuckets, FAVORITES_READ_RETRY_AFTER_SECONDS);
         }
         // POST /bookings (single-service create) and POST /appointments (BE-3 multi-service visit
         // create) share the bookingWriteBuckets budget: both take the per-client advisory lock, so a
         // visit create is one token on the same threat model as a single-service create.
         if (HttpMethod.POST.matches(method) && (BOOKINGS_PATH.equals(path) || APPOINTMENTS_PATH.equals(path))) {
-            return new BucketRoute(bookingWriteBuckets, CREATE_RESCHEDULE_RETRY_AFTER_SECONDS);
+            return new BucketRoute(RateLimitName.BOOKING_WRITE, bookingWriteBuckets, CREATE_RESCHEDULE_RETRY_AFTER_SECONDS);
         }
         // POST /masters/{masterId}/bookings (Phase 22.4 staff walk-in create) — its OWN
         // staffBookingSmsBuckets budget since Phase 22.7 made the route an SMS-SPEND path
@@ -695,7 +746,7 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
         // has its own tighter bucket. See RateLimitConfig#staffBookingSmsCapacity.
         if (HttpMethod.POST.matches(method) && path.startsWith(MASTERS_PATH_PREFIX)
                 && path.endsWith(BOOKINGS_SUFFIX)) {
-            return new BucketRoute(staffBookingSmsBuckets, STAFF_BOOKING_SMS_RETRY_AFTER_SECONDS);
+            return new BucketRoute(RateLimitName.STAFF_BOOKING_SMS, staffBookingSmsBuckets, STAFF_BOOKING_SMS_RETRY_AFTER_SECONDS);
         }
         // PUT /masters/{masterId}/overrides/{date} — its OWN bucket (2026-07-26 product decision
         // reversal, D6): an override-driven decline no longer carries a note or dispatches a
@@ -706,7 +757,7 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
         // POST .../overrides/conflicts is a read-only preview and stays unthrottled.
         if ((HttpMethod.PUT.matches(method) || HttpMethod.DELETE.matches(method))
                 && path.startsWith(MASTERS_PATH_PREFIX) && path.contains(OVERRIDES_SEGMENT)) {
-            return new BucketRoute(scheduleOverrideWriteBuckets, SCHEDULE_OVERRIDE_RETRY_AFTER_SECONDS);
+            return new BucketRoute(RateLimitName.SCHEDULE_WRITE, scheduleOverrideWriteBuckets, SCHEDULE_OVERRIDE_RETRY_AFTER_SECONDS);
         }
         // PUT/DELETE /masters/{masterId}/extra-hours/{date} and POST .../{date}/add (B561): the PUT/DELETE run the
         // same guarded bulk-decline write as the override, and every extras write takes the per-master advisory
@@ -715,21 +766,21 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
         if (path.startsWith(MASTERS_PATH_PREFIX) && path.contains(EXTRA_HOURS_SEGMENT)
                 && (HttpMethod.PUT.matches(method) || HttpMethod.DELETE.matches(method)
                 || (HttpMethod.POST.matches(method) && path.endsWith(EXTRA_HOURS_ADD_SUFFIX)))) {
-            return new BucketRoute(scheduleOverrideWriteBuckets, SCHEDULE_OVERRIDE_RETRY_AFTER_SECONDS);
+            return new BucketRoute(RateLimitName.SCHEDULE_WRITE, scheduleOverrideWriteBuckets, SCHEDULE_OVERRIDE_RETRY_AFTER_SECONDS);
         }
         // POST /masters/{masterId}/weekly-schedules and PUT .../weekly-schedules/{id} (B581): a template save now
         // deletes the overrides in its range under the per-master advisory lock, so it shares the override write
         // bucket. GET (list) stays unthrottled; DELETE takes no lock and is not routed.
         if ((HttpMethod.POST.matches(method) || HttpMethod.PUT.matches(method))
                 && path.startsWith(MASTERS_PATH_PREFIX) && path.contains(WEEKLY_SCHEDULES_SEGMENT)) {
-            return new BucketRoute(scheduleOverrideWriteBuckets, SCHEDULE_OVERRIDE_RETRY_AFTER_SECONDS);
+            return new BucketRoute(RateLimitName.SCHEDULE_WRITE, scheduleOverrideWriteBuckets, SCHEDULE_OVERRIDE_RETRY_AFTER_SECONDS);
         }
         // POST/PUT/DELETE /masters/{masterId}/time-blocks[/{id}] (phase 611): every note write takes the per-master
         // advisory lock and runs the held-booking overlap query, so it shares the override write bucket. GET stays free.
         if ((HttpMethod.POST.matches(method) || HttpMethod.PUT.matches(method) || HttpMethod.DELETE.matches(method))
                 && path.startsWith(MASTERS_PATH_PREFIX)
                 && (path.endsWith(TIME_BLOCKS_SEGMENT) || path.contains(TIME_BLOCKS_SEGMENT + "/"))) {
-            return new BucketRoute(scheduleOverrideWriteBuckets, SCHEDULE_OVERRIDE_RETRY_AFTER_SECONDS);
+            return new BucketRoute(RateLimitName.SCHEDULE_WRITE, scheduleOverrideWriteBuckets, SCHEDULE_OVERRIDE_RETRY_AFTER_SECONDS);
         }
         if (!HttpMethod.PATCH.matches(method)) {
             return null;
@@ -750,10 +801,10 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
      */
     private BucketRoute selectBookingPatchRoute(String path) {
         if (path.endsWith(RESCHEDULE_SUFFIX) || path.endsWith(CANCEL_SUFFIX)) {
-            return new BucketRoute(bookingWriteBuckets, CREATE_RESCHEDULE_RETRY_AFTER_SECONDS);
+            return new BucketRoute(RateLimitName.BOOKING_WRITE, bookingWriteBuckets, CREATE_RESCHEDULE_RETRY_AFTER_SECONDS);
         }
         if (path.endsWith(DECLINE_SUFFIX)) {
-            return new BucketRoute(bookingDeclineBuckets, DECLINE_RETRY_AFTER_SECONDS);
+            return new BucketRoute(RateLimitName.BOOKING_DECLINE, bookingDeclineBuckets, DECLINE_RETRY_AFTER_SECONDS);
         }
         return null;
     }
@@ -772,10 +823,10 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
             return null;
         }
         if (path.endsWith(DECLINE_SUFFIX)) {
-            return new BucketRoute(bookingDeclineBuckets, DECLINE_RETRY_AFTER_SECONDS);
+            return new BucketRoute(RateLimitName.BOOKING_DECLINE, bookingDeclineBuckets, DECLINE_RETRY_AFTER_SECONDS);
         }
         if (path.endsWith(RESCHEDULE_SUFFIX) || path.endsWith(CANCEL_SUFFIX) || path.endsWith(COMPLETE_SUFFIX)) {
-            return new BucketRoute(bookingWriteBuckets, CREATE_RESCHEDULE_RETRY_AFTER_SECONDS);
+            return new BucketRoute(RateLimitName.BOOKING_WRITE, bookingWriteBuckets, CREATE_RESCHEDULE_RETRY_AFTER_SECONDS);
         }
         return null;
     }
@@ -901,7 +952,7 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
     }
 
     /** Pairs the bucket cache a request must consume from with its bucket-specific Retry-After. */
-    private record BucketRoute(LoadingCache<String, Bucket> buckets, int retryAfterSeconds) {}
+    private record BucketRoute(RateLimitName limit, LoadingCache<String, Bucket> buckets, int retryAfterSeconds) {}
 
     /**
      * Writes the project's standard {@link ApiResponse} error envelope

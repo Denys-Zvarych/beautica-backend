@@ -27,7 +27,7 @@ import java.util.concurrent.Semaphore;
  *
  * <ol>
  *   <li>Secret header check first ({@link TelegramWebhookSecretVerifier}): 401 / 429, empty body, body never read.</li>
- *   <li>Body capped at {@value #MAX_BODY_BYTES} bytes, read by hand so an oversized one is refused (413) before it
+ *   <li>Body capped at {@value #MAX_BODY_BYTES} bytes, read by hand so an oversized one is dropped (200, empty) before it
  *       is parsed.</li>
  *   <li>An authenticated update is always 200 (D6): unparseable or unsupported ones are a no-op; a reply, if any,
  *       is the response body ({@code sendMessage}).</li>
@@ -90,7 +90,8 @@ public class TelegramWebhookController {
         Optional<byte[]> body = readBounded(request);
         if (body.isEmpty()) {
             log.warn("event=telegram_webhook_rejected reason=body_too_large");
-            return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).build();
+            // 200 and dropped: Telegram redelivers any other status for up to 24 h (phase 789 D9).
+            return ResponseEntity.ok().build();
         }
         Optional<TelegramUpdate> update = parse(body.get());
         if (update.isEmpty()) {

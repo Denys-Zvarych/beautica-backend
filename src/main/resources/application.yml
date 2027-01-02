@@ -733,6 +733,9 @@ app:
     webhook-secret: ${TELEGRAM_WEBHOOK_SECRET:}
     api-base-url: https://api.telegram.org
     link-token-ttl: 30m
+    webhook-monitor:
+      # Phase 789 D3 - how often Telegram is asked (getWebhookInfo) whether it can deliver to our webhook.
+      interval: PT15M
     # Phase 432 D3 — staging-only tester allow-list: comma-separated positive chat ids (private chat id = user id).
     # Blank entries, negatives and non-numbers fail boot. Read on staging only; prod ignores it.
     staging-allowed-chat-ids: ${TELEGRAM_STAGING_ALLOWED_CHAT_IDS:}

@@ -154,13 +154,14 @@ class TelegramWebhookControllerIT extends AbstractIntegrationTest {
         }
 
         @Test
-        @DisplayName("return 413 when body over 64 KB")
-        void should_return413_when_bodyOver64Kb() {
+        @DisplayName("return 200 empty and drop when body over 64 KB")
+        void should_return200Empty_when_bodyOver64Kb() {
             String oversized = text(CHAT, "x".repeat(TelegramWebhookController.MAX_BODY_BYTES));
 
             ResponseEntity<String> response = webhook.post(oversized);
 
-            assertThat(response.getStatusCode().value()).isEqualTo(413);
+            assertThat(response.getStatusCode().value()).isEqualTo(200);
+            assertThat(response.getBody()).isNull();
         }
 
         @Test

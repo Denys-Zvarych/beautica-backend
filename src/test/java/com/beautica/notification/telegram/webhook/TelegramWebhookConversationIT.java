@@ -330,7 +330,7 @@ class TelegramWebhookConversationIT extends AbstractIntegrationTest {
 
         @ParameterizedTest(name = "secret header {0}")
         @ValueSource(strings = {"missing", "wrong"})
-        @DisplayName("a missing or wrong secret is refused 401 before the body is read: an oversized body is not 413")
+        @DisplayName("a missing or wrong secret is refused 401 before the body is read: an oversized body is not answered 200")
         void should_return401NotPayloadTooLarge_when_secretBadAndBodyOversized(String variant) {
             String oversized = text(GUEST_CHAT, "x".repeat(TelegramWebhookController.MAX_BODY_BYTES));
             String secret = "missing".equals(variant) ? null : "wrong-" + SECRET;
@@ -342,7 +342,7 @@ class TelegramWebhookConversationIT extends AbstractIntegrationTest {
         }
 
         @Test
-        @DisplayName("a body of exactly 64 KB is accepted and a body one byte larger is 413")
+        @DisplayName("a body of exactly 64 KB is accepted and a body one byte larger is dropped with 200")
         void should_acceptExactly64KbAndRefuseOneByteMore_when_bodyAtCap() throws Exception {
             String help = text(GUEST_CHAT, "/help");
             int padding = TelegramWebhookController.MAX_BODY_BYTES - help.getBytes(StandardCharsets.UTF_8).length;
@@ -351,7 +351,9 @@ class TelegramWebhookConversationIT extends AbstractIntegrationTest {
             assertThat(atCap.getBytes(StandardCharsets.UTF_8)).hasSize(TelegramWebhookController.MAX_BODY_BYTES);
 
             reply(webhook.post(atCap), GUEST_CHAT, TelegramBotReplies.HELP);
-            assertThat(webhook.post(overCap).getStatusCode().value()).isEqualTo(413);
+            ResponseEntity<String> dropped = webhook.post(overCap);
+            assertThat(dropped.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(dropped.getBody()).isNull();
         }
 
         @ParameterizedTest(name = "body {0}")

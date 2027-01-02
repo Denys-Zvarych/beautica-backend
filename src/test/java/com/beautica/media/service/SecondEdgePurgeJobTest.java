@@ -263,6 +263,8 @@ class SecondEdgePurgeJobTest {
         assertThat(lines()).containsExactly(
                 "event=cdn_second_purge_flush urls=2",
                 "event=cdn_second_purge_lost urls=2 reason=shutdown");
+        assertThat(logs.list).as("a loss at shutdown is normal at each deploy: no ERROR")
+                .noneMatch(e -> e.getLevel() == ch.qos.logback.classic.Level.ERROR);
     }
 
     @Test
@@ -357,9 +359,13 @@ class SecondEdgePurgeJobTest {
             clock.advance(SecondPurgeQueue.DELAY);
         }
 
-        assertThat(lines()).endsWith(
-                "event=cdn_second_purge urls=1 purged=0 again=0",
-                "event=cdn_second_purge_lost urls=1 reason=tries");
+        assertThat(lines()).endsWith("event=cdn_second_purge urls=1 purged=0 again=0")
+                .noneMatch(line -> line.startsWith("event=cdn_second_purge_lost"));
+        assertThat(logs.list).filteredOn(e -> e.getLevel() == ch.qos.logback.classic.Level.ERROR)
+                .extracting(ILoggingEvent::getFormattedMessage)
+                .filteredOn(line -> line.contains("second_purge_lost"))
+                .containsExactly("External call failed service=cloudflare op=purge http=- "
+                        + "reason=second_purge_lost to=- detail=urls=1");
         assertThat(queue.size()).isZero();
         assertThat(logs.list).extracting(ILoggingEvent::getFormattedMessage)
                 .allSatisfy(line -> assertThat(line).doesNotContain("k-0").doesNotContain("media.beautica.app")
