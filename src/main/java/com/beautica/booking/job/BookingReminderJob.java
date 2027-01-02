@@ -9,6 +9,7 @@ import com.beautica.booking.event.GuestRemindersDueEvent;
 import com.beautica.booking.repository.BookingRepository;
 import com.beautica.booking.service.GuestBookingPageLinks;
 import com.beautica.common.TimeZones;
+import com.beautica.common.observability.JobHeartbeats;
 import com.beautica.config.BookingSmsProperties;
 import com.beautica.notification.service.ReminderKind;
 import com.beautica.review.invite.config.ReviewInviteProperties;
@@ -63,6 +64,10 @@ import java.util.UUID;
 @Slf4j
 public class BookingReminderJob {
 
+    /** Phase 795 D4 — the names of the two sweeps in {@link JobHeartbeats}. */
+    public static final String HEARTBEAT_24H = "booking-reminder-24h";
+    public static final String HEARTBEAT_2H = "booking-reminder-2h";
+
     /** 24h window {@code [now+23h, now+25h]}; owned by {@link ReminderKind} so the registered leg's drain agrees. */
     private static final Duration WINDOW_START = ReminderKind.H24.windowStart();
     private static final Duration WINDOW_END = ReminderKind.H24.windowEnd();
@@ -99,6 +104,7 @@ public class BookingReminderJob {
     private final TransactionTemplate guestLegTx;
     /** B589 (GST-89) — a review provider's guest gets no reminder. */
     private final ReviewAccountWall reviewAccountWall;
+    private final JobHeartbeats heartbeats;
 
     public BookingReminderJob(
             BookingRepository bookingRepository,
@@ -109,7 +115,8 @@ public class BookingReminderJob {
             GuestBookingPageLinks pageLinks,
             RegisteredBookingReminderSweep registeredReminders,
             PlatformTransactionManager transactionManager,
-            ReviewAccountWall reviewAccountWall) {
+            ReviewAccountWall reviewAccountWall,
+            JobHeartbeats heartbeats) {
         this.bookingRepository = bookingRepository;
         this.smsProperties = smsProperties;
         this.events = events;
@@ -119,6 +126,9 @@ public class BookingReminderJob {
         this.registeredReminders = registeredReminders;
         this.guestLegTx = new TransactionTemplate(transactionManager);
         this.reviewAccountWall = reviewAccountWall;
+        this.heartbeats = heartbeats;
+        heartbeats.register(HEARTBEAT_24H, Duration.ofHours(3));
+        heartbeats.register(HEARTBEAT_2H, Duration.ofHours(13));
     }
 
     /**
@@ -129,11 +139,17 @@ public class BookingReminderJob {
      */
     @Scheduled(cron = "${app.booking.reminder.cron-24h:0 0 * * * *}")
     public void sendReminders() {
+        heartbeats.runReporting(HEARTBEAT_24H, this::sendDayBefore);
+    }
+
+    /** @return {@code false} when the registered leg failed (795: such a run is not a finished one). */
+    private boolean sendDayBefore() {
         OffsetDateTime now = OffsetDateTime.now(clock);
         // Phase 494 — the registered-client e-mail leg first (same window), so the guest leg's early return on an
         // empty guest batch cannot skip it.
-        runRegisteredLeg(TYPE_H24, () -> registeredReminders.remindDayBefore(now));
+        boolean registered = runRegisteredLeg(TYPE_H24, () -> registeredReminders.remindDayBefore(now));
         guestLegTx.executeWithoutResult(status -> sweepGuestDayBefore(now));
+        return registered;
     }
 
     /** Phase 13.3 — the guest 24 h leg of {@link #sendReminders()}, inside {@link #guestLegTx}. */
@@ -237,19 +253,25 @@ public class BookingReminderJob {
     // the guest leg runs in guestLegTx afterwards, so the registered claim's row locks end before the guest leg.
     @Scheduled(cron = "${app.booking.reminder.cron-2h:0 5/15 * * * *}")
     public void sweepTwoHour() {
+        heartbeats.runReporting(HEARTBEAT_2H, this::sweepTwoHourBefore);
+    }
+
+    private boolean sweepTwoHourBefore() {
         BookingSmsProperties.Reminder2h config = smsProperties.getReminder2h();
         if (!config.isEnabled()) {
-            return;
+            return true;
         }
         OffsetDateTime now = OffsetDateTime.now(clock);
         if (isKyivNight(now.toInstant())) {
             countTwoHour(OUTCOME_SKIPPED_NIGHT, 1);
-            return;
+            return false; // 795 D15: a run that only skips the night is not a finished run
         }
         // Phase 494 — the registered-client e-mail leg, behind the same flag (D4) and night skip, same window and
         // short-notice rule; before the guest query so its early return cannot skip it. Its own transaction (522).
-        runRegisteredLeg(TYPE_H2, () -> registeredReminders.remindTwoHoursBefore(now, config.getMinLead()));
+        boolean registered = runRegisteredLeg(TYPE_H2,
+                () -> registeredReminders.remindTwoHoursBefore(now, config.getMinLead()));
         guestLegTx.executeWithoutResult(status -> sweepGuestTwoHour(now, config));
+        return registered;
     }
 
     /**
@@ -257,13 +279,17 @@ public class BookingReminderJob {
      * follows: the leg's own {@code REQUIRES_NEW} transaction has already rolled back when the exception reaches here,
      * so the claims stay unclaimed and the next tick retries them. Logs the cause class only (never a message, which
      * may carry SQL / PII) and counts {@link #OUTCOME_REGISTERED_FAILED}.
+     *
+     * @return {@code false} when the leg failed
      */
-    private void runRegisteredLeg(String type, Runnable leg) {
+    private boolean runRegisteredLeg(String type, Runnable leg) {
         try {
             leg.run();
+            return true;
         } catch (RuntimeException ex) {
             log.error("Registered-client {} reminder leg failed: {}", type, ex.getClass().getSimpleName());
             count(type, OUTCOME_REGISTERED_FAILED, 1);
+            return false;
         }
     }
 

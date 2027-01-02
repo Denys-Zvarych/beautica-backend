@@ -130,6 +130,41 @@ public interface PhoneOtpRepository extends JpaRepository<PhoneOtp, Long> {
     }
 
     /**
+     * Phase 788 (D3) — THE reading of code rows, shared by every query that asks "was it confirmed": the newest code
+     * per number and purpose among the codes created after {@code :since} that are either not younger than
+     * {@code :until} or already confirmed (D4, D7). {@code confirmed} = {@code attempts > failed_attempts} (the right
+     * code was typed, whatever {@code used} says; a verify answered 409 rolls {@code used} back, so the age test never
+     * reads it). A row with {@code used} and no attempt was never sent, was refused by the provider, or was replaced
+     * by a newer code (D8): it is left out BEFORE the newest is picked. Select from it as a subquery.
+     */
+    String CODE_READINGS = """
+            SELECT DISTINCT ON (o.phone, o.purpose) o.phone, o.id, o.created_at,
+                   o.attempts > o.failed_attempts AS confirmed
+              FROM phone_otps o
+             WHERE o.created_at > :since AND (o.created_at <= :until OR o.attempts > o.failed_attempts)
+               AND NOT (o.used AND o.attempts = 0)
+             ORDER BY o.phone, o.purpose, o.id DESC
+            """;
+
+    /**
+     * Phase 788 (D2, REL-39) — of the {@code limit} most recent different numbers of {@link #CODE_READINGS}: how many
+     * there are and how many confirmed a code (of any purpose). Counts only, no number leaves the database. The table
+     * holds about a day or two of codes ({@code PhoneOtpCleanupJob}).
+     */
+    @Query(value = "SELECT count(*) AS numbers, count(*) FILTER (WHERE n.confirmed) AS confirmed FROM ("
+            + "SELECT bool_or(r.confirmed) AS confirmed FROM (" + CODE_READINGS + ") r GROUP BY r.phone "
+            + "ORDER BY max(r.created_at) DESC, max(r.id) DESC LIMIT :limit) n", nativeQuery = true)
+    RecentNumbers recentNumbers(@Param("since") Instant since, @Param("until") Instant until,
+                                @Param("limit") int limit);
+
+    /** The single row of {@link #recentNumbers}. */
+    interface RecentNumbers {
+        long getNumbers();
+
+        long getConfirmed();
+    }
+
+    /**
      * AUTH-D26 (c) — wrong codes typed for {@code phone} (every purpose) from {@code clientNet} since {@code since};
      * index-only on {@code ix_phone_otp_failures_phone_net_at}.
      */

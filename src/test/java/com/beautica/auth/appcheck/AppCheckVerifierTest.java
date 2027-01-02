@@ -1,11 +1,16 @@
 package com.beautica.auth.appcheck;
 
+import com.beautica.config.appcheck.AppCheckMode;
+import com.beautica.config.appcheck.AppCheckProperties;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -13,6 +18,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Date;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -176,4 +182,41 @@ class AppCheckVerifierTest {
         assertThat(verification.result()).isEqualTo(AppCheckVerifier.Result.INVALID);
         assertThat(verification.jti()).isNull();
     }
+
+    @Test
+    @DisplayName("793 D18: a signed token without sub is INVALID, nothing thrown")
+    void should_returnInvalid_when_tokenHasNoSubject() {
+        String token = AppCheckTestTokens.token(NOW, b -> b.subject(null));
+
+        AppCheckVerifier.Result result = verifier.verify(token);
+
+        assertThat(result).isEqualTo(AppCheckVerifier.Result.INVALID);
+    }
+
+    @Test
+    @DisplayName("793 D18: a signed token without exp is INVALID, nothing thrown")
+    void should_returnInvalid_when_tokenHasNoExpiry() {
+        String token = AppCheckTestTokens.token(NOW, b -> b.expiration(null));
+
+        AppCheckVerifier.Result result = verifier.verify(token);
+
+        assertThat(result).isEqualTo(AppCheckVerifier.Result.INVALID);
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {" ", "beautica-cb9fb"})
+    @DisplayName("793 D22: with an unusable project number a well signed token is INVALID, nothing thrown")
+    void should_returnInvalid_when_projectNumberUnusable(String projectNumber) {
+        AppCheckProperties properties = new AppCheckProperties();
+        properties.setMode(AppCheckMode.LOG_ONLY);
+        properties.setProjectNumber(projectNumber);
+        properties.setAppIds(List.of(AppCheckTestTokens.APP_ID));
+        AppCheckVerifier unconfigured = new AppCheckVerifier(jwks, properties, Clock.fixed(NOW, ZoneOffset.UTC));
+
+        AppCheckVerifier.Result result = unconfigured.verify(AppCheckTestTokens.valid(NOW));
+
+        assertThat(result).isEqualTo(AppCheckVerifier.Result.INVALID);
+    }
 }
+

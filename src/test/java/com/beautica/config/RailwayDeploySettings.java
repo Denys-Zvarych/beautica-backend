@@ -8,7 +8,7 @@ package com.beautica.config;
 final class RailwayDeploySettings {
 
     static final String HEALTHCHECK_PATH = "/actuator/health/deploy";
-    static final int DRAINING_SECONDS = 290;
+    static final int DRAINING_SECONDS = 295;
 
     private RailwayDeploySettings() {
     }

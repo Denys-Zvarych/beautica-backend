@@ -5,3 +5,7 @@ GET /actuator/health;x -> 400 empty
 GET /actuator//health -> 400 empty
 GET //actuator/health -> 400 empty
 GET /actuator/health/%6Civeness -> 401 empty
+GET /actuator/health/daily/ -> 401 empty
+GET /actuator/health/dailyMail -> 401 empty
+GET /actuator/health/daily/dailyMail -> 401 empty
+HEAD /actuator/health/daily -> 401 empty

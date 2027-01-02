@@ -137,6 +137,8 @@ public class SecurityConfig {
                     auth.requestMatchers(HttpMethod.GET, "/actuator/health").permitAll();
                     // Phase 668 D8: Railway deploy healthcheck group — exact path, no wildcard (outboxBacklog stays closed).
                     auth.requestMatchers(HttpMethod.GET, "/actuator/health/deploy").permitAll();
+                    // Phase 795 D6: "was the morning mail sent" for UptimeRobot — exact path, one status word.
+                    auth.requestMatchers(HttpMethod.GET, "/actuator/health/daily").permitAll();
                     // Audit cycle-3 (finding 3) — MUST stay ABOVE the "/salons/{salonId}" matcher
                     // below, for the same reason "/masters/me" and "/reviews/me" stay above their
                     // wildcard siblings: a PathPattern "{var}" matches ANY single segment, so

@@ -103,7 +103,9 @@ class PathVariantAccessIT extends AbstractIntegrationTest {
     @DisplayName("should open nothing more when the public health path is spelled differently")
     void should_openNothingMore_when_healthIsSpelledDifferently() throws IOException {
         List<String> spellings = List.of("/actuator/health", "/actuator/health/", "/actuator/%68ealth",
-                "/actuator/health;x", "/actuator//health", "//actuator/health", "/actuator/health/%6Civeness");
+                "/actuator/health;x", "/actuator//health", "//actuator/health", "/actuator/health/%6Civeness",
+                // Phase 795 D6 — the third public address; its component stays closed.
+                "/actuator/health/daily/", "/actuator/health/dailyMail", "/actuator/health/daily/dailyMail");
 
         List<String> recorded = new ArrayList<>();
         for (String path : spellings) {
@@ -111,6 +113,11 @@ class PathVariantAccessIT extends AbstractIntegrationTest {
             assertThat(answer.status()).as("health path %s", path).isIn(200, 400, 401, 404);
             recorded.add("GET " + path + " -> " + answer);
         }
+
+        // 795 D6: UptimeRobot must use a keyword monitor (GET); a HEAD is refused.
+        Answer head = send("HEAD", "/actuator/health/daily", "198.51.100.40");
+        assertThat(head.status()).as("HEAD /actuator/health/daily").isEqualTo(401);
+        recorded.add("HEAD /actuator/health/daily -> " + head);
 
         WireGolden.assertMatches("path-variants-health", String.join("\n", recorded));
     }

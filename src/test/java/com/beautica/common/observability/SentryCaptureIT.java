@@ -20,6 +20,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.scheduling.TaskScheduler;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -32,6 +33,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.zip.GZIPInputStream;
@@ -77,6 +79,9 @@ class SentryCaptureIT extends AbstractIntegrationTest {
 
     @Autowired
     private ServletWebServerApplicationContext serverContext;
+
+    @Autowired
+    private TaskScheduler taskScheduler;
 
     private static WireMockServer startSentryStub() {
         WireMockServer server = new WireMockServer(WireMockConfiguration.options().dynamicPort());
@@ -243,6 +248,28 @@ class SentryCaptureIT extends AbstractIntegrationTest {
         String envelope = eventEnvelopes().stream().filter(e -> e.contains("THREAD-SCOPE-PROBE")).findFirst()
                 .orElseThrow();
         assertThat(envelope).doesNotContain(requestId, "request_id", "app.version");
+    }
+
+    @Test
+    @DisplayName("phase 786 D1: an ExternalCallFailure logged on a scheduler thread reaches the DSN with both tags")
+    void should_sendTaggedEvent_when_externalCallFailureLoggedOnSchedulerThread() throws Exception {
+        var threadName = new CompletableFuture<String>();
+
+        taskScheduler.schedule(() -> {
+            ExternalCallFailure.of("scheduler-probe", "verify").reason("d1_proof")
+                    .log(org.slf4j.LoggerFactory.getLogger("com.beautica.SentryCaptureProbe"));
+            threadName.complete(Thread.currentThread().getName());
+        }, java.time.Instant.now());
+        String thread = threadName.get(5, TimeUnit.SECONDS);
+        Sentry.flush(5_000);
+
+        assertThat(thread).as("logged on the application's scheduler").startsWith("sched-");
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
+                assertThat(eventEnvelopes()).filteredOn(e -> e.contains("d1_proof")).hasSize(1));
+        String envelope = eventEnvelopes().stream().filter(e -> e.contains("d1_proof")).findFirst().orElseThrow();
+        assertThat(envelope)
+                .contains("\"ext_call_service\":\"scheduler-probe\"")
+                .contains("\"ext_call_reason\":\"d1_proof\"");
     }
 
     @Test
