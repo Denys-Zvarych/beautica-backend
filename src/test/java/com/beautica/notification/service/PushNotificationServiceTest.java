@@ -6,6 +6,8 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.beautica.config.FirebaseConfig;
 import com.beautica.notification.repository.DeviceTokenRepository;
+import com.google.firebase.ErrorCode;
+import com.google.firebase.IncomingHttpResponse;
 import com.google.api.client.json.gson.GsonFactory;
 import com.google.firebase.messaging.FirebaseMessagingException;
 import com.google.firebase.messaging.Message;
@@ -15,6 +17,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -28,6 +35,8 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -214,22 +223,128 @@ class PushNotificationServiceTest {
                 argThat(c -> c.contains("the-stale-token")));
     }
 
-    @Test
-    @DisplayName("should delete token when Firebase returns INVALID_ARGUMENT")
-    void should_deleteToken_when_firebaseReturnsInvalidArgument() throws Exception {
+    // Phase 791 D2: the shapes below are NOT documented by Google; the two documented bodies run through the SDK in
+    // FirebaseTransportTest.
+
+    private static FirebaseMessagingException invalidArgument(MessagingErrorCode code) {
+        FirebaseMessagingException mockEx = mock(FirebaseMessagingException.class);
+        when(mockEx.getMessagingErrorCode()).thenReturn(code);
+        lenient().when(mockEx.getErrorCode()).thenReturn(ErrorCode.INVALID_ARGUMENT);
+        return mockEx;
+    }
+
+    private static FirebaseMessagingException answered(MessagingErrorCode code, String body) {
+        FirebaseMessagingException mockEx = invalidArgument(code);
+        IncomingHttpResponse response = mock(IncomingHttpResponse.class);
+        when(response.getContent()).thenReturn(body);
+        lenient().when(response.getStatusCode()).thenReturn(400);
+        when(mockEx.getHttpResponse()).thenReturn(response);
+        return mockEx;
+    }
+
+    private static String violations(String... fields) {
+        String list = Stream.of(fields).map(f -> "{\"field\":\"" + f + "\"}").collect(Collectors.joining(","));
+        return "{\"error\":{\"details\":[{\"fieldViolations\":[" + list + "]}]}}";
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @EnumSource(value = MessagingErrorCode.class, names = "INVALID_ARGUMENT")
+    @DisplayName("undocumented shape: only message.token named, with and without the messaging code — deleted")
+    void should_deleteToken_when_onlyTheTokenFieldIsNamed(MessagingErrorCode code) throws Exception {
         UUID userId = UUID.randomUUID();
         DeviceTokenRepository.DeviceTokenSummary token = buildSummary(UUID.randomUUID(), "the-stale-token");
         when(deviceTokenRepository.findActiveTokenSummaryByUserId(userId)).thenReturn(List.of(token));
-
-        FirebaseMessagingException mockEx = mock(FirebaseMessagingException.class);
-        when(mockEx.getMessagingErrorCode()).thenReturn(MessagingErrorCode.INVALID_ARGUMENT);
-        doThrow(mockEx).when(firebaseSender).send(any(Message.class));
+        FirebaseMessagingException named = answered(code, violations("message.token"));
+        doThrow(named).when(firebaseSender).send(any(Message.class));
 
         pushNotificationService.sendToDevices(userId, List.of(token), "Title", "Body", null);
 
-        verify(deviceTokenRepository).deleteByUserIdAndTokenIn(
-                eq(userId),
-                argThat(c -> c.contains("the-stale-token")));
+        verify(deviceTokenRepository).deleteByUserIdAndTokenIn(eq(userId), argThat(c -> c.contains("the-stale-token")));
+        assertThat(errorEvents()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("undocumented shape: message.token and another field named — kept, ERROR")
+    void should_keepToken_when_anotherFieldIsNamedBesideTheToken() throws Exception {
+        UUID userId = UUID.randomUUID();
+        DeviceTokenRepository.DeviceTokenSummary token = buildSummary(UUID.randomUUID(), "kept-token");
+        when(deviceTokenRepository.findActiveTokenSummaryByUserId(userId)).thenReturn(List.of(token));
+        FirebaseMessagingException both = answered(null, violations("message.token", "message.data[0].value"));
+        doThrow(both).when(firebaseSender).send(any(Message.class));
+
+        pushNotificationService.sendToDevices(userId, List.of(token), "T", "B", Map.of("type", "BOOKING_CREATED"));
+
+        verify(deviceTokenRepository, never()).deleteByUserIdAndTokenIn(any(), any());
+        assertThat(errorEvents()).singleElement().extracting(ILoggingEvent::getFormattedMessage)
+                .isEqualTo("External call failed service=fcm op=send http=400 reason=invalid_message to=- "
+                        + "detail=type=BOOKING_CREATED field=message.token");
+    }
+
+    @Test
+    @DisplayName("undocumented shape: the bad-token sentence beside another named field — kept, ERROR")
+    void should_keepToken_when_sentenceComesWithAnotherField() throws Exception {
+        UUID userId = UUID.randomUUID();
+        DeviceTokenRepository.DeviceTokenSummary token = buildSummary(UUID.randomUUID(), "kept-token");
+        when(deviceTokenRepository.findActiveTokenSummaryByUserId(userId)).thenReturn(List.of(token));
+        FirebaseMessagingException both = answered(null, "{\"error\":{\"message\":"
+                + "\"The registration token is not a valid FCM registration token\","
+                + "\"details\":[{\"fieldViolations\":[{\"field\":\"message.data[0].value\"}]}]}}");
+        doThrow(both).when(firebaseSender).send(any(Message.class));
+
+        pushNotificationService.sendToDevices(userId, List.of(token), "T", "B", null);
+
+        verify(deviceTokenRepository, never()).deleteByUserIdAndTokenIn(any(), any());
+        assertThat(errorEvents()).hasSize(1);
+    }
+
+    private static Stream<Arguments> unreadableAnswers() {
+        FirebaseMessagingException throwing = answered(MessagingErrorCode.INVALID_ARGUMENT, "");
+        when(throwing.getHttpResponse().getContent()).thenThrow(new IllegalStateException("unreadable"));
+        return Stream.of(
+                Arguments.of("no HTTP answer", invalidArgument(MessagingErrorCode.INVALID_ARGUMENT), "-"),
+                Arguments.of("no body", answered(null, null), "400"),
+                Arguments.of("not json", answered(null, "not json"), "400"),
+                Arguments.of("empty object", answered(null, "{}"), "400"),
+                Arguments.of("details not a list", answered(null, "{\"error\":{\"details\":\"x\"}}"), "400"),
+                Arguments.of("getContent throws", throwing, "400"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("unreadableAnswers")
+    @DisplayName("undocumented shapes, unreadable: kept, ERROR with field=-, the next device still gets its push")
+    void should_keepTokenAndGoOn_when_answerCannotBeRead(String shape, FirebaseMessagingException refusal, String http)
+            throws Exception {
+        UUID userId = UUID.randomUUID();
+        DeviceTokenRepository.DeviceTokenSummary first = buildSummary(UUID.randomUUID(), "first-token");
+        DeviceTokenRepository.DeviceTokenSummary second = buildSummary(UUID.randomUUID(), "second-token");
+        when(deviceTokenRepository.findActiveTokenSummaryByUserId(userId)).thenReturn(List.of(first, second));
+        when(firebaseSender.send(any(Message.class))).thenThrow(refusal).thenReturn("sent");
+
+        pushNotificationService.sendToDevices(userId, List.of(first, second), "T", "B", Map.of("type", "X"));
+
+        verify(firebaseSender, times(2)).send(any(Message.class));
+        verify(deviceTokenRepository, never()).deleteByUserIdAndTokenIn(any(), any());
+        assertThat(errorEvents()).singleElement().extracting(ILoggingEvent::getFormattedMessage)
+                .isEqualTo("External call failed service=fcm op=send http=" + http
+                        + " reason=invalid_message to=- detail=type=X field=-");
+    }
+
+    @Test
+    @DisplayName("refused message and no data: one ERROR with type=-, no exception attached")
+    void should_logErrorWithoutException_when_dataIsNull() throws Exception {
+        UUID userId = UUID.randomUUID();
+        DeviceTokenRepository.DeviceTokenSummary token = buildSummary(UUID.randomUUID(), "t");
+        when(deviceTokenRepository.findActiveTokenSummaryByUserId(userId)).thenReturn(List.of(token));
+        FirebaseMessagingException refusal = invalidArgument(MessagingErrorCode.INVALID_ARGUMENT);
+        doThrow(refusal).when(firebaseSender).send(any(Message.class));
+
+        pushNotificationService.sendToDevices(userId, List.of(token), "T", "B", null);
+
+        assertThat(errorEvents()).singleElement().satisfies(e -> {
+            assertThat(e.getFormattedMessage()).endsWith("detail=type=- field=-");
+            assertThat(e.getThrowableProxy()).isNull();
+        });
     }
 
     @Test
