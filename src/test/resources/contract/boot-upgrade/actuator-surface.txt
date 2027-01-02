@@ -1,9 +1,11 @@
 GET /actuator anonymous -> 401 
 GET /actuator signed-in -> 200 links [health, health-path, self]
-GET /actuator/health anonymous -> 200 {"status":"UP","groups":["deploy"]}
-GET /actuator/health signed-in -> 200 {"status":"UP","groups":["deploy"]}
+GET /actuator/health anonymous -> 200 {"status":"UP","groups":["daily","deploy"]}
+GET /actuator/health signed-in -> 200 {"status":"UP","groups":["daily","deploy"]}
 GET /actuator/health/deploy anonymous -> 200 {"status":"UP"}
 GET /actuator/health/deploy signed-in -> 200 {"status":"UP"}
+GET /actuator/health/daily anonymous -> 200 {"status":"UP"}
+GET /actuator/health/daily signed-in -> 200 {"status":"UP"}
 GET /actuator/health/liveness anonymous -> 401 
 GET /actuator/health/liveness signed-in -> 404 
 GET /actuator/health/readiness anonymous -> 401 

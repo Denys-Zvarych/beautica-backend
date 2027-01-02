@@ -1,10 +1,15 @@
 package com.beautica.common.observability;
 
 import io.sentry.SentryEvent;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,6 +50,14 @@ import java.util.Map;
 @ConditionalOnProperty(name = "sentry.dsn")
 public class ExternalCallSentryThrottle {
 
+    /** Phase 795 D2 — the {@code watch_state} rows counting the alarms raised per service. */
+    public static final String ALARM_ROW_PREFIX = "alarm:";
+    /** Phase 795 D7 — the monthly test alarm; it is never counted. */
+    public static final String SELF_TEST_SERVICE = "monitor";
+    public static final String SELF_TEST_REASON = "monthly_test";
+
+    private static final Logger log = LoggerFactory.getLogger(ExternalCallSentryThrottle.class);
+
     static final String FINGERPRINT_PREFIX = "external-call";
     static final String TAG_SUPPRESSED = "ext_call_suppressed";
     private static final char KEY_SEPARATOR = '\u0000';
@@ -56,7 +69,18 @@ public class ExternalCallSentryThrottle {
     private final long maxWindowMillis;
     private final Map<String, KeyState> windows;
 
-    public ExternalCallSentryThrottle(Clock clock, ExternalCallSentryLimitProperties properties) {
+    private final ObjectProvider<WatchState> watchState;
+
+    /** Without alarm counting: for tests that only look at fingerprints and budgets. */
+    ExternalCallSentryThrottle(Clock clock, ExternalCallSentryLimitProperties properties) {
+        this(clock, properties, null);
+    }
+
+    /** {@code watchState} is resolved lazily: Sentry is wired before the database is needed. */
+    @Autowired
+    public ExternalCallSentryThrottle(Clock clock, ExternalCallSentryLimitProperties properties,
+                                      ObjectProvider<WatchState> watchState) {
+        this.watchState = watchState;
         this.clock = clock;
         this.maxEventsPerWindow = properties.maxEventsPerWindow();
         this.baseWindowMillis = properties.window().toMillis();
@@ -88,7 +112,27 @@ public class ExternalCallSentryThrottle {
         if (suppressed > 0) {
             event.setTag(TAG_SUPPRESSED, Long.toString(suppressed));
         }
+        countAlarm(service, reason);
         return event;
+    }
+
+    /**
+     * Phase 795 D2: every event passed on to Sentry adds 1 for its service; returns at once. Never throws: a failed
+     * count must not cost the event.
+     */
+    private void countAlarm(String service, String reason) {
+        if (SELF_TEST_SERVICE.equals(service) && SELF_TEST_REASON.equals(reason)) {
+            return;
+        }
+        try {
+            WatchState state = watchState == null ? null : watchState.getIfAvailable();
+            if (state != null) {
+                Instant at = clock.instant();
+                state.submit(() -> state.countOk(ALARM_ROW_PREFIX + service, at));
+            }
+        } catch (RuntimeException e) {
+            log.warn("alarm not counted error={}", e.getClass().getSimpleName());
+        }
     }
 
     /** Package-private for the tests: the number of keys currently tracked. */

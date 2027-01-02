@@ -1,6 +1,5 @@
 package com.beautica.config;
 
-import com.beautica.config.appcheck.AppCheckLogOnlyAlarm;
 import com.beautica.config.appcheck.AppCheckMode;
 import com.beautica.config.appcheck.AppCheckProperties;
 import com.beautica.notification.mail.MailTransportKind;
@@ -164,7 +163,6 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
             checkRetentionJobs(env, environment, violations);
             if (environment == DeployEnvironment.PROD) {
                 checkProd(env, violations);
-                alertAppCheckLogOnly(env, log);
                 if (brevoApiTransport(env)) {
                     checkBrevoApi(env, violations);
                 } else {
@@ -968,17 +966,6 @@ public class EnvironmentFingerprintGuard implements EnvironmentPostProcessor, Or
         if (url != null && !expected.equals(url.strip())) {
             violations.add("rule prod-apple-" + key + ": app.auth.social.apple." + key + " must be exactly "
                     + expected + " in prod");
-        }
-    }
-
-    /**
-     * B514 (AUTH-54) — LOG_ONLY is allowed in prod but never silent: ERROR at boot (an alert), repeated hourly by
-     * {@link AppCheckLogOnlyAlarm} while it stays on.
-     */
-    private static void alertAppCheckLogOnly(Environment env, Log log) {
-        String mode = boundOrNull(env, "app.auth.app-check.mode");
-        if (mode != null && "LOG_ONLY".equalsIgnoreCase(mode.strip())) {
-            log.error(AppCheckLogOnlyAlarm.LOG_ONLY_ALERT);
         }
     }
 

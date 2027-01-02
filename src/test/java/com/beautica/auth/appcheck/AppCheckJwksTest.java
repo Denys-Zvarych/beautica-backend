@@ -1,9 +1,20 @@
 package com.beautica.auth.appcheck;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.beautica.common.observability.ExternalCallFailure;
 import com.beautica.config.appcheck.AppCheckProperties;
 import com.beautica.support.MutableTestClock;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
+import org.slf4j.LoggerFactory;
+import org.springframework.web.client.RestClient;
 
 import java.security.PublicKey;
 import java.time.Duration;
@@ -16,6 +27,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
@@ -134,6 +148,39 @@ class AppCheckJwksTest {
         assertThat(first).isEmpty();
         assertThat(second).isEmpty();
         assertThat(fetches.get()).isEqualTo(2);
+    }
+
+    @ParameterizedTest(name = "HTTP {0} {1}")
+    @CsvSource({"403, application/json", "200, text/html"})
+    @DisplayName("786 D10: a failed key load is one ERROR with service app-check and a reason, keys stay unavailable")
+    void should_logOneErrorWithReason_when_keyLoadFails(int status, String contentType) {
+        WireMockServer server = new WireMockServer(WireMockConfiguration.options().dynamicPort());
+        server.start();
+        server.stubFor(get(urlEqualTo("/v1/jwks")).willReturn(aResponse().withStatus(status)
+                .withHeader("Content-Type", contentType).withBody("<html><body>nope</body></html>")));
+        properties.setJwksUrl("http://localhost:" + server.port() + "/v1/jwks");
+        Logger logger = (Logger) LoggerFactory.getLogger(AppCheckJwks.class);
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        logger.addAppender(logs);
+        try {
+            AppCheckJwks jwks = new AppCheckJwks(RestClient.builder(), properties, clock);
+
+            assertThatThrownBy(() -> jwks.keyFor(AppCheckTestTokens.KID))
+                    .isInstanceOf(AppCheckKeysUnavailableException.class);
+
+            assertThat(logs.list).filteredOn(e -> e.getLevel() == Level.ERROR).singleElement().satisfies(e -> {
+                assertThat(e.getMDCPropertyMap())
+                        .containsEntry(ExternalCallFailure.TAG_SERVICE, "app-check")
+                        .containsKey(ExternalCallFailure.TAG_REASON);
+                assertThat(e.getMDCPropertyMap().get(ExternalCallFailure.TAG_REASON)).isNotBlank()
+                        .isNotEqualTo(ExternalCallFailure.NONE);
+                assertThat(e.getFormattedMessage()).contains("service=app-check op=jwks");
+            });
+        } finally {
+            logger.detachAppender(logs);
+            server.stop();
+        }
     }
 
     private static void await(CountDownLatch latch) {

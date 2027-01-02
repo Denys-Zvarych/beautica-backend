@@ -4,6 +4,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.beautica.common.observability.ExternalCallFailure;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -12,7 +13,7 @@ import org.slf4j.LoggerFactory;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@DisplayName("AppCheckLogOnlyAlarm — hourly ERROR while prod runs App Check in LOG_ONLY (B514, AUTH-54)")
+@DisplayName("AppCheckLogOnlyAlarm — the prod LOG_ONLY alarm (B514, AUTH-54, phase 793 D6)")
 class AppCheckLogOnlyAlarmTest {
 
     private final Logger logger = (Logger) LoggerFactory.getLogger(AppCheckLogOnlyAlarm.class);
@@ -29,32 +30,19 @@ class AppCheckLogOnlyAlarmTest {
         logger.detachAppender(appender);
     }
 
-    private static AppCheckLogOnlyAlarm alarm(AppCheckMode mode) {
-        AppCheckProperties properties = new AppCheckProperties();
-        properties.setMode(mode);
-        return new AppCheckLogOnlyAlarm(properties);
-    }
-
     @Test
-    @DisplayName("each tick in LOG_ONLY logs the alert at ERROR, so Sentry raises it")
-    void should_logError_when_modeIsLogOnly() {
-        AppCheckLogOnlyAlarm alarm = alarm(AppCheckMode.LOG_ONLY);
-
-        alarm.alertWhileLogOnly();
+    @DisplayName("one ERROR, service app-check reason log_only, with the detail and the way back")
+    void should_logError_when_raised() {
+        new AppCheckLogOnlyAlarm().raise("last_ok=never passed=0 missing=android:abcdef");
 
         assertThat(appender.list).singleElement().satisfies(event -> {
             assertThat(event.getLevel()).isEqualTo(Level.ERROR);
-            assertThat(event.getFormattedMessage()).isEqualTo(AppCheckLogOnlyAlarm.LOG_ONLY_ALERT);
+            assertThat(event.getFormattedMessage()).isEqualTo("External call failed service=app-check op=proof "
+                    + "http=- reason=log_only to=- detail=ENFORCE only if last_ok is newer than the repair; "
+                    + "last_ok=never passed=0 missing=android:abcdef");
+            assertThat(event.getMDCPropertyMap())
+                    .containsEntry(ExternalCallFailure.TAG_SERVICE, "app-check")
+                    .containsEntry(ExternalCallFailure.TAG_REASON, "log_only");
         });
-    }
-
-    @Test
-    @DisplayName("a tick in ENFORCE logs nothing")
-    void should_logNothing_when_modeIsEnforce() {
-        AppCheckLogOnlyAlarm alarm = alarm(AppCheckMode.ENFORCE);
-
-        alarm.alertWhileLogOnly();
-
-        assertThat(appender.list).isEmpty();
     }
 }

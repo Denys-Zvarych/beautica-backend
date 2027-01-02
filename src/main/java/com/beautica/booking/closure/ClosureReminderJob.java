@@ -1,11 +1,13 @@
 package com.beautica.booking.closure;
 
+import com.beautica.common.observability.JobHeartbeats;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 
@@ -37,21 +39,32 @@ import java.time.ZoneOffset;
 @Slf4j
 public class ClosureReminderJob {
 
+    /** Phase 795 D4 — the name in {@link JobHeartbeats}. */
+    public static final String HEARTBEAT = "closure-reminder";
+
     private final ClosureReminderClaimService claimService;
     private final ClosureReminderProperties properties;
     private final Clock clock;
+    private final JobHeartbeats heartbeats;
 
     public ClosureReminderJob(
             ClosureReminderClaimService claimService,
             ClosureReminderProperties properties,
-            Clock clock) {
+            Clock clock,
+            JobHeartbeats heartbeats) {
         this.claimService = claimService;
         this.properties = properties;
         this.clock = clock;
+        this.heartbeats = heartbeats;
+        heartbeats.register(HEARTBEAT, Duration.ofHours(26));
     }
 
     @Scheduled(cron = "0 0 10 * * *", zone = "Europe/Kyiv")
     public void run() {
+        heartbeats.run(HEARTBEAT, this::remind);
+    }
+
+    private void remind() {
         ClosureReminderWindow window = resolveWindow();
         ClosureReminderRunResult result = properties.isDryRun()
                 ? claimService.dryRun(window)

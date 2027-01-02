@@ -2056,8 +2056,8 @@ class EnvironmentFingerprintGuardTest {
     }
 
     @Test
-    @DisplayName("prod with App Check LOG_ONLY logs the prod-app-check-log-only alert at ERROR on boot")
-    void should_logErrorAtBoot_when_prodAppCheckLogOnly() {
+    @DisplayName("793 D6: prod with App Check LOG_ONLY logs no App Check line at boot (Sentry is not up yet)")
+    void should_notLogAppCheckAlert_when_prodAppCheckLogOnlyAtBoot() {
         MockEnvironment env = prodEnv().withProperty("app.auth.app-check.mode", "LOG_ONLY");
         env.setProperty("beautica.environment", DeployEnvironment.PROD.name());
         env.setProperty("beautica.sms.mode", SmsMode.TURBOSMS.name());
@@ -2065,21 +2065,8 @@ class EnvironmentFingerprintGuardTest {
 
         EnvironmentFingerprintGuard.verify(env, log);
 
-        org.mockito.Mockito.verify(log).error(com.beautica.config.appcheck.AppCheckLogOnlyAlarm.LOG_ONLY_ALERT);
-    }
-
-    @Test
-    @DisplayName("prod with App Check ENFORCE logs no App Check alert")
-    void should_notLogAppCheckAlert_when_prodAppCheckEnforce() {
-        MockEnvironment env = prodEnv().withProperty("app.auth.app-check.mode", "ENFORCE");
-        env.setProperty("beautica.environment", DeployEnvironment.PROD.name());
-        env.setProperty("beautica.sms.mode", SmsMode.TURBOSMS.name());
-        org.apache.commons.logging.Log log = org.mockito.Mockito.mock(org.apache.commons.logging.Log.class);
-
-        EnvironmentFingerprintGuard.verify(env, log);
-
-        org.mockito.Mockito.verify(log, org.mockito.Mockito.never())
-                .error(com.beautica.config.appcheck.AppCheckLogOnlyAlarm.LOG_ONLY_ALERT);
+        org.mockito.Mockito.verify(log, org.mockito.Mockito.never()).error(org.mockito.ArgumentMatchers.argThat(
+                message -> String.valueOf(message).contains("app-check")));
     }
 
     @Test

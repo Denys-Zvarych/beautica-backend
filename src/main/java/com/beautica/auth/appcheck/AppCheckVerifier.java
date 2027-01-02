@@ -26,6 +26,7 @@ import java.util.Set;
  *   <li>{@code aud} contains {@code projects/<project-number>};</li>
  *   <li>{@code exp} in the future (injected {@link Clock});</li>
  *   <li>{@code sub} (the Firebase app id) is one of {@code app.auth.app-check.app-ids}.</li>
+ *   <li>{@code sub} and {@code exp} must be present (phase 793 D18).</li>
  * </ul>
  * No replay {@code consume} call (beta, one network call per send): {@link #verifyToken} hands the valid token's
  * {@code jti} and {@code exp} to {@link AppCheckGuard}, which remembers accepted ids locally
@@ -62,7 +63,8 @@ public class AppCheckVerifier {
 
     public AppCheckVerifier(AppCheckJwks jwks, AppCheckProperties properties, Clock clock) {
         this.jwks = jwks;
-        boolean configured = properties.getProjectNumber() != null && !properties.getProjectNumber().isBlank();
+        // 793 D22: LOG_ONLY may start with a mistyped project number; every token is then INVALID.
+        boolean configured = properties.hasUsableProjectNumber();
         this.expectedAudience = configured ? properties.expectedAudience() : null;
         this.allowedAppIds = Set.copyOf(properties.allowedAppIds());
         var builder = Jwts.parser()
@@ -76,12 +78,12 @@ public class AppCheckVerifier {
 
     /**
      * One verification: the outcome, and for a {@link Result#VALID} token its {@code jti} (may be {@code null} when
-     * the token carries none) and {@code exp}.
+     * the token carries none), {@code exp} and app id ({@code sub}, one of the allowed ids).
      */
-    public record Verification(Result result, String jti, Instant expiresAt) {
+    public record Verification(Result result, String jti, Instant expiresAt, String appId) {
 
         static Verification of(Result result) {
-            return new Verification(result, null, null);
+            return new Verification(result, null, null, null);
         }
     }
 
@@ -103,11 +105,13 @@ public class AppCheckVerifier {
         }
         try {
             Claims claims = parser.parseSignedClaims(token.strip()).getPayload();
-            if (!audienceMatches(claims) || !allowedAppIds.contains(claims.getSubject())) {
+            String appId = claims.getSubject();
+            Date exp = claims.getExpiration();
+            // D18: a proof is for good, so a token without sub or exp is never accepted (contains(null) throws).
+            if (appId == null || exp == null || !audienceMatches(claims) || !allowedAppIds.contains(appId)) {
                 return Verification.of(Result.INVALID);
             }
-            Date exp = claims.getExpiration();
-            return new Verification(Result.VALID, claims.getId(), exp == null ? null : exp.toInstant());
+            return new Verification(Result.VALID, claims.getId(), exp.toInstant(), appId);
         } catch (AppCheckKeysUnavailableException e) {
             return Verification.of(Result.UNAVAILABLE);
         } catch (JwtException | IllegalArgumentException e) {

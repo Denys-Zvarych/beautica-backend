@@ -1,6 +1,19 @@
 package com.beautica.auth.appcheck;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.beautica.auth.registration.AbstractPhoneIdentityIT;
+import com.beautica.common.observability.ExternalCallFailure;
+import com.beautica.common.observability.RefusalAlarm;
+import com.beautica.common.observability.SentryEventCapture;
+import com.beautica.common.observability.WatchState;
+import com.beautica.common.web.RequestIdFilter;
+import io.sentry.Sentry;
+import io.sentry.SentryEvent;
+import org.slf4j.LoggerFactory;
+import org.springframework.core.task.TaskExecutor;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 import com.github.tomakehurst.wiremock.WireMockServer;
@@ -8,6 +21,7 @@ import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import io.jsonwebtoken.JwtBuilder;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -23,13 +37,20 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
+import java.io.IOException;
+import java.io.StringWriter;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
@@ -37,6 +58,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
@@ -67,6 +89,12 @@ class AppCheckGuardIT extends AbstractPhoneIdentityIT {
     private AppCheckJwks appCheckJwks;
 
     @Autowired
+    @Qualifier("watchStateExecutor")
+    private TaskExecutor watchStateExecutor;
+
+    private static final String APP_VERSION = "1.18.0+24";
+
+    @Autowired
     @Qualifier("requestMappingHandlerMapping")
     private RequestMappingHandlerMapping handlerMapping;
 
@@ -85,6 +113,20 @@ class AppCheckGuardIT extends AbstractPhoneIdentityIT {
     @DynamicPropertySource
     static void jwksUrl(DynamicPropertyRegistry registry) {
         registry.add("app.auth.app-check.jwks-url", () -> "http://localhost:" + JWKS.port() + JWKS_PATH);
+    }
+
+    /** Phase 793: this class tests a check that blocks, so it starts from "proven". */
+    @BeforeEach
+    void startProven() {
+        AppCheckProofTestSupport.prove(jdbcTemplate, appCheckProofs);
+    }
+
+    /** Waits until every queued count is written (one FIFO thread), so none lands in the next test. */
+    @AfterEach
+    void drainWatchState() {
+        await().atMost(Duration.ofSeconds(10))
+                .until(() -> ((ThreadPoolTaskExecutor) watchStateExecutor).getThreadPoolExecutor().getQueue().isEmpty());
+        CompletableFuture.runAsync(() -> { }, watchStateExecutor).orTimeout(10, TimeUnit.SECONDS).join();
     }
 
     @AfterEach
@@ -279,6 +321,291 @@ class AppCheckGuardIT extends AbstractPhoneIdentityIT {
         assertThat(json(sms).at("/data/code").asText()).isEqualTo("APP_CHECK_FAILED");
         assertThat(mail.getStatusCode()).isEqualTo(HttpStatus.OK);
         verify(otpSmsSender, never()).send(anyString(), anyString());
+    }
+
+    // ── 796 D2: the good way of a password by SMS ──────────────────────────────
+
+    private static final String VERIFY_RESET_URL = "/api/v1/auth/verify-password-reset-otp";
+    private static final String RESET_URL = "/api/v1/auth/reset-password";
+    private static final String NEW_PASSWORD = "N3w!Passw0rd#x";
+
+    /** A token of its own (fresh jti) on top of {@code headers}, as the app sends a limited-use one. */
+    private static HttpHeaders withFreshToken(HttpHeaders headers) {
+        headers.set(AppCheckGuard.HEADER,
+                AppCheckTestTokens.token(Instant.now(), b -> b.id(UUID.randomUUID().toString())));
+        return headers;
+    }
+
+    private double validCount(String path) {
+        var counter = meterRegistry.find(AppCheckGuard.METRIC).tag("result", "valid").tag("mode", "ENFORCE")
+                .tag("endpoint", "POST " + path).counter();
+        return counter == null ? 0 : counter.count();
+    }
+
+    /** The code from the SMS, the reset ticket, the new password, then sign-in: only the new password works. */
+    private void finishPasswordBySms(String phone) {
+        ResponseEntity<String> verified =
+                post(VERIFY_RESET_URL, Map.of("identifier", phone, "code", lastCodeSentTo(phone)));
+        assertThat(verified.getStatusCode()).as("verify body: %s", verified.getBody()).isEqualTo(HttpStatus.OK);
+
+        ResponseEntity<String> reset = post(RESET_URL, Map.of(
+                "resetTicket", json(verified).at("/data/resetTicket").asText(), "newPassword", NEW_PASSWORD));
+
+        assertThat(reset.getStatusCode()).as("reset body: %s", reset.getBody()).isEqualTo(HttpStatus.OK);
+        ResponseEntity<String> login = post(LOGIN_URL, Map.of("identifier", phone, "password", NEW_PASSWORD));
+        assertThat(login.getStatusCode()).as("login body: %s", login.getBody()).isEqualTo(HttpStatus.OK);
+        assertThat(json(login).at("/data/accessToken").asText()).isNotBlank();
+        assertThat(post(LOGIN_URL, Map.of("identifier", phone, "password", PASSWORD)).getStatusCode())
+                .as("the old password is dead").isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    @DisplayName("796 D2: forgot by phone with a valid token -> SMS code -> new password -> sign-in with it")
+    void should_signInWithNewPassword_when_forgotBySmsWithValidToken() {
+        String phone = newPhone();
+        seedUser("CLIENT", null, false, phone, null);
+        double validBefore = validCount(FORGOT_URL);
+
+        ResponseEntity<String> forgot = post(FORGOT_URL, Map.of("identifier", phone), withFreshToken(new HttpHeaders()));
+
+        assertThat(forgot.getStatusCode()).as("forgot body: %s", forgot.getBody()).isEqualTo(HttpStatus.OK);
+        assertThat(validCount(FORGOT_URL)).as("the guard checked this request").isEqualTo(validBefore + 1);
+        assertThat(smsCountTo(phone)).isEqualTo(1);
+        finishPasswordBySms(phone);
+    }
+
+    @Test
+    @DisplayName("796 D2: change password by SMS with a valid token -> code -> new password -> sign-in with it")
+    void should_signInWithNewPassword_when_changePasswordBySmsWithValidToken() {
+        String phone = newPhone();
+        seedUser("CLIENT", null, false, phone, null);
+        String access = accessToken(phone);
+        double validBefore = validCount(CHANGE_OTP_URL);
+
+        ResponseEntity<String> request = post(CHANGE_OTP_URL, Map.of(), withFreshToken(bearer(access)));
+
+        assertThat(request.getStatusCode()).as("request body: %s", request.getBody()).isEqualTo(HttpStatus.OK);
+        assertThat(validCount(CHANGE_OTP_URL)).as("the guard checked this request").isEqualTo(validBefore + 1);
+        assertThat(smsCountTo(phone)).isEqualTo(1);
+        finishPasswordBySms(phone);
+    }
+
+    // ── 786 (REL-37): the refusal alarm ─────────────────────────────────────
+
+    private ResponseEntity<String> sendRefused(String phone, String appVersion) {
+        HttpHeaders headers = new HttpHeaders();
+        if (appVersion != null) {
+            headers.set(RequestIdFilter.APP_VERSION_HEADER, appVersion);
+        }
+        return post(SEND_URL, Map.of("phone", phone), headers);
+    }
+
+    private static final AtomicInteger BASELINE_IPS = new AtomicInteger();
+
+    /** Another client address per call, so a baseline never spends a test's (or another baseline's) budget of 3. */
+    private static String baselineIp() {
+        return "172.16.0." + BASELINE_IPS.incrementAndGet();
+    }
+
+    /** The refusal body of an untouched request from another client address. */
+    private JsonNode refusalBaseline() {
+        return withoutRequestId(postFrom(baselineIp(), SEND_URL, Map.of("phone", newPhone())));
+    }
+
+    /** The 200 body of an untouched request with a valid token from another client address. */
+    private JsonNode acceptedBaseline() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set(AppCheckGuard.HEADER, AppCheckTestTokens.valid(Instant.now()));
+        ResponseEntity<String> response =
+                postBehindHop(baselineIp(), "100.64.0.1", SEND_URL, Map.of("phone", newPhone()), headers);
+        assertThat(response.getStatusCode()).as("body: %s", response.getBody()).isEqualTo(HttpStatus.OK);
+        return withoutRequestId(response);
+    }
+
+    private static SentryEventCapture captureAlarms() {
+        return SentryEventCapture.attach((ch.qos.logback.classic.Logger) LoggerFactory.getLogger(RefusalAlarm.class));
+    }
+
+    private static String serialized(SentryEvent event) throws IOException {
+        StringWriter out = new StringWriter();
+        Sentry.getCurrentScopes().getOptions().getSerializer().serialize(event, out);
+        return out.toString();
+    }
+
+    @Test
+    @DisplayName("786: three tokenless sends from one build are 403 each, unchanged, and raise one scrubbed Sentry event")
+    void should_raiseOneSentryEvent_when_oneBuildIsRefusedThreeTimes() throws IOException {
+        String phone = newPhone();
+        try (SentryEventCapture sentry = captureAlarms()) {
+            JsonNode baseline = refusalBaseline();
+            for (int i = 0; i < 2; i++) {
+                ResponseEntity<String> response = sendRefused(phone, APP_VERSION);
+                assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+                assertThat(withoutRequestId(response)).isEqualTo(baseline);
+            }
+            drainWatchState();
+            assertThat(sentry.forwarded()).isEmpty();
+
+            assertThat(withoutRequestId(sendRefused(phone, APP_VERSION))).isEqualTo(baseline);
+            drainWatchState();
+
+            assertThat(sentry.forwarded()).singleElement().satisfies(event -> {
+                assertThat(event.getTags())
+                        .containsEntry(ExternalCallFailure.TAG_SERVICE, "app-check")
+                        .containsEntry(ExternalCallFailure.TAG_REASON, "all_refused");
+                assertThat(event.getMessage().getFormatted())
+                        .contains("detail=build=24 result=missing streak=3 last_ok=never last_ok_any=never");
+            });
+            assertThat(serialized(sentry.forwarded().get(0)))
+                    .doesNotContain(phone, phone.substring(1), clientIp(), "127.0.0.1",
+                            AppCheckGuard.HEADER, HttpHeaders.AUTHORIZATION);
+        }
+    }
+
+    @Test
+    @DisplayName("786: three tokenless sends without X-App-Version raise nothing (unknown build needs 30)")
+    void should_raiseNoEvent_when_buildUnknownAndOnlyThreeRefusals() {
+        try (SentryEventCapture sentry = captureAlarms()) {
+            for (int i = 0; i < 3; i++) {
+                assertThat(sendRefused(newPhone(), null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+            }
+            drainWatchState();
+
+            assertThat(sentry.forwarded()).isEmpty();
+            assertThat(jdbcTemplate.queryForObject("SELECT streak FROM watch_state WHERE name = 'app-check:other'",
+                    Integer.class)).isEqualTo(3);
+        }
+    }
+
+    @Test
+    @DisplayName("786 D9: three refused password resets (transaction rolled back) are still counted: one event")
+    void should_raiseOneEvent_when_passwordResetRefusedThreeTimes() {
+        String registered = newPhone();
+        seedUser("CLIENT", null, false, registered, null);
+        HttpHeaders headers = new HttpHeaders();
+        headers.set(RequestIdFilter.APP_VERSION_HEADER, APP_VERSION);
+        try (SentryEventCapture sentry = captureAlarms()) {
+            for (int i = 0; i < 3; i++) {
+                assertThat(post(FORGOT_URL, Map.of("identifier", registered), headers).getStatusCode())
+                        .isEqualTo(HttpStatus.FORBIDDEN);
+            }
+            drainWatchState();
+
+            assertThat(sentry.forwarded()).hasSize(1);
+        }
+    }
+
+    @Test
+    @DisplayName("786: a valid token is counted as a pass of its build and leaves the proof row of its app id")
+    void should_writeProofRow_when_validTokenFirstUse() {
+        AppCheckProofTestSupport.clear(jdbcTemplate, appCheckProofs);
+        HttpHeaders headers = new HttpHeaders();
+        headers.set(AppCheckGuard.HEADER, AppCheckTestTokens.token(Instant.now(), b -> b.id("proof-jti")));
+        headers.set(RequestIdFilter.APP_VERSION_HEADER, APP_VERSION);
+
+        assertThat(post(SEND_URL, Map.of("phone", newPhone()), headers).getStatusCode()).isEqualTo(HttpStatus.OK);
+        drainWatchState();
+
+        assertThat(jdbcTemplate.queryForList("SELECT name FROM watch_state WHERE ok_count = 1 ORDER BY name",
+                String.class))
+                .containsExactly("app-check-proof:" + AppCheckTestTokens.APP_ID, "app-check:24");
+    }
+
+    @Test
+    @DisplayName("786: when watch_state cannot be written the 200 and the 403 are unchanged, one WARN each, and "
+            + "the next write works")
+    void should_keepAnswer_when_watchStateTableUnavailable() {
+        JsonNode baseline = refusalBaseline();
+        JsonNode okBaseline = acceptedBaseline();
+        drainWatchState();
+        jdbcTemplate.execute("ALTER TABLE watch_state RENAME TO watch_state_gone");
+        ListAppender<ILoggingEvent> logs = watchStateLogs();
+        try {
+            ResponseEntity<String> refused = sendRefused(newPhone(), APP_VERSION);
+            drainWatchState();
+            assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+            assertThat(withoutRequestId(refused)).isEqualTo(baseline);
+            assertThat(logs.list).filteredOn(e -> e.getLevel() == Level.WARN).hasSize(1);
+
+            ResponseEntity<String> accepted = sendWithToken(newPhone(),
+                    AppCheckTestTokens.token(Instant.now(), b -> b.id(UUID.randomUUID().toString())));
+            drainWatchState();
+            assertThat(accepted.getStatusCode()).as("body: %s", accepted.getBody()).isEqualTo(HttpStatus.OK);
+            assertThat(withoutRequestId(accepted)).isEqualTo(okBaseline);
+            assertThat(logs.list).filteredOn(e -> e.getLevel() == Level.WARN).hasSize(2);
+        } finally {
+            jdbcTemplate.execute("ALTER TABLE watch_state_gone RENAME TO watch_state");
+            detach(logs);
+        }
+
+        sendRefused(newPhone(), APP_VERSION);
+        drainWatchState();
+
+        assertThat(refusedCountOfBuild24()).as("only the write after the table came back").isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("786: when the watch queue is full the 200 and the 403 are unchanged, one WARN each, and the next "
+            + "write works")
+    void should_keepAnswer_when_watchQueueFull() throws InterruptedException {
+        JsonNode baseline = refusalBaseline();
+        JsonNode okBaseline = acceptedBaseline();
+        drainWatchState();
+        CountDownLatch busy = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        watchStateExecutor.execute(() -> {
+            busy.countDown();
+            try {
+                release.await(30, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        assertThat(busy.await(5, TimeUnit.SECONDS)).isTrue();
+        ListAppender<ILoggingEvent> logs = watchStateLogs();
+        try {
+            for (int i = 0; i < 200; i++) {
+                watchStateExecutor.execute(() -> { });
+            }
+
+            ResponseEntity<String> refused = sendRefused(newPhone(), APP_VERSION);
+
+            assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+            assertThat(withoutRequestId(refused)).isEqualTo(baseline);
+            assertThat(logs.list).filteredOn(e -> e.getLevel() == Level.WARN).hasSize(1);
+
+            ResponseEntity<String> accepted = sendWithToken(newPhone(),
+                    AppCheckTestTokens.token(Instant.now(), b -> b.id(UUID.randomUUID().toString())));
+
+            assertThat(accepted.getStatusCode()).as("body: %s", accepted.getBody()).isEqualTo(HttpStatus.OK);
+            assertThat(withoutRequestId(accepted)).isEqualTo(okBaseline);
+            assertThat(logs.list).filteredOn(e -> e.getLevel() == Level.WARN).hasSize(2);
+        } finally {
+            release.countDown();
+            detach(logs);
+        }
+        drainWatchState();
+
+        sendRefused(newPhone(), APP_VERSION);
+        drainWatchState();
+
+        assertThat(refusedCountOfBuild24()).as("only the write after the queue had room").isEqualTo(1);
+    }
+
+    private int refusedCountOfBuild24() {
+        return jdbcTemplate.queryForObject("SELECT refused_count FROM watch_state WHERE name = 'app-check:24'",
+                Integer.class);
+    }
+
+    private static ListAppender<ILoggingEvent> watchStateLogs() {
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        ((ch.qos.logback.classic.Logger) LoggerFactory.getLogger(WatchState.class)).addAppender(logs);
+        return logs;
+    }
+
+    private static void detach(ListAppender<ILoggingEvent> logs) {
+        ((ch.qos.logback.classic.Logger) LoggerFactory.getLogger(WatchState.class)).detachAppender(logs);
     }
 
     // ── B520 (AUTH-54): staff invite create, both endpoints ──────────────────
