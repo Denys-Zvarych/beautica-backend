@@ -67,11 +67,26 @@ public class WatchState {
             RETURNING w.name
             """;
 
+    /** Phase 795 D4 — a job row starts at the time the job was first listed; an existing row is never touched. */
+    private static final String CREATE_IF_MISSING =
+            "INSERT INTO watch_state (name, last_ok_at) VALUES (?, ?) ON CONFLICT (name) DO NOTHING";
+
+    private static final String SELECT_TALLIES = "SELECT name, last_ok_at, last_refused_at, ok_count, refused_count "
+            + "FROM watch_state WHERE name LIKE ?";
+
+    /** Phase 795 — lowers by what was read, so a count added since the read stays. */
+    private static final String LOWER_COUNTS = "UPDATE watch_state SET ok_count = greatest(ok_count - ?, 0), "
+            + "refused_count = greatest(refused_count - ?, 0) WHERE name = ?";
+
     private static final String SELECT_ROW =
             "SELECT name, last_ok_at, streak, streak_started_at, last_refused_at FROM watch_state ";
 
     /** One row as read; the instants are {@code null} when never. */
     public record Row(String name, Instant lastOkAt, int streak, Instant streakStartedAt, Instant lastRefusedAt) {
+    }
+
+    /** The counts of one row since they were last lowered; the instants are {@code null} when never. */
+    public record Tally(String name, Instant lastOkAt, Instant lastRefusedAt, long ok, long refused) {
     }
 
     /**
@@ -143,6 +158,23 @@ public class WatchState {
     /** Every row whose name starts with {@code prefix} (no LIKE wildcards in it); a failed read throws. */
     public List<Row> rows(String prefix) {
         return jdbc.query(SELECT_ROW + "WHERE name LIKE ?", WatchState::rowOf, prefix + "%");
+    }
+
+    /** The row of {@code name} with {@code at} as its last success, unless the row exists. */
+    public void createIfMissing(String name, Instant at) {
+        jdbc.update(CREATE_IF_MISSING, name, utc(at));
+    }
+
+    /** The counts of every row whose name starts with {@code prefix} (no LIKE wildcards); a failed read throws. */
+    public List<Tally> tallies(String prefix) {
+        return jdbc.query(SELECT_TALLIES, (row, index) -> new Tally(row.getString("name"),
+                instantOf(row, "last_ok_at"), instantOf(row, "last_refused_at"), row.getLong("ok_count"),
+                row.getLong("refused_count")), prefix + "%");
+    }
+
+    /** Takes the counts of {@code read} off its row. */
+    public void lower(Tally read) {
+        jdbc.update(LOWER_COUNTS, read.ok(), read.refused(), read.name());
     }
 
     private static Row rowOf(ResultSet row, int index) throws SQLException {

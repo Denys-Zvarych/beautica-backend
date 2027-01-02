@@ -46,6 +46,12 @@ app:
       apple-email-adoption: true
       # B674 — test profile only: Base64 of 32 0x03 bytes (distinct from every other at-rest key on purpose).
       token-key: AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=
+  # Phase 795 — the morning mail and its row read stay quiet in tests; they call tick() / refresh().
+  daily-mail:
+    cron: "-"
+    cron-late: "-"
+    refresh-ms: 3600000
+    refresh-initial-delay-ms: 3600000
   # Phase 382: explicit — the test profile never calls Cloudflare; ITs that exercise the verifier opt in.
   turnstile:
     enabled: false

@@ -20,7 +20,7 @@ public class RefusalAlarm {
 
     /** The build of a request whose app version is absent or implausible. */
     public static final String OTHER_BUILD = "other";
-    static final String NAME_PREFIX = "app-check:";
+    public static final String NAME_PREFIX = "app-check:";
     public static final String PROOF_PREFIX = "app-check-proof:";
 
     private static final Logger log = LoggerFactory.getLogger(RefusalAlarm.class);

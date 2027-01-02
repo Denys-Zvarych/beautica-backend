@@ -1,5 +1,6 @@
 package com.beautica.review.invite.service;
 
+import com.beautica.common.observability.JobHeartbeatsTestSupport;
 import com.beautica.auth.SecureTokenGenerator;
 import com.beautica.config.OtpPepperConfig;
 import com.beautica.notification.channel.GuestMessageKind;
@@ -51,7 +52,7 @@ class ReviewInviteSendJobTest {
     @BeforeEach
     void setUp() {
         job = new ReviewInviteSendJob(sendService, new QuietHoursCalculator(ReviewInviteTestProperties.enabled()),
-                GuestMessageRouters.smsOnly(smsService), ReviewInviteTestProperties.enabled(), Clock.fixed(MIDDAY, ZoneOffset.UTC));
+                GuestMessageRouters.smsOnly(smsService), ReviewInviteTestProperties.enabled(), Clock.fixed(MIDDAY, ZoneOffset.UTC), JobHeartbeatsTestSupport.heartbeats());
     }
 
     @Test
@@ -79,7 +80,7 @@ class ReviewInviteSendJobTest {
         GuestMessageRouter router = mock(GuestMessageRouter.class);
         ReviewInviteSendJob routedJob = new ReviewInviteSendJob(sendService,
                 new QuietHoursCalculator(ReviewInviteTestProperties.enabled()), router,
-                ReviewInviteTestProperties.enabled(), Clock.fixed(MIDDAY, ZoneOffset.UTC));
+                ReviewInviteTestProperties.enabled(), Clock.fixed(MIDDAY, ZoneOffset.UTC), JobHeartbeatsTestSupport.heartbeats());
 
         routedJob.run();
 
@@ -152,7 +153,7 @@ class ReviewInviteSendJobTest {
         ReviewInviteSendJob budgeted = new ReviewInviteSendJob(sendService,
                 new QuietHoursCalculator(ReviewInviteTestProperties.enabled()), GuestMessageRouters.smsOnly(smsService),
                 ReviewInviteTestProperties.enabled(),
-                new SequenceClock(MIDDAY, MIDDAY.plusSeconds(1), MIDDAY.plus(budget)));
+                new SequenceClock(MIDDAY, MIDDAY.plusSeconds(1), MIDDAY.plus(budget)), JobHeartbeatsTestSupport.heartbeats());
         when(sendService.claimAndPrepare(MIDDAY)).thenReturn(List.of(first, second, third));
 
         budgeted.tick(MIDDAY);
@@ -201,4 +202,40 @@ class ReviewInviteSendJobTest {
             return this;
         }
     }
+
+    private com.beautica.common.observability.WatchState runAt(Instant at) {
+        var watchState = mock(com.beautica.common.observability.WatchState.class);
+        new ReviewInviteSendJob(sendService, new QuietHoursCalculator(ReviewInviteTestProperties.enabled()),
+                GuestMessageRouters.smsOnly(smsService), ReviewInviteTestProperties.enabled(),
+                Clock.fixed(at, ZoneOffset.UTC), JobHeartbeatsTestSupport.heartbeats(watchState)).run();
+        return watchState;
+    }
+
+    @Test
+    @DisplayName("795 D15: a night run writes nothing")
+    void should_notRecordHeartbeat_when_nightRun() {
+        org.mockito.Mockito.verifyNoInteractions(runAt(NIGHT));
+    }
+
+    @Test
+    @DisplayName("795 D15: a daytime run writes")
+    void should_recordHeartbeat_when_daytimeRun() {
+        verify(runAt(MIDDAY)).countOk(org.mockito.ArgumentMatchers.eq("job:" + ReviewInviteSendJob.HEARTBEAT), any());
+    }
+
+    @Test
+    @DisplayName("795 D15: a daytime run that throws writes nothing")
+    void should_notRecordHeartbeat_when_daytimeRunThrows() {
+        var watchState = mock(com.beautica.common.observability.WatchState.class);
+        when(sendService.claimAndPrepare(MIDDAY)).thenThrow(new IllegalStateException("boom"));
+        ReviewInviteSendJob failing = new ReviewInviteSendJob(sendService,
+                new QuietHoursCalculator(ReviewInviteTestProperties.enabled()), GuestMessageRouters.smsOnly(smsService),
+                ReviewInviteTestProperties.enabled(), Clock.fixed(MIDDAY, ZoneOffset.UTC),
+                JobHeartbeatsTestSupport.heartbeats(watchState));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(failing::run).isInstanceOf(IllegalStateException.class);
+
+        org.mockito.Mockito.verifyNoInteractions(watchState);
+    }
+
 }

@@ -265,4 +265,60 @@ class ExternalCallSentryThrottleTest {
             return now;
         }
     }
+
+    /** Phase 795 D2 — the throttle with a watch table that writes inline. */
+    @SuppressWarnings("unchecked")
+    private ExternalCallSentryThrottle counting(WatchState table) {
+        org.mockito.Mockito.doAnswer(invocation -> {
+            invocation.getArgument(0, Runnable.class).run();
+            return null;
+        }).when(table).submit(org.mockito.ArgumentMatchers.any());
+        org.springframework.beans.factory.ObjectProvider<WatchState> provider =
+                org.mockito.Mockito.mock(org.springframework.beans.factory.ObjectProvider.class);
+        org.mockito.Mockito.when(provider.getIfAvailable()).thenReturn(table);
+        return new ExternalCallSentryThrottle(clock, SentryEventCapture.DEFAULT_LIMITS, provider);
+    }
+
+    @Test
+    @DisplayName("each event passed on adds 1 to alarm:<service>; a dropped one adds nothing")
+    void should_countAlarm_when_eventForwarded() {
+        WatchState table = org.mockito.Mockito.mock(WatchState.class);
+        ExternalCallSentryThrottle throttle = counting(table);
+        int limit = SentryEventCapture.DEFAULT_LIMITS.maxEventsPerWindow();
+
+        for (int i = 0; i < limit + 3; i++) {
+            throttle.apply(externalEvent("fcm", "unregistered"));
+        }
+
+        org.mockito.Mockito.verify(table, org.mockito.Mockito.times(limit)).countOk("alarm:fcm", T0);
+    }
+
+    @Test
+    @DisplayName("the monthly test alarm is forwarded but not counted")
+    void should_notCount_when_selfTest() {
+        WatchState table = org.mockito.Mockito.mock(WatchState.class);
+        ExternalCallSentryThrottle throttle = counting(table);
+
+        SentryEvent result = throttle.apply(externalEvent("monitor", "monthly_test"));
+
+        assertThat(result).isNotNull();
+        org.mockito.Mockito.verifyNoInteractions(table);
+    }
+
+
+    @Test
+    @DisplayName("795: a failing alarm count never costs the event")
+    @SuppressWarnings("unchecked")
+    void should_returnEvent_when_countingThrows() {
+        org.springframework.beans.factory.ObjectProvider<WatchState> provider =
+                org.mockito.Mockito.mock(org.springframework.beans.factory.ObjectProvider.class);
+        org.mockito.Mockito.when(provider.getIfAvailable()).thenThrow(new IllegalStateException("closing"));
+        SentryEvent event = externalEvent("fcm", "unregistered");
+
+        SentryEvent result = new ExternalCallSentryThrottle(clock, SentryEventCapture.DEFAULT_LIMITS, provider)
+                .apply(event);
+
+        assertThat(result).isSameAs(event);
+    }
+
 }

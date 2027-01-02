@@ -243,12 +243,25 @@ management:
       # Boot 4 turns liveness/readiness groups on; they would join the deploy group Railway checks.
       probes:
         enabled: false
+      # Phase 795 D6: STALE (dailyMail) is ordered last, so the root health stays UP and 200 while it is set.
+      status:
+        order: down,out-of-service,up,unknown,stale
       group:
         # Phase 668 D1: Railway's deploy healthcheck. Root (/actuator/health, UptimeRobot) includes outboxBacklog;
         # this group does not, so a stuck outbox never blocks the deploy that would fix it.
         deploy:
           include: "*"
-          exclude: outboxBacklog
+          exclude: outboxBacklog,dailyMail
+        # Phase 795 D6 (REL-45): UptimeRobot "morning mail". 503 when no morning mail was accepted for 28 h.
+        daily:
+          include: dailyMail
+          # The answer is one word in every profile.
+          show-details: never
+          show-components: never
+          status:
+            http-mapping:
+              stale: 503
+              down: 503
   health:
     # Mail health disabled: SMTP (Brevo) failures are non-fatal.
     # The email service degrades gracefully (silent log on MailException).

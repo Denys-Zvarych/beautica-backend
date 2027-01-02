@@ -1,5 +1,6 @@
 package com.beautica.review.invite.service;
 
+import com.beautica.common.observability.JobHeartbeats;
 import com.beautica.notification.sms.SmsDeliveryAmbiguousException;
 import com.beautica.notification.channel.GuestMessageKind;
 import com.beautica.notification.channel.GuestMessageRouter;
@@ -9,6 +10,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -40,48 +42,60 @@ import java.util.UUID;
 @Component
 public class ReviewInviteSendJob {
 
+    /** Phase 795 D4 — the name in {@link JobHeartbeats}. */
+    public static final String HEARTBEAT = "review-invite";
+
     private final ReviewInviteSendService sendService;
     private final QuietHoursCalculator quietHours;
     private final GuestMessageRouter guestMessageRouter;
     private final ReviewInviteProperties properties;
     private final Clock clock;
+    private final JobHeartbeats heartbeats;
 
     public ReviewInviteSendJob(ReviewInviteSendService sendService,
                                QuietHoursCalculator quietHours,
                                GuestMessageRouter guestMessageRouter,
                                ReviewInviteProperties properties,
-                               Clock clock) {
+                               Clock clock,
+                               JobHeartbeats heartbeats) {
         this.sendService = sendService;
         this.quietHours = quietHours;
         this.guestMessageRouter = guestMessageRouter;
         this.properties = properties;
         this.clock = clock;
+        this.heartbeats = heartbeats;
+        heartbeats.register(HEARTBEAT, Duration.ofHours(13));
     }
 
     @Scheduled(fixedDelayString = "${app.booking.review-invite.job.fixed-delay-ms:60000}",
             initialDelayString = "${app.booking.review-invite.job.initial-delay-ms:60000}")
     public void run() {
-        tick(clock.instant());
+        heartbeats.runReporting(HEARTBEAT, () -> tick(clock.instant()));
     }
 
-    /** One tick at {@code now}. Public so integration tests drive a pinned instant instead of the timer. */
-    public void tick(Instant now) {
+    /**
+     * One tick at {@code now}. Public so integration tests drive a pinned instant instead of the timer.
+     *
+     * @return {@code false} in quiet hours, when nothing could be sent (795 D15: not a finished run)
+     */
+    public boolean tick(Instant now) {
         Instant deadline = clock.instant().plus(properties.sendBudget());
         int expired = sendService.expireSent(now);
         if (expired > 0) {
             log.info("Review invites expired: {}", expired);
         }
         if (quietHours.isQuiet(now)) {
-            return;
+            return false;
         }
         List<PreparedInviteSms> batch = sendService.claimAndPrepare(now);
         for (int i = 0; i < batch.size(); i++) {
             if (!clock.instant().isBefore(deadline)) {
                 releaseUnsent(batch.subList(i, batch.size()));
-                return;
+                return true;
             }
             send(batch.get(i));
         }
+        return true;
     }
 
     /** The send budget ran out: hand the unattempted rows back, so none stays SENT without an SMS. */

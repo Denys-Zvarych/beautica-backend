@@ -50,9 +50,9 @@ public class OtpFunnelMonitor {
     static final int MIN_VERIFY_RATIO_PERCENT = 30;
     static final int SPIKE_FACTOR = 3;
     static final int RECENT_NUMBERS = 3;
-    static final Duration CODE_WINDOW = Duration.ofHours(24);
+    public static final Duration CODE_WINDOW = Duration.ofHours(24);
     /** D4: a code younger than this is not yet a failure (it lives 10 min); a confirmed one counts at once (D7). */
-    static final Duration FRESH_CODE = Duration.ofMinutes(20);
+    public static final Duration FRESH_CODE = Duration.ofMinutes(20);
     static final Duration NONE_CONFIRMED_COOLDOWN = Duration.ofHours(6);
     static final String NONE_CONFIRMED_ROW = "otp:none_confirmed";
     private static final Set<String> SEND_ERROR_RESULTS = Set.of(
