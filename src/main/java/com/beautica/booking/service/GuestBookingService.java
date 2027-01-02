@@ -11,7 +11,6 @@ import com.beautica.booking.domain.GuestConfirmationSmsText;
 import com.beautica.booking.dto.GuestBookingRequest;
 import com.beautica.booking.dto.GuestBookingResponse;
 import com.beautica.notification.telegram.link.GuestTelegramLinkService;
-import com.beautica.notification.telegram.link.dto.TelegramAvailability;
 import com.beautica.booking.entity.Appointment;
 import com.beautica.booking.crypto.GuestCancelTokenCipher;
 import com.beautica.booking.entity.Booking;
@@ -352,22 +351,24 @@ public class GuestBookingService {
      */
     private GuestBookingResponse createThenAttachTelegram(Supplier<CreatedGuestBooking> create) {
         CreatedGuestBooking created = Objects.requireNonNull(bookingTx.execute(status -> create.get()));
-        if (created.attached()) {
-            // B527 (GST-82): an attached booking follows the registered-client path — no SMS, no Telegram. The
-            // availability read is skipped (never offer a Telegram link for a phone that is a client account's).
-            return created.response().withTelegram(TelegramAvailability.UNAVAILABLE);
+        if (created.account() != null) {
+            // B527 (GST-82): an attached booking follows the registered-client path — no SMS. Phase 772 (D6): its
+            // Telegram block is the ACCOUNT link's, never the guest phone's.
+            return created.response().withTelegram(guestTelegramLinkService.availabilityForAccount(
+                    created.account().getId(), created.response().bookingId()));
         }
         return created.response().withTelegram(guestTelegramLinkService.availabilityForPhone(created.guestPhone()));
     }
 
     /**
-     * The committed create result plus the OTP-verified phone the D6 read needs and whether the booking was attached to
-     * a client account (B527); never leaves this class.
+     * The committed create result plus the OTP-verified phone the D6 read needs and the client account the booking was
+     * attached to (B527), {@code null} for a plain guest; never leaves this class.
      */
-    private record CreatedGuestBooking(GuestBookingResponse response, String guestPhone, boolean attached) {
+    private record CreatedGuestBooking(GuestBookingResponse response, String guestPhone, User account) {
         @Override
         public String toString() {
-            return "CreatedGuestBooking[response=" + response + ", guestPhone=<redacted>, attached=" + attached + "]";
+            return "CreatedGuestBooking[response=" + response + ", guestPhone=<redacted>, attached="
+                    + (account != null) + "]";
         }
     }
 
@@ -426,7 +427,7 @@ public class GuestBookingService {
             response = createSingleServiceBooking(master, req, guestPhone, account);
         }
         // Phase 407 D6 — the telegram block is attached after commit by createThenAttachTelegram.
-        return new CreatedGuestBooking(response, guestPhone, account != null);
+        return new CreatedGuestBooking(response, guestPhone, account);
     }
 
     /**

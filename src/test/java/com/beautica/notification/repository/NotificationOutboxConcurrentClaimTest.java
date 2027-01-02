@@ -324,6 +324,31 @@ class NotificationOutboxConcurrentClaimTest extends AbstractDataJpaTest {
         jdbcTemplate.update("DELETE FROM notification_outbox WHERE id = ?", id);
     }
 
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("phase 772: two committed claims over a Telegram backlog take 10 disjoint rows each")
+    void should_claimTenDisjointTelegramRows_when_claimedTwice() {
+        for (int i = 0; i < 25; i++) {
+            repo.saveAndFlush(NotificationOutboxEntry.builder()
+                    .eventType(OutboxEventType.INAPP_TELEGRAM)
+                    .aggregateId(UUID.randomUUID())
+                    .build());
+        }
+
+        List<NotificationOutboxEntry> first = new TransactionTemplate(txManager)
+                .execute(status -> repo.claimPendingBatch(50));
+        List<NotificationOutboxEntry> second = new TransactionTemplate(txManager)
+                .execute(status -> repo.claimPendingBatch(50));
+
+        assertThat(first).hasSize(10);
+        assertThat(second).hasSize(10);
+        Set<UUID> ids = new HashSet<>();
+        first.forEach(e -> ids.add(e.getId()));
+        second.forEach(e -> ids.add(e.getId()));
+        assertThat(ids).hasSize(20);
+        jdbcTemplate.update("DELETE FROM notification_outbox");
+    }
+
     // ── Stale-claim reclaim: crash recovery ──────────────────────────────────────
 
     /**

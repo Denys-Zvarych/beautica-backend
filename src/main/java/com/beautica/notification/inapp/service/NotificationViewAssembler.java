@@ -359,7 +359,8 @@ public class NotificationViewAssembler {
         // so the push renders the notice text instead of the lost-access generic body.
         // B689 (D7): an email notice with no value means the email was removed; the lockout notice never has one.
         boolean completeWithoutValue = row.getType() == InAppNotificationType.SECURITY_EMAIL_CHANGED
-                || row.getType() == InAppNotificationType.SECURITY_STEP_UP_LOCKOUT;
+                || row.getType() == InAppNotificationType.SECURITY_STEP_UP_LOCKOUT
+                || row.getType() == InAppNotificationType.SECURITY_TELEGRAM_LINKED;
         NotificationParams params = masked == null && !completeWithoutValue
                 ? null : NotificationParams.securityNotice(masked);
         return new NotificationResponse(row.getId(), row.getType(), row.getCreatedAt(), row.getReadAt() != null,

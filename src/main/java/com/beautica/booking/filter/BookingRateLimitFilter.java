@@ -130,6 +130,8 @@ import java.util.UUID;
  *   {@code applyDeferredCatalogueBrowseLimit}.</li>
  * </ul>
  *
+ * <p>Phase 772 (D23): the three {@code /api/v1/users/me/telegram} calls have one bucket each.
+ *
  * <p><b>Why user-keyed, unlike every bucket in {@link com.beautica.auth.filter.AuthRateLimitFilter}:</b>
  * that filter is IP-keyed because it runs BEFORE {@code JwtAuthenticationFilter} on mostly
  * {@code permitAll} surfaces, so no principal is available yet. Every endpoint this filter covers
@@ -175,6 +177,11 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
      * the caller's own {@code users} row for up to the 30s transaction timeout on every attempt.
      */
     private static final String USERS_ME_PATH = "/api/v1/users/me";
+    /** Phase 772 (D23): the app's Telegram switch, matched by exact path and method; three own buckets. */
+    private static final String ACCOUNT_TELEGRAM_PATH = "/api/v1/users/me/telegram";
+    private static final String ACCOUNT_TELEGRAM_LINK_PATH = ACCOUNT_TELEGRAM_PATH + "/link-token";
+    private static final int ACCOUNT_TELEGRAM_WRITE_RETRY_AFTER_SECONDS = 600;
+    private static final int ACCOUNT_TELEGRAM_READ_RETRY_AFTER_SECONDS = 60;
     /** BE-3: the multi-service single-visit create endpoint, throttled on the create/reschedule budget. */
     private static final String APPOINTMENTS_PATH = "/api/v1/appointments";
     /** Prefix for the whole {@code /appointments/{id}/*} PATCH mutation family — see class Javadoc. */
@@ -381,6 +388,9 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
     private final LoadingCache<String, Bucket> portfolioUploadUserBuckets;
     private final LoadingCache<String, Bucket> clientNoteWriteBuckets;
     private final LoadingCache<String, Bucket> identityWriteUserBuckets;
+    private final LoadingCache<String, Bucket> accountTelegramLinkBuckets;
+    private final LoadingCache<String, Bucket> accountTelegramSwitchOffBuckets;
+    private final LoadingCache<String, Bucket> accountTelegramReadBuckets;
     private final ClientIpResolver clientIpResolver;
     private final ObjectMapper objectMapper;
     /** Phase 794 — {@code null} where no refusal is watched (the filter built alone). */
@@ -405,6 +415,9 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
             LoadingCache<String, Bucket> portfolioUploadUserBuckets,
             LoadingCache<String, Bucket> clientNoteWriteBuckets,
             LoadingCache<String, Bucket> identityWriteUserBuckets,
+            LoadingCache<String, Bucket> accountTelegramLinkBuckets,
+            LoadingCache<String, Bucket> accountTelegramSwitchOffBuckets,
+            LoadingCache<String, Bucket> accountTelegramReadBuckets,
             ClientIpResolver clientIpResolver,
             ObjectMapper objectMapper) {
         this(bookingWriteBuckets, bookingDeclineBuckets, scheduleOverrideWriteBuckets, staffBookingSmsBuckets,
@@ -412,6 +425,7 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
                 catalogueBrowsePrincipalBuckets, catalogueBrowseBuckets, catalogueBrowseAuthenticatedIpBuckets,
                 bookingLinkMutationBuckets, providerClientReadBuckets, favoritesReadBuckets,
                 portfolioUploadUserBuckets, clientNoteWriteBuckets, identityWriteUserBuckets,
+                accountTelegramLinkBuckets, accountTelegramSwitchOffBuckets, accountTelegramReadBuckets,
                 clientIpResolver, objectMapper, null);
     }
 
@@ -433,11 +447,17 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
             LoadingCache<String, Bucket> portfolioUploadUserBuckets,
             LoadingCache<String, Bucket> clientNoteWriteBuckets,
             LoadingCache<String, Bucket> identityWriteUserBuckets,
+            LoadingCache<String, Bucket> accountTelegramLinkBuckets,
+            LoadingCache<String, Bucket> accountTelegramSwitchOffBuckets,
+            LoadingCache<String, Bucket> accountTelegramReadBuckets,
             ClientIpResolver clientIpResolver,
             ObjectMapper objectMapper,
             RateLimitRefusals rateLimitRefusals) {
         this.rateLimitRefusals = rateLimitRefusals;
         this.identityWriteUserBuckets = identityWriteUserBuckets;
+        this.accountTelegramLinkBuckets = accountTelegramLinkBuckets;
+        this.accountTelegramSwitchOffBuckets = accountTelegramSwitchOffBuckets;
+        this.accountTelegramReadBuckets = accountTelegramReadBuckets;
         this.clientIpResolver = clientIpResolver;
         this.portfolioUploadUserBuckets = portfolioUploadUserBuckets;
         this.clientNoteWriteBuckets = clientNoteWriteBuckets;
@@ -695,6 +715,17 @@ public class BookingRateLimitFilter extends OncePerRequestFilter {
         // See USERS_ME_PATH's javadoc for why this unrelated route lives in the booking filter.
         if (HttpMethod.DELETE.matches(method) && USERS_ME_PATH.equals(path)) {
             return new BucketRoute(RateLimitName.SELF_DELETE, selfDeleteBuckets, SELF_DELETE_RETRY_AFTER_SECONDS);
+        }
+        // Phase 772 D23 — the Telegram switch of the own account.
+        if (ACCOUNT_TELEGRAM_PATH.equals(path)) {
+            if (HttpMethod.DELETE.matches(method)) {
+                return new BucketRoute(RateLimitName.ACCOUNT_TELEGRAM_SWITCH_OFF, accountTelegramSwitchOffBuckets, ACCOUNT_TELEGRAM_WRITE_RETRY_AFTER_SECONDS);
+            }
+            return isGetOrHead(method)
+                    ? new BucketRoute(RateLimitName.ACCOUNT_TELEGRAM_READ, accountTelegramReadBuckets, ACCOUNT_TELEGRAM_READ_RETRY_AFTER_SECONDS) : null;
+        }
+        if (HttpMethod.POST.matches(method) && ACCOUNT_TELEGRAM_LINK_PATH.equals(path)) {
+            return new BucketRoute(RateLimitName.ACCOUNT_TELEGRAM_LINK, accountTelegramLinkBuckets, ACCOUNT_TELEGRAM_WRITE_RETRY_AFTER_SECONDS);
         }
         // Phase 378 D10 — the four booking-link mutations share ONE per-user budget.
         if (isBookingLinkMutation(method, path)) {

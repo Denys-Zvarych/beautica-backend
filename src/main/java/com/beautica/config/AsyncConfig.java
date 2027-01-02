@@ -65,21 +65,26 @@ import org.springframework.security.task.DelegatingSecurityContextTaskExecutor;
  *                                    guest / walk-in confirmation or provider-cancellation task is now a
  *                                    link lookup, then Telegram (gate wait <= 1 s + 2 s connect + 4 s
  *                                    read) then, on failure, SMS (3 s + 5 s) = 15 s, and on the 403 path
- *                                    also markBlocked (<= 3 s lock wait) = 18 s; with the lookup waiting
- *                                    its full Hikari connection-timeout (10 s, pool exhausted) the
- *                                    absolute worst case is 28 s. The 20 s grace covers ONE such
- *                                    in-flight task per worker on a healthy DB, not the 28 s pool-
- *                                    exhausted case (accepted: that task is cut and counted); a queue
- *                                    backlog is abandoned and counted, as before.
+ *                                    also markBlocked (<= 3 s lock wait) = 18 s. Phase 772: before the
+ *                                    Telegram send a message with a guest page link writes its mark, one
+ *                                    more short transaction without a lock wait (NOWAIT), so still 18 s.
+ *                                    The lookup and the mark can each also wait the full Hikari
+ *                                    connection-timeout (10 s,
+ *                                    pool exhausted): absolute worst case 38 s. The 20 s grace covers ONE
+ *                                    in-flight task per worker on a healthy DB, not the pool-exhausted
+ *                                    case (accepted: that task is cut and counted); a queue backlog is
+ *                                    abandoned and counted, as before.
  * smsReminderDispatchExecutor  30 s  one hand-off task per hourly batch; cut = whole batch un-fanned-out.
  *                                    NOT recoverable (reminderSent already committed); reported at ERROR.
  * smsReminderExecutor          30 s  guest 24h / 2h (phase 413) reminders. NOT recoverable (reminderSent /
  *                                    reminder_2h_sent already committed); reported at ERROR. ~6 s drains a
  *                                    full queue at healthy RTT. Phase 408: a task is Telegram then SMS
- *                                    fallback (+ markBlocked on a 403), 18 s worst case, 28 s with the
- *                                    link lookup's 10 s Hikari connection wait (see smsSendExecutor), so
- *                                    the 30 s grace covers ONE worst-case in-flight task per worker; the
- *                                    rest is counted as lost.
+ *                                    fallback (+ markBlocked on a 403), 18 s worst case (the phase-772 page
+ *                                    mark waits on no lock), up to 38 s when the lookup and the mark both
+ *                                    wait 10 s for a connection (accepted, see smsSendExecutor), so the 30 s
+ *                                    grace covers ONE
+ *                                    in-flight task per worker on a healthy DB; the rest is counted as
+ *                                    lost.
  * cacheEvictionExecutor        10 s  in-memory Caffeine scans; the cache dies with the JVM -> irrelevant.
  * blobPurgeExecutor            20 s  after-commit R2 deletes of already-dereferenced blobs + the phase-417
  *                                    Cloudflare edge purge and the phase-771 second clearing (no new request
@@ -90,6 +95,11 @@ import org.springframework.security.task.DelegatingSecurityContextTaskExecutor;
  * watchStateExecutor            5 s  phase 786: one-statement writes of alarm counts (watch_state); cut = a
  *                                    few counts lost, the next refusal counts again.
  * total (sequential worst)    205 s  (10 pools; + 30 s SchedulingConfig = 235 s, see RailwayConfigTest)
+ *
+ * not in the sum (no drain)
+ * telegramAccountExecutor    none    phase 772 account Telegram messages of the outbox drain; 1 thread, queue 50,
+ *                                    AbortPolicy. Rows not handed over stay PENDING; the few handed over but not
+ *                                    sent are lost in Telegram only, the feed row stays.
  * </pre>
  * Outbox-driven work (invite/booking email, push fan-out) is re-queued by the outbox drain worker on the
  * next boot unless the hand-off was already accepted (push: see
@@ -481,9 +491,10 @@ public class AsyncConfig implements AsyncConfigurer {
      * goes through {@code GuestMessageRouter}: a link lookup (one short read transaction), then Telegram
      * when the phone has an ACTIVE link (gate wait &le; 1 s + 2 s connect + 4 s read = up to ~7 s) and, on
      * any Telegram failure, the SMS fallback (3 s connect + 5 s read = ~8 s), i.e. 15 s worst case per
-     * task, 18 s with the post-403 {@code markBlocked} lock wait. The link lookup itself can add up to
+     * task, 18 s with the post-403 {@code markBlocked} lock wait; the phase-772 page mark before the send takes its
+     * rows with {@code NOWAIT} and adds no lock wait. The link lookup and the mark can each add up to
      * {@code spring.datasource.hikari.connection-timeout} (10 s) when the 10-connection pool is exhausted
-     * — it is NOT separately bounded (see {@code GuestMessageRouter#deliver}): 28 s absolute worst case.
+     * — neither is separately bounded (see {@code GuestMessageRouter#deliver}): 38 s absolute worst case.
      *
      * <p><b>Why it is not {@link #smsReminderExecutor()}</b>, even though both send SMS (Anti-Bug
      * §H-4 asks for consolidation of pools doing the same work). The two differ in the only property
@@ -1126,6 +1137,41 @@ public class AsyncConfig implements AsyncConfigurer {
         executor.setAwaitTerminationSeconds(WATCH_STATE_SHUTDOWN_GRACE_SECONDS);
         executor.initialize();
         return executor;
+    }
+
+    /** {@link #telegramAccountExecutor()} sizing (phase 772, D19). */
+    static final int TELEGRAM_ACCOUNT_POOL_SIZE = 1;
+    static final int TELEGRAM_ACCOUNT_QUEUE_CAPACITY = 50;
+
+    /**
+     * Pool of the account Telegram messages of the outbox drain ({@code TelegramAccountDispatcher}). Its own bean so
+     * Telegram never takes a thread from push, e-mail or SMS. {@code AbortPolicy}: a refused row waits in the outbox
+     * without counting an attempt. No drain on shutdown (delivery is at most once), so nothing is added to the
+     * shutdown budget. No security-context wrapper. {@code @Profile("!test")} — see
+     * {@link #syncTelegramAccountExecutor()}.
+     */
+    @Bean(name = "telegramAccountExecutor")
+    @Profile("!test")
+    public TaskExecutor telegramAccountExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(TELEGRAM_ACCOUNT_POOL_SIZE);
+        executor.setMaxPoolSize(TELEGRAM_ACCOUNT_POOL_SIZE);
+        executor.setAllowCoreThreadTimeOut(true);
+        executor.setKeepAliveSeconds(60);
+        executor.setQueueCapacity(TELEGRAM_ACCOUNT_QUEUE_CAPACITY);
+        executor.setThreadNamePrefix("telegram-account-");
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.AbortPolicy());
+        executor.setTaskDecorator(taskContextDecorator());
+        executor.setWaitForTasksToCompleteOnShutdown(false);
+        executor.initialize();
+        return executor;
+    }
+
+    /** Test-profile counterpart of {@link #telegramAccountExecutor()}: inline, same bean name. */
+    @Bean(name = "telegramAccountExecutor")
+    @Profile("test")
+    public TaskExecutor syncTelegramAccountExecutor() {
+        return new SyncTaskExecutor();
     }
 
     @Override

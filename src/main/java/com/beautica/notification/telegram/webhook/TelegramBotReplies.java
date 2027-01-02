@@ -1,5 +1,6 @@
 package com.beautica.notification.telegram.webhook;
 
+import com.beautica.notification.telegram.account.TelegramGuestToAccountOffer;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
@@ -16,7 +17,7 @@ import java.util.List;
 public final class TelegramBotReplies {
 
     /** Text of the K2 button; the bot treats an incoming message with exactly this text like {@code /stop}. */
-    public static final String UNLINK_BUTTON_TEXT = "Відписатися від Telegram";
+    public static final String UNLINK_BUTTON_TEXT = TelegramGuestToAccountOffer.UNSUBSCRIBE_BUTTON;
     /**
      * Pre-2026-11-04 K2 label. A reply keyboard persists client-side until replaced, so guests linked before the
      * rename still press this text; it is accepted as {@code /stop} until those keyboards age out.
@@ -27,7 +28,7 @@ public final class TelegramBotReplies {
     static final String ASK_PHONE = "Щоб отримувати нагадування про запис тут, підтвердьте номер телефону, який ви "
             + "вказали під час запису: натисніть «Поділитися номером» нижче.";
     static final String LINKED = "Тепер усі сповіщення про ваш запис у Beautica ви отримуватимете тут: нагадування "
-            + "та зміни від майстра чи салону. Підтвердження запису й коди й надалі приходять SMS. Щоб знову "
+            + "та зміни від майстра чи салону. Коди підтвердження й надалі приходять SMS. Щоб знову "
             + "отримувати повідомлення SMS, натисніть «Відписатися від Telegram» або надішліть /stop.";
     static final String INVALID_LINK = "Посилання недійсне або застаріло. Відкрийте його знову зі сторінки запису на "
             + "beautica.app. Поки що сповіщення надходитимуть SMS.";
@@ -35,9 +36,30 @@ public final class TelegramBotReplies {
             + "Сповіщення надходитимуть SMS. Якщо ви записувалися з іншого номера, відкрийте посилання з телефону з "
             + "Telegram на тому самому номері.";
     static final String NOT_OWN_CONTACT = "Будь ласка, поділіться саме своїм номером — кнопкою «Поділитися номером».";
-    static final String STOPPED = "Telegram-сповіщення вимкнено. Надалі ми надсилатимемо SMS.";
+    static final String STOPPED = "Telegram-сповіщення вимкнено. Повідомлення про записи без акаунта надходитимуть SMS.";
     static final String HELP = "Це бот сповіщень Beautica. Щоб підключити його, на сторінці запису на beautica.app "
-            + "оберіть «Telegram». /stop — повернутися до SMS.";
+            + "оберіть «Telegram». /stop вимикає сповіщення тут.";
+    // Phase 772 D14 — the account-link texts.
+    static final String ACCOUNT_ASK_PHONE = "Сюди надходитимуть сповіщення про всі ваші записи в Beautica та зміни в "
+            + "них. Щоб підключити, підтвердьте номер телефону, який ви вказали під час запису: натисніть «Поділитися "
+            + "номером» нижче.";
+    static final String ACCOUNT_LINKED = "Готово! Сюди надходитимуть сповіщення про всі ваші записи в Beautica та "
+            + "зміни в них. Щоб вимкнути, натисніть «Відписатися від Telegram» або надішліть /stop.";
+    static final String ACCOUNT_MISMATCH = "Цей номер не збігається з номером у записі, тому Telegram не підключено.";
+    static final String ACCOUNT_INVALID_LINK = "Посилання недійсне або застаріло. Відкрийте його знову зі сторінки "
+            + "запису на beautica.app.";
+    // Phase 772 D27 — the settings path, and the texts while the app settings are live.
+    static final String ACCOUNT_SETTINGS_ASK_PHONE = "Сюди надходитимуть сповіщення про всі ваші записи в Beautica та "
+            + "зміни в них. Щоб підключити, підтвердьте номер телефону вашого акаунта: натисніть «Поділитися номером» "
+            + "нижче.";
+    static final String ACCOUNT_SETTINGS_MISMATCH = "Цей номер не збігається з номером вашого акаунта, тому Telegram "
+            + "не підключено.";
+    static final String ACCOUNT_INVALID_LINK_APP = "Посилання недійсне або застаріло. Відкрийте його знову зі "
+            + "сторінки запису на beautica.app або в налаштуваннях застосунку.";
+    static final String HELP_APP = "Це бот сповіщень Beautica. Щоб підключити його, на сторінці запису на "
+            + "beautica.app оберіть «Telegram» або ввімкніть його в налаштуваннях застосунку. /stop вимикає "
+            + "сповіщення тут.";
+    static final String CHAT_REPLACED = "Підключено інший чат, тому сповіщення про записи сюди більше не надходять.";
     /**
      * Not in D5: the answer to a 3 s {@code lock_timeout} in {@code claim} / {@code proveContact} (405). Answered
      * 200 with this copy instead of a 5xx, so Telegram does not redeliver into the same contention.
@@ -51,6 +73,9 @@ public final class TelegramBotReplies {
     static final ReplyKeyboard UNLINK_KEYBOARD = new ReplyKeyboard(
             List.of(List.of(new KeyboardButton(UNLINK_BUTTON_TEXT, null))), true, null, true);
     static final RemoveKeyboard REMOVE_KEYBOARD = new RemoveKeyboard(true);
+    /** Phase 772 (D25) — the two buttons of the bot question, kept when a tap has to be repeated. */
+    static final ReplyKeyboard QUESTION_KEYBOARD = new ReplyKeyboard(TelegramGuestToAccountOffer.BUTTONS.stream()
+            .map(button -> List.of(new KeyboardButton(button, null))).toList(), true, null, null);
 
     private static final String SEND_MESSAGE = "sendMessage";
 
@@ -86,14 +111,42 @@ public final class TelegramBotReplies {
         return new Reply(SEND_MESSAGE, chatId, STOPPED, REMOVE_KEYBOARD);
     }
 
+    static Reply accountAskPhone(long chatId, boolean fromSettings) {
+        return new Reply(SEND_MESSAGE, chatId, fromSettings ? ACCOUNT_SETTINGS_ASK_PHONE : ACCOUNT_ASK_PHONE,
+                SHARE_PHONE_KEYBOARD);
+    }
+
+    static Reply accountLinked(long chatId) {
+        return new Reply(SEND_MESSAGE, chatId, ACCOUNT_LINKED, UNLINK_KEYBOARD);
+    }
+
+    static Reply accountInvalidLink(long chatId, boolean appSettingsLive) {
+        return new Reply(SEND_MESSAGE, chatId, appSettingsLive ? ACCOUNT_INVALID_LINK_APP : ACCOUNT_INVALID_LINK,
+                REMOVE_KEYBOARD);
+    }
+
+    static Reply accountMismatch(long chatId, boolean fromSettings) {
+        return new Reply(SEND_MESSAGE, chatId, fromSettings ? ACCOUNT_SETTINGS_MISMATCH : ACCOUNT_MISMATCH,
+                REMOVE_KEYBOARD);
+    }
+
     /** R-HELP with the keyboard left as it is. */
-    static Reply help(long chatId) {
-        return new Reply(SEND_MESSAGE, chatId, HELP, null);
+    static Reply help(long chatId, boolean appSettingsLive) {
+        return new Reply(SEND_MESSAGE, chatId, helpText(appSettingsLive), null);
+    }
+
+    /** D25 — a tap that links nothing: help, with the unsubscribe button so the old question buttons go away. */
+    static Reply helpAfterQuestion(long chatId, boolean appSettingsLive) {
+        return new Reply(SEND_MESSAGE, chatId, helpText(appSettingsLive), UNLINK_KEYBOARD);
     }
 
     /** R-HELP after a contact share with no pending claim: the share button is removed. */
-    static Reply helpRemovingKeyboard(long chatId) {
-        return new Reply(SEND_MESSAGE, chatId, HELP, REMOVE_KEYBOARD);
+    static Reply helpRemovingKeyboard(long chatId, boolean appSettingsLive) {
+        return new Reply(SEND_MESSAGE, chatId, helpText(appSettingsLive), REMOVE_KEYBOARD);
+    }
+
+    private static String helpText(boolean appSettingsLive) {
+        return appSettingsLive ? HELP_APP : HELP;
     }
 
     static Reply tryAgain(long chatId, Object keyboard) {

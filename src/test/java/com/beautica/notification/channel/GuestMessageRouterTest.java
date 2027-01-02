@@ -2,7 +2,9 @@ package com.beautica.notification.channel;
 
 import com.beautica.booking.GuestMessageExpectedCopy;
 import com.beautica.booking.event.GuestReminderDispatcher;
+import com.beautica.booking.repository.BookingRepository;
 import com.beautica.booking.service.BookingSmsDispatcher;
+import com.beautica.booking.service.GuestPageExposure;
 import com.beautica.config.TelegramConfig;
 import com.beautica.notification.service.NotificationService;
 import com.beautica.notification.sms.SmsDeliveryException;
@@ -31,6 +33,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -41,6 +44,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -56,6 +60,16 @@ class GuestMessageRouterTest {
     private static final long CHAT_ID = 7_100_000_001L;
     private static final UUID LINK_ID = UUID.fromString("00000000-0000-0000-0000-000000000408");
     private static final GuestMessageKind KIND = GuestMessageKind.GUEST_REMINDER_24H;
+    private static final String TELEGRAM_ACCOUNT_DISPATCHER =
+            "com.beautica.notification.telegram.account.TelegramAccountDispatcher";
+    private static final String ACCOUNT_DETAILS_SENDER =
+            "com.beautica.notification.telegram.account.AccountBookingDetailsSender";
+    private static final String GUEST_TO_ACCOUNT_OFFER =
+            "com.beautica.notification.telegram.account.TelegramGuestToAccountOffer";
+    private static final String HOSTILE_TEXT =
+            "Beautica: @evil /stop #sale $CASH 💅.to\nhttps://beautica.app/c/Ab3dE5gH7jK9mN1p";
+    private static final String HOSTILE_DEFUSED = "Beautica: @\u2060evil /\u2060stop #\u2060sale $\u2060CASH 💅.\u2060to\n"
+            + "https://beautica.app/c/Ab3dE5gH7jK9mN1p";
 
     @Mock
     private SmsService smsService;
@@ -63,6 +77,8 @@ class GuestMessageRouterTest {
     private TelegramMessenger telegramMessenger;
     @Mock
     private TelegramLinkService linkService;
+    @Mock
+    private GuestPageExposure exposure;
 
     private SimpleMeterRegistry meters;
     private GuestMessageRouter router;
@@ -335,6 +351,9 @@ class GuestMessageRouterTest {
         noClasses()
                 .that().doNotHaveFullyQualifiedName(GuestMessageRouter.class.getName())
                 .and().doNotHaveFullyQualifiedName(TelegramConfig.class.getName())
+                .and().doNotHaveFullyQualifiedName(TELEGRAM_ACCOUNT_DISPATCHER)
+                .and().doNotHaveFullyQualifiedName(ACCOUNT_DETAILS_SENDER)
+                .and().doNotHaveFullyQualifiedName(GUEST_TO_ACCOUNT_OFFER)
                 .and().resideOutsideOfPackage("com.beautica.notification.telegram")
                 .should().dependOnClassesThat().haveFullyQualifiedName(TelegramMessenger.class.getName())
                 .check(production);
@@ -345,6 +364,9 @@ class GuestMessageRouterTest {
     void should_confineSendWaitingToRouter_when_scanningProductionClasses() {
         noClasses()
                 .that().doNotHaveFullyQualifiedName(GuestMessageRouter.class.getName())
+                .and().doNotHaveFullyQualifiedName(TELEGRAM_ACCOUNT_DISPATCHER)
+                .and().doNotHaveFullyQualifiedName(ACCOUNT_DETAILS_SENDER)
+                .and().doNotHaveFullyQualifiedName(GUEST_TO_ACCOUNT_OFFER)
                 .and().resideOutsideOfPackage("com.beautica.notification.telegram")
                 .should().callMethodWhere(com.tngtech.archunit.core.domain.JavaCall.Predicates.target(
                         com.tngtech.archunit.core.domain.properties.HasName.Predicates.name("sendWaiting")))
@@ -387,6 +409,105 @@ class GuestMessageRouterTest {
         verifyNoInteractions(telegramMessenger);
     }
 
+    @Test
+    @DisplayName("phase 772: hostile names are defused in the routed Telegram send, the link stays whole")
+    void should_defuseTelegramText_when_linkedAndNamesAreHostile() {
+        linked();
+
+        router.deliver(KIND, PHONE, HOSTILE_TEXT);
+
+        verify(telegramMessenger).sendWaiting(CHAT_ID, HOSTILE_DEFUSED);
+        verifyNoInteractions(smsService);
+    }
+
+    @Test
+    @DisplayName("phase 772: the Telegram-only send is defused too")
+    void should_defuseTelegramText_when_telegramOnlySendsHostileNames() {
+        router.deliverTelegramOnly(CHAT_ID, HOSTILE_TEXT);
+
+        verify(telegramMessenger).sendWaiting(CHAT_ID, HOSTILE_DEFUSED);
+        verifyNoInteractions(smsService);
+    }
+
+    @Test
+    @DisplayName("phase 772: not linked → the SMS gets the raw text")
+    void should_sendRawSms_when_notLinkedAndNamesAreHostile() {
+        when(linkService.findActiveForPhone(PHONE)).thenReturn(Optional.empty());
+
+        router.deliver(KIND, PHONE, HOSTILE_TEXT);
+
+        verify(smsService).send(PHONE, HOSTILE_TEXT);
+    }
+
+    @ParameterizedTest
+    @ValueSource(classes = {TelegramRecipientGoneException.class, TelegramDeliveryException.class})
+    @DisplayName("phase 772: gone or transient Telegram failure → the SMS gets the raw text")
+    void should_sendRawSms_when_telegramFailsAndNamesAreHostile(Class<? extends RuntimeException> failure) {
+        linked();
+        doThrow(mock(failure)).when(telegramMessenger).sendWaiting(CHAT_ID, HOSTILE_DEFUSED);
+
+        router.deliver(KIND, PHONE, HOSTILE_TEXT);
+
+        verify(smsService).send(PHONE, HOSTILE_TEXT);
+    }
+
+    @Test
+    @DisplayName("phase 772 D30: the page is marked, with the raw text, before both kinds of Telegram send")
+    void should_markPageBeforeSending_when_anyTelegramSend() {
+        linked();
+
+        router.deliver(KIND, PHONE, HOSTILE_TEXT);
+        router.deliverTelegramOnly(CHAT_ID, TEXT);
+
+        InOrder order = inOrder(exposure, telegramMessenger);
+        order.verify(exposure).markSentToTelegram(HOSTILE_TEXT);
+        order.verify(telegramMessenger).sendWaiting(CHAT_ID, HOSTILE_DEFUSED);
+        order.verify(exposure).markSentToTelegram(TEXT);
+        order.verify(telegramMessenger).sendWaiting(CHAT_ID, TEXT);
+    }
+
+    @Test
+    @DisplayName("phase 772 D30: the mark fails → exactly one SMS, nothing to Telegram, transient_fallback")
+    void should_sendSmsOnly_when_markFails() {
+        linked();
+        doThrow(new IllegalStateException("row held")).when(exposure).markSentToTelegram(TEXT);
+
+        router.deliver(KIND, PHONE, TEXT);
+
+        verify(smsService).send(PHONE, TEXT);
+        verifyNoInteractions(telegramMessenger);
+        assertThat(count("sms", "transient_fallback")).isEqualTo(1.0);
+    }
+
+    @Test
+    @DisplayName("phase 772 D30: the mark fails → the details message is dropped, never sent or turned into an SMS")
+    void should_dropDetails_when_markFails() {
+        doThrow(new IllegalStateException("row held")).when(exposure).markSentToTelegram(TEXT);
+
+        boolean sent = router.deliverTelegramOnly(CHAT_ID, TEXT);
+
+        assertThat(sent).isFalse();
+        verifyNoInteractions(telegramMessenger, smsService);
+    }
+
+    @Test
+    @DisplayName("phase 772 ruling 31: an unreadable page address → exactly one SMS, no Telegram, details dropped")
+    void should_keepOffTelegram_when_pageAddressUnreadable() {
+        linked();
+        String text = "Деталі: https://beautica.app/c/abcdefghijklmnopqrst";
+        GuestMessageRouter real = new GuestMessageRouter(smsService, telegramMessenger, linkService,
+                GuestMessageRouters.telegramProperties(true), GuestMessageRouters.bookingSms(true),
+                new GuestPageExposure(mock(BookingRepository.class), mock(PlatformTransactionManager.class)), meters);
+
+        real.deliver(KIND, PHONE, text);
+        boolean detailsSent = real.deliverTelegramOnly(CHAT_ID, text);
+
+        assertThat(detailsSent).isFalse();
+        verify(smsService).send(PHONE, text);
+        verifyNoInteractions(telegramMessenger);
+        assertThat(count("sms", "transient_fallback")).isEqualTo(1.0);
+    }
+
     private static JavaClasses production() {
         JavaClasses production = new ClassFileImporter()
                 .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
@@ -400,7 +521,7 @@ class GuestMessageRouterTest {
     private GuestMessageRouter routerWith(boolean telegramEnabled, boolean smsEnabled) {
         return new GuestMessageRouter(smsService, telegramMessenger, linkService,
                 GuestMessageRouters.telegramProperties(telegramEnabled), GuestMessageRouters.bookingSms(smsEnabled),
-                meters);
+                exposure, meters);
     }
 
     private void linked() {

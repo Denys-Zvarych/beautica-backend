@@ -8,6 +8,9 @@ import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 
+import java.util.List;
+import java.util.stream.Collectors;
+
 /**
  * Capture-mode {@link TelegramMessenger} (Phase 404, D6): instead of calling the Bot API, mails each message to
  * {@code tg+<chatId>@telegram.local.invalid} through the application's {@link JavaMailSender} (Mailpit locally),
@@ -35,13 +38,25 @@ public final class CapturingTelegramMessenger implements TelegramMessenger {
     @Override
     public void send(long chatId, String text) {
         TelegramMessenger.requireSendable(text);
+        capture(chatId, text);
+    }
+
+    /** The buttons are listed under the text, so the captured mail shows them. */
+    @Override
+    public void sendWaiting(long chatId, String text, List<String> buttons) {
+        TelegramMessenger.requireSendable(text);
+        capture(chatId, buttons.isEmpty() ? text : text + "\n\n" + buttons.stream()
+                .map(button -> "[" + button + "]").collect(Collectors.joining("\n")));
+    }
+
+    private void capture(long chatId, String body) {
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, false, "UTF-8");
             helper.setFrom(fromAddress);
             helper.setTo(RECIPIENT_PREFIX + chatId + "@" + RECIPIENT_DOMAIN);
             helper.setSubject(SUBJECT);
-            helper.setText(text, false);
+            helper.setText(body, false);
             mailSender.send(message);
         } catch (MailException | MessagingException e) {
             if (e instanceof MailException mailFailure) {

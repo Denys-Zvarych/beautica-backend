@@ -3,6 +3,7 @@ package com.beautica.booking.repository;
 import com.beautica.common.util.PlaceholderPhone;
 import com.beautica.common.repository.TransactionLockTimeout;
 import com.beautica.booking.dto.GuestCancelTokenTarget;
+import com.beautica.booking.dto.GuestVisitItem;
 import com.beautica.booking.entity.Booking;
 import com.beautica.booking.enums.BookingStatus;
 import com.beautica.booking.enums.CancellationReason;
@@ -2363,6 +2364,25 @@ public interface BookingRepository extends JpaRepository<Booking, UUID>, Booking
                                @Param("reason") String reason, @Param("at") Instant at);
 
     /**
+     * Phase 772 (D30) — the guest page of {@code tokenHash} is about to go to a Telegram chat: it stops counting as
+     * proof of the number. A visit has its token on the appointment (every booking of it), a single booking on itself.
+     * Never waits ({@code NOWAIT}, so it can join no deadlock): a held row fails at once and the guest gets an SMS.
+     * Once marked no row matches, so nothing is locked. No {@code updated_at}, no version: nothing about the booking
+     * itself changed.
+     */
+    @Modifying(flushAutomatically = true)
+    @Query(value = """
+            WITH page AS MATERIALIZED (
+                SELECT b.id FROM bookings b
+                 WHERE b.guest_page_sms_only
+                   AND (b.cancel_token_hash = :tokenHash
+                        OR b.appointment_id = (SELECT a.id FROM appointments a WHERE a.cancel_token_hash = :tokenHash))
+                   FOR NO KEY UPDATE OF b NOWAIT)
+            UPDATE bookings SET guest_page_sms_only = false FROM page WHERE bookings.id = page.id
+            """, nativeQuery = true)
+    int markGuestPageSentToTelegram(@Param("tokenHash") String tokenHash);
+
+    /**
      * B527 audit cycle 3 — the retry sweep's work list: up to {@code limit} phones that are the verified phone of an active
      * CLIENT account AND still carry attachable guest / walk-in rows (same predicates as {@link #attachGuestRowsByPhone}
      * and V261). Drives from the DISTINCT open guest phones ({@code idx_bookings_guest_phone_open}, V199, partial on the
@@ -2952,6 +2972,30 @@ public interface BookingRepository extends JpaRepository<Booking, UUID>, Booking
             """)
     Optional<GuestCancelTokenTarget> findGuestVisitTokenTargetByCancelTokenHash(
             @Param("cancelTokenHash") String cancelTokenHash);
+
+    /**
+     * Phase 772 — every booking of the visit behind a cancel-token hash (header hash, or a standalone booking's),
+     * with client, source, own status and start, in start order. Two indexed branches, one statement.
+     */
+    @Query("""
+            SELECT new com.beautica.booking.dto.GuestVisitItem(
+                       b.id, a.bookingSource, b.status, b.startsAt, b.client.id)
+              FROM Booking b
+              JOIN b.appointment a
+             WHERE a.cancelTokenHash = :cancelTokenHash
+             ORDER BY b.startsAt ASC, b.id ASC
+            """)
+    List<GuestVisitItem> findVisitItemsByHeaderCancelTokenHash(@Param("cancelTokenHash") String cancelTokenHash);
+
+    /** The standalone-booking half of {@link #findVisitItemsByHeaderCancelTokenHash}. */
+    @Query("""
+            SELECT new com.beautica.booking.dto.GuestVisitItem(
+                       b.id, b.bookingSource, b.status, b.startsAt, b.client.id)
+              FROM Booking b
+             WHERE b.cancelTokenHash = :cancelTokenHash
+               AND b.appointment IS NULL
+            """)
+    List<GuestVisitItem> findStandaloneVisitItemsByCancelTokenHash(@Param("cancelTokenHash") String cancelTokenHash);
 
     /**
      * Atomically consumes a cancel token: flips a still-{@code CONFIRMED} guest booking

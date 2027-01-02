@@ -1,5 +1,7 @@
 package com.beautica.notification.telegram;
 
+import java.util.List;
+
 /**
  * The {@link TelegramMessenger} while {@code app.telegram.enabled=false} — the default everywhere (Phase 404, D6).
  *
@@ -14,5 +16,10 @@ public class NoOpTelegramMessenger implements TelegramMessenger {
     @Override
     public void send(long chatId, String text) {
         throw new TelegramDeliveryException(DISABLED_MESSAGE);
+    }
+
+    @Override
+    public void sendWaiting(long chatId, String text, List<String> buttons) {
+        send(chatId, text);
     }
 }

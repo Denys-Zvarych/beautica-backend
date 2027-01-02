@@ -54,11 +54,16 @@ class TelegramUpdateHandlerTest {
     @Mock private TelegramChatAllowList allowList;
     @Mock private LinkedBookingDetailsSender bookingDetailsSender;
 
+    @Mock private com.beautica.notification.telegram.account.TelegramAccountLinkService accountLinks;
+
     private TelegramUpdateHandler handler;
 
     @BeforeEach
     void setUp() {
-        handler = new TelegramUpdateHandler(linkService, allowList, bookingDetailsSender);
+        handler = new TelegramUpdateHandler(linkService, allowList, bookingDetailsSender,
+                accountLinks,
+                org.mockito.Mockito.mock(com.beautica.notification.telegram.account.AccountBookingDetailsSender.class),
+                new com.beautica.config.TelegramAccountProperties(java.util.Set.of(), false));
         lenient().when(allowList.allows(anyLong())).thenReturn(true);
     }
 
@@ -150,6 +155,19 @@ class TelegramUpdateHandlerTest {
     @DisplayName("busy webhook answers a contact share with «try again» and keeps the share keyboard, without touching the link service")
     void should_returnShareKeyboard_when_busyReplyForContactShare() {
         Reply reply = handler.busyReply(contact(CHAT, CHAT)).orElseThrow();
+
+        assertThat(reply.text()).isEqualTo(TelegramBotReplies.TRY_AGAIN);
+        assertThat(reply.replyMarkup()).isEqualTo(TelegramBotReplies.SHARE_PHONE_KEYBOARD);
+        verifyNoInteractions(linkService);
+    }
+
+    @Test
+    @DisplayName("an account share that hits a unique conflict replies «try again» and never reaches the guest flow")
+    void should_replyTryAgain_when_accountShareHitsUniqueConflict() {
+        when(accountLinks.proveContact(CHAT, PHONE, CHAT, CHAT))
+                .thenThrow(new org.springframework.dao.DataIntegrityViolationException("ux"));
+
+        Reply reply = reply(contact(CHAT, CHAT));
 
         assertThat(reply.text()).isEqualTo(TelegramBotReplies.TRY_AGAIN);
         assertThat(reply.replyMarkup()).isEqualTo(TelegramBotReplies.SHARE_PHONE_KEYBOARD);
@@ -414,6 +432,22 @@ class TelegramUpdateHandlerTest {
 
         assertThat(reply).isEmpty();
         verify(linkService).reactivate(CHAT);
+        verifyNoInteractions(accountLinks);
+    }
+
+    @Test
+    @DisplayName("account /start refused: exactly one claim, nothing reactivated")
+    void should_claimOnce_when_accountStartIsInvalid() {
+        String token = "acc_" + "A".repeat(43);
+        when(accountLinks.claim(token, CHAT)).thenReturn(new com.beautica.notification.telegram.account.AccountClaim(
+                ClaimResult.INVALID, false));
+
+        Reply reply = reply(text("/start " + token));
+
+        verify(accountLinks, times(1)).claim(token, CHAT);
+        verifyNoMoreInteractions(accountLinks);
+        verifyNoInteractions(linkService);
+        assertThat(reply.text()).isEqualTo(TelegramBotReplies.ACCOUNT_INVALID_LINK);
     }
 
     @Test
@@ -435,6 +469,32 @@ class TelegramUpdateHandlerTest {
 
         assertThat(reply).isEmpty();
         verifyNoInteractions(linkService, allowList);
+    }
+
+    @Test
+    @DisplayName("a 43-character start token beginning with acc_ is a guest token")
+    void should_treatAsGuestToken_when_43CharacterTokenStartsWithAccountPrefix() {
+        String guestToken = "acc_" + "A".repeat(39);
+        when(linkService.claim(guestToken, CHAT)).thenReturn(ClaimResult.CLAIMED);
+
+        Reply reply = reply(text("/start " + guestToken));
+
+        assertThat(reply.text()).isEqualTo(TelegramBotReplies.ASK_PHONE);
+        verifyNoInteractions(accountLinks);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {4, 20, 42, 44, 46, 48})
+    @DisplayName("an acc_ token of any length but 43 is an account token: a cut-off link gets the account text")
+    void should_replyAccountInvalidLink_when_accountTokenHasWrongLength(int length) {
+        String token = "acc_" + "A".repeat(length - 4);
+        when(accountLinks.claim(token, CHAT)).thenReturn(
+                new com.beautica.notification.telegram.account.AccountClaim(ClaimResult.INVALID, false));
+
+        Reply reply = reply(text("/start " + token));
+
+        assertThat(reply.text()).isEqualTo(TelegramBotReplies.accountInvalidLink(CHAT, false).text());
+        verifyNoInteractions(linkService);
     }
 
     @Test
@@ -461,5 +521,81 @@ class TelegramUpdateHandlerTest {
         assertThat(handler.handle(sticker)).isEmpty();
         assertThat(handler.handle(new TelegramUpdate(1L, null, null))).isEmpty();
         verifyNoInteractions(linkService);
+    }
+
+    // ── phase 772 D25: the tap on the bot question ─────────────────────────
+
+    private static final String CONFIRM = "Так, надсилати";
+
+    private String onlyButtons(Reply reply) throws Exception {
+        return tools.jackson.databind.json.JsonMapper.builder().build().writeValueAsString(reply.replyMarkup());
+    }
+
+    private void answers(com.beautica.notification.telegram.account.TelegramAccountLinkService.QuestionAnswer a) {
+        when(accountLinks.confirmQuestion(CHAT)).thenReturn(a);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = com.beautica.notification.telegram.account.TelegramAccountLinkService.QuestionAnswer.class,
+            names = {"LINKED", "CONNECTED"})
+    @DisplayName("a tap that links, or finds the chat linked, answers «connected»")
+    void should_answerConnected_when_tapLinksOrChatAlreadyLinked(
+            com.beautica.notification.telegram.account.TelegramAccountLinkService.QuestionAnswer answer) {
+        answers(answer);
+
+        Reply reply = handler.handle(text(CONFIRM)).orElseThrow();
+
+        assertThat(reply.text()).isEqualTo(TelegramBotReplies.ACCOUNT_LINKED);
+        assertThat(reply.replyMarkup()).isEqualTo(TelegramBotReplies.UNLINK_KEYBOARD);
+    }
+
+    @Test
+    @DisplayName("a tap that links nothing answers help with the unsubscribe button only")
+    void should_answerHelpWithUnsubscribeOnly_when_tapLinksNothing() {
+        answers(com.beautica.notification.telegram.account.TelegramAccountLinkService.QuestionAnswer.HELP);
+
+        Reply reply = handler.handle(text(CONFIRM)).orElseThrow();
+
+        assertThat(reply.text()).isEqualTo(TelegramBotReplies.HELP);
+        assertThat(reply.replyMarkup()).isEqualTo(TelegramBotReplies.UNLINK_KEYBOARD);
+    }
+
+    @Test
+    @DisplayName("a busy row answers «try again» and keeps both buttons")
+    void should_keepBothButtons_when_tapHitsBusyRow() throws Exception {
+        when(accountLinks.confirmQuestion(CHAT)).thenThrow(new PessimisticLockingFailureException("busy"));
+
+        Reply reply = handler.handle(text(CONFIRM)).orElseThrow();
+
+        assertThat(reply.text()).isEqualTo(TelegramBotReplies.TRY_AGAIN);
+        assertThat(onlyButtons(reply)).contains(CONFIRM).contains(TelegramBotReplies.UNLINK_BUTTON_TEXT);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"так, надсилати", "Так, надсилати!", "Так надсилати", " Так, надсилати "})
+    @DisplayName("any other spelling is ordinary text")
+    void should_notConfirm_when_textIsNotExact(String other) {
+        Reply reply = handler.handle(text(other)).orElseThrow();
+
+        assertThat(reply.text()).isEqualTo(TelegramBotReplies.HELP);
+        verify(accountLinks, never()).confirmQuestion(anyLong());
+    }
+
+    @Test
+    @DisplayName("a foreign from.id in the chat confirms nothing")
+    void should_notConfirm_when_senderIsNotTheChat() {
+        handler.handle(new TelegramUpdate(1L,
+                new Message(new Chat(CHAT, "private"), new User(CHAT + 1), CONFIRM, null), null));
+
+        verify(accountLinks, never()).confirmQuestion(anyLong());
+    }
+
+    @Test
+    @DisplayName("a group chat is ignored")
+    void should_ignore_when_tapComesFromGroup() {
+        assertThat(handler.handle(new TelegramUpdate(1L,
+                new Message(new Chat(CHAT, "group"), new User(CHAT), CONFIRM, null), null))).isEmpty();
+
+        verifyNoInteractions(accountLinks);
     }
 }

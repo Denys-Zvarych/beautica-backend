@@ -331,6 +331,45 @@ class PhoneChangeIT extends AbstractPhoneIdentityIT {
         }
     }
 
+    private void seedTelegramLink(UUID userId) {
+        jdbcTemplate.update("INSERT INTO telegram_account_links (user_id, phone_hash, chat_id, status, linked_at, "
+                + "status_changed_at) VALUES (?, ?, 77250001, 'ACTIVE', NOW(), NOW())", userId, new byte[32]);
+        jdbcTemplate.update("INSERT INTO telegram_account_link_tokens (token_hash, user_id, expires_at) "
+                + "VALUES (?, ?, NOW() + interval '30 minutes')", new byte[32], userId);
+    }
+
+    private int telegramRows(UUID userId) {
+        return jdbcTemplate.queryForObject("SELECT (SELECT count(*) FROM telegram_account_links WHERE user_id = ?) "
+                + "+ (SELECT count(*) FROM telegram_account_link_tokens WHERE user_id = ?)", Integer.class,
+                userId, userId);
+    }
+
+    @Test
+    void should_removeTelegramLinkAndTokens_when_phoneReplaced() {
+        String oldPhone = newPhone();
+        UUID id = seedUser("CLIENT", null, false, oldPhone, null);
+        String token = accessToken(oldPhone);
+        seedTelegramLink(id);
+
+        changePhone(token, newPhone());
+
+        assertThat(telegramRows(id)).isZero();
+    }
+
+    @Test
+    void should_keepTelegramLink_when_phoneChangeRolledBack() {
+        String oldPhone = newPhone();
+        String newPhone = newPhone();
+        UUID id = seedUser("CLIENT", null, false, oldPhone, null);
+        String token = accessToken(oldPhone);
+        seedTelegramLink(id);
+        postAs(token, UserPhoneOtpIT.PHONE_SEND_URL, Map.of("phone", newPhone));
+
+        verifyChange(token, newPhone, wrongCodeFor(lastCodeSentTo(newPhone)), PASSWORD);
+
+        assertThat(telegramRows(id)).isEqualTo(2);
+    }
+
     @Test
     void should_keepResetTicket_when_sameNumberVerifiedAgain() throws Exception {
         String email = newEmail();

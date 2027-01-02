@@ -42,6 +42,8 @@ class TelegramLinksSchemaIT extends AbstractIntegrationTest {
             + "(id, phone_hash, chat_id, status, linked_at, status_changed_at) VALUES (?, %s, 42, ?, now(), now())";
 
     @Autowired private PasswordEncoder passwordEncoder;
+    @Autowired private TelegramLinkRepository linkRepository;
+    @Autowired private org.springframework.transaction.support.TransactionTemplate transactions;
 
     private UUID bookingId;
 
@@ -219,5 +221,44 @@ class TelegramLinksSchemaIT extends AbstractIntegrationTest {
                 UUID.randomUUID(), "BLOCKED")).doesNotThrowAnyException();
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM telegram_links WHERE chat_id = 42",
                 Integer.class)).isEqualTo(2);
+    }
+
+    /** The upsert with a booking of {@code createdAt}; returns the stored proof date. */
+    private java.time.Instant upsert(long chat, UUID booking) {
+        transactions.executeWithoutResult(status -> linkRepository.upsert(UUID.randomUUID(), new byte[32], chat,
+                java.time.Instant.now(), booking));
+        java.sql.Timestamp proved = jdbcTemplate.queryForObject("SELECT sms_proved_at FROM telegram_links",
+                java.sql.Timestamp.class);
+        return proved == null ? null : proved.toInstant();
+    }
+
+    private UUID bookingCreated(String createdAt) {
+        UUID booking = new TelegramLinkTestSupport(jdbcTemplate, passwordEncoder).guestBooking(GUEST_PHONE);
+        jdbcTemplate.update("UPDATE bookings SET created_at = ?::timestamptz WHERE id = ?", createdAt, booking);
+        return booking;
+    }
+
+    @ParameterizedTest(name = "{0} → no proof")
+    @ValueSource(strings = {"booking_source = 'STAFF', created_by_user_id = (SELECT user_id FROM masters "
+            + "WHERE id = bookings.master_id)", "guest_page_sms_only = false", "guest_page_sms_only = NULL"})
+    @DisplayName("V295 upsert: only a LINK booking whose page never reached a chat proves the number")
+    void should_storeNoProof_when_bookingDoesNotProve(String change) {
+        jdbcTemplate.update("UPDATE bookings SET " + change + " WHERE id = ?", bookingId);
+
+        assertThat(upsert(42L, bookingId)).isNull();
+    }
+
+    @Test
+    @DisplayName("V295 upsert: same chat keeps the later date, an empty one never wins; another chat takes its own")
+    void should_keepLaterDateOnlyInTheSameChat_when_upsertedAgain() {
+        UUID older = bookingCreated("2026-01-01T10:00:00Z");
+        UUID newer = bookingCreated("2026-03-01T10:00:00Z");
+        java.time.Instant march = java.time.Instant.parse("2026-03-01T10:00:00Z");
+
+        assertThat(upsert(42L, newer)).isEqualTo(march);
+        assertThat(upsert(42L, older)).as("an older proof never moves it back").isEqualTo(march);
+        assertThat(upsert(42L, UUID.randomUUID())).as("no proof never clears it").isEqualTo(march);
+        assertThat(upsert(43L, UUID.randomUUID())).as("another chat inherits nothing").isNull();
+        assertThat(upsert(44L, older)).isEqualTo(java.time.Instant.parse("2026-01-01T10:00:00Z"));
     }
 }

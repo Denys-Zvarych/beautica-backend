@@ -69,13 +69,15 @@ public enum InAppNotificationType {
      * B689 (D16, V285) — every session was ended after too many wrong passwords at the identity step-up; carries no
      * masked contact. Appended last.
      */
-    SECURITY_STEP_UP_LOCKOUT;
+    SECURITY_STEP_UP_LOCKOUT,
+    /** Phase 772 (D11, V292) — a Telegram chat was linked to the account; no masked contact. Appended last. */
+    SECURITY_TELEGRAM_LINKED;
 
     /** B516 — the account security notices; each carries only {@code subject_user_id} (= the recipient). */
     public boolean isSecurityNotice() {
         return this == SECURITY_PHONE_CHANGED || this == SECURITY_EMAIL_CHANGED || this == SECURITY_PASSWORD_RESET
                 || this == SECURITY_IDENTITY_LINKED || this == SECURITY_IDENTITY_UNLINKED
-                || this == SECURITY_STEP_UP_LOCKOUT;
+                || this == SECURITY_STEP_UP_LOCKOUT || this == SECURITY_TELEGRAM_LINKED;
     }
 
     /** Phase 415 — the moderation-outcome types; each carries {@code moderated_target_type} and no other referent. */

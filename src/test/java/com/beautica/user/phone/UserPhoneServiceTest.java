@@ -79,7 +79,9 @@ class UserPhoneServiceTest {
                 new io.micrometer.core.instrument.simple.SimpleMeterRegistry()), contactChangeNotifier,
                 clientPhoneAttachService,
                 org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class), clock,
-                passwordResetTicketRepository);
+                passwordResetTicketRepository,
+                org.mockito.Mockito.mock(com.beautica.notification.telegram.account.TelegramAccountLinkService.class),
+                org.mockito.Mockito.mock(com.beautica.notification.telegram.account.TelegramGuestToAccountOffer.class));
     }
 
     /** The non-locking pre-read and the locked read both see {@code user}. */

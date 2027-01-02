@@ -1,5 +1,7 @@
 package com.beautica.notification.telegram;
 
+import java.util.List;
+
 /**
  * Provider-agnostic Telegram sending port (Phase 404, D1). Mirrors the {@code SmsService} port: the
  * notification router (phase 408) depends on this interface only, and knows exactly two failure outcomes.
@@ -33,6 +35,15 @@ public interface TelegramMessenger {
     default void sendWaiting(long chatId, String text) {
         send(chatId, text);
     }
+
+    /**
+     * Phase 772 (D25) — {@link #sendWaiting(long, String)} with a plain reply keyboard, one button per row. Abstract on
+     * purpose: no implementation may drop the buttons or skip its own send gate. An empty list sends exactly what
+     * {@link #sendWaiting(long, String)} sends.
+     *
+     * @param buttons button labels, possibly empty, never {@code null}
+     */
+    void sendWaiting(long chatId, String text, List<String> buttons);
 
     /**
      * Shared argument check for every implementation that actually delivers (live and capture).

@@ -595,6 +595,47 @@ public class EmailNotificationService {
         if (lacksRecipient(to, "sendContactChangedEmail")) {
             return;
         }
+        sendContactNoticeQuietly(to, kind, contactChangedContext(kind, maskedNewValue, atLabel),
+                "sendContactChangedEmail");
+    }
+
+    /**
+     * Phase 772 (D11) — the Telegram-connected notice, sent from the outbox: unlike {@link #sendContactChangedEmail}
+     * a delivery failure propagates as {@link EmailDeliveryException}. D28: while the app settings are live the text
+     * names them instead of {@code /stop} and the phone number.
+     */
+    public void sendTelegramLinkedEmail(String to, boolean appSettingsLive) {
+        if (lacksRecipient(to, "sendTelegramLinkedEmail")) {
+            return;
+        }
+        Context context = contactChangedContext(ContactChangeKind.TELEGRAM_LINKED, null, null);
+        context.setVariable("appSettingsLive", appSettingsLive);
+        send(to, contactChangedSubject(ContactChangeKind.TELEGRAM_LINKED), "email/contact-changed", context);
+    }
+
+    /**
+     * Phase 772 (D29) — the {@link ContactChangeKind#PASSWORD} notice of an account that still has Telegram connected:
+     * one more line, saying where to switch it off. Fire-and-forget like {@link #sendContactChangedEmail}.
+     */
+    public void sendPasswordChangedWithTelegramEmail(String to, String maskedProviders) {
+        if (lacksRecipient(to, "sendPasswordChangedWithTelegramEmail")) {
+            return;
+        }
+        Context context = contactChangedContext(ContactChangeKind.PASSWORD, maskedProviders, null);
+        context.setVariable("telegramStillLinked", true);
+        sendContactNoticeQuietly(to, ContactChangeKind.PASSWORD, context, "sendPasswordChangedWithTelegramEmail");
+    }
+
+    /** Fire-and-forget: the failure is already logged by {@code send}. */
+    private void sendContactNoticeQuietly(String to, ContactChangeKind kind, Context context, String operation) {
+        try {
+            send(to, contactChangedSubject(kind), "email/contact-changed", context);
+        } catch (EmailDeliveryException alreadyLogged) {
+            log.debug("{} dropped after a logged delivery failure", operation);
+        }
+    }
+
+    private static Context contactChangedContext(ContactChangeKind kind, String maskedNewValue, String atLabel) {
         var ctx = new Context();
         ctx.setVariable("phone", kind == ContactChangeKind.PHONE);
         ctx.setVariable("password", kind == ContactChangeKind.PASSWORD);
@@ -603,11 +644,8 @@ public class EmailNotificationService {
         ctx.setVariable("lockout", kind == ContactChangeKind.STEP_UP_LOCKOUT);
         ctx.setVariable("atLabel", atLabel);
         ctx.setVariable("maskedValue", maskedNewValue);
-        try {
-            send(to, contactChangedSubject(kind), "email/contact-changed", ctx);
-        } catch (EmailDeliveryException alreadyLogged) {
-            log.debug("sendContactChangedEmail dropped after a logged delivery failure");
-        }
+        ctx.setVariable("telegramLinked", kind == ContactChangeKind.TELEGRAM_LINKED);
+        return ctx;
     }
 
     static String contactChangedSubject(ContactChangeKind kind) {
@@ -618,6 +656,7 @@ public class EmailNotificationService {
             case IDENTITY_LINKED -> "Beautica: додано спосіб входу";
             case IDENTITY_UNLINKED -> "Beautica: спосіб входу відключено";
             case STEP_UP_LOCKOUT -> "Beautica: забагато невдалих спроб пароля";
+            case TELEGRAM_LINKED -> "Beautica: Telegram підключено";
         };
     }
 

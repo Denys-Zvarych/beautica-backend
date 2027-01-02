@@ -247,6 +247,7 @@ class GuestBookingServiceTest {
                                 .addLimit(io.github.bucket4j.BandwidthBuilder.builder().capacity(3)
                                         .refillIntervally(3, java.time.Duration.ofMinutes(10)).build())
                                 .build()),
+                org.mockito.Mockito.mock(com.beautica.notification.telegram.account.TelegramAccountLinkService.class),
                 transactionManager, java.time.Clock.systemUTC());
         GuestBookingService withRealTelegram = new GuestBookingService(
                 guestTokenProvider, masterRepository, masterServiceRepository, bookingRepository,
@@ -330,6 +331,9 @@ class GuestBookingServiceTest {
         when(bookingRepository.saveAll(any())).thenAnswer(GuestBookingServiceTest::persistedWithIds);
         com.beautica.user.User account = org.mockito.Mockito.mock(com.beautica.user.User.class);
         when(clientPhoneAttachService.lockAndFindAccount(GUEST_PHONE)).thenReturn(Optional.of(account));
+        // Phase 772 D6: the attached block is read from the account link (channel off here).
+        when(guestTelegramLinkService.availabilityForAccount(any(), any()))
+                .thenReturn(com.beautica.notification.telegram.link.dto.TelegramAvailability.UNAVAILABLE);
 
         GuestBookingResponse response = service.createGuestBooking(
                 "Bearer guest.jwt.token", SLUG,

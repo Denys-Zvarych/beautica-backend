@@ -61,7 +61,10 @@ class TelegramWebhookControllerTest {
 
     @BeforeEach
     void setUp() {
-        handler = new TelegramUpdateHandler(linkService, allowList, bookingDetailsSender);
+        handler = new TelegramUpdateHandler(linkService, allowList, bookingDetailsSender,
+                org.mockito.Mockito.mock(com.beautica.notification.telegram.account.TelegramAccountLinkService.class),
+                org.mockito.Mockito.mock(com.beautica.notification.telegram.account.AccountBookingDetailsSender.class),
+                new com.beautica.config.TelegramAccountProperties(java.util.Set.of(), false));
         when(verifier.verify(any())).thenReturn(Outcome.ACCEPTED);
         lenient().when(allowList.allows(anyLong())).thenReturn(true);
     }

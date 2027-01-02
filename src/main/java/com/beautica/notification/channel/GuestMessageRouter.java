@@ -1,9 +1,11 @@
 package com.beautica.notification.channel;
 
+import com.beautica.booking.service.GuestPageExposure;
 import com.beautica.common.util.PlaceholderPhone;
 import com.beautica.config.BookingSmsProperties;
 import com.beautica.config.TelegramProperties;
 import com.beautica.notification.sms.SmsService;
+import com.beautica.notification.telegram.TelegramEntityGuard;
 import com.beautica.notification.telegram.TelegramMessenger;
 import com.beautica.notification.telegram.TelegramNotAllowListedException;
 import com.beautica.notification.telegram.TelegramRecipientGoneException;
@@ -34,6 +36,9 @@ import java.util.Optional;
  *   <li>Telegram send OK → done, {@code touchLastSent}; no SMS.</li>
  *   <li>{@link TelegramRecipientGoneException} → SMS, then {@code markBlocked(linkId, chatId)} (own transaction,
  *       only while the link still points at that chat; runs even when the SMS throws).</li>
+ *   <li>Before every Telegram send the guest page named in the text is marked as sent to a chat (phase 772 D30,
+ *       {@link GuestPageExposure}); if the mark fails nothing goes to Telegram
+ *       (SMS as {@code transient_fallback}).</li>
  *   <li>Staging allow-list refusal ({@link TelegramNotAllowListedException}) → SMS, counted {@code not_allow_listed}.</li>
  *   <li>Any other {@code RuntimeException} on the Telegram path (transient, rate limit, back-off) → SMS at once, link
  *       untouched, no Telegram retry.</li>
@@ -44,7 +49,9 @@ import java.util.Optional;
  * <h2>Threading — guard</h2>
  * Never call from a request thread or inside a write transaction: the Telegram work blocks up to
  * {@code ReviewInviteProperties.TELEGRAM_LEG_WORST_CASE} (10 s: bounded gate wait + connect + read, plus the
- * post-SMS {@code markBlocked} lock wait on a 403). Production callers run on pool or scheduler threads with no transaction bound
+ * post-SMS {@code markBlocked} lock wait on a 403); a message that names a guest page first writes its mark (phase 772:
+ * it never waits on a held row, see {@code AsyncConfig}; a review invite names none). Production callers
+ * run on pool or scheduler threads with no transaction bound
  * (reminder fan-out pool, {@code smsSendExecutor}, the review-invite send loop). {@link #deliver} checks this:
  * a bound transaction is logged ({@code event=guest_message warning=inside_transaction}) and the message still
  * delivered — the guard reports misuse, it never costs the message. The test profile's synchronous executors run
@@ -92,6 +99,7 @@ public class GuestMessageRouter {
     private final TelegramLinkService linkService;
     private final TelegramProperties telegramProperties;
     private final BookingSmsProperties bookingSmsProperties;
+    private final GuestPageExposure guestPageExposure;
     /** Built once (audit-fix INFO): no meter lookup / registration per message. */
     private final Map<GuestMessageKind, Map<Reason, Counter>> counters = new EnumMap<>(GuestMessageKind.class);
 
@@ -100,12 +108,14 @@ public class GuestMessageRouter {
                               TelegramLinkService linkService,
                               TelegramProperties telegramProperties,
                               BookingSmsProperties bookingSmsProperties,
+                              GuestPageExposure guestPageExposure,
                               MeterRegistry meterRegistry) {
         this.smsService = smsService;
         this.telegramMessenger = telegramMessenger;
         this.linkService = linkService;
         this.telegramProperties = telegramProperties;
         this.bookingSmsProperties = bookingSmsProperties;
+        this.guestPageExposure = guestPageExposure;
         for (GuestMessageKind kind : GuestMessageKind.values()) {
             Map<Reason, Counter> byReason = new EnumMap<>(Reason.class);
             for (Reason reason : Reason.values()) {
@@ -120,8 +130,9 @@ public class GuestMessageRouter {
     }
 
     /**
-     * Delivers one fully rendered guest message on the guest's channel. The Telegram text is the SMS text,
-     * unchanged (D4). The caller has already applied any night rule (D5).
+     * Delivers one fully rendered guest message on the guest's channel. The Telegram text is the SMS text (D4) and
+     * reads the same; only {@link TelegramEntityGuard} adds invisible word joiners so user-written names are not
+     * tappable. SMS, also as the fallback, gets the text byte for byte. The caller has already applied any night rule (D5).
      *
      * <p>CLI-135: a placeholder phone ({@code PlaceholderPhone}) is never messaged — the gate applies to every booking
      * source (fail-closed; this seam has no booking source).
@@ -151,7 +162,7 @@ public class GuestMessageRouter {
             // up to spring.datasource.hikari.connection-timeout (10 s) for a connection, competing with request
             // threads, then throws -> LOOKUP_ERROR_FALLBACK (SMS). No clean per-call bound exists: Hikari's
             // timeout is pool-wide, and an idle-connection probe would route ACTIVE-linked guests to SMS under
-            // ordinary load (a routing change). The 10 s is budgeted in AsyncConfig (smsSendExecutor, 28 s).
+            // ordinary load (a routing change). The 10 s is budgeted in AsyncConfig (smsSendExecutor).
             link = linkService.findActiveForPhone(phoneE164);
         } catch (RuntimeException e) {
             fallback(kind, Reason.LOOKUP_ERROR_FALLBACK, phoneE164, text);
@@ -181,7 +192,7 @@ public class GuestMessageRouter {
             log.warn("event=guest_message kind={} warning=inside_transaction", TELEGRAM_ONLY_KIND);
         }
         try {
-            telegramMessenger.sendWaiting(chatId, text);
+            sendToChat(chatId, text);
             return true;
         } catch (RuntimeException e) {
             log.warn("event=guest_message kind={} channel={} result=DROPPED cause={}", TELEGRAM_ONLY_KIND,
@@ -192,7 +203,7 @@ public class GuestMessageRouter {
 
     private void deliverViaTelegram(GuestMessageKind kind, ActiveLink link, String phoneE164, String text) {
         try {
-            telegramMessenger.sendWaiting(link.chatId(), text);
+            sendToChat(link.chatId(), text);
         } catch (TelegramRecipientGoneException e) {
             // SMS first (audit-fix cycle 2): the guest is not kept waiting on the link write; the link is blocked
             // afterwards whatever the SMS outcome (finally), so a failing SMS still never leaves a dead chat ACTIVE.
@@ -213,6 +224,12 @@ public class GuestMessageRouter {
         log.info("event=guest_message kind={} channel={} reason={}", kind.token(), CHANNEL_TELEGRAM,
                 Reason.SENT.token);
         touchLastSentQuietly(link);
+    }
+
+    /** Phase 772 D30: the page is marked first; a mark that fails throws, so nothing leaves to the chat. */
+    private void sendToChat(long chatId, String text) {
+        guestPageExposure.markSentToTelegram(text);
+        telegramMessenger.sendWaiting(chatId, TelegramEntityGuard.defuse(text));
     }
 
     /** SMS without a Telegram attempt (flag off / gate off / not linked): counted, not logged per message. */

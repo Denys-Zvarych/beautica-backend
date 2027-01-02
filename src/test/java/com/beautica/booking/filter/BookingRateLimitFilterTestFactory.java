@@ -25,7 +25,8 @@ public final class BookingRateLimitFilterTestFactory {
         WRITE, DECLINE, SCHEDULE_OVERRIDE, STAFF_SMS, SELF_DELETE, SALON_MASTER_SERVICES_READ,
         SALON_BOARD_READ, NOTIFICATION_FEED, CATALOGUE_BROWSE_PRINCIPAL, CATALOGUE_BROWSE,
         CATALOGUE_BROWSE_AUTHENTICATED_IP, BOOKING_LINK_MUTATION, PROVIDER_CLIENT_READ, FAVORITES_READ,
-        PORTFOLIO_UPLOAD, CLIENT_NOTE_WRITE, IDENTITY_WRITE
+        PORTFOLIO_UPLOAD, CLIENT_NOTE_WRITE, IDENTITY_WRITE, ACCOUNT_TELEGRAM_LINK, ACCOUNT_TELEGRAM_SWITCH_OFF,
+        ACCOUNT_TELEGRAM_READ
     }
 
     private static final com.beautica.auth.filter.ClientIpResolver CLIENT_IPS =
@@ -78,7 +79,8 @@ public final class BookingRateLimitFilterTestFactory {
                     slot(Slot.NOTIFICATION_FEED), slot(Slot.CATALOGUE_BROWSE_PRINCIPAL), slot(Slot.CATALOGUE_BROWSE),
                     slot(Slot.CATALOGUE_BROWSE_AUTHENTICATED_IP), slot(Slot.BOOKING_LINK_MUTATION),
                     slot(Slot.PROVIDER_CLIENT_READ), slot(Slot.FAVORITES_READ), slot(Slot.PORTFOLIO_UPLOAD),
-                    slot(Slot.CLIENT_NOTE_WRITE), slot(Slot.IDENTITY_WRITE), CLIENT_IPS, objectMapper, refusals);
+                    slot(Slot.CLIENT_NOTE_WRITE), slot(Slot.IDENTITY_WRITE), slot(Slot.ACCOUNT_TELEGRAM_LINK),
+                    slot(Slot.ACCOUNT_TELEGRAM_SWITCH_OFF), slot(Slot.ACCOUNT_TELEGRAM_READ), CLIENT_IPS, objectMapper, refusals);
         }
 
         /** Same buckets, but the filter is a pass-through that never throttles (for security-matcher wiring tests). */
@@ -89,7 +91,8 @@ public final class BookingRateLimitFilterTestFactory {
                     slot(Slot.NOTIFICATION_FEED), slot(Slot.CATALOGUE_BROWSE_PRINCIPAL), slot(Slot.CATALOGUE_BROWSE),
                     slot(Slot.CATALOGUE_BROWSE_AUTHENTICATED_IP), slot(Slot.BOOKING_LINK_MUTATION),
                     slot(Slot.PROVIDER_CLIENT_READ), slot(Slot.FAVORITES_READ), slot(Slot.PORTFOLIO_UPLOAD),
-                    slot(Slot.CLIENT_NOTE_WRITE), slot(Slot.IDENTITY_WRITE), CLIENT_IPS, objectMapper) {
+                    slot(Slot.CLIENT_NOTE_WRITE), slot(Slot.IDENTITY_WRITE), slot(Slot.ACCOUNT_TELEGRAM_LINK),
+                    slot(Slot.ACCOUNT_TELEGRAM_SWITCH_OFF), slot(Slot.ACCOUNT_TELEGRAM_READ), CLIENT_IPS, objectMapper) {
                 @Override
                 protected void doFilterInternal(jakarta.servlet.http.HttpServletRequest req,
                                                 jakarta.servlet.http.HttpServletResponse res,

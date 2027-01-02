@@ -170,4 +170,25 @@ class CapturingTelegramMessengerTest {
                         "event=telegram_send outcome=transient status=capture cause=MailSendException")
                 .allSatisfy(line -> assertThat(line).doesNotContain(Long.toString(CHAT_ID), TEXT, "Ab3_xY9"));
     }
+
+    @Test
+    @DisplayName("phase 772: the buttons are captured under the text")
+    void should_listButtonsUnderText_when_sentWithButtons() throws Exception {
+        stubMessage();
+
+        messenger.sendWaiting(CHAT_ID, TEXT, java.util.List.of("Так, надсилати", "Відписатися від Telegram"));
+
+        assertThat(sentMessage().getContent().toString())
+                .isEqualTo(TEXT + "\n\n[Так, надсилати]\n[Відписатися від Telegram]");
+    }
+
+    @Test
+    @DisplayName("phase 772: without buttons the body is the text alone")
+    void should_carryTextOnly_when_buttonListEmpty() throws Exception {
+        stubMessage();
+
+        messenger.sendWaiting(CHAT_ID, TEXT, java.util.List.of());
+
+        assertThat(sentMessage().getContent().toString()).isEqualTo(TEXT);
+    }
 }

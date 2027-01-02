@@ -54,6 +54,26 @@ class TelegramConfigTest {
             .withUserConfiguration(TelegramDependencies.class, TelegramConfig.class);
 
     @Test
+    @DisplayName("phase 772: account roles bind empty by default, one role, and fail the boot on an unknown one")
+    void should_bindAccountRoles_when_configured() {
+        runner.run(context -> assertThat(context.getBean(TelegramAccountProperties.class).question()).isFalse());
+        runner.withPropertyValues("app.telegram.account.roles=CLIENT").run(context -> assertThat(
+                context.getBean(TelegramAccountProperties.class).appSettingsLive()).isFalse());
+        runner.withPropertyValues("app.telegram.account.question=true", "app.telegram.account.roles=CLIENT")
+                .run(context -> assertThat(context.getBean(TelegramAccountProperties.class).appSettingsLive())
+                        .isTrue());
+        runner.withPropertyValues("app.telegram.account.question=true",
+                "app.telegram.account.roles=INDEPENDENT_MASTER").run(context -> assertThat(
+                context.getBean(TelegramAccountProperties.class).appSettingsLive()).isFalse());
+        runner.run(context -> assertThat(context.getBean(TelegramAccountProperties.class).roles()).isEmpty());
+        runner.withPropertyValues("app.telegram.account.roles=CLIENT").run(context -> assertThat(
+                context.getBean(TelegramAccountProperties.class).roles())
+                .containsExactly(com.beautica.auth.Role.CLIENT));
+        runner.withPropertyValues("app.telegram.account.roles=NOBODY")
+                .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test
     @DisplayName("flag absent → NoOp, which throws transient")
     void should_registerNoOp_when_flagAbsent() {
         runner.run(context -> {

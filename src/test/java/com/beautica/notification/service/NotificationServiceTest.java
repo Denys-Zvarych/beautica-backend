@@ -1366,10 +1366,13 @@ class NotificationServiceTest {
      * a future SMS branch on, say, CLIENT_CANCELLED would be sent from the drain while the predicate
      * still says "not an SMS row", and the backpressure deferral would silently skip it.
      * INAPP_PUSH is excluded: the drain hands it to {@code InAppPushDispatcher}, never to this class.
+     * INAPP_TELEGRAM and TELEGRAM_LINKED_EMAIL are excluded for the same reason: the drain hands them to
+     * {@code TelegramAccountDispatcher} and {@code TelegramLinkedMailer}.
      */
     @ParameterizedTest(name = "{0}")
     @EnumSource(value = OutboxEventType.class,
-            names = {"STATUS_CHANGED", "SALON_CLOSED", "MASTER_REMOVED", "BOOKING_RESCHEDULED", "INAPP_PUSH"},
+            names = {"STATUS_CHANGED", "SALON_CLOSED", "MASTER_REMOVED", "BOOKING_RESCHEDULED", "INAPP_PUSH",
+                    "INAPP_TELEGRAM", "TELEGRAM_LINKED_EMAIL"},
             mode = EnumSource.Mode.EXCLUDE)
     @DisplayName("every non-SMS event type's notify path never reaches the SMS dispatcher, even for a declined "
             + "LINK guest booking with a phone")

@@ -40,12 +40,20 @@ class ContactChangeNotifierTest {
     @Mock private EmailNotificationService emailNotificationService;
     @Mock private com.beautica.user.UserRepository userRepository;
 
+    @Mock private com.beautica.notification.telegram.account.TelegramAccountSendRules telegramRules;
+
     private ContactChangeNotifier notifier;
 
     @BeforeEach
     void setUp() {
         notifier = new ContactChangeNotifier(inAppNotificationService, emailNotificationService, Runnable::run,
-                Clock.fixed(NOW, ZoneOffset.UTC), userRepository);
+                Clock.fixed(NOW, ZoneOffset.UTC), userRepository,
+                org.mockito.Mockito.mock(com.beautica.notification.service.NotificationOutboxService.class),
+                telegramSettings(false), telegramRules);
+    }
+
+    private static com.beautica.config.TelegramAccountProperties telegramSettings(boolean live) {
+        return new com.beautica.config.TelegramAccountProperties(java.util.Set.of(Role.CLIENT), live);
     }
 
     private static User phoneUser(String confirmedEmail) {
@@ -104,7 +112,9 @@ class ContactChangeNotifierTest {
     void should_notThrowAndStillWriteFeedNotice_when_emailExecutorRejects() {
         var saturated = new ContactChangeNotifier(inAppNotificationService, emailNotificationService, task -> {
             throw new TaskRejectedException("queue full");
-        }, Clock.fixed(NOW, ZoneOffset.UTC), userRepository);
+        }, Clock.fixed(NOW, ZoneOffset.UTC), userRepository,
+                org.mockito.Mockito.mock(com.beautica.notification.service.NotificationOutboxService.class),
+                telegramSettings(false), telegramRules);
 
         assertThatCode(() -> saturated.emailChanged(USER_ID, "old@beautica.test", "new@beautica.test"))
                 .doesNotThrowAnyException();
@@ -158,5 +168,43 @@ class ContactChangeNotifierTest {
 
         verify(emailNotificationService).sendContactChangedEmail(
                 "olena@beautica.test", ContactChangeKind.PASSWORD, "Google o***@gmail.com");
+    }
+
+    private ContactChangeNotifier liveNotifier() {
+        return new ContactChangeNotifier(inAppNotificationService, emailNotificationService, Runnable::run,
+                Clock.fixed(NOW, ZoneOffset.UTC), userRepository,
+                org.mockito.Mockito.mock(com.beautica.notification.service.NotificationOutboxService.class),
+                telegramSettings(true), telegramRules);
+    }
+
+    @Test
+    @DisplayName("D29: a reset of an account with Telegram connected sends the mail with the Telegram line")
+    void should_mailTelegramLine_when_resetWithLiveSettingsAndLink() {
+        org.mockito.Mockito.when(telegramRules.linked(USER_ID)).thenReturn(true);
+
+        liveNotifier().passwordReset(phoneUser("olena@beautica.test"), java.util.List.of());
+
+        verify(emailNotificationService).sendPasswordChangedWithTelegramEmail("olena@beautica.test", null);
+        verify(emailNotificationService, never()).sendContactChangedEmail(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("D29: no working link, today's mail")
+    void should_mailTodaysNotice_when_resetWithoutLink() {
+        liveNotifier().passwordReset(phoneUser("olena@beautica.test"), java.util.List.of());
+
+        verify(emailNotificationService).sendContactChangedEmail(
+                "olena@beautica.test", ContactChangeKind.PASSWORD, null);
+        verify(emailNotificationService, never()).sendPasswordChangedWithTelegramEmail(any(), any());
+    }
+
+    @Test
+    @DisplayName("D29: before the app settings are live the link is not even asked about")
+    void should_mailTodaysNotice_when_appSettingsNotLive() {
+        notifier.passwordReset(phoneUser("olena@beautica.test"), java.util.List.of());
+
+        verify(emailNotificationService).sendContactChangedEmail(
+                "olena@beautica.test", ContactChangeKind.PASSWORD, null);
+        verifyNoInteractions(telegramRules);
     }
 }

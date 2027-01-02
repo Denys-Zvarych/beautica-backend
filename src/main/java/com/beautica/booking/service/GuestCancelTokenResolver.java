@@ -3,11 +3,13 @@ package com.beautica.booking.service;
 import com.beautica.booking.domain.GuestCancelToken;
 import com.beautica.booking.domain.CancelTokenHasher;
 import com.beautica.booking.dto.GuestCancelTokenTarget;
+import com.beautica.booking.dto.GuestVisitItem;
 import com.beautica.booking.repository.BookingRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -39,5 +41,14 @@ public class GuestCancelTokenResolver {
     public Optional<GuestCancelTokenTarget> resolveByHash(String cancelTokenHash) {
         return bookingRepository.findGuestVisitTokenTargetByCancelTokenHash(cancelTokenHash)
                 .or(() -> bookingRepository.findGuestTokenTargetByCancelTokenHash(cancelTokenHash));
+    }
+
+    /** Phase 772 — all services of the visit (or the standalone booking) behind the hash; empty when unknown. */
+    @Transactional(readOnly = true)
+    public List<GuestVisitItem> resolveVisitByHash(String cancelTokenHash) {
+        List<GuestVisitItem> visit = bookingRepository.findVisitItemsByHeaderCancelTokenHash(cancelTokenHash);
+        return visit.isEmpty()
+                ? bookingRepository.findStandaloneVisitItemsByCancelTokenHash(cancelTokenHash)
+                : visit;
     }
 }

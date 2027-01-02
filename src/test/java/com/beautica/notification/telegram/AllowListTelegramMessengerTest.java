@@ -69,4 +69,21 @@ class AllowListTelegramMessengerTest {
         assertThatThrownBy(() -> messenger.send(ALLOWED_CHAT, "hi")).isInstanceOf(TelegramRecipientGoneException.class);
         verify(delegate, times(1)).send(ALLOWED_CHAT, "hi");
     }
+
+    @Test
+    @DisplayName("phase 772: an allowed chat keeps the buttons")
+    void should_keepButtons_when_chatAllowed() {
+        messenger.sendWaiting(ALLOWED_CHAT, "Питання", List.of("Так", "Ні"));
+
+        verify(delegate, times(1)).sendWaiting(ALLOWED_CHAT, "Питання", List.of("Так", "Ні"));
+    }
+
+    @Test
+    @DisplayName("phase 772: a refused chat gets nothing, with buttons too")
+    void should_sendNothing_when_chatNotAllowedWithButtons() {
+        assertThatThrownBy(() -> messenger.sendWaiting(OTHER_CHAT, "Питання", List.of("Так")))
+                .isExactlyInstanceOf(TelegramNotAllowListedException.class);
+
+        org.mockito.Mockito.verifyNoInteractions(delegate);
+    }
 }

@@ -2594,6 +2594,83 @@ class BookingRateLimitFilterTest {
         assertThat(firstAuthenticated.getStatus()).as("anonymous calls must not have drained any bucket").isEqualTo(200);
     }
 
+    // Phase 772 (D23) — the app's Telegram switch: three own per-user buckets, at the capacities of RateLimitConfig.
+
+    private static final String TELEGRAM_PATH = "/api/v1/users/me/telegram";
+    private static final String TELEGRAM_LINK_PATH = TELEGRAM_PATH + "/link-token";
+
+    private static BookingRateLimitFilter telegramFilter() {
+        var config = new RateLimitConfig();
+        return BookingRateLimitFilterTestFactory.builder()
+                .with(Slot.ACCOUNT_TELEGRAM_LINK, config.accountTelegramLinkBuckets())
+                .with(Slot.ACCOUNT_TELEGRAM_SWITCH_OFF, config.accountTelegramSwitchOffBuckets())
+                .with(Slot.ACCOUNT_TELEGRAM_READ, config.accountTelegramReadBuckets())
+                .with(Slot.SELF_DELETE, singleSlotBuckets())
+                .build(OBJECT_MAPPER);
+    }
+
+    private static MockHttpServletResponse call(BookingRateLimitFilter filter, String method, String path)
+            throws Exception {
+        var response = new MockHttpServletResponse();
+        filter.doFilterInternal(new MockHttpServletRequest(method, path), response, new MockFilterChain());
+        return response;
+    }
+
+    @ParameterizedTest(name = "{0} {1}: {2} pass")
+    @CsvSource({
+            "POST, /api/v1/users/me/telegram/link-token, 5, 600",
+            "DELETE, /api/v1/users/me/telegram, 10, 600",
+            "GET, /api/v1/users/me/telegram, 60, 60"
+    })
+    @DisplayName("telegram switch: the call after the cap is 429 with Retry-After")
+    void should_return429_when_telegramCallExceedsItsCap(String method, String path, int capacity, String retryAfter)
+            throws Exception {
+        BookingRateLimitFilter filter = telegramFilter();
+        authenticateAs(UUID.randomUUID());
+        for (int i = 0; i < capacity; i++) {
+            assertThat(call(filter, method, path).getStatus()).as("call #%d", i + 1).isEqualTo(200);
+        }
+
+        var refused = call(filter, method, path);
+
+        assertThat(refused.getStatus()).isEqualTo(429);
+        assertThat(refused.getHeader("Retry-After")).isEqualTo(retryAfter);
+    }
+
+    @Test
+    @DisplayName("telegram switch: a used-up link or read bucket never takes the switch-off, and users are apart")
+    void should_keepTelegramBucketsApart_when_oneIsExhausted() throws Exception {
+        BookingRateLimitFilter filter = telegramFilter();
+        authenticateAs(UUID.randomUUID());
+        for (int i = 0; i < 6; i++) {
+            call(filter, "POST", TELEGRAM_LINK_PATH);
+        }
+        for (int i = 0; i < 61; i++) {
+            call(filter, "GET", TELEGRAM_PATH);
+        }
+
+        assertThat(call(filter, "POST", TELEGRAM_LINK_PATH).getStatus()).isEqualTo(429);
+        assertThat(call(filter, "HEAD", TELEGRAM_PATH).getStatus()).as("HEAD reads like GET").isEqualTo(429);
+        assertThat(call(filter, "DELETE", TELEGRAM_PATH).getStatus()).isEqualTo(200);
+
+        authenticateAs(UUID.randomUUID());
+        assertThat(call(filter, "POST", TELEGRAM_LINK_PATH).getStatus()).isEqualTo(200);
+        assertThat(call(filter, "GET", TELEGRAM_PATH).getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("telegram switch: DELETE /users/me keeps its own bucket and is not counted by the switch-off")
+    void should_notCountAccountDeletion_when_telegramIsSwitchedOff() throws Exception {
+        BookingRateLimitFilter filter = telegramFilter();
+        authenticateAs(UUID.randomUUID());
+        for (int i = 0; i < 10; i++) {
+            call(filter, "DELETE", TELEGRAM_PATH);
+        }
+
+        assertThat(call(filter, "DELETE", "/api/v1/users/me").getStatus()).isEqualTo(200);
+        assertThat(call(filter, "DELETE", "/api/v1/users/me").getStatus()).isEqualTo(429);
+    }
+
     // ── phase 794 D1: every limit records its refusal ────────────────────────────
 
     @Test
@@ -2630,6 +2707,11 @@ class BookingRateLimitFilterTest {
                 new Sample("CLIENT_NOTE_WRITE", "PUT", "/api/v1/bookings/" + id + "/client-note", false));
         samples.put(Slot.IDENTITY_WRITE,
                 new Sample("IDENTITY_WRITE", "POST", "/api/v1/users/me/identities/google", false));
+        samples.put(Slot.ACCOUNT_TELEGRAM_LINK,
+                new Sample("ACCOUNT_TELEGRAM_LINK", "POST", TELEGRAM_LINK_PATH, false));
+        samples.put(Slot.ACCOUNT_TELEGRAM_SWITCH_OFF,
+                new Sample("ACCOUNT_TELEGRAM_SWITCH_OFF", "DELETE", TELEGRAM_PATH, false));
+        samples.put(Slot.ACCOUNT_TELEGRAM_READ, new Sample("ACCOUNT_TELEGRAM_READ", "GET", TELEGRAM_PATH, false));
         assertThat(samples.keySet()).as("a new bucket needs a name and a sample request here")
                 .containsExactlyInAnyOrder(Slot.values());
         assertThat(java.util.Arrays.stream(BookingRateLimitFilter.class.getDeclaredFields())

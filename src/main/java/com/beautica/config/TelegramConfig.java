@@ -53,7 +53,7 @@ import java.time.Clock;
 @Configuration
 // DeploymentProperties is also registered by AppConfigProperties; repeated here so the TelegramConfig slice tests
 // (ApplicationContextRunner) can resolve the environment-based allow-list selection — a duplicate is a no-op.
-@EnableConfigurationProperties({TelegramProperties.class, DeploymentProperties.class})
+@EnableConfigurationProperties({TelegramProperties.class, TelegramAccountProperties.class, DeploymentProperties.class})
 public class TelegramConfig {
 
     @Bean

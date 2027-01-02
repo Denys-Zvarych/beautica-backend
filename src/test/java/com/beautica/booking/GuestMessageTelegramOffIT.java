@@ -76,7 +76,8 @@ class GuestMessageTelegramOffIT extends AbstractWalkInBookingSmsIT {
         clock.set(NOW);
         GuestMessageRoutingIT.TELEGRAM.resetAll();
         new TransactionTemplate(transactionManager).executeWithoutResult(s ->
-                linkRepository.upsert(UUID.randomUUID(), phoneHasher.hash(LINK_PHONE).hash(), CHAT, NOW));
+                linkRepository.upsert(UUID.randomUUID(), phoneHasher.hash(LINK_PHONE).hash(), CHAT, NOW,
+                        UUID.randomUUID()));
     }
 
     @Test

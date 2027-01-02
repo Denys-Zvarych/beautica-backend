@@ -75,7 +75,8 @@ class GuestTelegramLinkServiceTest {
     }
 
     private GuestTelegramLinkService serviceWith(TelegramProperties properties) {
-        return new GuestTelegramLinkService(resolver, linkService, properties, tokenBuckets(), transactionManager,
+        return new GuestTelegramLinkService(resolver, linkService, properties, tokenBuckets(),
+                org.mockito.Mockito.mock(com.beautica.notification.telegram.account.TelegramAccountLinkService.class), transactionManager,
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }
 

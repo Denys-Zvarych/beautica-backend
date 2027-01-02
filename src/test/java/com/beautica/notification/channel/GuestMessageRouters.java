@@ -1,5 +1,6 @@
 package com.beautica.notification.channel;
 
+import com.beautica.booking.service.GuestPageExposure;
 import com.beautica.config.BookingSmsProperties;
 import com.beautica.config.TelegramMode;
 import com.beautica.config.TelegramProperties;
@@ -25,7 +26,7 @@ public final class GuestMessageRouters {
 
     public static GuestMessageRouter smsOnly(SmsService smsService) {
         return new GuestMessageRouter(smsService, mock(TelegramMessenger.class), mock(TelegramLinkService.class),
-                telegramProperties(false), bookingSms(true), new SimpleMeterRegistry());
+                telegramProperties(false), bookingSms(true), mock(GuestPageExposure.class), new SimpleMeterRegistry());
     }
 
     /** {@code app.booking.sms.enabled} as given. */

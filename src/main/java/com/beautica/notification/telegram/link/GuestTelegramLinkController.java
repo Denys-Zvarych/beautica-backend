@@ -45,7 +45,9 @@ public class GuestTelegramLinkController {
     })
     @PostMapping("/status")
     public ResponseEntity<GuestTelegramStatusResponse> status(@Valid @RequestBody GuestTelegramTokenRequest request) {
-        return ResponseEntity.ok(guestTelegramLinkService.status(request.cancelToken()));
+        return ResponseEntity.ok(request.startToken() == null
+                ? guestTelegramLinkService.status(request.cancelToken())
+                : guestTelegramLinkService.status(request.cancelToken(), request.startToken()));
     }
 
     @ApiResponses({

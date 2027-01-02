@@ -458,6 +458,16 @@ public class NotificationOutboxService {
         save(OutboxEventType.BOOKING_REMINDER, bookingId, writeJson(payload));
     }
 
+    /**
+     * Phase 772 (D11) — the security-notice e-mail of a new account Telegram link, in the linking transaction.
+     * {@code aggregate_id} is the user id, no payload; the address is read at send.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void enqueueTelegramLinkedEmail(UUID userId) {
+        Objects.requireNonNull(userId, "userId must not be null");
+        save(OutboxEventType.TELEGRAM_LINKED_EMAIL, userId, null);
+    }
+
     // --- private helpers ---
 
     private void save(OutboxEventType eventType, UUID aggregateId, String payload) {

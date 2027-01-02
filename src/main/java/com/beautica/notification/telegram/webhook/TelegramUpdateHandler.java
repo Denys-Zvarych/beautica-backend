@@ -1,6 +1,12 @@
 package com.beautica.notification.telegram.webhook;
 
+import com.beautica.config.TelegramAccountProperties;
 import com.beautica.notification.telegram.TelegramChatAllowList;
+import com.beautica.notification.telegram.account.AccountClaim;
+import com.beautica.notification.telegram.account.AccountBookingDetailsSender;
+import com.beautica.notification.telegram.account.AccountProof;
+import com.beautica.notification.telegram.account.TelegramAccountLinkService;
+import com.beautica.notification.telegram.account.TelegramGuestToAccountOffer;
 import com.beautica.notification.telegram.link.ClaimResult;
 import com.beautica.notification.telegram.link.ContactProof;
 import com.beautica.notification.telegram.link.ProofResult;
@@ -11,11 +17,13 @@ import com.beautica.notification.telegram.webhook.TelegramUpdate.ChatMemberUpdat
 import com.beautica.notification.telegram.webhook.TelegramUpdate.Message;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.stereotype.Service;
 
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
@@ -58,6 +66,9 @@ public class TelegramUpdateHandler {
     private final TelegramLinkService linkService;
     private final TelegramChatAllowList allowList;
     private final LinkedBookingDetailsSender bookingDetailsSender;
+    private final TelegramAccountLinkService accountLinks;
+    private final AccountBookingDetailsSender accountDetailsSender;
+    private final TelegramAccountProperties accountProperties;
 
     /**
      * The «try again» answer for an update the controller could not admit (concurrency cap full): no service call,
@@ -101,7 +112,30 @@ public class TelegramUpdateHandler {
         if (message.text() == null) {
             return ignored("no_text");
         }
+        if (isQuestionTap(chatId, message)) {
+            return Optional.of(onQuestionTap(chatId));
+        }
         return Optional.of(onText(chatId, message.text().strip()));
+    }
+
+    /** D25 — the exact button text, sent by the owner of this private chat. */
+    private static boolean isQuestionTap(long chatId, Message message) {
+        return TelegramGuestToAccountOffer.CONFIRM_BUTTON.equals(message.text())
+                && message.from() != null && Objects.equals(message.from().id(), chatId);
+    }
+
+    /** Phase 772 (D25) — the one update that uses an open question. */
+    private Reply onQuestionTap(long chatId) {
+        try {
+            TelegramAccountLinkService.QuestionAnswer answer = accountLinks.confirmQuestion(chatId);
+            logUpdate("question", answer.name());
+            return answer == TelegramAccountLinkService.QuestionAnswer.HELP
+                    ? TelegramBotReplies.helpAfterQuestion(chatId, accountProperties.appSettingsLive())
+                    : TelegramBotReplies.accountLinked(chatId);
+        } catch (PessimisticLockingFailureException | QueryTimeoutException | DataIntegrityViolationException busy) {
+            log.warn("event=telegram_update type=question result=RETRY cause={}", busy.getClass().getSimpleName());
+            return TelegramBotReplies.tryAgain(chatId, TelegramBotReplies.QUESTION_KEYBOARD);
+        }
     }
 
     private Reply onText(long chatId, String text) {
@@ -117,7 +151,7 @@ public class TelegramUpdateHandler {
             return onStart(chatId, parts[1].strip());
         }
         logUpdate("help", "HELP");
-        return TelegramBotReplies.help(chatId);
+        return TelegramBotReplies.help(chatId, accountProperties.appSettingsLive());
     }
 
     /**
@@ -129,6 +163,9 @@ public class TelegramUpdateHandler {
      */
     private Reply onStart(long chatId, String rawToken) {
         try {
+            if (TelegramAccountLinkService.isAccountToken(rawToken)) {
+                return onAccountStart(chatId, rawToken);
+            }
             ClaimResult result = linkService.claim(rawToken, chatId);
             if (result == ClaimResult.INVALID && TelegramLinkService.isWellFormedToken(rawToken)
                     && linkService.reactivate(chatId) > 0) {
@@ -146,6 +183,20 @@ public class TelegramUpdateHandler {
         }
     }
 
+    /**
+     * Phase 772 — {@link #onStart} for an {@code acc_} token: one claim. A blocked account link is never reactivated
+     * (D12), so a used token reads "bad link" until a new link and a new share connect again.
+     */
+    private Reply onAccountStart(long chatId, String rawToken) {
+        AccountClaim claim = accountLinks.claim(rawToken, chatId);
+        logUpdate("start", claim.result().name());
+        return switch (claim.result()) {
+            case CLAIMED -> TelegramBotReplies.accountAskPhone(chatId, claim.fromSettings());
+            case ALREADY_LINKED -> TelegramBotReplies.accountLinked(chatId);
+            case INVALID -> TelegramBotReplies.accountInvalidLink(chatId, accountProperties.appSettingsLive());
+        };
+    }
+
     private Reply onContact(long chatId, Message message) {
         Long fromId = message.from() == null ? null : message.from().id();
         if (fromId == null) {
@@ -153,6 +204,18 @@ public class TelegramUpdateHandler {
             return TelegramBotReplies.notOwnContact(chatId);
         }
         try {
+            Optional<AccountProof> account;
+            try {
+                account = accountLinks.proveContact(
+                        chatId, message.contact().phoneNumber(), message.contact().userId(), fromId);
+            } catch (DataIntegrityViolationException race) {
+                // Phase 772 D22: two chats or accounts raced on a unique link; the share can simply be repeated.
+                log.warn("event=telegram_update type=contact result=CONFLICT cause={}", race.getClass().getSimpleName());
+                return TelegramBotReplies.tryAgain(chatId, TelegramBotReplies.SHARE_PHONE_KEYBOARD);
+            }
+            if (account.isPresent()) {
+                return onAccountProof(chatId, account.get());
+            }
             ContactProof proof = linkService.proveContactForBooking(
                     chatId, message.contact().phoneNumber(), message.contact().userId(), fromId);
             ProofResult result = proof.result();
@@ -161,7 +224,7 @@ public class TelegramUpdateHandler {
                 case LINKED -> onLinked(chatId, proof);
                 case MISMATCH -> TelegramBotReplies.mismatch(chatId);
                 case NOT_OWN_CONTACT -> TelegramBotReplies.notOwnContact(chatId);
-                case NO_PENDING -> TelegramBotReplies.helpRemovingKeyboard(chatId);
+                case NO_PENDING -> TelegramBotReplies.helpRemovingKeyboard(chatId, accountProperties.appSettingsLive());
             };
         } catch (PessimisticLockingFailureException | QueryTimeoutException busy) {
             logUpdate("contact", "LOCK_TIMEOUT");
@@ -180,10 +243,30 @@ public class TelegramUpdateHandler {
         return TelegramBotReplies.linked(chatId);
     }
 
+    private Reply onAccountProof(long chatId, AccountProof proof) {
+        logUpdate("contact", proof.result().name());
+        return switch (proof.result()) {
+            case LINKED -> {
+                if (proof.replacedChatId() != null) {
+                    accountDetailsSender.sendNotice(proof.replacedChatId(), TelegramBotReplies.CHAT_REPLACED);
+                }
+                if (proof.bookingId() != null) {
+                    accountDetailsSender.scheduleAfterLink(proof.userId(), chatId, proof.bookingId());
+                }
+                yield TelegramBotReplies.accountLinked(chatId);
+            }
+            case MISMATCH -> TelegramBotReplies.accountMismatch(chatId, proof.fromSettings());
+            case INVALID -> TelegramBotReplies.accountInvalidLink(chatId, accountProperties.appSettingsLive());
+            case NOT_OWN_CONTACT -> TelegramBotReplies.notOwnContact(chatId);
+            case NO_PENDING -> TelegramBotReplies.helpRemovingKeyboard(chatId, accountProperties.appSettingsLive());
+        };
+    }
+
     private Reply onStop(long chatId) {
         try {
             int removed = linkService.unlinkChat(chatId);
-            logUpdate("stop", removed > 0 ? "UNLINKED" : "NOT_LINKED");
+            boolean accountRemoved = accountLinks.stopChat(chatId);
+            logUpdate("stop", removed > 0 || accountRemoved ? "UNLINKED" : "NOT_LINKED");
             return TelegramBotReplies.stopped(chatId);
         } catch (PessimisticLockingFailureException | QueryTimeoutException busy) {
             logUpdate("stop", "LOCK_TIMEOUT");
@@ -213,8 +296,10 @@ public class TelegramUpdateHandler {
     private void applyMembership(long chatId, String status) {
         if (STATUS_KICKED.equals(status)) {
             linkService.markBlocked(chatId);
+            accountLinks.markBlocked(chatId);
             logUpdate("blocked", "BLOCKED");
         } else if (STATUS_MEMBER.equals(status)) {
+            // D12: only guest links come back; an account link stays BLOCKED until connected again.
             linkService.reactivate(chatId);
             logUpdate("unblocked", "REACTIVATED");
         } else {

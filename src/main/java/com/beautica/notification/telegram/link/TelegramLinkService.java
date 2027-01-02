@@ -50,6 +50,7 @@ public class TelegramLinkService {
     private final TelegramLinkTokenRepository tokenRepository;
     private final PhoneHasher phoneHasher;
     private final TokenGenerator tokenGenerator;
+    private final WaitingAccountShare waitingAccountShare;
     private final TelegramProperties properties;
     private final Clock clock;
 
@@ -110,7 +111,19 @@ public class TelegramLinkService {
         locked.stream().filter(t -> t != token && t.getState() == TelegramTokenState.CLAIMED && t.isClaimedBy(chatId))
                 .forEach(TelegramLinkToken::release);
         token.claim(chatId, now);
+        // Phase 772 D3: a chat waits for one share at a time (guest rows first, then the account's, D22).
+        waitingAccountShare.releaseForChat(chatId);
         return ClaimResult.CLAIMED;
+    }
+
+    /**
+     * Phase 772 D3 — an account "Start" releases the chat's waiting guest token. Runs in the account claim's
+     * transaction, which already holds the chat lock.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void releaseWaitingClaims(long chatId) {
+        // No token has an empty hash, so only the chat's CLAIMED rows are locked.
+        tokenRepository.lockClaimRows(new byte[0], chatId).forEach(TelegramLinkToken::release);
     }
 
     @Transactional
@@ -147,7 +160,7 @@ public class TelegramLinkService {
             return ContactProof.of(ProofResult.MISMATCH);
         }
         token.finish(TelegramTokenState.LINKED, now);
-        linkRepository.upsert(UUID.randomUUID(), token.getPhoneHash(), chatId, now);
+        linkRepository.upsert(UUID.randomUUID(), token.getPhoneHash(), chatId, now, token.getBookingId());
         return ContactProof.linked(token.getBookingId(), token.getPhoneHash());
     }
 
@@ -177,6 +190,8 @@ public class TelegramLinkService {
     public void markBlocked(UUID linkId, long chatId) {
         linkRepository.transitionById(linkId, chatId, TelegramLinkStatus.ACTIVE, TelegramLinkStatus.BLOCKED,
                 clock.instant());
+        // Phase 772 ruling 28: the chat refused us, also when no row moved. Guest row before account row (D22).
+        waitingAccountShare.dropQuestion(chatId);
     }
 
     /**
@@ -219,7 +234,7 @@ public class TelegramLinkService {
     }
 
     /** D7 — strip everything but digits, prefix {@code +}, keyed hash; {@code null} when it does not parse. */
-    private byte[] hashContactPhone(String contactPhone) {
+    public byte[] hashContactPhone(String contactPhone) {
         if (contactPhone == null || contactPhone.length() > MAX_CONTACT_PHONE_LENGTH) {
             return null;
         }

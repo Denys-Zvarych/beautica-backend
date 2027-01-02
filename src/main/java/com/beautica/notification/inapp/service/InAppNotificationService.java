@@ -10,6 +10,7 @@ import com.beautica.master.entity.Master;
 import com.beautica.moderation.service.ModerationOutcome;
 import com.beautica.notification.inapp.entity.InAppNotificationType;
 import com.beautica.notification.inapp.repository.InAppNotificationRepository;
+import com.beautica.notification.telegram.account.TelegramAccountFanOut;
 import com.beautica.salon.entity.Salon;
 import com.beautica.salon.repository.SalonRepository;
 import java.time.Instant;
@@ -93,16 +94,21 @@ public class InAppNotificationService {
      */
     private final boolean pushEnabled;
 
+    /** Phase 772 (D15) — the Telegram half of the fan-out. */
+    private final TelegramAccountFanOut telegramFanOut;
+
     // Explicit constructor — @RequiredArgsConstructor cannot bind the @Value flag.
     public InAppNotificationService(
             InAppNotificationRepository repository,
             SalonRepository salonRepository,
             InAppRecipientResolver recipientResolver,
-            @Value("${FIREBASE_ENABLED:false}") boolean pushEnabled) {
+            @Value("${FIREBASE_ENABLED:false}") boolean pushEnabled,
+            TelegramAccountFanOut telegramFanOut) {
         this.repository = repository;
         this.salonRepository = salonRepository;
         this.recipientResolver = recipientResolver;
         this.pushEnabled = pushEnabled;
+        this.telegramFanOut = telegramFanOut;
     }
 
     /**
@@ -240,11 +246,7 @@ public class InAppNotificationService {
         if (rows.isEmpty()) {
             return;
         }
-        int written = pushEnabled
-                ? repository.insertEventRowsBulkWithPush(type.name(), rows.recipients(), rows.bookingIds(),
-                        rows.appointmentIds(), rows.salonIds(), rows.dedupKeys())
-                : repository.insertEventRowsBulk(type.name(), rows.recipients(), rows.bookingIds(),
-                        rows.appointmentIds(), rows.salonIds(), rows.dedupKeys());
+        int written = writeEventRows(type, rows);
         log.debug("in-app notify(bulk events) type={} events={} rowsWritten={}", type, targets.size(), written);
     }
 
@@ -262,6 +264,21 @@ public class InAppNotificationService {
         for (UUID recipient : recipients) {
             rows.add(recipient, bookingId, target.appointmentId(), salonId, key);
         }
+    }
+
+    private int writeEventRows(InAppNotificationType type, EventRows rows) {
+        if (fansOut()) {
+            return repository.insertEventRowsBulkWithFanOut(type.name(), rows.recipients(), rows.bookingIds(),
+                    rows.appointmentIds(), rows.salonIds(), rows.dedupKeys(), pushEnabled,
+                    telegramFanOut.enqueues(type));
+        }
+        return repository.insertEventRowsBulk(type.name(), rows.recipients(), rows.bookingIds(),
+                rows.appointmentIds(), rows.salonIds(), rows.dedupKeys());
+    }
+
+    /** D15 — the plain insert only when push is off AND the Telegram role setting is empty. */
+    private boolean fansOut() {
+        return pushEnabled || telegramFanOut.configured();
     }
 
     /** Column-wise accumulator for {@link InAppNotificationRepository#insertEventRowsBulk}'s parallel arrays. */
@@ -419,7 +436,7 @@ public class InAppNotificationService {
 
     /**
      * Phase 495 (NTF-48) — the registered 24 h reminder's feed item: ONE row for the booking's client, booking-keyed
-     * (never the visit — NTF-D11), pushed through the same {@code *WithPush} fan-out as every other row (NTF-12; the
+     * (never the visit — NTF-D11), pushed through the same {@code *WithFanOut} fan-out as every other row (NTF-12; the
      * B494 outbox e-mail row never pushes, NTF-S10). Providers never get it; a guest / walk-in / detached booking has
      * no client and writes nothing (NTF-08).
      *
@@ -463,12 +480,7 @@ public class InAppNotificationService {
         if (rows.isEmpty()) {
             return;
         }
-        String type = InAppNotificationType.BOOKING_REMINDER.name();
-        int written = pushEnabled
-                ? repository.insertEventRowsBulkWithPush(type, rows.recipients(), rows.bookingIds(),
-                        rows.appointmentIds(), rows.salonIds(), rows.dedupKeys())
-                : repository.insertEventRowsBulk(type, rows.recipients(), rows.bookingIds(),
-                        rows.appointmentIds(), rows.salonIds(), rows.dedupKeys());
+        int written = writeEventRows(InAppNotificationType.BOOKING_REMINDER, rows);
         log.debug("in-app notify(bulk) type=BOOKING_REMINDER kind={} targets={} written={}", kind, targets.size(),
                 written);
     }
@@ -680,8 +692,9 @@ public class InAppNotificationService {
         }
         int written = 0;
         for (List<UUID> chunk : chunked(bookingIds)) {
-            written += pushEnabled
-                    ? repository.insertClientOnlyBulkWithPush(type.name(), chunk, actorUserId)
+            written += fansOut()
+                    ? repository.insertClientOnlyBulkWithFanOut(type.name(), chunk, actorUserId, pushEnabled,
+                            telegramFanOut.enqueues(type))
                     : repository.insertClientOnlyBulk(type.name(), chunk, actorUserId);
         }
         log.debug("in-app notify(bulk) type={} visits={} rowsWritten={}", type, bookingIds.size(), written);
@@ -704,8 +717,9 @@ public class InAppNotificationService {
         }
         int written = 0;
         for (List<UUID> chunk : chunked(bookingIds)) {
-            written += pushEnabled
-                    ? repository.insertProviderSetBulkWithPush(type.name(), chunk, actorUserId)
+            written += fansOut()
+                    ? repository.insertProviderSetBulkWithFanOut(
+                            type.name(), chunk, actorUserId, pushEnabled, telegramFanOut.enqueues(type))
                     : repository.insertProviderSetBulk(type.name(), chunk, actorUserId);
         }
         log.debug("in-app notify(bulk) type={} visits={} rowsWritten={}", type, bookingIds.size(), written);
@@ -735,9 +749,9 @@ public class InAppNotificationService {
     private void write(
             InAppNotificationType type, Set<UUID> recipients, UUID bookingId, UUID appointmentId,
             UUID salonId, UUID subjectUserId, String dedupKey) {
-        if (pushEnabled) {
-            repository.insertForRecipientsWithPush(
-                    type.name(), recipients, bookingId, appointmentId, salonId, subjectUserId, dedupKey);
+        if (fansOut()) {
+            repository.insertForRecipientsWithFanOut(type.name(), recipients, bookingId, appointmentId, salonId,
+                    subjectUserId, dedupKey, pushEnabled, telegramFanOut.enqueues(type));
             return;
         }
         repository.insertForRecipients(

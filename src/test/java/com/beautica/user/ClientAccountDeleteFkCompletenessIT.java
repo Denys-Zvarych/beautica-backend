@@ -133,6 +133,12 @@ class ClientAccountDeleteFkCompletenessIT extends AbstractIntegrationTest {
         jdbcTemplate.update("INSERT INTO content_reports (id, reporter_user_id, target_type, target_id, reason, comment) "
                 + "VALUES (?, ?, 'SALON_PROFILE', ?, 'OTHER', 'Підозрілий профіль')", reportId, clientId, salon.salonId());
 
+        // telegram_account_links / telegram_account_link_tokens.user_id (V289 CASCADE, phase 772)
+        jdbcTemplate.update("INSERT INTO telegram_account_links (user_id, phone_hash, chat_id, status, linked_at, "
+                + "status_changed_at) VALUES (?, ?, 77260001, 'ACTIVE', NOW(), NOW())", clientId, new byte[32]);
+        jdbcTemplate.update("INSERT INTO telegram_account_link_tokens (token_hash, user_id, expires_at) "
+                + "VALUES (?, ?, NOW())", new byte[32], clientId);
+
         // Fixture check — every row genuinely exists and genuinely names this client BEFORE the
         // delete, so a vacuous 204 (nothing was actually inserted) cannot pass this test.
         assertThat(csd.count("SELECT COUNT(*) FROM bookings WHERE client_id = ?", clientId)).isEqualTo(1);
@@ -184,6 +190,10 @@ class ClientAccountDeleteFkCompletenessIT extends AbstractIntegrationTest {
         // V209 trigger: the reporter's free text goes with the account, on the real DELETE /users/me path.
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT comment FROM content_reports WHERE id = ?", String.class, reportId)).isNull();
+
+        assertThat(csd.count("SELECT COUNT(*) FROM telegram_account_links WHERE user_id = ?", clientId)).isZero();
+        assertThat(csd.count("SELECT COUNT(*) FROM telegram_account_link_tokens WHERE user_id = ?", clientId))
+                .isZero();
 
         // client_reviews (provider -> client) are DELETED outright (D3), never detached.
         assertThat(csd.count("SELECT COUNT(*) FROM client_reviews WHERE subject_client_id = ?", clientId))

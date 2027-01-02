@@ -656,6 +656,16 @@ public class RateLimitConfig {
     public static final Duration IDENTITY_WRITE_WINDOW = Duration.ofMinutes(15);
     public static final long IDENTITY_WRITE_BUCKET_CACHE_SIZE = DEFAULT_BUCKET_CACHE_SIZE;
 
+    /**
+     * Phase 772 (D23) — the app's Telegram switch, per account, in {@code BookingRateLimitFilter}. Three own buckets,
+     * so link requests or reads never use up the switch-off.
+     */
+    public static final long ACCOUNT_TELEGRAM_LINK_CAPACITY = 5;
+    public static final long ACCOUNT_TELEGRAM_SWITCH_OFF_CAPACITY = 10;
+    public static final long ACCOUNT_TELEGRAM_READ_CAPACITY = 60;
+    public static final Duration ACCOUNT_TELEGRAM_WRITE_WINDOW = Duration.ofMinutes(10);
+    public static final Duration ACCOUNT_TELEGRAM_READ_WINDOW = Duration.ofMinutes(1);
+
     // Per-IP cap for POST /api/v1/book/otp/send (15-minute window). Every successful
     // request dispatches an SMS via Turbosms — a billable, outbound-quota / SMS-bomb
     // surface — so this is the IP-layer defence that complements the per-phone rate
@@ -1073,6 +1083,27 @@ public class RateLimitConfig {
     public LoadingCache<String, Bucket> identityWriteUserBuckets() {
         return bucketCache(DEFAULT_BUCKET_CACHE_SIZE, IDENTITY_WRITE_WINDOW.plus(EVICTION_GRACE),
                 IDENTITY_WRITE_CAPACITY, IDENTITY_WRITE_WINDOW);
+    }
+
+    /** Phase 772 (D23): {@code POST /users/me/telegram/link-token}, per account. */
+    @Bean
+    public LoadingCache<String, Bucket> accountTelegramLinkBuckets() {
+        return bucketCache(DEFAULT_BUCKET_CACHE_SIZE, ACCOUNT_TELEGRAM_WRITE_WINDOW.plus(EVICTION_GRACE),
+                ACCOUNT_TELEGRAM_LINK_CAPACITY, ACCOUNT_TELEGRAM_WRITE_WINDOW);
+    }
+
+    /** Phase 772 (D23): {@code DELETE /users/me/telegram}, per account. */
+    @Bean
+    public LoadingCache<String, Bucket> accountTelegramSwitchOffBuckets() {
+        return bucketCache(DEFAULT_BUCKET_CACHE_SIZE, ACCOUNT_TELEGRAM_WRITE_WINDOW.plus(EVICTION_GRACE),
+                ACCOUNT_TELEGRAM_SWITCH_OFF_CAPACITY, ACCOUNT_TELEGRAM_WRITE_WINDOW);
+    }
+
+    /** Phase 772 (D23): {@code GET /users/me/telegram}, per account. */
+    @Bean
+    public LoadingCache<String, Bucket> accountTelegramReadBuckets() {
+        return bucketCache(DEFAULT_BUCKET_CACHE_SIZE, ACCOUNT_TELEGRAM_READ_WINDOW.plus(EVICTION_GRACE),
+                ACCOUNT_TELEGRAM_READ_CAPACITY, ACCOUNT_TELEGRAM_READ_WINDOW);
     }
 
     /** Phase 618 (MED-52): per-IP backstop for portfolio add/delete, consumed by {@code AuthRateLimitFilter}. */
@@ -1642,7 +1673,8 @@ public class RateLimitConfig {
                 salonBoardReadBuckets(), notificationFeedBuckets(), catalogueBrowsePrincipalBuckets(),
                 catalogueBrowseBuckets(), catalogueBrowseAuthenticatedIpBuckets(), bookingLinkMutationBuckets(),
                 providerClientReadBuckets(), favoritesReadBuckets(), portfolioUploadUserBuckets(portfolioTimeMeter),
-                clientNoteWriteBuckets(portfolioTimeMeter), identityWriteUserBuckets(), clientIpResolver, objectMapper,
+                clientNoteWriteBuckets(portfolioTimeMeter), identityWriteUserBuckets(), accountTelegramLinkBuckets(),
+                accountTelegramSwitchOffBuckets(), accountTelegramReadBuckets(), clientIpResolver, objectMapper,
                 rateLimitRefusals.getIfAvailable());
     }
 

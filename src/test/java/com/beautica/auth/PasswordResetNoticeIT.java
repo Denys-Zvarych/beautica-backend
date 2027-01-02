@@ -29,7 +29,8 @@ import static org.mockito.Mockito.verify;
  * outbox row for an active device, the contact-changed email to a confirmed address — and never an SMS beyond the code
  * itself. {@code FIREBASE_ENABLED=true}, so this class is its own cached context.
  */
-@TestPropertySource(properties = "FIREBASE_ENABLED=true")
+@TestPropertySource(properties = {"FIREBASE_ENABLED=true", "app.telegram.account.roles=CLIENT",
+        "app.telegram.account.question=true"})
 @DisplayName("Password reset notice — feed + push + email, never SMS (AUTH-D26 a)")
 class PasswordResetNoticeIT extends AbstractPhoneIdentityIT implements PushTestSupport {
 
@@ -37,6 +38,9 @@ class PasswordResetNoticeIT extends AbstractPhoneIdentityIT implements PushTestS
     private static final String VERIFY_OTP_URL = "/api/v1/auth/verify-password-reset-otp";
     private static final String RESET_URL = "/api/v1/auth/reset-password";
     private static final String NEW_PASSWORD = "N3w!Passw0rd#x";
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.beautica.common.security.PhoneHasher phoneHasher;
 
     private ResponseEntity<String> resetWithCode(String phone, String code) {
         ResponseEntity<String> verified = post(VERIFY_OTP_URL, Map.of("identifier", phone, "code", code));
@@ -110,5 +114,28 @@ class PasswordResetNoticeIT extends AbstractPhoneIdentityIT implements PushTestS
 
         assertThat(replay.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(resetNoticesFor(userId)).isOne();
+    }
+
+    @Test
+    @DisplayName("phase 772 D29: a reset keeps the Telegram link and the mail says where to switch it off")
+    void should_keepLinkAndNameIt_when_accountWithTelegramResets() {
+        String phone = newPhone();
+        String email = newEmail();
+        UUID userId = seedUser("CLIENT", email, true, phone, null);
+        jdbcTemplate.update("INSERT INTO telegram_account_links (user_id, phone_hash, chat_id, status, linked_at, "
+                        + "status_changed_at) VALUES (?, ?, ?, 'ACTIVE', NOW(), NOW())",
+                userId, phoneHasher.hash(phone).hash(), 7_729_000_001L);
+        assertThat(post(FORGOT_URL, Map.of("identifier", phone)).getStatusCode()).isEqualTo(HttpStatus.OK);
+        ArgumentCaptor<String> code = ArgumentCaptor.forClass(String.class);
+        verify(emailNotificationService, timeout(5_000)).sendPasswordResetOtpEmail(any(User.class), code.capture());
+
+        ResponseEntity<String> reset = resetWithCode(phone, code.getValue());
+
+        assertThat(reset.getStatusCode()).as("reset body: %s", reset.getBody()).isEqualTo(HttpStatus.OK);
+        verify(emailNotificationService, timeout(5_000))
+                .sendPasswordChangedWithTelegramEmail(eq(email), isNull());
+        verify(emailNotificationService, never()).sendContactChangedEmail(anyString(), any(), any());
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM telegram_account_links WHERE user_id = ?",
+                String.class, userId)).isEqualTo("ACTIVE");
     }
 }

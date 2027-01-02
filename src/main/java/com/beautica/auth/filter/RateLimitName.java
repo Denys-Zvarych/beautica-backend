@@ -77,7 +77,10 @@ public enum RateLimitName {
     BOOKING_LINK(Group.OTHER),
     PORTFOLIO_UPLOAD_USER(Group.OTHER),
     CLIENT_NOTE_WRITE(Group.OTHER),
-    IDENTITY_WRITE(Group.OTHER);
+    IDENTITY_WRITE(Group.OTHER),
+    ACCOUNT_TELEGRAM_LINK(Group.OTHER),
+    ACCOUNT_TELEGRAM_SWITCH_OFF(Group.OTHER),
+    ACCOUNT_TELEGRAM_READ(Group.OTHER);
 
     /**
      * D3, D9 — refusals within ten minutes that raise the alarm, from how many clients at least, and how many alarms

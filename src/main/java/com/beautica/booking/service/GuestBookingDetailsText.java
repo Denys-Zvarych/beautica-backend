@@ -78,6 +78,24 @@ public class GuestBookingDetailsText {
                 .map(this::format);
     }
 
+    /**
+     * Phase 772 (D9) — the same text for a booking attached to the account {@code userId}: its CONFIRMED items that
+     * have not started. Empty when the booking is not that account's or nothing is left to confirm.
+     */
+    @Transactional(readOnly = true)
+    public Optional<String> renderForAccount(UUID bookingId, UUID userId) {
+        List<Booking> rows = bookingRepository.findWithVisitForGuestDetails(bookingId);
+        return rows.stream()
+                .filter(row -> row.getId().equals(bookingId))
+                .findFirst()
+                .filter(lead -> lead.getClient() != null && lead.getClient().getId().equals(userId))
+                .map(lead -> confirmedItems(lead, rows).stream()
+                        .filter(item -> item.getStartsAt().toInstant().isAfter(clock.instant()))
+                        .toList())
+                .filter(items -> !items.isEmpty())
+                .map(this::format);
+    }
+
     private boolean guestPhoneMatches(Booking lead, byte[] provenPhoneHash) {
         return provenPhoneHash != null && phoneHasher.tryHash(lead.getGuestPhone())
                 .map(current -> MessageDigest.isEqual(current.hash(), provenPhoneHash))

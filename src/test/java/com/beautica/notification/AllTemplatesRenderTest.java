@@ -306,6 +306,9 @@ class AllTemplatesRenderTest {
             case STEP_UP_LOCKOUT -> List.of(contactChanged(kind, null, null).expecting(
                     SecurityNoticeExpectedCopy.PUSH_TITLE_STEP_UP_LOCKOUT,
                     SecurityNoticeExpectedCopy.PUSH_BODY_STEP_UP_LOCKOUT));
+            case TELEGRAM_LINKED -> List.of(contactChanged(kind, null, null).expecting(
+                    SecurityNoticeExpectedCopy.PUSH_TITLE_TELEGRAM_LINKED,
+                    SecurityNoticeExpectedCopy.EMAIL_BODY_TELEGRAM_LINKED));
         };
     }
 
@@ -314,7 +317,8 @@ class AllTemplatesRenderTest {
         return data("phone", kind == ContactChangeKind.PHONE, "password", kind == ContactChangeKind.PASSWORD,
                 "identityLinked", kind == ContactChangeKind.IDENTITY_LINKED,
                 "identityUnlinked", kind == ContactChangeKind.IDENTITY_UNLINKED,
-                "lockout", kind == ContactChangeKind.STEP_UP_LOCKOUT, "maskedValue", masked, "atLabel", at);
+                "lockout", kind == ContactChangeKind.STEP_UP_LOCKOUT,
+                "telegramLinked", kind == ContactChangeKind.TELEGRAM_LINKED, "maskedValue", masked, "atLabel", at);
     }
 
     private static Sample requestDecision(RequestKind kind, boolean approved, String reason) {
